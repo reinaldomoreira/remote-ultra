@@ -1,6 +1,8 @@
 name: CI
 
 # PR checks, path-scoped: a PR builds only the fork it touches. `ci-result` is the one check to require on main.
+# Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
+# without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
 # The workflows inside sunshine/ and moonlight-qt/ are upstream's and never run from a subdirectory; the build
 # steps below mirror them (sunshine/.github/workflows/ci-windows.yml and ci-macos.yml,
 # moonlight-qt/.github/workflows/build-win-mac.yml). Re-check them after an upstream sync.
@@ -17,7 +19,7 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
       sunshine: ${{ steps.filter.outputs.sunshine }}
@@ -63,7 +65,7 @@ jobs:
   sunshine-windows:
     needs: changes
     if: needs.changes.outputs.sunshine == 'true'
-    runs-on: windows-2022
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -109,7 +111,7 @@ jobs:
   sunshine-macos:
     needs: changes
     if: needs.changes.outputs.sunshine == 'true'
-    runs-on: macos-15
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0' # the minimum the prebuilt macOS dependencies need
@@ -143,11 +145,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-2025
+          - os: windows
             qt_version: 6.12.1
-          - os: macos-26
+          - os: macos
             qt_version: 6.11.3
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'windows' && (vars.WINDOWS_RUNNER || 'windows-2025') || (vars.MACOS_RUNNER || 'macos-26') }}
     timeout-minutes: 90
     defaults:
       run:
@@ -189,7 +191,7 @@ jobs:
   ci-result:
     if: always()
     needs: [changes, sunshine-windows, sunshine-macos, moonlight]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - env:

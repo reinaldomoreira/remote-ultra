@@ -24,9 +24,9 @@ The **single instruction file for every AI tool and contributor** (Claude Code, 
   ```
 - **Git hooks** (`.githooks/`): `git config --local core.hooksPath .githooks`, the relative path, set once in the main repo config so each worktree runs its own branch's hooks. `pre-commit` refuses secrets, credential files and blobs over 1 MiB (PR CI reruns the secret scan over every commit); `pre-push` refuses updates to `main`/`master`. Never `--no-verify`.
 - **Commit always, open the PR last.** A branch push runs no CI; opening a PR, draft or not, and every push to an open one start a CI run, and a fork build takes tens of minutes. Open the PR only when the work is complete and self-reviewed; after that, one push per review round or CI failure, with all its fixes.
-- PR to `main` with docs updated → review the full diff for regressions → merge only with the required `ci-result` check passed on HEAD (never `--admin`). PR body written to a file and passed with `--body-file`.
+- PR to `main` with docs updated → review the full diff for regressions → hand it to the merge workflow: `gh pr edit <PR> --add-label merge-queue`, never `gh pr merge` and never `--admin`. `.github/workflows/merge.yaml` merges it when the owner added the label and `ci-result` passed on that head, or comments why not; a push after the label needs the label again. PR body written to a file and passed with `--body-file`.
 - **Clean up worktrees, always:** `git worktree remove <path>`, `git branch -d <branch>` once the PR is merged. Never remove one with uncommitted or unpushed work. No `git stash` (it is shared by every worktree): set work aside as a WIP commit.
-- **CI budget:** PR CI is path-scoped by `.github/path-filters.yaml`; a PR builds only the fork it touches. Add steps to an existing job or path-scope them via the `changes` job instead of adding always-on jobs.
+- **CI budget:** the jobs run on the owner's self-hosted runners (repository variables `LINUX_RUNNER`, `WINDOWS_RUNNER`, `MACOS_RUNNER`); an unset variable falls back to a GitHub-hosted runner, which bills minutes on this private repository (macOS at 10x). PR CI is path-scoped by `.github/path-filters.yaml`; a PR builds only the fork it touches. Add steps to an existing job or path-scope them via the `changes` job instead of adding always-on jobs.
 - **No Claude/Anthropic attribution** in commits, PRs, issues or code.
 
 ## 3. Product rules (proposed)
@@ -47,7 +47,7 @@ moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6
                 moonlight-qt/moonlight-common-c is the protocol library, still an upstream submodule;
                 Sunshine fetches the same library through CPM (sunshine/package-lock.cmake).
 tooling/        repo tooling (Node, no dependencies): upstream.mjs
-.github/        ci.yaml (PR checks), path-filters.yaml, dependabot.yml
+.github/        ci.yaml (PR checks), merge.yaml (merge on label), path-filters.yaml, dependabot.yml
 .githooks/      pre-commit, pre-push, scan-secrets
 ```
 
@@ -71,8 +71,9 @@ Each fork keeps its own upstream docs, and `sunshine/AGENTS.md` adds upstream's 
 
 ## 7. Status
 
-- Not yet on GitHub: the repository, the `main` ruleset requiring `ci-result`, labels and the agent pipeline (board, dispatcher, merge gate) are owner steps. Until the pipeline is installed, PRs are merged by whoever the owner designates after `ci-result` passes.
-- `.github/workflows/ci.yaml` has never run; treat its first run as its test.
+- Owner steps still open: register self-hosted runners for this repository and set the runner variables; put `MERGE_QUEUE_TOKEN` in the `merge-gate` environment and set `MERGE_QUEUE_ENABLED` to `true`; require `ci-result` on `main` once CI has passed once.
+- `.github/workflows/ci.yaml` and `merge.yaml` have never run; treat their first runs as their tests.
+- The agent pipeline of do-it (board, dispatcher, heavy-job merge gate) is not installed here.
 
 ## 8. Per-tool notes
 
