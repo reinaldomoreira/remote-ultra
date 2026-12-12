@@ -56,6 +56,11 @@ function sync(name) {
     console.error(`usage: upstream.mjs sync <${Object.keys(FORKS).join('|')}>`);
     return 2;
   }
+  // git subtree needs the upstream commit of the last sync, and only the clone that made that sync has it
+  // (the squashed commits are all that is pushed): fetch it by hash first.
+  const last = execFileSync('git', ['log', '-1', `--grep=^git-subtree-dir: ${name}/*$`, '--format=%b'], { encoding: 'utf8' });
+  const split = /^git-subtree-split: ([0-9a-f]{40})$/m.exec(last)?.[1];
+  if (split) git('fetch', '--depth=1', '--no-tags', fork.url, split);
   // Depth 1: a squashed subtree merge reads only the two upstream trees, never the history between them.
   git('fetch', '--depth=1', '--no-tags', fork.url, fork.branch);
   git('subtree', 'merge', `--prefix=${name}`, '--squash', 'FETCH_HEAD', '-m', `chore(${name}): sync with upstream ${fork.branch}`);
