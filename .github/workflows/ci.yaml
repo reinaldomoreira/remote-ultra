@@ -33,8 +33,11 @@ jobs:
         run: |
           flags="-U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --no-renames"
           # A file, not a pipe: a failing `git` must fail the step instead of scanning an empty diff.
-          git -c core.quotePath=false log -p --no-merges --format= $flags "$BASE_SHA..$HEAD_SHA" > "$RUNNER_TEMP/pr.diff"
-          git -c core.quotePath=false diff $flags "$BASE_SHA...$HEAD_SHA" >> "$RUNNER_TEMP/pr.diff"
+          # Upstream test fixtures with throwaway keys, listed on the base branch (the PR's copy only while the base has none).
+          list=$(git show "$BASE_SHA:.github/secret-scan-exclude" 2> /dev/null || cat .github/secret-scan-exclude)
+          excludes=$(printf '%s\n' "$list" | sed -e '/^#/d' -e '/^$/d' -e 's/^/:(exclude)/')
+          git -c core.quotePath=false log -p --no-merges --format= $flags "$BASE_SHA..$HEAD_SHA" -- . $excludes > "$RUNNER_TEMP/pr.diff"
+          git -c core.quotePath=false diff $flags "$BASE_SHA...$HEAD_SHA" -- . $excludes >> "$RUNNER_TEMP/pr.diff"
           # The base branch's rules, so a PR cannot weaken the scan that judges it.
           if git cat-file -e "$BASE_SHA:.githooks/scan-secrets" 2> /dev/null; then
             git show "$BASE_SHA:.githooks/scan-secrets" > "$RUNNER_TEMP/scan-secrets"
@@ -100,7 +103,7 @@ jobs:
       - name: Build
         run: |
           export PATH="$PATH:$(cygpath "$NODEJS_PATH")"
-          cmake -B build -G Ninja -S . -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
+          cmake -B build -G Ninja -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
           ninja -C build
 
   sunshine-macos:
@@ -128,7 +131,7 @@ jobs:
         run: uv sync --locked --python 3.14 --no-python-downloads --no-install-project
       - name: Build
         run: |
-          cmake -B build -S . -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=Release \
+          cmake -B build -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=Release \
             -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@4)" -DOpus_ROOT_DIR="$(brew --prefix opus)" \
             -DQt6_DIR="$(brew --prefix qtbase)/lib/cmake/Qt6" -DQt6Svg_DIR="$(brew --prefix qtsvg)/lib/cmake/Qt6Svg"
           cmake --build build -j "$(sysctl -n hw.ncpu)"

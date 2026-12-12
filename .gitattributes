@@ -1,5 +1,6 @@
-* text=auto eol=lf
-*.bat text eol=crlf
-*.cmd text eol=crlf
-*.ps1 text eol=crlf
-.githooks/* text eol=lf
+# Only this repository's own files: a rule matching the forks would renormalize upstream files and
+# turn every upstream sync into conflicts. Each fork keeps its own .gitattributes.
+/.githooks/* text eol=lf
+/.github/** text eol=lf
+/tooling/** text eol=lf
+/*.md text eol=lf

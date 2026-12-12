@@ -29,7 +29,9 @@ The **single instruction file for every AI tool and contributor** (Claude Code, 
 - **CI budget:** PR CI is path-scoped by `.github/path-filters.yaml`; a PR builds only the fork it touches. Add steps to an existing job or path-scope them via the `changes` job instead of adding always-on jobs.
 - **No Claude/Anthropic attribution** in commits, PRs, issues or code.
 
-## 3. Product rules
+## 3. Product rules (proposed)
+
+Rules 3 to 5 are an agent proposal (2026-12-12; owner may change or drop them); rules 1 and 2 are the owner's.
 
 1. **Free and open.** No feature behind a paid tier; everything ships under GPL-3.0.
 2. **Hosts and clients on Windows and macOS first**, Linux next. A feature that can't ship on one of them says why and gets the owner's approval — never deferred silently.
