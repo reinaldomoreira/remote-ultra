@@ -1,0 +1,24 @@
+# The forks under sunshine/ and moonlight-qt/ are subtrees, so git ignores their own
+# .gitmodules. Their submodules are redeclared here with the prefixed path; keep the two
+# in step when an upstream sync adds, moves or removes one (tooling/upstream.mjs checks it).
+[submodule "sunshine/packaging/linux/flatpak/deps/flatpak-builder-tools"]
+	path = sunshine/packaging/linux/flatpak/deps/flatpak-builder-tools
+	url = https://github.com/flatpak/flatpak-builder-tools.git
+	branch = master
+[submodule "sunshine/third-party/dockle"]
+	path = sunshine/third-party/dockle
+	url = https://github.com/LizardByte/dockle.git
+	branch = master
+[submodule "sunshine/third-party/lizardbyte-common"]
+	path = sunshine/third-party/lizardbyte-common
+	url = https://github.com/LizardByte/lizardbyte-common.git
+	branch = master
+[submodule "moonlight-qt/moonlight-common-c/moonlight-common-c"]
+	path = moonlight-qt/moonlight-common-c/moonlight-common-c
+	url = https://github.com/moonlight-stream/moonlight-common-c.git
+[submodule "moonlight-qt/qmdnsengine/qmdnsengine"]
+	path = moonlight-qt/qmdnsengine/qmdnsengine
+	url = https://github.com/cgutman/qmdnsengine.git
+[submodule "moonlight-qt/app/SDL_GameControllerDB"]
+	path = moonlight-qt/app/SDL_GameControllerDB
+	url = https://github.com/gabomdq/SDL_GameControllerDB.git
