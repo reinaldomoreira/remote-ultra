@@ -1,0 +1,10 @@
+version: 2
+# Every bump PR re-runs CI, so updates are grouped and monthly: one PR.
+# The forks' submodule pins are not bumped here: they follow upstream (tooling/upstream.mjs sync).
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: monthly }
+    groups:
+      actions:
+        patterns: ["*"]

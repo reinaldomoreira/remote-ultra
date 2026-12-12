@@ -1,0 +1,44 @@
+#!/bin/sh
+# Refuses credential files, secrets in added lines and blobs over 1 MiB before a commit lands.
+# A matched secret is never printed: only the file and the rule, since scrollback and CI logs keep output.
+# shellcheck source=_lib.sh
+. "$(dirname "$0")/_lib.sh"
+hand_off pre-commit "$@" || exit $?
+
+raw=$(git -c core.quotePath=false diff --cached --raw --no-abbrev --no-renames --diff-filter=ACMR)
+[ -n "$raw" ] || exit 0
+
+tab=$(printf '\t')
+nl='
+'
+IFS=$nl
+set -f
+failed=0
+fail() {
+  printf 'pre-commit: %s\n' "$1" >&2
+  failed=1
+}
+
+# An upstream sync is committed as a merge: its files are upstream's, large assets included.
+if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
+  entries=
+  while read -r line; do
+    f=${line#*"$tab"}
+    meta=${line%%"$tab"*}
+    oid=${meta#* * * }
+    oid=${oid%% *}
+    entries="$entries$oid $f$nl"
+  done <<EOT
+$raw
+EOT
+  big=$(printf '%s' "$entries" | git cat-file --batch-check='%(objectsize) %(rest)' | while IFS=' ' read -r size p; do
+    case $size in '' | *[!0-9]*) continue ;; esac
+    [ "$size" -gt 1048576 ] || continue
+    printf '%s\n' "$p"
+  done)
+  for p in $big; do fail "refusing to commit $p (over 1 MiB)"; done
+fi
+
+git -c core.quotePath=false diff --cached -U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --no-renames --diff-filter=ACMR | sh "$(dirname "$0")/scan-secrets" pre-commit || failed=1
+
+exit $failed

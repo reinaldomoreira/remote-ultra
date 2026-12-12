@@ -1,0 +1,6 @@
+#!/bin/sh
+# Nothing to check here; exists so the global commit-msg dispatcher (AI-trailer strip) still runs
+# when core.hooksPath points at this directory.
+# shellcheck source=_lib.sh
+. "$(dirname "$0")/_lib.sh"
+hand_off commit-msg "$@" || exit $?

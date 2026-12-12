@@ -1,0 +1,198 @@
+name: CI
+
+# PR checks, path-scoped: a PR builds only the fork it touches. `ci-result` is the one check to require on main.
+# The workflows inside sunshine/ and moonlight-qt/ are upstream's and never run from a subdirectory; the build
+# steps below mirror them (sunshine/.github/workflows/ci-windows.yml and ci-macos.yml,
+# moonlight-qt/.github/workflows/build-win-mac.yml). Re-check them after an upstream sync.
+on:
+  pull_request: # no path filter: a workflow that never starts would leave the required check pending
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read # dorny/paths-filter lists the PR's files
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      sunshine: ${{ steps.filter.outputs.sunshine }}
+      moonlight: ${{ steps.filter.outputs.moonlight }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the secret scan walks every commit of the PR
+      - name: Scan the PR's commits for secrets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          flags="-U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --no-renames"
+          # A file, not a pipe: a failing `git` must fail the step instead of scanning an empty diff.
+          git -c core.quotePath=false log -p --no-merges --format= $flags "$BASE_SHA..$HEAD_SHA" > "$RUNNER_TEMP/pr.diff"
+          git -c core.quotePath=false diff $flags "$BASE_SHA...$HEAD_SHA" >> "$RUNNER_TEMP/pr.diff"
+          # The base branch's rules, so a PR cannot weaken the scan that judges it.
+          if git cat-file -e "$BASE_SHA:.githooks/scan-secrets" 2> /dev/null; then
+            git show "$BASE_SHA:.githooks/scan-secrets" > "$RUNNER_TEMP/scan-secrets"
+          else
+            cp .githooks/scan-secrets "$RUNNER_TEMP/scan-secrets"
+          fi
+          sh "$RUNNER_TEMP/scan-secrets" ci < "$RUNNER_TEMP/pr.diff"
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: .github/path-filters.yaml
+      - uses: actions/setup-node@v7
+        if: steps.filter.outputs.tooling == 'true'
+        with:
+          node-version: 22
+      - name: Tooling tests and submodule declarations
+        if: steps.filter.outputs.tooling == 'true'
+        run: |
+          node --test "tooling/*.test.mjs"
+          node tooling/upstream.mjs check
+          shellcheck -S warning .githooks/*
+
+  sunshine-windows:
+    needs: changes
+    if: needs.changes.outputs.sunshine == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+        working-directory: sunshine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: ucrt64
+          update: true
+      - name: Install dependencies
+        run: |
+          t=ucrt-x86_64
+          pacman -Syu --noconfirm git mingw-w64-$t-boost mingw-w64-$t-cmake mingw-w64-$t-cppwinrt \
+            mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
+            mingw-w64-$t-onevpl mingw-w64-$t-openssl mingw-w64-$t-opus mingw-w64-$t-toolchain \
+            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-nsis
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      - name: Node path
+        shell: pwsh
+        run: echo "NODEJS_PATH=$(Split-Path -Parent (Get-Command node).Source)" >> $env:GITHUB_ENV
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Sync Python tools
+        env:
+          MSYS2_PATH_TYPE: inherit
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: uv sync --locked --no-python-downloads --no-install-project
+      - name: Build
+        run: |
+          export PATH="$PATH:$(cygpath "$NODEJS_PATH")"
+          cmake -B build -G Ninja -S . -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
+          ninja -C build
+
+  sunshine-macos:
+    needs: changes
+    if: needs.changes.outputs.sunshine == 'true'
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0' # the minimum the prebuilt macOS dependencies need
+    defaults:
+      run:
+        working-directory: sunshine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: brew install --force boost cmake node pkgconf miniupnpc openssl@4 opus qtbase qtsvg
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Sync Python tools
+        run: uv sync --locked --python 3.14 --no-python-downloads --no-install-project
+      - name: Build
+        run: |
+          cmake -B build -S . -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=Release \
+            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@4)" -DOpus_ROOT_DIR="$(brew --prefix opus)" \
+            -DQt6_DIR="$(brew --prefix qtbase)/lib/cmake/Qt6" -DQt6Svg_DIR="$(brew --prefix qtsvg)/lib/cmake/Qt6Svg"
+          cmake --build build -j "$(sysctl -n hw.ncpu)"
+
+  moonlight:
+    needs: changes
+    if: needs.changes.outputs.moonlight == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            qt_version: 6.12.1
+          - os: macos-26
+            qt_version: 6.11.3
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: moonlight-qt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Download dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: powershell ./setup-deps.ps1
+      - name: Install create-dmg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install node
+          npm install --global create-dmg
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          cache: true
+          set-env: ${{ runner.os != 'Windows' }}
+          add-tools-to-path: ${{ runner.os != 'Windows' }}
+          tools: ${{ runner.os == 'Windows' && 'tools_qtcreator_gui' || '' }}
+          version: ${{ matrix.qt_version }}
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
+      - name: Build (Windows x64)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_64\bin
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          scripts\build-arch.bat Release x64
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: bash scripts/generate-dmg.sh Release
+
+  # The one required status check on main. A skipped job passed (its paths did not change); a failed,
+  # cancelled or never-started job blocks the merge.
+  ci-result:
+    if: always()
+    needs: [changes, sunshine-windows, sunshine-macos, moonlight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success | skipped) ;; *) echo "::error::A required CI job ended '$r'."; exit 1 ;; esac
+          done

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Refuses pushes that update main or master: work lands through a PR (AGENTS.md section 2).
+# Creating the branch on a remote that has none is allowed, so the first push of a new repository works.
+# shellcheck source=_lib.sh
+. "$(dirname "$0")/_lib.sh"
+zero=0000000000000000000000000000000000000000
+input=$(cat)
+printf '%s\n' "$input" | hand_off pre-push "$@" || exit $?
+printf '%s\n' "$input" | while read -r _local _lsha remote rsha; do
+  case $remote in
+    refs/heads/main | refs/heads/master)
+      [ "$rsha" = "$zero" ] && continue
+      printf 'pre-push: refusing to push to %s; open a PR instead\n' "$remote" >&2
+      exit 1
+      ;;
+  esac
+done

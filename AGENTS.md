@@ -1,0 +1,79 @@
+# remote-ultra — Agent Guide (AGENTS.md)
+
+The **single instruction file for every AI tool and contributor** (Claude Code, Gemini/Antigravity, Codex, Copilot, Cursor…). Tool-specific notes are in §8; do not create per-tool rule files — `CLAUDE.md` only imports this one.
+
+**remote-ultra** (working name): free, open-source remote desktop for games and work. Low-latency streaming, several monitors and virtual displays on every host, macOS included. Built on forks of Sunshine (host) and Moonlight (client). License: GPL-3.0, inherited from both.
+
+## 1. Working principles
+
+- **Start every conversation with `superpowers:brainstorming`** for detailed planning.
+- **Talking to the owner:** be as brief as possible; report outcomes, not every step. Ask questions only as options with their trade-offs. Architecture, feature and protocol decisions need the owner's approval before implementing.
+- **Delegate by tier.** Strong model for planning, architecture, review, debugging; fast model for implementing an approved plan; cheapest model for lookups. Mapping per tool in §8.
+- **Parallel implementation:** independent pieces go to parallel agents, each in its own isolated worktree. Dependent work stays together in one agent/worktree — never split it.
+- **An agent's work is done only when**, in order: it audited its own code → built and ran what it changed (§6) → ran `superpowers:requesting-code-review` and `ponytail:ponytail-review` and fixed every finding (rejecting one is fine when the change is intentional — say why) → reran the reviews until nothing is left → ran `superpowers:verification-before-completion` → opened the PR and saw `ci-result` green. Say explicitly what the checks can't reach (§6).
+- **Docs are part of done.** Update every doc the change affects. Keep docs lean: no logs, dumps or transcripts. **One fact, one place;** other docs link to it.
+- **Never defer silently.** Fix a discovered problem or record it as an explicit next action (an issue; owner-only steps as `owner: …` issues labeled `needs-owner`).
+
+## 2. Git & PR workflow
+
+- Assume parallel work in other worktrees. **Never commit to `main`**; it stays releasable.
+- Every task runs in its own worktree off `main`, under `.claude/worktrees/` (git-ignored):
+  ```bash
+  git worktree add -b wt/<slug> .claude/worktrees/<slug> main
+  git -C .claude/worktrees/<slug> submodule update --init --recursive --depth 1
+  ```
+- **Git hooks** (`.githooks/`): `git config --local core.hooksPath .githooks`, the relative path, set once in the main repo config so each worktree runs its own branch's hooks. `pre-commit` refuses secrets, credential files and blobs over 1 MiB (PR CI reruns the secret scan over every commit); `pre-push` refuses updates to `main`/`master`. Never `--no-verify`.
+- **Commit always, open the PR last.** A branch push runs no CI; opening a PR, draft or not, and every push to an open one start a CI run, and a fork build takes tens of minutes. Open the PR only when the work is complete and self-reviewed; after that, one push per review round or CI failure, with all its fixes.
+- PR to `main` with docs updated → review the full diff for regressions → merge only with the required `ci-result` check passed on HEAD (never `--admin`). PR body written to a file and passed with `--body-file`.
+- **Clean up worktrees, always:** `git worktree remove <path>`, `git branch -d <branch>` once the PR is merged. Never remove one with uncommitted or unpushed work. No `git stash` (it is shared by every worktree): set work aside as a WIP commit.
+- **CI budget:** PR CI is path-scoped by `.github/path-filters.yaml`; a PR builds only the fork it touches. Add steps to an existing job or path-scope them via the `changes` job instead of adding always-on jobs.
+- **No Claude/Anthropic attribution** in commits, PRs, issues or code.
+
+## 3. Product rules
+
+1. **Free and open.** No feature behind a paid tier; everything ships under GPL-3.0.
+2. **Hosts and clients on Windows and macOS first**, Linux next. A feature that can't ship on one of them says why and gets the owner's approval — never deferred silently.
+3. **Latency first.** A change that adds latency to the capture → encode → network → decode → present path needs a measurement and the owner's approval.
+4. **Stay compatible with stock Moonlight and Sunshine** unless the owner approved a protocol break: a stock client must still connect to our host, and ours to a stock host.
+5. **Remote access is a security product.** Pairing, encryption and input injection changes get a security review (`/security-review`) before the PR.
+
+## 4. Layout
+
+```
+sunshine/       fork of SunshineStream/Sunshine (host: capture, encode, input). C++20, CMake, web UI in Vue.
+moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6, qmake.
+                moonlight-qt/moonlight-common-c is the protocol library, still an upstream submodule;
+                Sunshine fetches the same library through CPM (sunshine/package-lock.cmake).
+tooling/        repo tooling (Node, no dependencies): upstream.mjs
+.github/        ci.yaml (PR checks), path-filters.yaml, dependabot.yml
+.githooks/      pre-commit, pre-push, scan-secrets
+```
+
+Each fork keeps its own upstream docs, and `sunshine/AGENTS.md` adds upstream's rules for that directory.
+
+## 5. Working in a fork
+
+- **Both forks are subtrees**, not submodules: their code is part of this repository, so one PR can change host and client together. Their own `.gitmodules` files are ignored by git; the root `.gitmodules` redeclares each submodule with the prefixed path (`node tooling/upstream.mjs check`, CI-enforced).
+- **Sync with upstream:** `node tooling/upstream.mjs sync <sunshine|moonlight-qt>` in a worktree, then build, then a PR of its own (never mixed with feature work). After a sync, compare the upstream workflows named at the top of `.github/workflows/ci.yaml` with our build steps.
+- **Keep the diff to upstream small.** Match the surrounding upstream style (naming, error handling, formatting — `sunshine/.clang-format` where it applies) even when you'd choose differently. Prefer a new file plus a small hook in an upstream file over rewriting the upstream file: every changed upstream line is a future merge conflict. No drive-by reformatting or renaming of upstream code.
+- **Upstream-worthy fixes** (a bug that is not specific to us) are noted in the PR so the owner can send them upstream.
+- Never edit files under a fork's submodules (`third-party/`, `moonlight-common-c/moonlight-common-c`, …): a change there needs that library forked first, which is an architecture decision (§1).
+- Comments explain why, not what. No dependency for something trivial we can build and test.
+
+## 6. Testing
+
+- **Unit:** new logic gets tests in the fork's own framework (Sunshine: GoogleTest under `sunshine/tests`; tooling: `node --test "tooling/*.test.mjs"`). Deterministic: no sleeps, no wall-clock reads, no order coupling.
+- **Build:** PR CI builds Sunshine (Windows, macOS) and Moonlight (Windows, macOS). Locally, build only the fork you changed, following its upstream build docs.
+- **Not reachable by CI — say so in the PR:** real capture and encode on a GPU, virtual displays, input injection, audio, a live stream between two machines, anything behind an OS permission prompt (macOS Screen Recording and Accessibility). These need a manual check on real hardware; name what you checked and on which machine.
+- **Never wait on a command without a deadline.** Run long builds with the tool's timeout or in the background with a deadline. On overrun, kill the process tree you started, report it and continue. Never kill processes you didn't start: other sessions share this machine.
+
+## 7. Status
+
+- Not yet on GitHub: the repository, the `main` ruleset requiring `ci-result`, labels and the agent pipeline (board, dispatcher, merge gate) are owner steps. Until the pipeline is installed, PRs are merged by whoever the owner designates after `ci-result` passes.
+- `.github/workflows/ci.yaml` has never run; treat its first run as its test.
+
+## 8. Per-tool notes
+
+- **Claude Code:** tiers = Opus (plan/review), Sonnet (implement), Haiku (lookups).
+- **Gemini / Antigravity:** `invoke_subagent` with `Model: 'inherit'`; `research` subagent for exploration; `implementer` → `code-reviewer`/`spec-reviewer`/`re-reviewer` cycles. `.gemini/settings.json` points Gemini CLI at this file.
+- **Others (Codex, Copilot, Cursor…):** read this file natively; map §1 tiers to your own models.

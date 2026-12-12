@@ -1,0 +1,16 @@
+# What a PR must touch for each build to run. One list, read by ci.yaml's `changes` job.
+shared: &shared
+  - '.gitmodules'
+  - '.github/workflows/ci.yaml'
+  - '.github/path-filters.yaml'
+sunshine:
+  - *shared
+  - 'sunshine/**'
+moonlight:
+  - *shared
+  - 'moonlight-qt/**'
+tooling:
+  - 'tooling/**'
+  - '.githooks/**'
+  - '.gitmodules'
+  - '.github/workflows/ci.yaml'
