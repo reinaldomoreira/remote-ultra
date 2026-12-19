@@ -1,6 +1,6 @@
 name: Merge
 
-# Merges a PR when the repository owner labels it `merge-queue` and `ci-result` passed on its head.
+# Merges a PR when the repository owner labels it `merge-queue` and the `CI` workflow passed on its head.
 # `pull_request_target` runs this file from main and checks nothing out, so a PR cannot change what judges it.
 # Inert unless the repository variable MERGE_QUEUE_ENABLED is `true`.
 on:
@@ -9,18 +9,17 @@ on:
     branches: [main] # a PR into another branch would run this file with the merge token
 
 permissions:
-  contents: read
+  contents: write # allows GITHUB_TOKEN (github-actions[bot]) to merge PRs and delete head branches
   pull-requests: write # comments and unlabels a PR it refuses
-  checks: read # reads ci-result on the head
+  actions: read # reads the CI workflow run on the head
 
 jobs:
   merge:
     if: vars.MERGE_QUEUE_ENABLED == 'true' && github.event.label.name == 'merge-queue'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
-    # MERGE_QUEUE_TOKEN is this environment's secret, limited to deployments from main; a repository secret
-    # would be readable by a workflow file on any branch. The owner's token, not GITHUB_TOKEN: a merge made
-    # with GITHUB_TOKEN starts no push workflows on main.
+    # Optional MERGE_QUEUE_TOKEN in this environment (limited to deployments from main) can be used
+    # if push workflows on main must trigger after merge; otherwise falls back to GITHUB_TOKEN (github-actions[bot]).
     environment: merge-gate
     steps:
       - env:
@@ -39,10 +38,10 @@ jobs:
             exit 1
           }
           [ "$ACTOR" = "$OWNER" ] || refuse "Only the repository owner may queue a PR; \`$ACTOR\` added the label."
-          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=ci-result" \
-            --jq '[.check_runs[] | select(.status == "completed")] | sort_by(.completed_at) | last | .conclusion // "missing"')
-          [ "$result" = success ] || refuse "\`ci-result\` is \`$result\` on \`$HEAD_SHA\`. Queue the PR again once it passed."
-          [ -n "$MERGE_QUEUE_TOKEN" ] || refuse "The \`merge-gate\` environment has no MERGE_QUEUE_TOKEN secret."
+          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yaml/runs?head_sha=$HEAD_SHA&event=pull_request" \
+            --jq '(.workflow_runs | sort_by(.created_at) | .[-1]) as $r | if $r == null then "missing" elif $r.status != "completed" then $r.status else ($r.conclusion // "unknown") end')
+          [ "$result" = success ] || refuse "\`CI\` workflow is \`$result\` on \`$HEAD_SHA\`. Queue the PR again once it passed."
+          MERGE_TOKEN="${MERGE_QUEUE_TOKEN:-$GH_TOKEN}"
           # --match-head-commit: a push after the label was added is not what was reviewed.
-          GH_TOKEN="$MERGE_QUEUE_TOKEN" gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --merge --delete-branch --match-head-commit "$HEAD_SHA" \
+          GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --merge --delete-branch --match-head-commit "$HEAD_SHA" \
             || refuse "The merge failed; see this run's log."

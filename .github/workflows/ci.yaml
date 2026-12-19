@@ -1,6 +1,7 @@
 name: CI
 
-# PR checks, path-scoped: a PR builds only the fork it touches. `ci-result` is the one check to require on main.
+# PR checks, path-scoped: a PR builds only the fork it touches. `.github/workflows/merge.yaml` verifies that
+# the `CI` workflow run succeeded on the PR head before merging.
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
 # The workflows inside sunshine/ and moonlight-qt/ are upstream's and never run from a subdirectory; the build
@@ -83,7 +84,7 @@ jobs:
         run: |
           t=ucrt-x86_64
           pacman -Syu --noconfirm git mingw-w64-$t-boost mingw-w64-$t-cmake mingw-w64-$t-cppwinrt \
-            mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
+            mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-graphviz mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
             mingw-w64-$t-onevpl mingw-w64-$t-openssl mingw-w64-$t-opus mingw-w64-$t-toolchain \
             mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-nsis
       - uses: actions/setup-node@v7
@@ -185,19 +186,3 @@ jobs:
       - name: Build (macOS)
         if: runner.os == 'macOS'
         run: bash scripts/generate-dmg.sh Release
-
-  # The one required status check on main. A skipped job passed (its paths did not change); a failed,
-  # cancelled or never-started job blocks the merge.
-  ci-result:
-    if: always()
-    needs: [changes, sunshine-windows, sunshine-macos, moonlight]
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 5
-    steps:
-      - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "Job results: $RESULTS"
-          for r in $RESULTS; do
-            case "$r" in success | skipped) ;; *) echo "::error::A required CI job ended '$r'."; exit 1 ;; esac
-          done
