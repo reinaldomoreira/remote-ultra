@@ -10,7 +10,7 @@ The **single instruction file for every AI tool and contributor** (Claude Code, 
 - **Talking to the owner:** be as brief as possible; report outcomes, not every step. Ask questions only as options with their trade-offs. Architecture, feature and protocol decisions need the owner's approval before implementing.
 - **Delegate by tier.** Strong model for planning, architecture, review, debugging; fast model for implementing an approved plan; cheapest model for lookups. Mapping per tool in §8.
 - **Parallel implementation:** independent pieces go to parallel agents, each in its own isolated worktree. Dependent work stays together in one agent/worktree — never split it.
-- **An agent's work is done only when**, in order: it audited its own code → built and ran what it changed (§6) → ran `superpowers:requesting-code-review` and `ponytail:ponytail-review` and fixed every finding (rejecting one is fine when the change is intentional — say why) → reran the reviews until nothing is left → ran `superpowers:verification-before-completion` → opened the PR and saw `ci-result` green. Say explicitly what the checks can't reach (§6).
+- **An agent's work is done only when**, in order: it audited its own code → built and ran what it changed (§6) → ran `superpowers:requesting-code-review` and `ponytail:ponytail-review` and fixed every finding (rejecting one is fine when the change is intentional — say why) → reran the reviews until nothing is left → ran `superpowers:verification-before-completion` → opened the PR and saw `CI` green. Say explicitly what the checks can't reach (§6).
 - **Docs are part of done.** Update every doc the change affects. Keep docs lean: no logs, dumps or transcripts. **One fact, one place;** other docs link to it.
 - **Never defer silently.** Fix a discovered problem or record it as an explicit next action (an issue; owner-only steps as `owner: …` issues labeled `needs-owner`).
 
@@ -24,8 +24,8 @@ The **single instruction file for every AI tool and contributor** (Claude Code, 
   ```
 - **Git hooks** (`.githooks/`): `git config --local core.hooksPath .githooks`, the relative path, set once in the main repo config so each worktree runs its own branch's hooks. `pre-commit` refuses secrets, credential files and blobs over 1 MiB (PR CI reruns the secret scan over every commit); `pre-push` refuses updates to `main`/`master`. Never `--no-verify`.
 - **Commit always, open the PR last.** A branch push runs no CI; opening a PR, draft or not, and every push to an open one start a CI run, and a fork build takes tens of minutes. Open the PR only when the work is complete and self-reviewed; after that, one push per review round or CI failure, with all its fixes.
-- **Every piece of work goes to a PR and merges as soon as possible.** Never leave completed edits uncommitted in a working tree or sitting on an unmerged branch/PR: open the PR as soon as the work is ready, wait for `ci-result`, and queue it to merge (`gh pr edit <PR> --add-label merge-queue`) right away.
-- PR to `main` with docs updated → review the full diff for regressions → hand it to the merge workflow: `gh pr edit <PR> --add-label merge-queue`, never `gh pr merge` and never `--admin`. `.github/workflows/merge.yaml` merges it when the owner added the label and `ci-result` passed on that head, or comments why not; a push after the label needs the label again. PR body written to a file and passed with `--body-file`.
+- **Every piece of work goes to a PR and merges as soon as possible.** Never leave completed edits uncommitted in a working tree or sitting on an unmerged branch/PR: open the PR as soon as the work is ready, wait for `CI`, and queue it to merge (`gh pr edit <PR> --add-label merge-queue`) right away.
+- PR to `main` with docs updated → review the full diff for regressions → hand it to the merge workflow: `gh pr edit <PR> --add-label merge-queue`, never `gh pr merge` and never `--admin`. `.github/workflows/merge.yaml` merges it when the owner added the label and the `CI` workflow passed on that head, or comments why not; a push after the label needs the label again. PR body written to a file and passed with `--body-file`.
 - **Clean up worktrees, always:** `git worktree remove <path>`, `git branch -d <branch>` once the PR is merged. Never remove one with uncommitted or unpushed work. No `git stash` (it is shared by every worktree): set work aside as a WIP commit.
 - **CI budget:** the repository is public and runs on free standard GitHub-hosted runners (`LINUX_RUNNER`, `WINDOWS_RUNNER`, `MACOS_RUNNER` remain optional overrides, unset by default). PR CI is path-scoped by `.github/path-filters.yaml`; a PR builds only the fork it touches. Add steps to an existing job or path-scope them via the `changes` job instead of adding always-on jobs.
 - **No Claude/Anthropic attribution** in commits, PRs, issues or code.
@@ -72,8 +72,8 @@ Each fork keeps its own upstream docs, and `sunshine/AGENTS.md` adds upstream's 
 
 ## 7. Status
 
-- Repository is public; CI runs on free standard GitHub-hosted runners and `MERGE_QUEUE_ENABLED` is `true` (`merge.yaml` merges via `github-actions[bot]` using `GITHUB_TOKEN`).
-- Owner step still open: require `ci-result` on `main`.
+- Repository is public; CI runs on free standard GitHub-hosted runners and `MERGE_QUEUE_ENABLED` is `true` (`merge.yaml` merges via `github-actions[bot]` using `GITHUB_TOKEN` once the `CI` workflow passes).
+- Owner step still open: optionally require `changes` on `main` (full `CI` workflow gating is enforced by `merge.yaml`).
 - Fork build jobs (`sunshine-windows`, `sunshine-macos`, `moonlight`) have not run yet; treat their first runs as their tests.
 - The agent pipeline of do-it (board, dispatcher, heavy-job merge gate) is not installed here.
 
