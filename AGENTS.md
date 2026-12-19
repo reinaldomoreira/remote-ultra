@@ -27,7 +27,7 @@ The **single instruction file for every AI tool and contributor** (Claude Code, 
 - **Every piece of work goes to a PR and merges as soon as possible.** Never leave completed edits uncommitted in a working tree or sitting on an unmerged branch/PR: open the PR as soon as the work is ready, wait for `ci-result`, and queue it to merge (`gh pr edit <PR> --add-label merge-queue`) right away.
 - PR to `main` with docs updated → review the full diff for regressions → hand it to the merge workflow: `gh pr edit <PR> --add-label merge-queue`, never `gh pr merge` and never `--admin`. `.github/workflows/merge.yaml` merges it when the owner added the label and `ci-result` passed on that head, or comments why not; a push after the label needs the label again. PR body written to a file and passed with `--body-file`.
 - **Clean up worktrees, always:** `git worktree remove <path>`, `git branch -d <branch>` once the PR is merged. Never remove one with uncommitted or unpushed work. No `git stash` (it is shared by every worktree): set work aside as a WIP commit.
-- **CI budget:** the jobs run on the owner's self-hosted runners (repository variables `LINUX_RUNNER`, `WINDOWS_RUNNER`, `MACOS_RUNNER`); an unset variable falls back to a GitHub-hosted runner, which bills minutes on this private repository (macOS at 10x). PR CI is path-scoped by `.github/path-filters.yaml`; a PR builds only the fork it touches. Add steps to an existing job or path-scope them via the `changes` job instead of adding always-on jobs.
+- **CI budget:** the repository is public and runs on free standard GitHub-hosted runners (`LINUX_RUNNER`, `WINDOWS_RUNNER`, `MACOS_RUNNER` remain optional overrides, unset by default). PR CI is path-scoped by `.github/path-filters.yaml`; a PR builds only the fork it touches. Add steps to an existing job or path-scope them via the `changes` job instead of adding always-on jobs.
 - **No Claude/Anthropic attribution** in commits, PRs, issues or code.
 
 ## 3. Product rules (proposed)
@@ -72,8 +72,9 @@ Each fork keeps its own upstream docs, and `sunshine/AGENTS.md` adds upstream's 
 
 ## 7. Status
 
-- Owner steps still open: register self-hosted runners for this repository and set the runner variables; put `MERGE_QUEUE_TOKEN` in the `merge-gate` environment and set `MERGE_QUEUE_ENABLED` to `true`; require `ci-result` on `main` once CI has passed once.
-- `.github/workflows/ci.yaml` and `merge.yaml` have never run; treat their first runs as their tests.
+- Repository is public; CI runs on free standard GitHub-hosted runners and `MERGE_QUEUE_ENABLED` is `true` (`merge.yaml` merges via `github-actions[bot]` using `GITHUB_TOKEN`).
+- Owner step still open: require `ci-result` on `main`.
+- Fork build jobs (`sunshine-windows`, `sunshine-macos`, `moonlight`) have not run yet; treat their first runs as their tests.
 - The agent pipeline of do-it (board, dispatcher, heavy-job merge gate) is not installed here.
 
 ## 8. Per-tool notes
