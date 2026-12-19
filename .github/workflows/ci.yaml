@@ -84,7 +84,7 @@ jobs:
         run: |
           t=ucrt-x86_64
           pacman -Syu --noconfirm git mingw-w64-$t-boost mingw-w64-$t-cmake mingw-w64-$t-cppwinrt \
-            mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
+            mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-libtiff mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
             mingw-w64-$t-onevpl mingw-w64-$t-openssl mingw-w64-$t-opus mingw-w64-$t-toolchain \
             mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-nsis
       - uses: actions/setup-node@v7
