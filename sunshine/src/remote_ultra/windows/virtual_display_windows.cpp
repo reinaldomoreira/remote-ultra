@@ -27,6 +27,7 @@
 #include "src/config.h"
 #include "src/logging.h"
 #include "src/platform/windows/misc.h"
+#include "vdd_settings.h"
 #include "virtual_display_windows.h"
 
 namespace fs = std::filesystem;
@@ -90,13 +91,6 @@ namespace remote_ultra::virtual_display {
   }
 
   namespace {
-    // Agreed with the installer, tools/remote_ultra_vdd.cpp: it creates the device under this name, leaves it
-    // disabled, and points the driver's registry value to our settings folder.
-    constexpr auto device_filter = L"ROOT\\MttVDD";
-    constexpr auto settings_key = L"SOFTWARE\\MikeTheTech\\VirtualDisplayDriver";
-    constexpr auto settings_value = L"VDDPATH";
-    constexpr auto settings_subdir = L"Remote Ultra\\Virtual Display";
-
     template<class Predicate>
     bool wait_until(std::chrono::milliseconds timeout, Predicate &&done) {
       const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -114,23 +108,14 @@ namespace remote_ultra::virtual_display {
      * @return The folder, or an empty path when our installer did not set the driver up.
      */
     fs::path settings_dir() {
-      PWSTR base = nullptr;
-      const auto result = SHGetKnownFolderPath(FOLDERID_ProgramFilesX64, 0, nullptr, &base);
-      const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> guard {base, CoTaskMemFree};
-      if (FAILED(result)) {
-        return {};
-      }
-      const auto ours = fs::path {base} / settings_subdir;
-      std::array<wchar_t, MAX_PATH> value {};
-      DWORD size = sizeof(value);
-      const auto status = RegGetValueW(HKEY_LOCAL_MACHINE, settings_key, settings_value, RRF_RT_REG_SZ, nullptr, value.data(), &size);
-      return status == ERROR_SUCCESS && ours == value.data() ? ours : fs::path {};
+      const auto ours = vdd::settings_dir();
+      return ours == vdd::registered_dir() ? ours : fs::path {};
     }
 
     std::optional<DEVINST> find_device() {
       std::array<wchar_t, 4096> ids {};
       DEVINST device;
-      if (CM_Get_Device_ID_ListW(device_filter, ids.data(), ids.size(), CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS ||
+      if (CM_Get_Device_ID_ListW(vdd::device_filter, ids.data(), ids.size(), CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS ||
           ids[0] == L'\0' || CM_Locate_DevNodeW(&device, ids.data(), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS) {
         return std::nullopt;
       }

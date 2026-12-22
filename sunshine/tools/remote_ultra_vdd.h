@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 // platform includes
@@ -15,6 +16,9 @@
 #include <Windows.h>
 #include <SetupAPI.h>
 // clang-format on
+
+// local includes
+#include "src/remote_ultra/windows/vdd_settings.h"
 
 namespace remote_ultra::vdd {
   /// Process exit codes, read by the setup script and by people.
@@ -65,6 +69,31 @@ namespace remote_ultra::vdd {
       multi_sz.remove_prefix(std::min(entry.size() + 1, multi_sz.size()));
     }
     return false;
+  }
+
+  /**
+   * @brief Tell our device from one that another program created for the same driver.
+   * @param instance_id Device instance id.
+   * @return `true` when the device has the name we give it.
+   */
+  inline bool is_our_device(std::wstring_view instance_id) {
+    const auto prefix = std::wstring {device_filter} + L'\\';
+    const auto start = instance_id.substr(0, prefix.size());
+    return CompareStringOrdinal(start.data(), static_cast<int>(start.size()), prefix.data(), static_cast<int>(prefix.size()), TRUE) == CSTR_EQUAL;
+  }
+
+  /**
+   * @brief Decide whether another program set the driver up, even if only its settings are left.
+   * @param instance_ids The driver's devices.
+   * @param registered Settings folder the driver uses, or empty.
+   * @param ours Our settings folder.
+   * @return `true` when the driver is not ours to change.
+   */
+  inline bool is_foreign(std::span<const std::wstring> instance_ids, std::wstring_view registered, std::wstring_view ours) {
+    if (registered.empty()) {
+      return !instance_ids.empty();
+    }
+    return registered != ours || !std::ranges::all_of(instance_ids, is_our_device);
   }
 
   /**

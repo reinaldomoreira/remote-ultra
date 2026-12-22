@@ -20,10 +20,8 @@
 #include <cfgmgr32.h>
 #include <devguid.h>
 #include <devpkey.h>
-#include <KnownFolders.h>
 #include <newdev.h>
 #include <SetupAPI.h>
-#include <ShlObj.h>
 // clang-format on
 
 // local includes
@@ -34,9 +32,11 @@ using namespace remote_ultra::vdd;
 
 namespace {
   constexpr std::wstring_view hardware_id = L"Root\\MttVDD";
-  // The driver reads its settings folder from this value. It also marks the installation as ours.
-  constexpr auto settings_key = L"SOFTWARE\\MikeTheTech\\VirtualDisplayDriver";
-  constexpr auto settings_value = L"VDDPATH";
+
+  struct device_t {
+    SP_DEVINFO_DATA data;
+    std::wstring instance_id;
+  };
 
   using device_set_t = std::unique_ptr<std::remove_pointer_t<HDEVINFO>, decltype(&SetupDiDestroyDeviceInfoList)>;
 
@@ -51,25 +51,7 @@ namespace {
     return report(step, GetLastError());
   }
 
-  /**
-   * @brief Get the settings folder.
-   * @details Program Files keeps it readable by the driver and writable only by administrators and the service.
-   * @return The folder, or an empty path on failure.
-   */
-  fs::path settings_dir() {
-    PWSTR base = nullptr;
-    const auto result = SHGetKnownFolderPath(FOLDERID_ProgramFilesX64, 0, nullptr, &base);
-    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> guard {base, CoTaskMemFree};
-    return SUCCEEDED(result) ? fs::path {base} / L"Remote Ultra" / L"Virtual Display" : fs::path {};
-  }
-
-  bool is_ours(const fs::path &dir) {
-    std::array<wchar_t, MAX_PATH> value {};
-    DWORD size = sizeof(value);
-    return RegGetValueW(HKEY_LOCAL_MACHINE, settings_key, settings_value, RRF_RT_REG_SZ, nullptr, value.data(), &size) == ERROR_SUCCESS && dir == value.data();
-  }
-
-  DWORD find_devices(const device_set_t &set, std::vector<SP_DEVINFO_DATA> &devices) {
+  DWORD find_devices(const device_set_t &set, std::vector<device_t> &devices) {
     if (set.get() == INVALID_HANDLE_VALUE) {
       return last_error("Listing devices");
     }
@@ -77,7 +59,11 @@ namespace {
     for (DWORD i = 0; SetupDiEnumDeviceInfo(set.get(), i, &device); ++i) {
       std::array<wchar_t, 1024> ids {};
       if (SetupDiGetDeviceRegistryPropertyW(set.get(), &device, SPDRP_HARDWAREID, nullptr, reinterpret_cast<PBYTE>(ids.data()), sizeof(ids), nullptr) && has_hardware_id({ids.data(), ids.size()}, hardware_id)) {
-        devices.push_back(device);
+        std::array<wchar_t, MAX_DEVICE_ID_LEN + 1> instance_id {};
+        if (!SetupDiGetDeviceInstanceIdW(set.get(), &device, instance_id.data(), instance_id.size(), nullptr)) {
+          return last_error("Listing devices");
+        }
+        devices.emplace_back(device, instance_id.data());
       }
     }
     return GetLastError() == ERROR_NO_MORE_ITEMS ? ERROR_SUCCESS : last_error("Listing devices");
@@ -111,17 +97,20 @@ namespace {
     return reboot ? ERROR_SUCCESS_REBOOT_REQUIRED : ERROR_SUCCESS;
   }
 
-  /// Remove our devices, their driver package, the registry value and the settings folder.
+  /// Remove our devices, their driver package if nothing else uses it, the registry value and the settings folder.
   DWORD remove_driver(const fs::path &dir) {
     const auto set = root_devices();
-    std::vector<SP_DEVINFO_DATA> devices;
+    std::vector<device_t> devices;
     if (const auto error = find_devices(set, devices)) {
       return error;
     }
+    std::erase_if(devices, [](const auto &device) {
+      return !is_our_device(device.instance_id);
+    });
 
     BOOL reboot = FALSE;
     std::vector<std::wstring> packages;
-    for (auto &device : devices) {
+    for (auto &[device, instance_id] : devices) {
       std::array<wchar_t, MAX_PATH> inf {};
       DEVPROPTYPE type;
       if (SetupDiGetDevicePropertyW(set.get(), &device, &DEVPKEY_Device_DriverInfPath, &type, reinterpret_cast<PBYTE>(inf.data()), sizeof(inf), nullptr, 0)) {
@@ -136,12 +125,14 @@ namespace {
 
     DWORD failure = ERROR_SUCCESS;
     for (const auto &package : packages) {
-      if (!SetupUninstallOEMInfW(package.c_str(), 0, nullptr)) {
+      if (!SetupUninstallOEMInfW(package.c_str(), 0, nullptr) && GetLastError() != static_cast<DWORD>(ERROR_INF_IN_USE_BY_DEVICES)) {
         failure = last_error("Removing the driver package");
       }
     }
-    if (const auto error = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, settings_key, settings_value); error != ERROR_SUCCESS && error != ERROR_FILE_NOT_FOUND) {
-      failure = report("Removing the registry value", error);
+    if (dir == registered_dir()) {
+      if (const auto error = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, settings_key, settings_value)) {
+        failure = report("Removing the registry value", error);
+      }
     }
     std::error_code ec;
     fs::remove_all(dir, ec);
@@ -155,12 +146,16 @@ namespace {
 
   int install(const fs::path &inf, const fs::path &dir) {
     const auto set = root_devices();
-    std::vector<SP_DEVINFO_DATA> devices;
+    std::vector<device_t> devices;
     if (const auto error = find_devices(set, devices)) {
       return to_exit_code(error);
     }
-    if (!devices.empty() && !is_ours(dir)) {
-      std::fputs("Virtual Display Driver is already installed by another program; it was left unchanged.\n", stderr);
+    std::vector<std::wstring> instance_ids;
+    for (const auto &device : devices) {
+      instance_ids.push_back(device.instance_id);
+    }
+    if (is_foreign(instance_ids, registered_dir(), dir.native())) {
+      std::fputs("Virtual Display Driver was set up by another program and was left unchanged.\nIf that program is gone, delete the registry value VDDPATH in HKLM\\SOFTWARE\\MikeTheTech\\VirtualDisplayDriver and try again.\n", stderr);
       return exit_foreign;
     }
 
@@ -169,6 +164,10 @@ namespace {
     PWSTR package = nullptr;
     if (!SetupCopyOEMInfW(inf.c_str(), nullptr, SPOST_PATH, 0, staged.data(), staged.size(), nullptr, &package)) {
       const auto code = to_exit_code(last_error("Adding the driver to Windows"));
+      if (code == exit_not_trusted && !devices.empty()) {
+        std::puts("Kept the virtual display driver that is already installed.");
+        return exit_ok;
+      }
       if (code == exit_not_trusted) {
         std::fputs("The driver's publisher is not trusted, so virtual monitors are unavailable. Everything else works.\nTo add them later, run \"remote_ultra_vdd.exe install\" as administrator and accept the prompt.\n", stderr);
       }
@@ -198,7 +197,7 @@ namespace {
       }
 
       DWORD result = ERROR_SUCCESS;
-      for (auto &device : devices) {
+      for (auto &[device, instance_id] : devices) {
         const auto status = set_up_device(set, device);
         if (status && status != ERROR_SUCCESS_REBOOT_REQUIRED) {
           return status;
@@ -219,7 +218,9 @@ namespace {
   }
 
   int uninstall(const fs::path &dir) {
-    if (!is_ours(dir)) {
+    // The folder is also proof: another program may have changed the registry value since.
+    std::error_code ec;
+    if (dir != registered_dir() && !fs::exists(dir, ec)) {
       std::puts("The virtual display driver was not installed by this program; nothing to remove.");
       return exit_ok;
     }
