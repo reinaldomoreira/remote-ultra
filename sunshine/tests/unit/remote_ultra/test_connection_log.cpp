@@ -20,6 +20,7 @@ namespace {
   namespace fs = std::filesystem;
 
   constexpr std::int64_t now = 1'800'000'000;  ///< UTC seconds used as the present.
+  constexpr std::int64_t day = 24 * 60 * 60;  ///< Seconds in a day.
 
   /**
    * @brief Give each test an empty directory.
@@ -98,11 +99,41 @@ namespace {
   }
 
   TEST_F(ConnectionLogTest, EntriesOverTheMaximumAgeAreErased) {
-    add(state_file, entry("old", now - max_age - 1));
-    add(state_file, entry("limit", now - max_age));
+    add(state_file, entry("old", now - day - max_age - 1));
+    add(state_file, entry("limit", now - day - max_age));
+    add(state_file, entry("yesterday", now - day));
     add(state_file, entry("new"));
-    EXPECT_EQ(read(state_file, now).size(), 2);
+    EXPECT_NE(content().find("\"limit\""), std::string::npos);
     EXPECT_EQ(content().find("\"old\""), std::string::npos);
+  }
+
+  TEST_F(ConnectionLogTest, WrongClockDoesNotEraseTheRecord) {
+    add(state_file, entry("a", now - 2 * day));
+    add(state_file, entry("wrong", now + 2 * max_age));
+    add(state_file, entry("wrong", now + 2 * max_age + 60));
+    add(state_file, entry("b"));
+    const auto entries = read(state_file, now);
+    ASSERT_EQ(entries.size(), 4);
+    EXPECT_EQ(entries.front().at("id"), "a");
+  }
+
+  TEST_F(ConnectionLogTest, ConnectionsDoNotPushOutWhatTheOwnerDid) {
+    auto approval = entry("a", now - 1);
+    approval.event = event_e::approved;
+    add(state_file, approval);
+    add(state_file, entry("a"));
+    const auto line = read(state_file, now).at(1).dump();
+    {
+      std::ofstream out {record, std::ios::app | std::ios::binary};
+      for (std::size_t i = 0; i < max_entries_per_device; ++i) {
+        out << line << '\n';
+      }
+    }
+    add(state_file, entry("a"));
+
+    const auto entries = read(state_file, now);
+    ASSERT_EQ(entries.size(), max_entries_per_device + 1);
+    EXPECT_EQ(entries.front().at("event"), "approved");
   }
 
   TEST_F(ConnectionLogTest, ReadingHidesEntriesThatAgedSinceTheLastWrite) {

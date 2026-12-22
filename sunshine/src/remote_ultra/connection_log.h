@@ -17,8 +17,8 @@
 #include "access.h"
 
 namespace remote_ultra::connection_log {
-  constexpr std::int64_t max_age = 90 * 24 * 60 * 60;  ///< Seconds an entry is kept.
-  constexpr std::size_t max_entries_per_device = 200;  ///< Entries kept per device, so one cannot push out another's.
+  constexpr std::int64_t max_age = 90 * 24 * 60 * 60;  ///< Seconds an entry is shown. It is erased from the file up to a day of use later.
+  constexpr std::size_t max_entries_per_device = 200;  ///< Connections kept per device. What the owner did is not counted, so a device cannot push it out.
 
   /**
    * @brief What happened.

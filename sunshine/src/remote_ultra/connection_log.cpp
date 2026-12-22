@@ -23,6 +23,8 @@ namespace remote_ultra::connection_log {
     namespace fs = std::filesystem;
     using nlohmann::json;
 
+    constexpr std::int64_t clock_trial = 24 * 60 * 60;  ///< Seconds a date must have held before entries are erased by it.
+
     std::mutex file_mutex;  ///< Serializes access to the file.
 
     /**
@@ -95,18 +97,38 @@ namespace remote_ultra::connection_log {
      * @brief Drop entries over the limits.
      *
      * @param entries Entries, oldest first.
-     * @param now Current UTC seconds.
+     * @param oldest Earliest time to keep, in UTC seconds.
      */
-    void prune(std::vector<json> &entries, std::int64_t now) {
+    void prune(std::vector<json> &entries, std::int64_t oldest) {
       std::map<std::string, std::size_t, std::less<>> newer;
       std::vector<json> kept;
       for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry) {
-        if (entry->at("time").get<std::int64_t>() >= now - max_age && ++newer[entry->at("id").get<std::string>()] <= max_entries_per_device) {
+        const auto &event = entry->at("event").get_ref<const std::string &>();
+        const bool counted = event == to_string(event_e::connected) || event == to_string(event_e::ended);
+        if (entry->at("time").get<std::int64_t>() >= oldest && (!counted || ++newer[entry->at("id").get<std::string>()] <= max_entries_per_device)) {
           kept.push_back(std::move(*entry));
         }
       }
       std::ranges::reverse(kept);
       entries = std::move(kept);
+    }
+
+    /**
+     * @brief Find the time before which entries can be erased for good.
+     * @details The clock may be wrong right now, so count from the latest entry that is at least a day old instead.
+     *
+     * @param entries Entries.
+     * @param now Current UTC seconds.
+     * @return Earliest time to keep, in UTC seconds.
+     */
+    std::int64_t erasable_before(const std::vector<json> &entries, std::int64_t now) {
+      std::int64_t confirmed = 0;
+      for (const auto &entry : entries) {
+        if (const auto time = entry.at("time").get<std::int64_t>(); time <= now - clock_trial) {
+          confirmed = std::max(confirmed, time);
+        }
+      }
+      return confirmed - max_age;
     }
 
     /**
@@ -160,7 +182,7 @@ namespace remote_ultra::connection_log {
         {"level", access::to_string(entry.level)},
         {"duration", entry.duration},
       }));
-      prune(entries, entry.time);
+      prune(entries, erasable_before(entries, entry.time));
       save(file, state_file, entries);
     } catch (const std::exception &e) {
       BOOST_LOG(error) << "Couldn't update the connection record: "sv << e.what();
@@ -171,7 +193,7 @@ namespace remote_ultra::connection_log {
     try {
       const std::scoped_lock lock {file_mutex};
       auto entries = load(record_path(state_file));
-      prune(entries, now);
+      prune(entries, now - max_age);
       return entries;
     } catch (const std::exception &e) {
       BOOST_LOG(error) << "Couldn't read the connection record: "sv << e.what();
