@@ -108,6 +108,11 @@ jobs:
           export PATH="$PATH:$(cygpath "$NODEJS_PATH")"
           cmake -B build -G Ninja -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
           ninja -C build
+      # SystemTrayVisualTest only takes screenshots for upstream's docs and needs its runner desktop setup.
+      - name: Test
+        timeout-minutes: 15
+        working-directory: sunshine/build/tests
+        run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
 
   sunshine-macos:
     needs: changes
@@ -138,6 +143,11 @@ jobs:
             -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@4)" -DOpus_ROOT_DIR="$(brew --prefix opus)" \
             -DQt6_DIR="$(brew --prefix qtbase)/lib/cmake/Qt6" -DQt6Svg_DIR="$(brew --prefix qtsvg)/lib/cmake/Qt6Svg"
           cmake --build build -j "$(sysctl -n hw.ncpu)"
+      # SystemTrayVisualTest only takes screenshots for upstream's docs and needs its runner desktop setup.
+      - name: Test
+        timeout-minutes: 15
+        working-directory: sunshine/build/tests
+        run: ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
 
   moonlight:
     needs: changes
