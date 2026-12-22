@@ -31,6 +31,12 @@ public:
         return id != 0 && !name.isNull();
     }
 
+    // A monitor is found by its id too: its name changes with the arrangement of the host's screens.
+    bool isMonitorWithId(const QString& text) const
+    {
+        return isMonitor && QString::number(id) == text;
+    }
+
     void
     serialize(QSettings& settings) const;
 

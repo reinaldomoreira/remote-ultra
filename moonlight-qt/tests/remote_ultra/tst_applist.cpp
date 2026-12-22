@@ -38,6 +38,19 @@ private slots:
         QVERIFY(!apps[1].isMonitor);
     }
 
+    void onlyAMonitorIsFoundByItsId()
+    {
+        NvApp app;
+        app.id = 42;
+        app.name = "Monitor 1";
+        QVERIFY(!app.isMonitorWithId("42"));
+
+        app.isMonitor = true;
+        QVERIFY(app.isMonitorWithId("42"));
+        QVERIFY(!app.isMonitorWithId("4"));
+        QVERIFY(!app.isMonitorWithId("Monitor 1"));
+    }
+
     void savedAppIsReadBackUnchanged_data()
     {
         QTest::addColumn<bool>("isMonitor");

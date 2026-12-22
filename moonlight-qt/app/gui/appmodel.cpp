@@ -1,4 +1,5 @@
 #include "appmodel.h"
+#include "remote_ultra/hostlock.h"
 #include "remote_ultra/launcher.h"
 
 #include <utility>
@@ -50,25 +51,41 @@ Session* AppModel::createSessionForApp(int appIndex)
     return new Session(m_Computer, app);
 }
 
-bool AppModel::openMonitor(int appIndex)
+bool AppModel::isMonitorOpen(const NvApp& app)
 {
-    Q_ASSERT(appIndex >= 0 && appIndex < m_VisibleApps.count());
-
-    return Launcher::start(Launcher::arguments(m_Computer->uuid, m_VisibleApps.at(appIndex).name,
-                                               StreamingPreferences::get()->windowMode == StreamingPreferences::WM_FULLSCREEN));
+    return !HostLock(m_Computer->uuid, HostLock::Purpose::Window, app.id).tryLock();
 }
 
-bool AppModel::openAllMonitors()
+QString AppModel::openMonitor(int appIndex)
 {
-    bool allStarted = true;
+    Q_ASSERT(appIndex >= 0 && appIndex < m_VisibleApps.count());
+    const NvApp& app = m_VisibleApps.at(appIndex);
+
+    if (isMonitorOpen(app)) {
+        return tr("This monitor is already open in another window.");
+    }
+    if (!Launcher::start(Launcher::arguments(m_Computer->uuid, QString::number(app.id),
+                                             StreamingPreferences::get()->windowMode == StreamingPreferences::WM_FULLSCREEN))) {
+        return tr("Unable to open the monitor in a new window.");
+    }
+    return QString();
+}
+
+QString AppModel::openAllMonitors()
+{
+    QString error;
 
     for (int i = 0; i < m_VisibleApps.count(); i++) {
-        if (m_VisibleApps[i].isMonitor && !m_VisibleApps[i].hidden) {
-            allStarted &= openMonitor(i);
+        const NvApp& app = m_VisibleApps.at(i);
+        if (app.isMonitor && !app.hidden && !isMonitorOpen(app)) {
+            const QString monitorError = openMonitor(i);
+            if (!monitorError.isEmpty()) {
+                error = monitorError;
+            }
         }
     }
 
-    return allStarted;
+    return error;
 }
 
 int AppModel::monitorCount() const

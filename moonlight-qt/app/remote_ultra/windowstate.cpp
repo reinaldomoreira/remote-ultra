@@ -24,6 +24,9 @@ std::optional<WindowState::State> WindowState::load(const QString& hostUuid, int
     State state;
     state.geometry = settings.value("geometry").toRect();
     state.fullscreen = settings.value("fullscreen").toBool();
+    state.maximized = settings.value("maximized").toBool();
+    state.windowMode = settings.value("windowMode", -1).toInt();
+    state.windowed = settings.value("windowed").toRect();
     if (!state.geometry.isValid()) {
         return std::nullopt;
     }
@@ -36,6 +39,11 @@ void WindowState::save(const QString& hostUuid, int appId, const State& state)
     settings.beginGroup(settingsGroup(hostUuid, appId));
     settings.setValue("geometry", state.geometry);
     settings.setValue("fullscreen", state.fullscreen);
+    settings.setValue("maximized", state.maximized);
+    settings.setValue("windowMode", state.windowMode);
+    if (!state.fullscreen && !state.maximized) {
+        settings.setValue("windowed", state.geometry);
+    }
 }
 
 static QRect centered(const QRect& screen, QSize size)
@@ -55,9 +63,9 @@ std::optional<QRect> WindowState::placement(const std::optional<State>& saved, i
 {
     if (saved) {
         for (const QRect& screen : std::as_const(screens)) {
-            if (saved->fullscreen) {
+            if (saved->fullscreen || saved->maximized) {
                 if (screen.contains(saved->geometry.center())) {
-                    return centered(screen, defaultSize);
+                    return screen.contains(saved->windowed) ? saved->windowed : centered(screen, defaultSize);
                 }
             }
             else {

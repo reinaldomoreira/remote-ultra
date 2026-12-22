@@ -1,8 +1,27 @@
 #include "runner.h"
+#include "remote_ultra/hostlock.h"
 
 #include <QGuiApplication>
+#include <QStandardPaths>
 
 #include <memory>
+
+#include <stdio.h>
+#include <string.h>
+
+// The process that TestHostLock kills
+static int holdLock()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    HostLock lock("killed", HostLock::Purpose::Launch);
+    if (!lock.tryLock()) {
+        return 1;
+    }
+    puts("locked");
+    fflush(stdout);
+    getchar();
+    return 0;
+}
 
 int main(int argc, char* argv[])
 {
@@ -11,6 +30,10 @@ int main(int argc, char* argv[])
     // Without a console, as in CI, Qt on Windows would send the results to the debugger
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
     QGuiApplication app(argc, argv);
+
+    if (argc == 2 && !strcmp(argv[1], "--hold-lock")) {
+        return holdLock();
+    }
 
     int failures = 0;
     for (TestFactory create : testFactories()) {

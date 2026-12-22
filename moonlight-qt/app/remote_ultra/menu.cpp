@@ -48,6 +48,13 @@ StreamMenu::Result StreamMenu::handleEvent(const SDL_Event& event)
         return result;
     }
 
+    // The host and the gamepad code never saw this press, even if the menu closed meanwhile
+    if (event.type == SDL_CONTROLLERBUTTONUP &&
+            m_SwallowedButtons.remove({ (int)event.cbutton.which, (int)event.cbutton.button })) {
+        result.consumed = true;
+        return result;
+    }
+
     if (!isOpen()) {
         return result;
     }
@@ -55,13 +62,16 @@ StreamMenu::Result StreamMenu::handleEvent(const SDL_Event& event)
     switch (event.type) {
     case SDL_KEYDOWN:
         break;
+    case SDL_CONTROLLERBUTTONDOWN:
+        m_SwallowedButtons.insert({ (int)event.cbutton.which, (int)event.cbutton.button });
+        result.consumed = true;
+        return result;
     case SDL_KEYUP:
     case SDL_TEXTEDITING:
     case SDL_TEXTINPUT:
     case SDL_MOUSEMOTION:
     case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEWHEEL:
-    case SDL_CONTROLLERBUTTONDOWN:
     case SDL_FINGERDOWN:
     case SDL_FINGERMOTION:
         result.consumed = true;
@@ -114,11 +124,12 @@ QString StreamMenu::text() const
 }
 
 QStringList StreamMenu::relaunchArguments(const QStringList& current, const QString& hostUuid,
-                                          const QString& appName, int bitrateKbps)
+                                          const QString& app, int bitrateKbps,
+                                          const QStringList& newOptions)
 {
-    QStringList arguments { "stream", hostUuid, appName };
+    QStringList arguments { "stream" };
 
-    // Keep the options and drop the positional arguments: the ones above replace them
+    // Keep the options and drop the positional arguments: the ones below replace them
     for (int i = 0; i < current.count() && current[i] != "--"; i++) {
         if (!current[i].startsWith('-')) {
             continue;
@@ -131,10 +142,13 @@ QStringList StreamMenu::relaunchArguments(const QStringList& current, const QStr
     }
 
     // The last value of a repeated option wins
+    arguments << newOptions;
     if (bitrateKbps > 0) {
         arguments << "--bitrate" << QString::number(bitrateKbps);
     }
-    return arguments;
+
+    // The host chooses the name, which may look like an option
+    return arguments << "--" << hostUuid << app;
 }
 
 void StreamMenu::open(Page page)

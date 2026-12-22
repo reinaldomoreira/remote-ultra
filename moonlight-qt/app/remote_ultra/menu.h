@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QPair>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -33,11 +35,12 @@ public:
     QString text() const;
 
     // Command line (without the program) that reopens the stream after a choice. current: the arguments of
-    // this process, which has no `stream` command when it was started from the GUI. Pass
-    // Launcher::arguments() as current to give a window that showed something else the options of a monitor.
-    // bitrateKbps: 0 keeps the current one.
+    // this process, which has no `stream` command when it was started from the GUI.
+    // app: the name, or the id of a monitor. bitrateKbps: 0 keeps the current one.
+    // newOptions: added to the current ones, over which they win.
     static QStringList relaunchArguments(const QStringList& current, const QString& hostUuid,
-                                         const QString& appName, int bitrateKbps);
+                                         const QString& app, int bitrateKbps,
+                                         const QStringList& newOptions = {});
 
 private:
     enum class Page {
@@ -57,4 +60,5 @@ private:
     int m_BitrateKbps;
     Page m_Page = Page::Closed;
     int m_Selected = 0;
+    QSet<QPair<int, int>> m_SwallowedButtons; // gamepad and button, not released yet
 };

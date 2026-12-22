@@ -2,6 +2,7 @@
 #include "remote_ultra/hostlock.h"
 
 #include <QDir>
+#include <QProcess>
 #include <QStandardPaths>
 
 class TestHostLock : public QObject
@@ -48,6 +49,21 @@ private slots:
             QVERIFY(first.tryLock());
         }
         QVERIFY(second.tryLock());
+    }
+
+    void deathOfTheProcessHandsOver()
+    {
+        QProcess holder;
+        holder.start(QCoreApplication::applicationFilePath(), { "--hold-lock" }); // see main.cpp
+        QVERIFY(holder.waitForReadyRead());
+        HostLock lock("killed", HostLock::Purpose::Launch);
+        const bool lockedWhileAlive = lock.tryLock();
+
+        holder.kill();
+        QVERIFY(holder.waitForFinished());
+
+        QVERIFY(!lockedWhileAlive);
+        QVERIFY(lock.tryLock());
     }
 
     void hostsPurposesAndAppsAreIndependent()
