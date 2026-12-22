@@ -4,6 +4,7 @@ set -e
 tests=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$tests/../../build/tests"
 cd "$tests/../../build/tests"
-qmake "$tests/remote_ultra.pro" CONFIG+=release
+# On Linux `qmake` can be Qt 5's
+"$(command -v qmake6 || command -v qmake)" "$tests/remote_ultra.pro" CONFIG+=release
 make -j4
 ./tst_remote_ultra "$@"
