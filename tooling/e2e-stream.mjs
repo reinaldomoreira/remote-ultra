@@ -1,5 +1,7 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
-//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--host <sunshine>] [--client <moonlight>]
+//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--host <sunshine>] [--client <moonlight>]
+//   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
+//   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to.
 // Windows only for now. Safe on a machine in use: own ports and settings, input off, and the client runs muted on a
 // hidden desktop. It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
 import { spawn, spawnSync } from 'node:child_process';
@@ -12,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { LISTEN, options as networkOptions, startProxy } from './bad-network.mjs';
 
 // The numbers of the "Global video stats" block Moonlight logs when a stream ends, or null without one.
 export function videoStats(log) {
@@ -32,19 +35,19 @@ export function videoStats(log) {
 }
 
 // Why the stream is not acceptable, as messages.
-export function problems(stats) {
+export function problems(stats, { badNetwork = false } = {}) {
   if (!stats) return ['the client logged no video statistics: no frame was shown'];
   const out = [];
   // Of 60 requested. Low on purpose: a CI machine without a GPU must pass, a stalled stream must not.
   if (!(stats.decodedFps >= 10)) out.push(`too few frames decoded per second: ${stats.decodedFps}`);
   if (!(stats.renderedFps >= 10)) out.push(`too few frames shown per second: ${stats.renderedFps}`);
   // Includes what the client discards while its decoder starts, a few percent of a short run.
-  if (!(stats.networkDropPercent < 10)) out.push(`frames lost on the way: ${stats.networkDropPercent}%`);
+  if (!badNetwork && !(stats.networkDropPercent < 10)) out.push(`frames lost on the way: ${stats.networkDropPercent}%`);
   return out;
 }
 
 // What the host did, from its verbose log: the encoder of the stream, the frames sent, those with a new
-// screen image, and whether the video was encrypted.
+// screen image, whether the video was encrypted, and the bitrates the host changed to, in kbps.
 export function hostReport(log) {
   const sent = log.match(/Sent Frame seq .*/g) ?? [];
   return {
@@ -53,6 +56,7 @@ export function hostReport(log) {
     sent: sent.length,
     captured: sent.filter((line) => !/ Dupe\b/.test(line)).length,
     encrypted: log.includes('Video encryption enabled'),
+    bitrates: [...log.matchAll(/Adaptive bitrate: (\d+) kbps/g)].map((found) => Number(found[1])),
   };
 }
 
@@ -106,11 +110,13 @@ async function main() {
       codec: { type: 'string', default: 'H.264' },
       encoder: { type: 'string' },
       decoder: { type: 'string', default: 'hardware' },
+      bitrate: { type: 'string' },
+      network: { type: 'string' },
       host: { type: 'string', default: HOST },
       client: { type: 'string', default: CLIENT },
     },
   });
-  const { hostLog, ...report } = await stream(opt);
+  const { hostLog, ...report } = await stream({ ...opt, bitrateKbps: opt.bitrate });
   console.log('stream:', report);
   console.log('PASS');
 }
@@ -120,12 +126,14 @@ async function main() {
 // lasts until it settles, and at least `seconds`.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
-  resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming,
+  resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network,
 }) {
   const hostExe = resolve(hostPath);
   const clientExe = resolve(clientPath);
   const port = await freePort();
-  const address = `127.0.0.1:${port}`;
+  const badNetwork = network !== undefined;
+  const conditions = badNetwork && networkOptions(['--port', String(port), ...network.split(/\s+/).filter(Boolean)]);
+  const address = `${badNetwork ? LISTEN : '127.0.0.1'}:${port}`;
   const password = randomBytes(12).toString('hex');
   const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
   const children = [];
@@ -165,7 +173,9 @@ export async function stream({
 
   let passed = false;
   let host;
+  let proxy;
   try {
+    if (badNetwork) proxy = await startProxy(conditions);
     writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
     const conf = join(dir, 'sunshine.conf');
     writeFileSync(conf, Object.entries({
@@ -224,6 +234,11 @@ export async function stream({
     await until('the client saves the pairing', 30, () => /srvcert=.*BEGIN CERTIFICATE/.test(readFileSync(join(settings, 'Moonlight.ini'), 'utf8')));
     pairing.kill();
     console.log('pairing: ok');
+    if (proxy) {
+      // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
+      const ini = join(settings, 'Moonlight.ini');
+      writeFileSync(ini, readFileSync(ini, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
+    }
 
     const streaming = startClient('stream', [
       'stream', address, 'Desktop', '--resolution', resolution, '--fps', String(fps), '--display-mode', 'windowed',
@@ -245,7 +260,8 @@ export async function stream({
     await api('POST', 'apps/close', {});
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
     const found = [
-      ...problems(stats),
+      ...problems(stats, { badNetwork }),
+      ...(proxy && proxy.udpFromHost() < after.sent ? ['the stream went around the bad network'] : []),
       ...hostProblems(after, after.sent - before.sent, { codec, software: encoder === 'software' }),
     ];
     if (found.length) {
@@ -262,6 +278,7 @@ export async function stream({
       await sleep(2000);
       host.kill();
     }
+    proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     else console.error(`logs kept in ${dir}`);

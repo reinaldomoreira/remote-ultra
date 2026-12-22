@@ -1,6 +1,7 @@
 // A bad network on one machine: a TCP and UDP proxy on 127.0.0.2 in front of a host with `bind_address = 127.0.0.1`, same ports.
-//   node tooling/bad-network.mjs --port 47989 [--loss 3] [--kbps 8000] [--delay 20] [--outage 10:5] [--seed 1]
+//   node tooling/bad-network.mjs --port 47989 [--loss 3] [--kbps 8000] [--kbps-at 10:4000] [--delay 20] [--outage 10:5] [--seed 1]
 // --port: the host's base port. --loss: percent of UDP packets. --kbps: rate limit. --delay: ms each way.
+// --kbps-at: seconds after the first UDP packet, then the new rate limit; repeatable.
 // --outage: seconds after the first UDP packet, then its length in seconds; repeatable.
 // The client must connect to 127.0.0.2. macOS needs that address first: sudo ifconfig lo0 alias 127.0.0.2
 import { createSocket } from 'node:dgram';
@@ -9,7 +10,7 @@ import { connect, createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const LISTEN = '127.0.0.2';
+export const LISTEN = '127.0.0.2';
 const HOST = '127.0.0.1';
 const QUEUE_MS = 200; // a UDP packet that would wait longer for its turn is dropped, as a full router queue does
 
@@ -74,13 +75,15 @@ function pipe(way) {
 }
 
 // Starts the proxy. `conditions` ({ loss, kbps, delay }) may be changed while it runs.
-// `outages`: [{ after, length }] in ms, counted from the first UDP packet, which is when a stream starts.
-export async function startProxy({ tcp, udp, conditions = {}, outages = [], seed = 1 }) {
+// `outages`: [{ after, length }] and `changes`: [{ after, kbps }], in ms from the first UDP packet, when a stream starts.
+// The result's `udpFromHost()` counts the UDP packets the host has sent through the proxy.
+export async function startProxy({ tcp, udp, conditions = {}, outages = [], changes = [], seed = 1 }) {
   const links = [link(conditions, seed), link(conditions, seed + 1)];
   const [toHost, toClient] = links.map(pipe);
   const outage = (ms) => links.forEach((way) => way.outage(performance.now(), ms));
   const closers = [toHost.stop, toClient.stop];
   let timers;
+  let udpFromHost = 0;
 
   const listenTcp = async (port) => {
     const sockets = new Set();
@@ -113,11 +116,17 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], seed
     };
     const flows = new Map(); // the host tells clients apart by their port, so each gets its own
     const server = socket((data, from) => {
-      timers ??= outages.map(({ after, length }) => setTimeout(outage, after, length));
+      timers ??= [
+        ...outages.map(({ after, length }) => setTimeout(outage, after, length)),
+        ...changes.map(({ after, kbps }) => setTimeout(() => { conditions.kbps = kbps; }, after)),
+      ];
       const key = `${from.address}:${from.port}`;
       let flow = flows.get(key);
       if (!flow) {
-        flow = socket((reply) => toClient.send(reply.length, () => server.send(reply, from.port, from.address)));
+        flow = socket((reply) => {
+          udpFromHost++;
+          toClient.send(reply.length, () => server.send(reply, from.port, from.address));
+        });
         flow.on('error', () => {}); // the host is not listening yet: the packet is lost, as on a real network
         flow.bind(0, HOST);
         flows.set(key, flow);
@@ -139,7 +148,7 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], seed
     close();
     throw error;
   }
-  return { conditions, outage, close };
+  return { conditions, outage, close, udpFromHost: () => udpFromHost };
 }
 
 // The options of startProxy from the command line.
@@ -150,6 +159,7 @@ export function options(args) {
       port: { type: 'string' },
       loss: { type: 'string', default: '0' },
       kbps: { type: 'string', default: 'Infinity' },
+      'kbps-at': { type: 'string', multiple: true, default: [] },
       delay: { type: 'string', default: '0' },
       outage: { type: 'string', multiple: true, default: [] },
       seed: { type: 'string', default: '1' },
@@ -160,6 +170,12 @@ export function options(args) {
     if (!(value >= min && value <= max)) throw new Error(`--${name}: expected a number from ${min} to ${max}, got ${text}`);
     return value;
   };
+  // "<seconds>:<value>" as [ms, value]
+  const timed = (name, text, min, max) => {
+    const [after, value] = text.split(':');
+    if (value === undefined) throw new Error(`--${name}: expected <seconds after the start>:<value>, got ${text}`);
+    return [number(name, after, 0, 86_400) * 1000, number(name, value, min, max)];
+  };
   return {
     ...hostPorts(number('port', values.port, 6, 65535 - 21)),
     conditions: {
@@ -168,9 +184,12 @@ export function options(args) {
       delay: number('delay', values.delay, 0, 60_000),
     },
     outages: values.outage.map((text) => {
-      const [after, length] = text.split(':').map((part) => number('outage', part, 0, 86_400) * 1000);
-      if (length === undefined) throw new Error(`--outage: expected <after>:<length> in seconds, got ${text}`);
-      return { after, length };
+      const [after, seconds] = timed('outage', text, 0, 86_400);
+      return { after, length: seconds * 1000 };
+    }),
+    changes: values['kbps-at'].map((text) => {
+      const [after, kbps] = timed('kbps-at', text, 1, Infinity);
+      return { after, kbps };
     }),
     seed: number('seed', values.seed, 0, 2 ** 31),
   };

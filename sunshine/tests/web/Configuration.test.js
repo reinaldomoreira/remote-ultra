@@ -116,21 +116,21 @@ describe('network configuration', () => {
     expect(tableText).not.toContain('NaN')
   })
 
-  it('toggles DSCP tagging between enabled and disabled', async () => {
-    const config = { upnp: false, dscp_tagging: 'enabled' }
+  it.each(['dscp_tagging', 'adaptive_bitrate'])('toggles %s between enabled and disabled', async key => {
+    const config = { upnp: false, [key]: 'enabled' }
     const wrapper = mount(Network, {
       props: { platform: 'linux', config },
       global: { ...globalOptions, stubs: { ...globalOptions.stubs, Checkbox: false } },
     })
-    const input = wrapper.get('#dscp_tagging')
+    const input = wrapper.get(`#${key}`)
 
     expect(input.element.checked).toBe(true)
 
     await input.setValue(false)
-    expect(config.dscp_tagging).toBe('disabled')
+    expect(config[key]).toBe('disabled')
 
     await input.setValue(true)
-    expect(config.dscp_tagging).toBe('enabled')
+    expect(config[key]).toBe('enabled')
   })
 })
 

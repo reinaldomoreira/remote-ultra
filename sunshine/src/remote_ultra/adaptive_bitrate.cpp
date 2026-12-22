@@ -35,6 +35,10 @@ namespace remote_ultra::adaptive_bitrate {
   constexpr double SAME_LOSS = 0.75;
   constexpr auto RANDOM_LOSS_IGNORED = 60s;
 
+  constexpr double REPLACEMENT_STEP = 0.25;
+  constexpr auto REPLACEMENT_INTERVAL_DOWN = 5s;
+  constexpr auto REPLACEMENT_INTERVAL_UP = 30s;
+
   controller_t::controller_t(int ceiling, clock::time_point now):
       ceiling {ceiling},
       floor {std::min(MIN_BITRATE, ceiling)},
@@ -81,7 +85,7 @@ namespace remote_ultra::adaptive_bitrate {
         cuts = 0;
         ignore_loss_until = now + RANDOM_LOSS_IGNORED;
       } else {
-        cut(now, loss);
+        cut(now, loss, slow);
       }
     } else if (clean_windows >= CLEAN_WINDOWS && now >= no_raise_until && kbps >= target * MIN_USE) {
       target = std::min(ceiling, static_cast<int>(target * RAISE));
@@ -91,8 +95,11 @@ namespace remote_ultra::adaptive_bitrate {
     return target == before ? std::nullopt : std::optional {target};
   }
 
-  void controller_t::cut(clock::time_point now, double loss) {
-    if (cuts++ == 0) {
+  void controller_t::cut(clock::time_point now, double loss, bool slow) {
+    if (slow) {
+      // A queue is congestion, so the cuts before it say nothing about random loss
+      cuts = 0;
+    } else if (cuts++ == 0) {
       target_before_cuts = target;
       loss_before_cuts = loss;
     }
@@ -103,5 +110,55 @@ namespace remote_ultra::adaptive_bitrate {
 
   int controller_t::bitrate() const {
     return target;
+  }
+
+  stream_t::stream_t(int ceiling, clock::time_point now):
+      controller {ceiling, now} {
+  }
+
+  void stream_t::on_frame_sent(std::size_t encoded_bytes, std::size_t packets) {
+    this->encoded_bytes.fetch_add(encoded_bytes, std::memory_order_relaxed);
+    packets_sent.fetch_add(packets, std::memory_order_relaxed);
+  }
+
+  void stream_t::on_frame_status(std::string_view payload) {
+    // SS_FRAME_FEC_STATUS in moonlight-common-c's Video.h: a 32-bit frame index, then big-endian 16-bit fields
+    constexpr std::size_t FIELDS = 4;
+    constexpr std::size_t FIELD_COUNT = 7;
+    if (payload.size() < FIELDS + FIELD_COUNT * 2) {
+      return;
+    }
+    const auto field = [payload](std::size_t index) {
+      const auto byte = [&](std::size_t offset) {
+        return static_cast<unsigned char>(payload[FIELDS + index * 2 + offset]);
+      };
+      return byte(0) << 8 | byte(1);
+    };
+    const int missing_before_highest = field(2);
+    const int data = field(3);
+    const int total = data + field(4);
+    const int received = field(5) + field(6);
+
+    if (received >= data) {
+      // Recovered as soon as it had enough packets, so the rest may just not have arrived yet
+      packets_lost += missing_before_highest;
+    } else {
+      packets_lost += total - received;
+      ++frames_lost;
+    }
+  }
+
+  std::optional<int> stream_t::update(clock::time_point now, std::chrono::milliseconds rtt) {
+    return controller.update(now, {encoded_bytes.load(std::memory_order_relaxed), packets_sent.load(std::memory_order_relaxed), packets_lost, frames_lost, rtt});
+  }
+
+  bool replacements_t::allow(clock::time_point now, int current, int wanted) {
+    const bool down = wanted <= current * (1 - REPLACEMENT_STEP);
+    const bool up = wanted >= current * (1 + REPLACEMENT_STEP);
+    if ((!down && !up) || (last && now - *last < (down ? REPLACEMENT_INTERVAL_DOWN : REPLACEMENT_INTERVAL_UP))) {
+      return false;
+    }
+    last = now;
+    return true;
   }
 }  // namespace remote_ultra::adaptive_bitrate

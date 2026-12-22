@@ -277,6 +277,8 @@ namespace config {
     int packetsize;  ///< Maximum payload size for network packets.
 
     bool dscp_tagging;  ///< Allow DSCP tagging of audio and video traffic when requested by the client.
+
+    bool adaptive_bitrate;  ///< Lower the video bitrate while the network of a client can't keep up.
   };
 
   /**

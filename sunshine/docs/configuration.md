@@ -2050,6 +2050,32 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     </tr>
 </table>
 
+### adaptive_bitrate
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Lower the video bitrate while the network of a client can't keep up, and raise it again when it recovers,
+            never above the bitrate the client asked for. It does nothing on a healthy network.
+            @note{NVENC (native), VideoToolbox, QuickSync and x264 change their bitrate while running. The other encoders
+            are replaced, so they change it less often and in larger steps.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            enabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            adaptive_bitrate = disabled
+            @endcode</td>
+    </tr>
+</table>
+
 ## Config Files
 
 ### file_apps

@@ -178,5 +178,13 @@ const effectivePort = computed(() => Number(config.value?.port ?? defaultMoonlig
               default="true"
     ></Checkbox>
 
+    <!-- Adaptive Bitrate -->
+    <Checkbox class="mb-3"
+              id="adaptive_bitrate"
+              locale-prefix="config"
+              v-model="config.adaptive_bitrate"
+              default="true"
+    ></Checkbox>
+
   </div>
 </template>
