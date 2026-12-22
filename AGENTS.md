@@ -6,35 +6,34 @@ The **single instruction file for every AI tool and contributor** (Claude Code, 
 
 ## 1. Working principles
 
-- **Start every conversation with `superpowers:brainstorming`** for detailed planning.
-- **Talking to the owner:** be as brief as possible; report outcomes, not every step. Ask questions only as options with their trade-offs. Architecture, feature and protocol decisions need the owner's approval before implementing.
+- **Use `superpowers:brainstorming` before new features, architecture and behavior changes.** Direct tasks (a build, a lookup, a small fix, docs) start right away.
+- **Talking to the owner:** be as brief as possible; report outcomes, not every step. Ask questions as options with their trade-offs; an open question is fine when what they want is still unclear. Architecture, feature and protocol decisions need the owner's approval before implementing.
 - **Delegate by tier.** Strong model for planning, architecture, review, debugging; fast model for implementing an approved plan; cheapest model for lookups. Mapping per tool in §8.
 - **Parallel implementation:** independent pieces go to parallel agents, each in its own isolated worktree. Dependent work stays together in one agent/worktree — never split it.
-- **An agent's work is done only when**, in order: it audited its own code → built and ran what it changed (§6) → ran `superpowers:requesting-code-review` and `ponytail:ponytail-review` and fixed every finding (rejecting one is fine when the change is intentional — say why) → reran the reviews until nothing is left → ran `superpowers:verification-before-completion` → opened the PR and saw `CI` green. Say explicitly what the checks can't reach (§6).
+- **Work that changes code, builds or CI is done only when**, in order: it audited its own code → built and ran what it changed (§6) → ran `superpowers:requesting-code-review` and `ponytail:ponytail-review` and fixed every finding (rejecting one is fine when the change is intentional — say why) → reran the reviews until nothing is left → ran `superpowers:verification-before-completion` → opened the PR and saw `CI` green. Say explicitly what the checks can't reach (§6). **Docs-only changes** need just a full diff review, checked links and facts, and `CI` green.
 - **Docs are part of done.** Update every doc the change affects. Keep docs lean: no logs, dumps or transcripts. **One fact, one place;** other docs link to it.
 - **Never defer silently.** Fix a discovered problem or record it as an explicit next action (an issue; owner-only steps as `owner: …` issues labeled `needs-owner`).
 
 ## 2. Git & PR workflow
 
 - Assume parallel work in other worktrees. **Never commit to `main`**; it stays releasable.
-- Every task runs in its own worktree off `main`, under `.claude/worktrees/` (git-ignored):
+- Every task runs in its own worktree off the latest `origin/main` (the local `main` may be behind), under `.claude/worktrees/` (git-ignored):
   ```bash
-  git worktree add -b wt/<slug> .claude/worktrees/<slug> main
+  git fetch origin
+  git worktree add --no-track -b wt/<slug> .claude/worktrees/<slug> origin/main
   git -C .claude/worktrees/<slug> submodule update --init --recursive --depth 1
   ```
-- **Git hooks** (`.githooks/`): `git config --local core.hooksPath .githooks`, the relative path, set once in the main repo config so each worktree runs its own branch's hooks. `pre-commit` refuses secrets, credential files and blobs over 1 MiB (PR CI reruns the secret scan over every commit); `pre-push` refuses updates to `main`/`master`. Never `--no-verify`.
+- **Git hooks** (`.githooks/`): `git config --local core.hooksPath .githooks`, the relative path, set once in the main repo config so each worktree runs its own branch's hooks. Some tools override it with an absolute path: if `git config core.hooksPath` in a worktree prints anything but `.githooks`, run `git config extensions.worktreeConfig true` and `git config --worktree core.hooksPath .githooks` there. `pre-commit` refuses secrets, credential files and blobs over 1 MiB (PR CI reruns the secret scan over every commit); `pre-push` refuses updates to `main`/`master`. Never `--no-verify`.
 - **Commit always, open the PR last.** A branch push runs no CI; opening a PR, draft or not, and every push to an open one start a CI run, and a fork build takes tens of minutes. Open the PR only when the work is complete and self-reviewed; after that, one push per review round or CI failure, with all its fixes.
-- **Every piece of work goes to a PR and merges as soon as possible.** Never leave completed edits uncommitted in a working tree or sitting on an unmerged branch/PR: open the PR as soon as the work is ready, wait for `CI`, and queue it to merge (`gh pr edit <PR> --add-label merge-queue`) right away.
-- PR to `main` with docs updated → review the full diff for regressions → hand it to the merge workflow: `gh pr edit <PR> --add-label merge-queue`, never `gh pr merge` and never `--admin`. `.github/workflows/merge.yaml` merges it when the owner added the label and the `CI` workflow passed on that head, or comments why not; a push after the label needs the label again. PR body written to a file and passed with `--body-file`.
-- **Clean up worktrees, always:** `git worktree remove <path>`, `git branch -d <branch>` once the PR is merged. Never remove one with uncommitted or unpushed work. No `git stash` (it is shared by every worktree): set work aside as a WIP commit.
+- **Every piece of work goes to a PR and merges as soon as possible.** Never leave completed edits uncommitted or on an unmerged branch. PR to `main` with docs updated, its body written to a file and passed with `--body-file` → review the full diff for regressions → wait for `CI` → queue it right away with `gh pr edit <PR> --add-label merge-queue`, never `gh pr merge` and never `--admin`.
+- **The merge workflow** (`.github/workflows/merge.yaml`) merges when the owner added the label and `CI` passed on that head, or comments why not; a push after the label needs the label again. It needs the repository's Actions policy that allows `pull_request_target` for this file only: a run that ends in `startup_failure` means the policy is missing.
+- **Clean up worktrees, always:** `git worktree remove <path>`, `git branch -d <branch>` once the PR is merged (first `git pull --ff-only` in the main checkout, or `-d` may refuse). Never remove one with uncommitted or unpushed work. No `git stash` (it is shared by every worktree): set work aside as a WIP commit.
 - **CI budget:** the repository is public and runs on free standard GitHub-hosted runners (`LINUX_RUNNER`, `WINDOWS_RUNNER`, `MACOS_RUNNER` remain optional overrides, unset by default). PR CI is path-scoped by `.github/path-filters.yaml`; a PR builds only the fork it touches. Add steps to an existing job or path-scope them via the `changes` job instead of adding always-on jobs.
-- **No Claude/Anthropic attribution** in commits, PRs, issues or code.
+- **No AI attribution** (Claude, Anthropic or any other agent or model) in commits, PRs, issues, comments or code.
 
-## 3. Product rules (proposed)
+## 3. Product rules
 
-Rules 3 to 5 are an agent proposal (2026-12-12; owner may change or drop them); rules 1 and 2 are the owner's.
-
-1. **Free and open.** No feature behind a paid tier; everything ships under GPL-3.0.
+1. **Free and open.** No feature behind a paid tier; everything ships under GPL-3.0. No feature may depend on a paid driver or service without the owner's approval; virtual gamepads are the open case (ROADMAP 0.5).
 2. **Hosts and clients on Windows, macOS and Linux.** What we build and in which order: [ROADMAP.md](ROADMAP.md). A feature that can't ship on one of them says why and gets the owner's approval — never deferred silently.
 3. **Latency first.** A change that adds latency to the capture → encode → network → decode → present path needs a measurement and the owner's approval.
 4. **Stay compatible with stock Moonlight and Sunshine** unless the owner approved a protocol break: a stock client must still connect to our host, and ours to a stock host.
@@ -53,7 +52,7 @@ tooling/        repo tooling (Node, no dependencies): upstream.mjs
 .githooks/      pre-commit, pre-push, scan-secrets
 ```
 
-Each fork keeps its own upstream docs, and `sunshine/AGENTS.md` adds upstream's rules for that directory.
+Each fork keeps its own upstream docs, and `sunshine/AGENTS.md` adds upstream's rules for that directory. **This file wins where they conflict:** upstream's rule to name the AI agent in issues and PRs does not apply here, nor do its MSYS2 path and `cmake-build-` prefix (`sunshine/build` is fine).
 
 ## 5. Working in a fork
 
@@ -67,7 +66,7 @@ Each fork keeps its own upstream docs, and `sunshine/AGENTS.md` adds upstream's 
 ## 6. Testing
 
 - **Unit:** new logic gets tests in the fork's own framework (Sunshine: GoogleTest under `sunshine/tests`; tooling: `node --test "tooling/*.test.mjs"`). Deterministic: no sleeps, no wall-clock reads, no order coupling.
-- **Build:** PR CI builds Sunshine (Windows, macOS) and Moonlight (Windows, macOS). Locally, build only the fork you changed, following its upstream build docs.
+- **CI:** builds Sunshine and Moonlight on Windows and macOS, and runs Sunshine's tests on both except `SystemTrayVisualTest` (tray screenshots and notifications). Locally, build only the fork you changed, with the steps in `.github/workflows/ci.yaml`. Running `test_sunshine` on a machine in use can move its mouse and press keys: filter to the tests you need.
 - **Not reachable by CI — say so in the PR:** real capture and encode on a GPU, virtual displays, input injection, audio, a live stream between two machines, anything behind an OS permission prompt (macOS Screen Recording and Accessibility). These need a manual check on real hardware; name what you checked and on which machine.
 - **Never wait on a command without a deadline.** Run long builds with the tool's timeout or in the background with a deadline. On overrun, kill the process tree you started, report it and continue. Never kill processes you didn't start: other sessions share this machine.
 
