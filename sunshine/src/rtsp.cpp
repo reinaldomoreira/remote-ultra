@@ -726,6 +726,12 @@ namespace rtsp_stream {
     return server.session_count();
   }
 
+  int app_session_count() {
+    server.clear(false);
+
+    return stream::session::app_session_count();
+  }
+
   void terminate_sessions() {
     server.clear(true);
     input::terminate_gamepads();

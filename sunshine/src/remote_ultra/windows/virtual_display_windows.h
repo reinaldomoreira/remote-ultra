@@ -6,6 +6,7 @@
 
 // standard includes
 #include <compare>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -58,4 +59,13 @@ namespace remote_ultra::virtual_display {
    * @return The topology without them and without the groups they leave empty.
    */
   display_device::ActiveTopology without(display_device::ActiveTopology topology, const display_device::StringSet &removed);
+
+  /**
+   * @brief Find which physical screens are on.
+   *
+   * @param topology Active displays, as Windows reports them; also empty when it failed to answer.
+   * @param devices Available displays.
+   * @return Their part of the topology, or nothing when the two disagree and it can't be trusted.
+   */
+  std::optional<display_device::ActiveTopology> physical_screens(const display_device::ActiveTopology &topology, const display_device::EnumeratedDeviceList &devices);
 }  // namespace remote_ultra::virtual_display

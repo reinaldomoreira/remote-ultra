@@ -8,6 +8,8 @@
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
   // standard includes
   #include <algorithm>
+  #include <array>
+  #include <atomic>
   #include <chrono>
   #include <future>
   #include <utility>
@@ -33,6 +35,8 @@ namespace remote_ultra::clipboard {
   namespace {
     constexpr auto marker = "application/x-remote-ultra";  ///< Format carried by everything we write.
 
+    std::atomic<unsigned> generation;  ///< Counts the changes of the clipboard, by us or others.
+
     /**
      * @brief Create a worker that runs one job at a time, in order.
      *
@@ -52,25 +56,31 @@ namespace remote_ultra::clipboard {
     bool is_sensitive() {
   #ifdef _WIN32
       static const auto excluded = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
-      static const auto history = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
-      if (IsClipboardFormatAvailable(excluded)) {
+      static const auto ignored = RegisterClipboardFormatW(L"Clipboard Viewer Ignore");
+      if (IsClipboardFormatAvailable(excluded) || IsClipboardFormatAvailable(ignored)) {
         return true;
       }
-      if (!IsClipboardFormatAvailable(history)) {
-        return false;
-      }
-      // Sensitive unless the value can be read and allows it.
-      bool allowed = false;
-      if (OpenClipboard(nullptr)) {
-        if (const auto handle = GetClipboardData(history); handle && GlobalSize(handle) >= sizeof(DWORD)) {
-          if (const auto *value = static_cast<const DWORD *>(GlobalLock(handle))) {
-            allowed = *value != 0;
-            GlobalUnlock(handle);
-          }
+      static const std::array permissions {
+        RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"),
+        RegisterClipboardFormatW(L"CanUploadToCloudClipboard"),
+      };
+      // Sensitive unless every value that is present can be read and allows it.
+      return std::ranges::any_of(permissions, [](const UINT format) {
+        if (!IsClipboardFormatAvailable(format)) {
+          return false;
         }
-        CloseClipboard();
-      }
-      return !allowed;
+        bool allowed = false;
+        if (OpenClipboard(nullptr)) {
+          if (const auto handle = GetClipboardData(format); handle && GlobalSize(handle) >= sizeof(DWORD)) {
+            if (const auto *value = static_cast<const DWORD *>(GlobalLock(handle))) {
+              allowed = *value != 0;
+              GlobalUnlock(handle);
+            }
+          }
+          CloseClipboard();
+        }
+        return !allowed;
+      });
   #elif defined(__APPLE__)
       return pasteboard_is_sensitive();
   #else
@@ -85,6 +95,7 @@ namespace remote_ultra::clipboard {
      */
     void read(const std::function<void(content_t)> &on_change) {
       static auto *const worker = make_worker();
+      const auto current = ++generation;
       if (is_sensitive()) {
         return;
       }
@@ -95,8 +106,11 @@ namespace remote_ultra::clipboard {
         return;
       }
       worker->clear();
-      worker->start([encode = std::move(encode), on_change]() {
-        on_change(encode());
+      worker->start([encode = std::move(encode), on_change, current]() {
+        // An image can take seconds to encode; it must not replace what was copied or received meanwhile.
+        if (auto content = encode(); generation == current) {
+          on_change(std::move(content));
+        }
       });
     }
   }  // namespace
@@ -196,6 +210,7 @@ namespace remote_ultra::clipboard {
 
   void desktop_write(content_t content) {
     static auto *const worker = make_worker();
+    ++generation;
     worker->clear();
     worker->start([content = std::move(content)]() {
       auto mime = compose(content);

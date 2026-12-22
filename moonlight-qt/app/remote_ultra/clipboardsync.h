@@ -33,5 +33,10 @@ private:
     QMutex m_ReceivedLock;
     std::optional<ClipboardItem> m_Received;
 
+    // Held until the stream has focus: the host must not replace what is pasted into other apps. Dropped if
+    // something is copied here meanwhile.
+    std::optional<ClipboardItem> m_Pending;
+    qint64 m_PendingChange = 0;
+
     qint64 m_SeenChange = -1; // what was copied before the stream started counts as new
 };

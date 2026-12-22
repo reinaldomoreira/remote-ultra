@@ -21,10 +21,13 @@ struct ClipboardItem
 namespace ClipboardData
 {
     constexpr qint64 MAX_BODY_BYTES = 16 * 1024 * 1024;
-    constexpr qint64 MAX_PIXELS = 64 * 1000 * 1000;
+    constexpr qint64 MAX_PIXELS = 36 * 1000 * 1000; // above 8K
 
     // Ties the requests to one stream. rikey: the 16 bytes of its remote input key.
     QByteArray sessionToken(const QByteArray& rikey);
+
+    // Whether its owner asked for it not to be recorded or synchronized. Windows formats only.
+    bool isSensitive(const QMimeData& mime);
 
     // Empty when there is nothing to share, or it must stay here: written by us, marked as sensitive, files.
     std::optional<ClipboardItem> fromMime(const QMimeData& mime);

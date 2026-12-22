@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 
 #include <memory>
+#include <utility>
 
 #if defined(Q_OS_WIN32)
 #include <windows.h>
@@ -20,22 +21,12 @@ static qint64 clipboardChangeCount()
 
 static bool clipboardIsConcealed()
 {
-    return false; // ClipboardData::fromMime() sees the Windows formats
+    return false; // ClipboardData::isSensitive() sees the Windows formats
 }
 #elif defined(Q_OS_MACOS)
 // clipboardsync_macos.mm
 qint64 clipboardChangeCount();
 bool clipboardIsConcealed();
-#else
-static qint64 clipboardChangeCount()
-{
-    return 0;
-}
-
-static bool clipboardIsConcealed()
-{
-    return true;
-}
 #endif
 
 ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabled)
@@ -51,7 +42,7 @@ ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabl
     auto lock = std::make_shared<HostLock>(computer->uuid, HostLock::Purpose::Clipboard);
     m_Worker = new ClipboardWorker(http.m_BaseUrlHttps, IdentityManager::get()->getSslConfig(), http.serverCert(),
                                    ClipboardData::sessionToken(QByteArray(rikey, 16)),
-                                   [lock]() { return lock->isLocked() || lock->tryLock(); });
+                                   [lock]() { return lock->tryLock(); });
     m_Worker->moveToThread(&m_Thread);
     QObject::connect(&m_Thread, &QThread::started, m_Worker, &ClipboardWorker::start);
     QObject::connect(&m_Thread, &QThread::finished, m_Worker, &QObject::deleteLater);
@@ -93,11 +84,17 @@ ClipboardSync::~ClipboardSync()
 
 void ClipboardSync::onFocusGained()
 {
+#if defined(Q_OS_WIN32) || defined(Q_OS_MACOS)
+    const qint64 change = clipboardChangeCount();
+    if (const auto item = std::exchange(m_Pending, std::nullopt); item && change == m_PendingChange) {
+        QGuiApplication::clipboard()->setMimeData(ClipboardData::toMime(*item));
+        m_SeenChange = clipboardChangeCount();
+        return;
+    }
+
     if (!m_Ready) {
         return; // handleEvent() comes back here once it is
     }
-
-    const qint64 change = clipboardChangeCount();
     if (change == m_SeenChange) {
         return;
     }
@@ -107,14 +104,20 @@ void ClipboardSync::onFocusGained()
     if (mime == nullptr || clipboardIsConcealed()) {
         return;
     }
-    if (const auto item = ClipboardData::fromMime(*mime)) {
+    const auto item = ClipboardData::fromMime(*mime);
+    // Checked again: it may have changed while it was being read. Not by its change count, which on Windows
+    // also grows when an app renders its content on demand.
+    mime = QGuiApplication::clipboard()->mimeData();
+    if (item && mime != nullptr && !ClipboardData::isSensitive(*mime) && !clipboardIsConcealed()) {
         QMetaObject::invokeMethod(m_Worker, [worker = m_Worker, item = *item]() { worker->send(item); },
                                   Qt::QueuedConnection);
     }
+#endif
 }
 
 void ClipboardSync::handleEvent()
 {
+#if defined(Q_OS_WIN32) || defined(Q_OS_MACOS)
     std::optional<ClipboardItem> item;
     {
         QMutexLocker locker(&m_ReceivedLock);
@@ -122,10 +125,11 @@ void ClipboardSync::handleEvent()
     }
 
     if (item) {
-        QGuiApplication::clipboard()->setMimeData(ClipboardData::toMime(*item));
-        m_SeenChange = clipboardChangeCount();
+        m_Pending = std::move(item);
+        m_PendingChange = clipboardChangeCount();
     }
-    else if (SDL_GetKeyboardFocus() != nullptr) {
-        onFocusGained(); // just became ready
+    if (SDL_GetKeyboardFocus() != nullptr) {
+        onFocusGained();
     }
+#endif
 }

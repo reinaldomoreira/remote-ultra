@@ -88,8 +88,9 @@ namespace remote_ultra::virtual_display {
       return outputs;
     }
 
-    bool same_refresh(const int refresh_mhz, const int wanted_mhz) {
-      return std::abs(refresh_mhz - wanted_mhz) <= wanted_mhz / 2000;
+    bool same_refresh(const int refresh_mhz, const request_t &request) {
+      constexpr std::int64_t clock_step_mhz = 250'000'000;
+      return std::abs(refresh_mhz - request.refresh_mhz) <= clock_step_mhz / (std::int64_t {request.width} * request.height);
     }
 
     std::optional<mode_t> closest_mode(const std::vector<output_t> &outputs, const std::string_view name, const request_t &request) {
@@ -387,11 +388,21 @@ namespace remote_ultra::virtual_display {
 
       void remove_monitor() {
         --monitors_;
-        if (monitors_ > 0 && !dark_.empty() && !darken()) {
-          // KWin remembers a layout per set of connected monitors, so removing one can light the physical ones.
-          BOOST_LOG(error) << "Physical monitors may be on: couldn't turn them off again"sv;
+        if (monitors_ > 0) {
+          stay_dark();
         }
         save();
+      }
+
+      /**
+       * @brief Turn the physical monitors off again if they should be.
+       *
+       * KWin remembers a layout per set of connected monitors, so adding or removing one can light them.
+       */
+      void stay_dark() {
+        if (!dark_.empty() && !darken()) {
+          BOOST_LOG(error) << "Physical monitors may be on: couldn't turn them off again"sv;
+        }
       }
 
       bool darken() {
@@ -445,7 +456,7 @@ namespace remote_ultra::virtual_display {
         });
       }
 
-      bool recover() {
+      bool recover(const std::function<void()> &before_relight) {
         std::ifstream file {file_};
         if (!file) {
           return false;
@@ -453,6 +464,7 @@ namespace remote_ultra::virtual_display {
         for (std::string name; std::getline(file, name);) {
           dark_.push_back(name);
         }
+        before_relight();
         if (!relight()) {
           BOOST_LOG(error) << "Couldn't turn the physical monitors back on"sv;
         }
@@ -498,6 +510,10 @@ namespace remote_ultra::virtual_display {
         return name_;
       }
 
+      void make_primary() override {
+        kscreen_doctor({std::format("output.{}.primary", name_)});
+      }
+
     private:
       std::unique_ptr<connection_t> connection_;
       std::string name_;
@@ -510,16 +526,16 @@ namespace remote_ultra::virtual_display {
      * A virtual output starts at 60 Hz, or in the mode KWin remembers for its name.
      */
     void configure(connection_t &connection, const std::string &name, const request_t &request) {
-      const auto has_mode = [&connection, &name](const int width, const int height, const int refresh_mhz) {
+      const auto has_mode = [&connection, &name](const request_t &wanted) {
         const auto *output = connection.find(name);
-        return output && output->width == width && output->height == height && kwin::same_refresh(output->refresh_mhz, refresh_mhz);
+        return output && output->width == wanted.width && output->height == wanted.height && kwin::same_refresh(output->refresh_mhz, wanted);
       };
 
       std::vector<std::string> arguments;
       std::optional<kwin::mode_t> mode;
-      if (!has_mode(request.width, request.height, request.refresh_mhz)) {
+      if (!has_mode(request)) {
         mode = kwin::closest_mode(query_outputs(), name, request);
-        if (!mode || !kwin::same_refresh(mode->refresh_mhz, request.refresh_mhz)) {
+        if (!mode || !kwin::same_refresh(mode->refresh_mhz, request)) {
           kscreen_doctor({kwin::custom_mode_argument(name, request)});
           mode = kwin::closest_mode(query_outputs(), name, request);
         }
@@ -534,11 +550,13 @@ namespace remote_ultra::virtual_display {
         kscreen_doctor(arguments);
       }
       if (mode) {
+        auto chosen = request;
+        chosen.refresh_mhz = mode->refresh_mhz;
         connection.wait([&]() {
-          return has_mode(mode->width, mode->height, mode->refresh_mhz);
+          return has_mode(chosen);
         });
       }
-      if (!has_mode(request.width, request.height, request.refresh_mhz)) {
+      if (!has_mode(request)) {
         const auto *output = connection.find(name);
         BOOST_LOG(warning) << "Virtual monitor ["sv << name << "] runs at "sv << (output ? output->width : 0) << 'x' << (output ? output->height : 0) << '@' << (output ? output->refresh_mhz : 0) / 1000.0
                            << " instead of "sv << request.width << 'x' << request.height << '@' << request.refresh_mhz / 1000.0
@@ -557,6 +575,7 @@ namespace remote_ultra::virtual_display {
         if (auto err = connection->create(request)) {
           return std::unexpected {std::move(*err)};
         }
+        state_->stay_dark();
 
         // KWin remembers a layout per set of connected monitors: after a session in privacy mode, the same
         // virtual monitor would turn the physical ones off again.
@@ -571,6 +590,8 @@ namespace remote_ultra::virtual_display {
         const auto name = kwin::output_name(request.id);
         // No names at all means that the capture method is not chosen yet.
         if (const auto names = platf::display_names(platf::mem_type_e::unknown); !names.empty() && !std::ranges::contains(names, name)) {
+          connection.reset();
+          state_->stay_dark();
           return std::unexpected {"The host doesn't capture the screen through KWin; set its capture method to kwin."s};
         }
 
@@ -612,8 +633,8 @@ namespace remote_ultra::virtual_display {
         return is_locked;
       }
 
-      bool recover() override {
-        return state_->recover();
+      bool recover(const std::function<void()> &before_relight) override {
+        return state_->recover(before_relight);
       }
 
     private:

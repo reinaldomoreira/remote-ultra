@@ -80,10 +80,14 @@ TEST(RemoteUltraMonitorsTest, IdSkipsTakenIds) {
   EXPECT_EQ(id("{main}", {free_id, free_id + 1}), free_id + 2);
 }
 
-TEST(RemoteUltraMonitorsTest, EntriesOfTheSameDeviceGetDifferentIds) {
-  const auto list = entries({PRIMARY, PRIMARY}, {});
+TEST(RemoteUltraMonitorsTest, MonitorReportedTwiceIsListedOnce) {
+  const monitor_t other {"{other}", "LG", 2560, 0, 1920, 1080, false};
+  EXPECT_TRUE(entries({PRIMARY, PRIMARY}, {}).empty());
+
+  const auto list = entries({PRIMARY, PRIMARY, other}, {});
   ASSERT_EQ(list.size(), 2);
-  EXPECT_NE(list[0].appid, list[1].appid);
+  EXPECT_EQ(list[0].device_id, "{main}");
+  EXPECT_EQ(list[1].device_id, "{other}");
 }
 
 TEST(RemoteUltraMonitorsTest, SingleMonitorGivesNoEntries) {
@@ -128,34 +132,20 @@ TEST(RemoteUltraLaunchPlanTest, AppIsRejectedWhileAnotherRuns) {
   EXPECT_FALSE(plan_launch(false, 7, 1).accept);
 }
 
-TEST(RemoteUltraLaunchPlanTest, FirstAppPreparesTheHost) {
+TEST(RemoteUltraLaunchPlanTest, FirstAppConfiguresTheDisplay) {
   const auto plan = plan_launch(false, 0, 0);
   EXPECT_TRUE(plan.accept);
   EXPECT_TRUE(plan.configure_display);
-  EXPECT_TRUE(plan.probe_encoders);
-  EXPECT_TRUE(plan.set_host_audio);
-  EXPECT_TRUE(plan.execute);
 }
 
-TEST(RemoteUltraLaunchPlanTest, FirstMonitorOnlyProbesAndSetsAudio) {
-  const auto plan = plan_launch(true, 0, 0);
-  EXPECT_TRUE(plan.accept);
-  EXPECT_FALSE(plan.configure_display);
-  EXPECT_TRUE(plan.probe_encoders);
-  EXPECT_TRUE(plan.set_host_audio);
-  EXPECT_FALSE(plan.execute);
+TEST(RemoteUltraLaunchPlanTest, JoiningAnAppKeepsTheDisplay) {
+  EXPECT_FALSE(plan_launch(false, 0, 1).configure_display);
 }
 
-TEST(RemoteUltraLaunchPlanTest, MonitorJoinsARunningAppWithoutTouchingTheHost) {
-  const auto plan = plan_launch(true, 7, 1);
-  EXPECT_TRUE(plan.accept);
-  EXPECT_FALSE(plan.configure_display);
-  EXPECT_FALSE(plan.probe_encoders);
-  EXPECT_FALSE(plan.set_host_audio);
-  EXPECT_FALSE(plan.execute);
-}
-
-TEST(RemoteUltraCancelTest, EndsEverySessionOnlyWhileAnAppRuns) {
-  EXPECT_TRUE(cancel_ends_every_session(7));
-  EXPECT_FALSE(cancel_ends_every_session(0));
+TEST(RemoteUltraLaunchPlanTest, MonitorJoinsARunningAppWithoutConfiguringTheDisplay) {
+  for (const int app_sessions : {0, 1}) {
+    const auto plan = plan_launch(true, 7, app_sessions);
+    EXPECT_TRUE(plan.accept);
+    EXPECT_FALSE(plan.configure_display);
+  }
 }

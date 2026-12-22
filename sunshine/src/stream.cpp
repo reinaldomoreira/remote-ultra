@@ -31,6 +31,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/clipboard.h"
+#include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "sync.h"
 #include "system_tray.h"
@@ -1242,21 +1243,12 @@ namespace stream {
    * @brief End the sessions that depend on the app, once no app is running. Monitor sessions continue.
    *
    * @param server Control server owning the sessions.
-   * @return Whether the control server itself must end, because every session depended on the app.
    */
-  bool end_app_sessions(control_server_t &server) {
+  void end_app_sessions(control_server_t &server) {
     auto lg = server._sessions.lock();
-    const auto pinned = [](const session_t *session) {
-      return session->is_monitor;
-    };
-    if (std::ranges::none_of(*server._sessions, pinned)) {
-      // Without an app, the first monitor session arrives after this thread starts, and the next one can
-      // arrive while the last one is still being joined. An empty list must not end the thread.
-      return !server._sessions->empty();
-    }
-
     for (auto session : *server._sessions) {
-      if (!pinned(session)) {
+      if (!session->is_monitor) {
+        BOOST_LOG(info) << "Process terminated"sv;
         send_termination(server, session);
         if (session->control.peer) {
           // The next iteration disconnects the peer, which discards queued packets.
@@ -1265,7 +1257,6 @@ namespace stream {
         session::stop(*session);
       }
     }
-    return false;
   }
 
   /**
@@ -1422,6 +1413,7 @@ namespace stream {
     // termination when we shut down.
     auto shutdown_event = mail::man->event<bool>(mail::shutdown);
     auto broadcast_shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
+    std::future<int> app_cleanup;
     while (!shutdown_event->peek() && !broadcast_shutdown_event->peek()) {
       bool has_session_awaiting_peer = false;
 
@@ -1485,10 +1477,19 @@ namespace stream {
         })
       }
 
-      // Don't break until any pending sessions either expire or connect
-      if (proc::proc.running() == 0 && !has_session_awaiting_peer && end_app_sessions(*server)) {
-        BOOST_LOG(info) << "Process terminated"sv;
-        break;
+      const auto app = proc::proc.poll();
+      if (app == proc::proc_t::state_e::exited && (!app_cleanup.valid() || app_cleanup.wait_for(0s) == std::future_status::ready)) {
+        // The cleanup can take many seconds, and the monitor sessions still need this thread.
+        app_cleanup = std::async(std::launch::async, []() {
+          return proc::proc.running();
+        });
+      }
+
+      // Don't end them until any pending sessions either expire or connect. This thread itself ends with
+      // the last session: a monitor session may start at any moment until then.
+      const bool no_app = app == proc::proc_t::state_e::exited || app == proc::proc_t::state_e::stopped;
+      if (no_app && !has_session_awaiting_peer) {
+        end_app_sessions(*server);
       }
 
       server->iterate(150ms);
@@ -1722,9 +1723,9 @@ namespace stream {
    * @brief Apply an app exit to running sessions without a connected peer.
    *
    * @param monitors Whether each session shows a monitor instead of depending on the app.
-   * @return Whether the control server must end, and whether each session is still running.
+   * @return Whether each session is still running.
    */
-  std::pair<bool, std::vector<bool>> test_app_exit(const std::vector<bool> &monitors) {
+  std::vector<bool> test_app_exit(const std::vector<bool> &monitors) {
     control_server_t server;
     std::vector<std::unique_ptr<session_t>> sessions;
     for (const bool is_monitor : monitors) {
@@ -1735,12 +1736,12 @@ namespace stream {
       server._sessions->push_back(session.get());
     }
 
-    const auto ended = end_app_sessions(server);
+    end_app_sessions(server);
     std::vector<bool> running;
     for (const auto &session : sessions) {
       running.push_back(session::state(*session) == session::state_e::RUNNING && !session->shutdown_event->peek());
     }
-    return {ended, running};
+    return running;
   }
 #endif
 
@@ -2402,6 +2403,15 @@ namespace stream {
 
   namespace session {
     std::atomic_uint running_sessions;  ///< Running sessions.
+    std::atomic_int running_app_sessions;  ///< Running sessions that depend on the app.
+
+    int app_session_count() {
+      return running_app_sessions;
+    }
+
+    bool any_running() {
+      return running_sessions > 0;
+    }
 
     /**
      * @brief Platform handle returned from stream setup.
@@ -2459,14 +2469,19 @@ namespace stream {
       BOOST_LOG(debug) << "Resetting Input..."sv;
       input::reset(session.input);
 
+      // Monitor sessions neither apply the display configuration nor keep it applied
+      bool revert_display_config {!session.is_monitor && --running_app_sessions == 0 && config::video.dd.config_revert_on_disconnect};
+
       // If this is the last session, invoke the platform callbacks
-      if (--running_sessions == 0) {
-        bool revert_display_config {config::video.dd.config_revert_on_disconnect};
-        if (proc::proc.running()) {
+      const bool last_session {--running_sessions == 0};
+      if (last_session) {
+        // Waiting here for an app that starts or ends could trip the hang detection above
+        const auto app = proc::proc.poll();
+        if (app == proc::proc_t::state_e::running) {
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
           system_tray::update_tray_pausing(proc::proc.get_last_run_app_name());
 #endif
-        } else {
+        } else if (app != proc::proc_t::state_e::busy) {
           // We have no app running and also no clients anymore.
           revert_display_config = true;
           input::terminate_gamepads();
@@ -2477,11 +2492,14 @@ namespace stream {
           }
 #endif
         }
+      }
 
-        if (revert_display_config) {
-          display_device::revert_configuration();
-        }
+      // Restoring it would drop the virtual monitors of the remaining sessions
+      if (revert_display_config && (last_session || !remote_ultra::virtual_display::in_use())) {
+        display_device::revert_configuration();
+      }
 
+      if (last_session) {
         platf::streaming_will_stop();
       }
 
@@ -2521,6 +2539,10 @@ namespace stream {
       session.videoThread = std::jthread {videoThread, &session};
 
       session.state.store(state_e::RUNNING, std::memory_order_relaxed);
+
+      if (!session.is_monitor) {
+        ++running_app_sessions;
+      }
 
       // If this is the first session, invoke the platform callbacks
       if (++running_sessions == 1) {

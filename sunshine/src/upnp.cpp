@@ -17,6 +17,7 @@
 #include "logging.h"
 #include "network.h"
 #include "nvhttp.h"
+#include "remote_ultra/reachability.h"
 #include "rtsp.h"
 #include "stream.h"
 #include "upnp.h"
@@ -177,6 +178,7 @@ namespace upnp {
               } else {
                 BOOST_LOG(debug) << "Failed to create pinhole for "sv << mapping.port.proto << ' ' << mapping.port.lan << ": "sv << err;
               }
+              mapper.pinhole(lan_addr.data(), err == UPNPCOMMAND_SUCCESS);
             }
 
             return err == 0;
@@ -242,19 +244,9 @@ namespace upnp {
         } else {
           BOOST_LOG(warning) << "UPnP conflict detected with: "sv << intClient.data();
 
-          // Some UPnP IGDs won't let unauthenticated clients delete other conflicting port mappings
-          // for security reasons, but we will give it a try anyway.
-          err = UPNP_DeletePortMapping(
-            urls->controlURL,
-            data.first.servicetype,
-            mapping.port.wan.c_str(),
-            mapping.port.proto.c_str(),
-            nullptr
-          );
-          if (err) {
-            BOOST_LOG(error) << "Unable to delete conflicting UPnP port mapping: "sv << err;
-            return false;
-          }
+          // The port belongs to another device, so leave it alone and let the user choose another one.
+          mapper.conflict(mapping.port.wan, mapping.port.proto);
+          return false;
         }
       } else {
         BOOST_LOG(error) << "UPNP_GetSpecificPortMappingEntry() failed: "sv << err;
@@ -297,6 +289,9 @@ namespace upnp {
       }
 
       if (err) {
+        if (err == 718) {  // ConflictInMappingEntry
+          mapper.conflict(mapping.port.wan, mapping.port.proto);
+        }
         BOOST_LOG(error) << "Failed to map "sv << mapping.port.proto << ' ' << mapping.port.lan << ": "sv << err;
         return false;
       }
@@ -312,6 +307,9 @@ namespace upnp {
      */
     void unmap_all_upnp_ports(const urls_t &urls, const IGDdatas &data) {
       for (auto it = std::begin(mappings); it != std::end(mappings); ++it) {
+        if (!mapper.owns(it->port.wan, it->port.proto)) {
+          continue;
+        }
         auto status = UPNP_DeletePortMapping(
           urls->controlURL,
           data.first.servicetype,
@@ -342,6 +340,12 @@ namespace upnp {
       // Refresh UPnP rules every few minutes. They can be lost if the router reboots,
       // WAN IP address changes, or various other conditions.
       do {
+        mapper.begin();
+        auto finish_round = util::fail_guard([&]() {
+          if (!shutdown_event->peek()) {
+            mapper.finish(address_family == net::af_e::BOTH);
+          }
+        });
         int err = 0;
         device_t device {upnpDiscover(2000, nullptr, nullptr, 0, IPv4, 2, &err)};
         if (!device || err) {
@@ -369,8 +373,11 @@ namespace upnp {
         BOOST_LOG(debug) << "Found valid IGD device: "sv << urls->rootdescURL;
 
         for (auto it = std::begin(mappings); it != std::end(mappings) && !shutdown_event->peek(); ++it) {
-          map_upnp_port(data, urls, lan_addr_str, *it);
+          mapper.record(it->port.wan, it->port.proto, map_upnp_port(data, urls, lan_addr_str, *it));
         }
+        std::array<char, INET6_ADDRESS_STRLEN> external_ip {};
+        UPNP_GetExternalIPAddress(urls->controlURL, data.first.servicetype, external_ip.data());
+        mapper.external_ip(external_ip.data());
 
         if (!mapped) {
           BOOST_LOG(info) << "Completed UPnP port mappings to "sv << lan_addr_str << " via "sv << urls->rootdescURL;
@@ -393,8 +400,10 @@ namespace upnp {
         BOOST_LOG(info) << "Unmapping UPNP ports..."sv;
         unmap_all_upnp_ports(mapped_urls, data);
       }
+      mapper.release();
     }
 
+    remote_ultra::reachability::mapper_t mapper;  ///< Reports what the gateway did and tries PCP for the rest.
     std::vector<mapping_t> mappings;  ///< Port mappings Sunshine should keep registered with the gateway.
     std::jthread upnp_thread;  ///< Worker thread that refreshes mappings until shutdown.
   };

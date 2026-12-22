@@ -5,6 +5,7 @@
 #pragma once
 
 // standard includes
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -38,6 +39,7 @@ namespace remote_ultra::virtual_display {
     std::function<std::unique_ptr<backend_t>()> make_backend;  ///< Creates the backend, or returns null.
     std::function<settings_t()> settings;  ///< Returns the current settings.
     std::function<void(std::chrono::milliseconds, std::function<void()>)> later;  ///< Runs a function after a delay, never inline.
+    std::function<void()> settle_displays;  ///< Finishes display changes that would later undo a new monitor.
   };
 
   /**
@@ -77,6 +79,13 @@ namespace remote_ultra::virtual_display {
     bool available();
 
     /**
+     * @brief Check whether any virtual monitor exists. Never waits.
+     *
+     * @return Whether one does.
+     */
+    bool in_use() const;
+
+    /**
      * @brief Remove every monitor and the backend.
      */
     void shutdown();
@@ -96,9 +105,11 @@ namespace remote_ultra::virtual_display {
     backend_t *backend();
     slots_t::iterator find(std::uint64_t lease);
     std::expected<slots_t::iterator, std::string> acquire(const std::string &client, request_t request);
+    void erase(slots_t::iterator slot);
     void remove(slots_t::iterator slot);
     void lock_if_used();
     void relight();
+    void watch_screens();
 
     std::shared_ptr<void> lease(std::uint64_t id, bool keep);
 
@@ -106,8 +117,10 @@ namespace remote_ultra::virtual_display {
     std::mutex mutex_;
     std::unique_ptr<backend_t> backend_;
     slots_t slots_;
+    std::atomic_bool in_use_ = false;  // mirrors slots_, for callers that must not wait for a monitor being created
     std::uint64_t last_lease_ = 0;
     bool dark_ = false;  // the physical monitors may be off
+    bool watching_ = false;  // a check of the physical monitors is scheduled
     bool used_ = false;  // a client had a monitor since the last lock
   };
 
@@ -132,6 +145,13 @@ namespace remote_ultra::virtual_display {
    * @return Whether there is a backend.
    */
   bool available();
+
+  /**
+   * @brief Check whether any virtual monitor exists, which restoring the display configuration would drop.
+   *
+   * @return Whether one does. Never waits.
+   */
+  bool in_use();
 
   /**
    * @brief Remove every monitor; call it on exit, once nothing else runs.

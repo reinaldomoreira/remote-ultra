@@ -142,6 +142,11 @@ namespace remote_ultra::monitors {
   }
 
   std::vector<entry_t> entries(std::vector<monitor_t> monitors, const std::set<int> &app_ids) {
+    // KMS reports a monitor once per active plane.
+    std::set<std::string> seen;
+    std::erase_if(monitors, [&seen](const auto &monitor) {
+      return !seen.insert(monitor.device_id).second;
+    });
     if (monitors.size() < 2) {
       return {};
     }
@@ -184,17 +189,10 @@ namespace remote_ultra::monitors {
     }
   }
 
-  launch_plan_t plan_launch(bool is_monitor, int running_appid, int sessions) {
+  launch_plan_t plan_launch(bool is_monitor, int running_appid, int app_sessions) {
     return {
       .accept = is_monitor || running_appid <= 0,
-      .configure_display = !is_monitor && sessions == 0,
-      .probe_encoders = sessions == 0,
-      .set_host_audio = sessions == 0,
-      .execute = !is_monitor,
+      .configure_display = !is_monitor && app_sessions == 0,
     };
-  }
-
-  bool cancel_ends_every_session(int running_appid) {
-    return running_appid > 0;
   }
 }  // namespace remote_ultra::monitors

@@ -1,8 +1,10 @@
 #include "startstream.h"
 #include "backend/computermanager.h"
 #include "backend/computerseeker.h"
+#include "remote_ultra/reconnect.h"
 #include "streaming/session.h"
 
+#include <QDateTime>
 #include <QTimer>
 
 #include <utility>
@@ -67,7 +69,15 @@ public:
                            q, &Launcher::onComputerFound);
                 q->connect(m_ComputerSeeker, &ComputerSeeker::errorTimeout,
                            q, &Launcher::onTimeout);
-                m_ComputerSeeker->start(COMPUTER_SEEK_TIMEOUT);
+                if (const auto& attempt = Reconnect::currentAttempt()) {
+                    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+                    QTimer::singleShot(attempt->delay(now), m_ComputerSeeker,
+                                       [seeker = m_ComputerSeeker, timeout = attempt->seekTimeout(now)]() {
+                        seeker->start(timeout);
+                    });
+                } else {
+                    m_ComputerSeeker->start(COMPUTER_SEEK_TIMEOUT);
+                }
 
                 q->connect(m_ComputerManager, &ComputerManager::computerStateChanged,
                            q, &Launcher::onComputerUpdated);
@@ -101,7 +111,10 @@ public:
                 if (-1 != index) {
                     app = m_Computer->appList[index];
                     m_TimeoutTimer->stop();
-                    if (isNotStreaming() || isStreamingApp(app) || app.isMonitor) {
+                    if (isNotStreaming() && Reconnect::currentAttempt() && !Reconnect::mayStart(app.name, app.isMonitor)) {
+                        m_State = StateFailure;
+                        emit q->failed(QObject::tr("%1 is no longer running on %2.").arg(app.name, m_Computer->name));
+                    } else if (isNotStreaming() || isStreamingApp(app) || app.isMonitor) {
                         m_State = StateStartSession;
                         session = new Session(m_Computer, app, m_Preferences);
                         emit q->sessionCreated(app.name, session);
@@ -144,7 +157,8 @@ public:
     int getAppIndex() const
     {
         for (int i = 0; i < m_Computer->appList.length(); i++) {
-            if (m_Computer->appList[i].name.toLower() == m_AppName.toLower()) {
+            if (m_Computer->appList[i].name.toLower() == m_AppName.toLower() ||
+                    m_Computer->appList[i].isMonitorWithId(m_AppName)) {
                 return i;
             }
         }

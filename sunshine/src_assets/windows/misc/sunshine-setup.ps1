@@ -1,6 +1,6 @@
 ﻿# Sunshine Setup Script
 # This script orchestrates the installation and uninstallation of Sunshine
-# Usage: sunshine-setup.ps1 -Action [install|uninstall] [-Silent]
+# Usage: sunshine-setup.ps1 -Action [install|uninstall] [-Silent] [-KeepVirtualDisplay]
 
 param(
     [Parameter(Mandatory=$false)]
@@ -11,7 +11,11 @@ param(
     [string]$Action,
 
     [Parameter(Mandatory=$false)]
-    [switch]$Silent
+    [switch]$Silent,
+
+    # Passed by the installers when they uninstall as part of an upgrade
+    [Parameter(Mandatory=$false)]
+    [switch]$KeepVirtualDisplay
 )
 
 # Constants
@@ -245,6 +249,9 @@ if (-not $isAdmin) {
     $arguments = "-ExecutionPolicy Bypass -File `"$($MyInvocation.MyCommand.Path)`" -Action $Action"
     if ($Silent) {
         $arguments += " -Silent"
+    }
+    if ($KeepVirtualDisplay) {
+        $arguments += " -KeepVirtualDisplay"
     }
 
     try {
@@ -498,13 +505,18 @@ if ($Action -eq "install") {
         -Activity "Uninstalling Sunshine" `
         -Status "Removing virtual display driver" `
         -PercentComplete (($currentStep / $totalSteps) * 100)
-    Invoke-ExecutableIfExist `
-        -ExecutablePath (Join-Path $RootDir "tools\remote_ultra_vdd.exe") `
-        -Arguments "uninstall" `
-        -Description "Removing virtual display driver" `
-        -Emoji "🖥️" `
-        -ExecutableName "Virtual display driver setup" `
-        -MissingTarget "executable"
+    # A silent upgrade could not install it again: Windows would have to ask about the publisher.
+    if ($KeepVirtualDisplay) {
+        Write-LogMessage -Message "🖥️ Keeping virtual display driver for the upgrade" -Level "Step"
+    } else {
+        Invoke-ExecutableIfExist `
+            -ExecutablePath (Join-Path $RootDir "tools\remote_ultra_vdd.exe") `
+            -Arguments "uninstall" `
+            -Description "Removing virtual display driver" `
+            -Emoji "🖥️" `
+            -ExecutableName "Virtual display driver setup" `
+            -MissingTarget "executable"
+    }
     Write-Information ""
 
     # 3. Restore NVIDIA preferences

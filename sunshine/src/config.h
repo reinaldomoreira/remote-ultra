@@ -295,6 +295,8 @@ namespace config {
     std::string file_state;  ///< Path to the persisted Sunshine state file.
 
     std::string external_ip;  ///< External address advertised to clients when configured.
+
+    bool pair_from_internet = false;  ///< Accept new pairing requests from the internet.
   };
 
   /**

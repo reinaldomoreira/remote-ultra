@@ -1,17 +1,26 @@
-// The parts of Session that serve monitor windows and the stream menu.
+// The parts of Session that serve monitor windows, the stream menu and reconnection.
 #include "streaming/session.h"
 #include "launcher.h"
 #include "utils.h"
 #include "windowstate.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QNetworkInterface>
+#include <QNetworkProxy>
 #include <QReadLocker>
+#include <QRegularExpression>
+#include <QUdpSocket>
+
+#include <algorithm>
 
 // Longer than a launch takes, so that a stuck process doesn't block the others forever
 #define LAUNCH_LOCK_TIMEOUT_MS 60000
 
 // Time for a window of the same monitor that was just closed to end its connection
 #define WINDOW_LOCK_TIMEOUT_MS 3000
+
+#define ADDRESS_CHECK_INTERVAL_MS 500
 
 void Session::startHooks()
 {
@@ -69,7 +78,12 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
     // Fullscreen against the user's preference means that windowed mode doesn't work here
     bool windowedWorks = WMUtils::isRunningDesktopEnvironment() &&
             !(m_IsFullScreen && m_Preferences->windowMode == StreamingPreferences::WM_WINDOWED);
-    if (saved && windowedWorks) {
+
+    // What the window last did yields to a display mode that the user chose since then or asked for now
+    static const QRegularExpression displayMode("^--?display-mode(=|$)");
+    bool chosenNow = !Launcher::isLaunchedProcess() &&
+            QCoreApplication::arguments().indexOf(displayMode) >= 0;
+    if (saved && windowedWorks && !chosenNow && saved->windowMode == m_Preferences->windowMode) {
         m_IsFullScreen = saved->fullscreen;
     }
 
@@ -95,6 +109,9 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
         width = geometry->width();
         height = geometry->height();
         windowFlags &= ~SDL_WINDOW_MAXIMIZED;
+        if (saved && saved->maximized && !m_IsFullScreen) {
+            windowFlags |= SDL_WINDOW_MAXIMIZED;
+        }
     }
 }
 
@@ -109,7 +126,8 @@ void Session::saveWindow()
     SDL_GetWindowPosition(m_Window, &x, &y);
     SDL_GetWindowSize(m_Window, &width, &height);
     WindowState::save(m_Computer->uuid, m_App.id,
-                      { QRect(x, y, width, height), (flags & m_FullScreenFlag) != 0 });
+                      { QRect(x, y, width, height), (flags & m_FullScreenFlag) != 0,
+                        (flags & SDL_WINDOW_MAXIMIZED) != 0, m_Preferences->windowMode, QRect() });
 }
 
 bool Session::handleMenuEvent(const SDL_Event& event)
@@ -118,66 +136,75 @@ bool Session::handleMenuEvent(const SDL_Event& event)
     bool open = m_Menu->isOpen();
 
     if (open) {
-        if (!m_MenuOpen) {
+        if (!m_MenuOpen || m_MenuNotice) {
             m_InputHandler->raiseAllKeys();
         }
         m_MenuOpen = true;
+        m_MenuNotice = false;
 
         QByteArray text = m_Menu->text().toUtf8();
-        if (text != m_OverlayManager.getOverlayText(Overlay::OverlayStatusUpdate)) {
+        bool changed = text != m_OverlayManager.getOverlayText(Overlay::OverlayStatusUpdate);
+        if (changed) {
             m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
         }
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
-    }
-    else if (m_MenuOpen) {
-        m_MenuOpen = false;
-        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
-        if (m_MouseEmulationRefCount > 0) {
-            // Show again the message that the menu replaced
-            m_MouseEmulationRefCount--;
-            notifyMouseEmulationMode(true);
+        if (changed && m_ConnectionLost && m_VideoDecoder != nullptr) {
+            m_VideoDecoder->redrawLastFrame();
         }
+    }
+    else if (m_MenuOpen && (!m_MenuNotice || event.type == SDL_MOUSEBUTTONDOWN ||
+                            (event.type == SDL_KEYDOWN && !event.key.repeat))) {
+        m_MenuOpen = false;
+        m_MenuNotice = false;
+        refreshStatusOverlay();
     }
 
     switch (result.action) {
     case StreamMenu::Action::None:
         break;
     case StreamMenu::Action::SwitchMonitor:
-        relaunch(result.monitor, m_Preferences->bitrateKbps);
+        for (const NvApp& app : std::as_const(m_Monitors)) {
+            if (app.name == result.monitor) {
+                relaunch(app, m_Preferences->bitrateKbps);
+                break;
+            }
+        }
         break;
     case StreamMenu::Action::SetBitrate:
-        relaunch(m_App.name, result.bitrateKbps);
+        relaunch(m_App, result.bitrateKbps);
         break;
     case StreamMenu::Action::Quit:
         pushQuitEvent();
         break;
     }
 
-    // What was pressed before the menu opened must still be released on the host
-    return result.consumed &&
-            event.type != SDL_MOUSEBUTTONUP &&
-            event.type != SDL_CONTROLLERBUTTONUP &&
-            event.type != SDL_FINGERUP;
+    return result.consumed;
 }
 
-void Session::relaunch(const QString& appName, int bitrateKbps)
+// What names an app on the command line: the title of a monitor changes, its id doesn't
+static QString appArgument(const NvApp& app)
 {
-    if (appName != m_App.name) {
-        for (const NvApp& app : std::as_const(m_Monitors)) {
-            if (app.name == appName &&
-                    !HostLock(m_Computer->uuid, HostLock::Purpose::Window, app.id).tryLock()) {
-                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                            "Not switching to a monitor that is open in another window");
-                return;
-            }
-        }
+    return app.isMonitor ? QString::number(app.id) : app.name;
+}
+
+void Session::relaunch(const NvApp& app, int bitrateKbps)
+{
+    if (app.id != m_App.id && !HostLock(m_Computer->uuid, HostLock::Purpose::Window, app.id).tryLock()) {
+        // Stays until the next key or click
+        m_MenuOpen = true;
+        m_MenuNotice = true;
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "This monitor is already open in another window");
+        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
+        return;
     }
 
     // A window that showed something else lacks the options of a monitor window
-    const QStringList current = appName != m_App.name && !m_App.isMonitor ?
-                Launcher::arguments(m_Computer->uuid, appName, m_Preferences->windowMode == StreamingPreferences::WM_FULLSCREEN) :
-                QCoreApplication::arguments().mid(1);
-    m_RelaunchArguments = StreamMenu::relaunchArguments(current, m_Computer->uuid, appName, bitrateKbps);
+    QStringList newOptions;
+    if (app.isMonitor && !m_App.isMonitor) {
+        newOptions = Launcher::monitorOptions(m_Preferences->windowMode == StreamingPreferences::WM_FULLSCREEN);
+    }
+    m_RelaunchArguments = StreamMenu::relaunchArguments(QCoreApplication::arguments().mid(1), m_Computer->uuid,
+                                                        appArgument(app), bitrateKbps, newOptions);
     pushQuitEvent();
 }
 
@@ -196,9 +223,149 @@ void Session::finishHooks()
     m_WindowLock.reset();
 
     if (!m_RelaunchArguments.isEmpty()) {
-        if (!Launcher::start(m_RelaunchArguments)) {
-            emit displayLaunchError(tr("Unable to reopen the stream."));
+        // After releasing the locks, which the new process needs. Queued to the main thread because it
+        // stops running events once the user closes the app, and then nothing may open.
+        QMetaObject::invokeMethod(this, [this]() {
+            if (!m_Interrupted && !Launcher::start(m_RelaunchArguments, m_ReconnectAttempt)) {
+                emit displayLaunchError(tr("Unable to reopen the stream."));
+            }
+            emit sessionFinished(m_PortTestResults);
+        }, Qt::QueuedConnection);
+    }
+}
+
+// Called on the decoder's thread
+void Session::notifyFrameReceived()
+{
+    const Uint32 now = qMax<Uint32>(1, SDL_GetTicks());
+    if (m_FirstFrameTicks == 0) {
+        m_FirstFrameTicks = now;
+    }
+    m_LastFrameTicks = now;
+}
+
+// Called in a non-main thread, after startConnectionAsync()
+void Session::launchFinished()
+{
+    m_LaunchLock.reset();
+
+    if (m_AsyncConnectionSuccess) {
+        // Connecting a UDP socket only selects the route
+        QUdpSocket socket;
+        socket.setProxy(QNetworkProxy::NoProxy);
+        socket.connectToHost(m_Computer->activeAddress.address(), m_Computer->activeAddress.port());
+        if (socket.waitForConnected(1000)) {
+            m_LocalAddress = socket.localAddress();
         }
-        emit sessionFinished(m_PortTestResults);
+    }
+}
+
+// Called in the thread of startConnectionAsync(). True if the user needs no message about the failure.
+bool Session::retryLaunch()
+{
+    if (m_Interrupted) {
+        return false;
+    }
+
+    const auto retry = Reconnect::afterFailedLaunch(Reconnect::currentAttempt(), QDateTime::currentMSecsSinceEpoch());
+    if (retry) {
+        reconnect(*retry);
+    }
+    return retry.has_value();
+}
+
+// Called in a thread of common-c. It only records the loss: the event loop, which sees it within a second,
+// knows whether the user quit first.
+bool Session::connectionLost(int errorCode)
+{
+    const auto retry = planReconnect(errorCode);
+    if (retry) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Connection lost: %d", errorCode);
+        m_TerminationRetry = *retry;
+        m_Terminated = true;
+    }
+    return retry.has_value();
+}
+
+std::optional<Reconnect::Retry> Session::planReconnect(int errorCode) const
+{
+    std::optional<qint64> streamedMs;
+    if (m_FirstFrameTicks != 0) {
+        streamedMs = m_LastFrameTicks - m_FirstFrameTicks;
+    }
+    return Reconnect::afterTermination(Reconnect::currentAttempt(), errorCode, streamedMs,
+                                       m_Preferences->bitrateKbps, QDateTime::currentMSecsSinceEpoch());
+}
+
+// Called on each pass of the event loop. True if the stream must end now, to be opened again.
+bool Session::checkConnection()
+{
+    const Uint32 lastFrame = m_LastFrameTicks; // read before the current time, or the difference could wrap
+    const Uint32 now = SDL_GetTicks();
+    const bool lost = m_Terminated || (lastFrame != 0 && now - lastFrame >= Reconnect::LOST_AFTER_MS);
+
+    if (lost != m_ConnectionLost) {
+        m_ConnectionLost = lost;
+        if (!m_MenuOpen) {
+            refreshStatusOverlay();
+        }
+    }
+    if (!lost) {
+        return false;
+    }
+
+    std::optional<Reconnect::Retry> retry;
+    if (m_Terminated) {
+        retry = m_TerminationRetry;
+    }
+    else if (!m_LocalAddress.isNull() && now - m_LastAddressCheckTicks >= ADDRESS_CHECK_INTERVAL_MS) {
+        // Without its local address this connection can't recover, so don't wait for the timeout
+        m_LastAddressCheckTicks = now;
+        const QList<QHostAddress> addresses = QNetworkInterface::allAddresses();
+        if (std::none_of(addresses.begin(), addresses.end(), [this](const QHostAddress& address) {
+                return address.isEqual(m_LocalAddress);
+            })) {
+            retry = planReconnect(-1);
+        }
+    }
+    if (!retry) {
+        return false;
+    }
+
+    // What is still queued may be the user's request to quit, which wins
+    SDL_PumpEvents();
+    if (SDL_HasEvent(SDL_QUIT) || SDL_HasEvent(SDL_KEYDOWN) || SDL_HasEvent(SDL_CONTROLLERBUTTONDOWN)) {
+        return false;
+    }
+
+    reconnect(*retry);
+    return true;
+}
+
+void Session::reconnect(const Reconnect::Retry& retry)
+{
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Reopening the stream");
+    m_RelaunchArguments = StreamMenu::relaunchArguments(QCoreApplication::arguments().mid(1), m_Computer->uuid,
+                                                        appArgument(m_App), retry.bitrateKbps);
+    m_ReconnectAttempt = retry.attempt.encode();
+}
+
+// Shows what belongs in the status overlay while the menu is closed
+void Session::refreshStatusOverlay()
+{
+    if (m_ConnectionLost) {
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Connection lost, reconnecting");
+        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
+        if (m_VideoDecoder != nullptr) {
+            m_VideoDecoder->redrawLastFrame();
+        }
+        return;
+    }
+
+    m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+    if (m_MouseEmulationRefCount > 0) {
+        // Show again the message that was replaced
+        m_MouseEmulationRefCount--;
+        notifyMouseEmulationMode(true);
     }
 }

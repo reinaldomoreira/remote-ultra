@@ -36,7 +36,10 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/clipboard.h"
+#include "remote_ultra/keys.h"
 #include "remote_ultra/monitors.h"
+#include "remote_ultra/pairing_source.h"
+#include "remote_ultra/reachability.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
 #include "string_hash.h"
@@ -123,13 +126,17 @@ namespace nvhttp {
         });
 
         // Other clients may have connected, or this one may have been removed, since its handshake.
-        for (auto &[_, methods] : resource) {
+        const auto protect = [this](auto &methods) {
           for (auto &[_, handler] : methods) {
             handler = [this, handler = std::move(handler)](auto response, auto request) {
               (verify(SimpleWeb::Server<SunshineHTTPS>::tls(*request)) ? handler : on_verify_failed)(response, request);
             };
           }
+        };
+        for (auto &[_, methods] : resource) {
+          protect(methods);
         }
+        protect(default_resource);
       }
     }
 
@@ -143,7 +150,9 @@ namespace nvhttp {
     void handle_handshake(const std::shared_ptr<Session> &session, const SimpleWeb::error_code &ec) {
       if (!ec) {
         if (verify && !verify(session->connection->socket->native_handle())) {
-          this->write(session, on_verify_failed);
+          // Refused once its request is read: closing with unread data would reset the connection and lose the answer.
+          constexpr std::size_t max_refused_request_size = 16 * 1024;
+          this->read(std::make_shared<Session>(max_refused_request_size, session->connection));
         } else {
           this->read(session);
         }
@@ -656,6 +665,11 @@ namespace nvhttp {
     if (map_id_sess.size() >= MAX_PENDING_PAIRING_SESSIONS) {
       return pair_session_insert_e::FULL;
     }
+    if (std::ranges::count(map_id_sess, remote_ultra::pairing::source(sess.async_insert_pin.address), [](const auto &entry) {
+          return remote_ultra::pairing::source(entry.second.async_insert_pin.address);
+        }) >= remote_ultra::pairing::MAX_REQUESTS_PER_SOURCE) {
+      return pair_session_insert_e::FULL;
+    }
 
     do {
       pairing_id = crypto::rand_alphabet(PAIRING_ID_SIZE, "0123456789abcdef"sv);
@@ -1127,6 +1141,10 @@ namespace nvhttp {
       response->close_connection_after_response = true;
     });
 
+    if (remote_ultra::reachability::refuse_pairing(request->remote_endpoint().address(), request->local_endpoint().address(), tree)) {
+      return;
+    }
+
     auto args = request->parse_query_string();
     if (args.find("uniqueid"s) == std::end(args)) {
       tree.put("root.<xmlattr>.status_code", 400);
@@ -1313,6 +1331,7 @@ namespace nvhttp {
     // For HTTP requests, use a placeholder MAC address that Moonlight knows to ignore.
     if constexpr (std::is_same_v<SunshineHTTPS, T>) {
       tree.put("root.mac", platf::get_mac_address(net::addr_to_normalized_string(local_endpoint.address())));
+      tree.put("root.RemoteUltraPlatform", remote_ultra::keys::platform);
     } else {
       tree.put("root.mac", "00:00:00:00:00:00");
     }
@@ -1337,6 +1356,9 @@ namespace nvhttp {
 
     if (!config::nvhttp.external_ip.empty()) {
       tree.put("root.ExternalIP", config::nvhttp.external_ip);
+    }
+    if constexpr (std::is_same_v<SunshineHTTPS, T>) {
+      remote_ultra::reachability::add_server_info(tree);
     }
 
     auto current_appid = proc::proc.running();
@@ -1449,7 +1471,7 @@ namespace nvhttp {
 
     const auto monitor = remote_ultra::monitors::find((int) appid);
     const bool is_monitor = monitor || remote_ultra::virtual_display::is_entry((int) appid);
-    const auto plan = remote_ultra::monitors::plan_launch(is_monitor, proc::proc.running(), rtsp_stream::session_count());
+    const auto plan = remote_ultra::monitors::plan_launch(is_monitor, proc::proc.running(), rtsp_stream::app_session_count());
     if (!plan.accept) {
       tree.put("root.resume", 0);
       tree.put("root.<xmlattr>.status_code", 400);
@@ -1458,7 +1480,8 @@ namespace nvhttp {
       return;
     }
 
-    if (plan.set_host_audio) {
+    const bool no_active_sessions {rtsp_stream::session_count() == 0};
+    if (no_active_sessions) {
       host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
     }
     auto launch_session = make_launch_session(host_audio, args);
@@ -1474,16 +1497,16 @@ namespace nvhttp {
     }
 
     if (plan.configure_display && !launch_session->display_lease) {
-      // The display should be restored in case something fails as there are no other sessions.
+      // The display should be restored in case something fails as there are no other app sessions.
       revert_display_configuration = true;
 
-      // We want to prepare display only if there are no active sessions at
+      // We want to prepare display only if there are no active app sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
       display_device::configure_display(config::video, *launch_session);
     }
 
-    if (plan.probe_encoders) {
+    if (no_active_sessions) {
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
       // due to hotplugging, driver crash, primary monitor change,
@@ -1508,7 +1531,7 @@ namespace nvhttp {
       return;
     }
 
-    if (appid > 0 && plan.execute) {
+    if (appid > 0 && !is_monitor) {
       auto err = proc::proc.execute((int) appid, launch_session);
       if (err) {
         tree.put("root.<xmlattr>.status_code", err);
@@ -1601,14 +1624,15 @@ namespace nvhttp {
       return;
     }
 
-    if (no_active_sessions) {
-      // We want to prepare display only if there are no active sessions at
-      // the moment. This should be done before probing encoders as it could
-      // change the active displays.
-      if (!monitor && !launch_session->display_lease) {
-        display_device::configure_display(config::video, *launch_session);
-      }
+    // We want to prepare display only if there are no active app sessions at
+    // the moment. This should be done before probing encoders as it could
+    // change the active displays.
+    const auto plan = remote_ultra::monitors::plan_launch(launch_session->is_monitor, 0, rtsp_stream::app_session_count());
+    if (plan.configure_display && !launch_session->display_lease) {
+      display_device::configure_display(config::video, *launch_session);
+    }
 
+    if (no_active_sessions) {
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
       // due to hotplugging, driver crash, primary monitor change,
@@ -1669,7 +1693,7 @@ namespace nvhttp {
     tree.put("root.cancel", 1);
     tree.put("root.<xmlattr>.status_code", 200);
 
-    if (remote_ultra::monitors::cancel_ends_every_session(proc::proc.running())) {
+    if (proc::proc.running() > 0) {
       rtsp_stream::terminate_sessions();
     } else {
       // Only monitor sessions run without an app, and other clients may have theirs open.
@@ -1991,7 +2015,7 @@ namespace nvhttp {
     }
 
     std::string request_client_cert() {
-      return last_verified_client_cert;
+      return make_launch_session(false, {{"rikey", "00000000000000000000000000000000"}, {"rikeyid", "1"}})->client_cert;
     }
 
     void pair_http(

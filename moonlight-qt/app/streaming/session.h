@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHostAddress>
 #include <QMap>
 #include <QSemaphore>
 #include <QQuickWindow>
@@ -13,6 +14,7 @@
 #include "video/overlaymanager.h"
 #include "remote_ultra/hostlock.h"
 #include "remote_ultra/menu.h"
+#include "remote_ultra/reconnect.h"
 
 #include <atomic>
 #include <memory>
@@ -131,6 +133,8 @@ public:
 
     void setShouldExit(bool quitHostApp = false);
 
+    void notifyFrameReceived();
+
 signals:
     void stageStarting(QString stage);
 
@@ -185,8 +189,15 @@ private:
     void restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags);
     void saveWindow();
     bool handleMenuEvent(const SDL_Event& event);
-    void relaunch(const QString& appName, int bitrateKbps);
+    void relaunch(const NvApp& app, int bitrateKbps);
     void pushQuitEvent();
+    void launchFinished();
+    bool retryLaunch();
+    bool connectionLost(int errorCode);
+    bool checkConnection();
+    std::optional<Reconnect::Retry> planReconnect(int errorCode) const;
+    void reconnect(const Reconnect::Retry& retry);
+    void refreshStatusOverlay();
     void finishHooks();
 
     enum class DecoderAvailability {
@@ -298,11 +309,22 @@ private:
 
     QVector<NvApp> m_Monitors;
     std::unique_ptr<StreamMenu> m_Menu;
-    std::atomic<bool> m_MenuOpen { false };
+    std::atomic<bool> m_MenuOpen { false }; // the menu, or its notice, uses the overlay
+    bool m_MenuNotice = false;
     std::unique_ptr<AudioTurn> m_AudioTurn; // null: always our turn
     std::unique_ptr<HostLock> m_LaunchLock;
     std::unique_ptr<HostLock> m_WindowLock;
     QStringList m_RelaunchArguments; // not empty: reopen the stream when this one ends
+    QString m_ReconnectAttempt; // for the process that they start, empty if the user asked for it
+
+    std::atomic<Uint32> m_FirstFrameTicks { 0 }; // 0: none yet
+    std::atomic<Uint32> m_LastFrameTicks { 0 };
+    std::atomic<bool> m_ConnectionLost { false }; // the status overlay says so
+    std::atomic<bool> m_Interrupted { false };
+    std::atomic<bool> m_Terminated { false };
+    Reconnect::Retry m_TerminationRetry; // valid once m_Terminated is set
+    QHostAddress m_LocalAddress; // of the route to the host
+    Uint32 m_LastAddressCheckTicks = 0;
 
     static CONNECTION_LISTENER_CALLBACKS k_ConnCallbacks;
     static Session* s_ActiveSession;

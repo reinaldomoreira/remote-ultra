@@ -41,8 +41,7 @@ struct ConnectionPath
     // Classifies the route to a host that just answered. Sends it nothing, but may block on a name lookup.
     static ConnectionPath probe(const QString& host, quint16 port);
 
-    // A direct path counts as confirmed only once video arrived: TCP may pass where UDP is blocked.
-    QString text(bool videoReceived = false) const;
+    QString text() const;
 
     // What the state does not prove or, if not reachable, the likely reason and the next step.
     // hostNetwork: the last RuNetwork the host sent, empty on a stock host.

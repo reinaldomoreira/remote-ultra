@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstring>
 #include <iterator>
-#include <thread>
 #include <utility>
 
 // lib includes
@@ -15,9 +14,10 @@
 // local includes
 #include "src/config.h"
 #include "src/crypto.h"
-#include "src/globals.h"
+#include "src/display_device.h"
 #include "src/logging.h"
 #include "src/rtsp.h"
+#include "src/thread_pool.h"
 #include "src/video.h"
 #include "virtual_display_manager.h"
 
@@ -27,6 +27,8 @@ namespace remote_ultra::virtual_display {
   namespace {
     // Fixed, so clients keep the entry's shortcut; the ids of apps are CRC32 values, so a clash is improbable.
     constexpr int ENTRY_APPID = 0x52555644;
+
+    constexpr auto SCREEN_CHECK_INTERVAL = 2s;
 
     request_t make_request(const rtsp_stream::launch_session_t &session, const bool primary) {
       constexpr int max_size = 16384;
@@ -53,10 +55,10 @@ namespace remote_ultra::virtual_display {
       return id;
     }
 
-    // Removing a monitor can take seconds, and the task pool also delivers the input of other sessions.
-    std::jthread &removal_thread() {
-      static std::jthread thread;
-      return thread;
+    // Removing a monitor can take seconds, and the global task pool also delivers the input of other sessions.
+    thread_pool_util::ThreadPool &worker() {
+      static thread_pool_util::ThreadPool pool {1};
+      return pool;
     }
 
     manager_t &manager() {
@@ -77,11 +79,9 @@ namespace remote_ultra::virtual_display {
           };
         },
         .later = [](std::chrono::milliseconds delay, std::function<void()> task) {
-          task_pool.pushDelayed([task = std::move(task)]() {
-            removal_thread() = std::jthread {task};
-          },
-                                delay);
+          worker().pushDelayed(std::move(task), delay);
         },
+        .settle_displays = display_device::finish_pending_revert,
       });
       return *instance;
     }
@@ -94,10 +94,14 @@ namespace remote_ultra::virtual_display {
   backend_t *manager_t::backend() {
     if (!backend_) {
       backend_ = env_.make_backend();
-      if (backend_ && backend_->recover()) {
+      if (backend_ && backend_->recover([this]() {
+            used_ = true;
+            lock_if_used();
+          })) {
         BOOST_LOG(warning) << "Removed virtual monitors left by a crash"sv;
-        used_ = true;
-        lock_if_used();
+        // Only does something if the backend couldn't turn them on.
+        dark_ = true;
+        relight();
       }
     }
     return backend_.get();
@@ -129,7 +133,7 @@ namespace remote_ultra::virtual_display {
       if (dark_) {
         replaced = slot->lease;
       } else {
-        slots_.erase(slot);
+        erase(slot);
       }
     }
 
@@ -140,6 +144,7 @@ namespace remote_ultra::virtual_display {
       ++request.id;
     }
 
+    env_.settle_displays();
     auto monitor = backend_->create(request);
     if (!monitor) {
       if (slots_.empty()) {
@@ -147,18 +152,20 @@ namespace remote_ultra::virtual_display {
       }
       return std::unexpected {std::move(monitor.error())};
     }
-    if (const auto slot = find(replaced); slot != slots_.end()) {
-      slots_.erase(slot);
-    }
 
     BOOST_LOG(info) << "Created virtual monitor ["sv << (*monitor)->selector() << "] "sv << request.width << 'x' << request.height << '@' << request.refresh_mhz / 1000;
     slots_.push_back({.lease = ++last_lease_, .client = client, .request = request, .monitor = std::move(*monitor), .held = true});
+    in_use_ = true;
+    if (const auto slot = find(replaced); slot != slots_.end()) {
+      erase(slot);
+    }
     return std::prev(slots_.end());
   }
 
   void manager_t::lock_if_used() {
-    if (std::exchange(used_, false) && env_.settings().lock_on_disconnect && !backend_->lock_host()) {
-      BOOST_LOG(error) << "Couldn't lock the host"sv;
+    if (std::exchange(used_, false) && env_.settings().lock_on_disconnect && !backend_->lock_host() && !backend_->lock_host()) {
+      // The screens still turn on: a host left dark would be unusable for its owner.
+      BOOST_LOG(error) << "Couldn't lock the host; its desktop stays open"sv;
     }
   }
 
@@ -166,8 +173,54 @@ namespace remote_ultra::virtual_display {
     if (dark_) {
       dark_ = !backend_->set_physical_dark(false);
       if (dark_) {
-        BOOST_LOG(error) << "Couldn't turn the physical monitors back on"sv;
+        BOOST_LOG(error) << "Couldn't turn the physical monitors back on; trying again"sv;
+        watch_screens();
       }
+    }
+  }
+
+  void manager_t::watch_screens() {
+    if (std::exchange(watching_, true)) {
+      return;
+    }
+    env_.later(SCREEN_CHECK_INTERVAL, [self = shared_from_this()]() {
+      std::scoped_lock lock {self->mutex_};
+      self->watching_ = false;
+      if (!self->dark_ || !self->backend_) {
+        return;
+      }
+      if (self->slots_.empty() || !self->env_.settings().privacy_mode) {
+        self->relight();
+        return;
+      }
+      if (!self->backend_->set_physical_dark(true)) {
+        BOOST_LOG(error) << "A physical monitor may be on: couldn't turn it off"sv;
+      }
+      self->watch_screens();
+    });
+  }
+
+  void manager_t::erase(const slots_t::iterator slot) {
+    const auto client = slot->client;
+    const bool primary = slot->request.primary;
+    slots_.erase(slot);
+    in_use_ = !slots_.empty();
+    if (!primary || std::ranges::any_of(slots_, [](const slot_t &other) {
+          return other.request.primary;
+        })) {
+      return;
+    }
+
+    // The apps of the removed monitor moved to a physical one, where nobody may be watching.
+    auto heir = std::ranges::find_if(slots_, [&client](const slot_t &other) {
+      return other.held && other.client == client;
+    });
+    if (heir == slots_.end()) {
+      heir = std::ranges::find_if(slots_, &slot_t::held);
+    }
+    if (heir != slots_.end()) {
+      heir->request.primary = true;
+      heir->monitor->make_primary();
     }
   }
 
@@ -176,7 +229,7 @@ namespace remote_ultra::virtual_display {
     if (slots_.size() == 1) {
       lock_if_used();
     }
-    slots_.erase(slot);
+    erase(slot);
     if (slots_.empty()) {
       relight();
     }
@@ -242,8 +295,13 @@ namespace remote_ultra::virtual_display {
       dark_ = true;
       if (!backend_->set_physical_dark(true)) {
         remove(*slot);
+        // The attempt may have lit the screens of the other sessions.
+        if (!slots_.empty() && !backend_->set_physical_dark(true)) {
+          BOOST_LOG(error) << "A physical monitor may be on: couldn't turn it off"sv;
+        }
         return "Privacy mode is on, but the host's screens couldn't be turned off.";
       }
+      watch_screens();
     }
 
     used_ = true;
@@ -271,10 +329,17 @@ namespace remote_ultra::virtual_display {
     return backend() != nullptr;
   }
 
+  bool manager_t::in_use() const {
+    return in_use_;
+  }
+
   void manager_t::shutdown() {
     std::scoped_lock lock {mutex_};
     while (!slots_.empty()) {
-      remove(slots_.begin());
+      remove(std::prev(slots_.end()));
+    }
+    if (backend_) {
+      relight();
     }
     backend_.reset();
   }
@@ -314,10 +379,13 @@ namespace remote_ultra::virtual_display {
     return manager().available();
   }
 
+  bool in_use() {
+    return manager().in_use();
+  }
+
   void shutdown() {
-    if (auto &thread = removal_thread(); thread.joinable()) {
-      thread.join();
-    }
+    worker().stop();
+    worker().join();
     manager().shutdown();
   }
 }  // namespace remote_ultra::virtual_display

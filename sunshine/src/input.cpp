@@ -183,11 +183,13 @@ namespace input {
   struct key_press_state_t {
     bool pressed = false;  ///< Whether the key is held.
     bool extended = false;  ///< Whether its press identified an extended key.
+    const input_t *owner = nullptr;  ///< Session that pressed it; only compared.
   };
 
   static std::unordered_map<key_press_id_t, key_press_state_t> key_press {};
   // Indexed by the Moonlight button ID (BUTTON_LEFT = 1 through BUTTON_X2 = 5); slot 0 is unused.
   static std::array<std::uint8_t, BUTTON_X2 + 1> mouse_press {};
+  static std::array<const input_t *, BUTTON_X2 + 1> mouse_owner {};  // Session that pressed each button; only compared.
 
   static platf::input_t platf_input;
 #ifdef SUNSHINE_TESTS
@@ -1004,6 +1006,7 @@ namespace input {
       }
 
       mouse_press[button] = !release;
+      mouse_owner[button] = input.get();
     }
     /**
      * When Moonlight sends mouse input through absolute coordinates,
@@ -1352,6 +1355,7 @@ namespace input {
     }
 
     state.pressed = !release;
+    state.owner = input.get();
 
     send_key_and_modifiers(keyCode, release, packet->flags, synthetic_modifiers, state.extended);
 
@@ -1824,6 +1828,9 @@ namespace input {
     };
     if (input->gamepad_set->feedback_queue != input->feedback_queue && fields(gamepad_state) != fields(gamepad.gamepad_state)) {
       rebind_gamepads(input);
+      if (gamepad.id < 0) {
+        return;
+      }
     }
 
     platf::gamepad_update(platf_input, gamepad.id, gamepad_state);
@@ -2381,10 +2388,12 @@ namespace input {
 
   /**
    * @brief Release every pressed mouse button tracked by Sunshine.
+   *
+   * @param owner Release only what this session pressed, or everything when null.
    */
-  void reset_mouse_buttons() {
+  void reset_mouse_buttons(const input_t *owner = nullptr) {
     for (int button = 0; button < mouse_press.size(); ++button) {
-      if (mouse_press[button]) {
+      if (mouse_press[button] && (!owner || mouse_owner[button] == owner)) {
         platf::button_mouse(platf_input, button, true);
         mouse_press[button] = false;
       }
@@ -2393,10 +2402,12 @@ namespace input {
 
   /**
    * @brief Release every pressed keyboard key tracked by Sunshine.
+   *
+   * @param owner Release only what this session pressed, or everything when null.
    */
-  void reset_keyboard_keys() {
+  void reset_keyboard_keys(const input_t *owner = nullptr) {
     for (auto &[key, state] : key_press) {
-      if (state.pressed) {
+      if (state.pressed && (!owner || state.owner == owner)) {
         // key_press is keyed on the client's unmapped virtual-key code, but the press was
         // emitted through map_keycode(). Release the host key that actually went down,
         // otherwise a remapped modifier stays latched after the client disconnects.
@@ -2438,8 +2449,8 @@ namespace input {
    * @param input Retained stream input state to reset.
    */
   void reset_input_state(const std::shared_ptr<input_t> &input) {
-    reset_mouse_buttons();
-    reset_keyboard_keys();
+    reset_mouse_buttons(input.get());
+    reset_keyboard_keys(input.get());
     // Another session of this client may be playing with the shared gamepads.
     if (input->gamepad_set->feedback_queue == input->feedback_queue) {
       reset_gamepads(input);
@@ -2455,7 +2466,7 @@ namespace input {
       --input->active_streams;
     }
 
-    task_pool.cancel(key_press_repeat_id);
+    // The key repeat may be another session's. It ends by itself once its key is released.
     task_pool.cancel(input->mouse_left_button_timeout);
 
     // Ensure input is synchronous, by using the task_pool

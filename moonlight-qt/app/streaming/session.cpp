@@ -82,6 +82,10 @@ void Session::clStageStarting(int stage)
 
 void Session::clStageFailed(int stage, int errorCode)
 {
+    if (s_ActiveSession->retryLaunch()) {
+        return;
+    }
+
     // Perform the port test now, while we're on the async connection thread and not blocking the UI.
     unsigned int portFlags = LiGetPortFlagsFromStage(stage);
     s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
@@ -93,6 +97,10 @@ void Session::clStageFailed(int stage, int errorCode)
 
 void Session::clConnectionTerminated(int errorCode)
 {
+    if (s_ActiveSession->connectionLost(errorCode)) {
+        return;
+    }
+
     unsigned int portFlags = LiGetPortFlagsFromTerminationErrorCode(errorCode);
     s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
 
@@ -173,8 +181,8 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
         return;
     }
 
-    if (s_ActiveSession->m_MouseEmulationRefCount > 0 || s_ActiveSession->m_MenuOpen) {
-        // Don't display the overlay if mouse emulation or the menu is already using it
+    if (s_ActiveSession->m_MouseEmulationRefCount > 0 || s_ActiveSession->m_MenuOpen || s_ActiveSession->m_ConnectionLost) {
+        // Don't display the overlay if something else is already using it
         return;
     }
 
@@ -1584,7 +1592,7 @@ void Session::notifyMouseEmulationMode(bool enabled)
     m_MouseEmulationRefCount += enabled ? 1 : -1;
     SDL_assert(m_MouseEmulationRefCount >= 0);
 
-    if (m_MenuOpen) {
+    if (m_MenuOpen || m_ConnectionLost) {
         return;
     }
 
@@ -1611,7 +1619,7 @@ public:
     void run() override
     {
         m_Session->m_AsyncConnectionSuccess = m_Session->startConnectionAsync();
-        m_Session->m_LaunchLock.reset();
+        m_Session->launchFinished();
     }
 
     Session* m_Session;
@@ -1669,7 +1677,9 @@ bool Session::startConnectionAsync()
         emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));
         return false;
     } catch (const QtNetworkReplyException& e) {
-        emit displayLaunchError(e.toQString());
+        if (!retryLaunch()) {
+            emit displayLaunchError(e.toQString());
+        }
         return false;
     }
 
@@ -1816,6 +1826,8 @@ void Session::start()
 
 void Session::interrupt()
 {
+    m_Interrupted = true;
+
     // Stop any connection in progress
     LiInterruptConnection();
 
@@ -2021,6 +2033,10 @@ void Session::exec()
     // because we want to suspend all Qt processing until the stream is over.
     SDL_Event event;
     for (;;) {
+        if (checkConnection()) {
+            break;
+        }
+
 #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
         // SDL 2.0.18 has a proper wait event implementation that uses platform
         // support to block on events rather than polling on Windows, macOS, X11,

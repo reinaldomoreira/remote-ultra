@@ -105,6 +105,8 @@ namespace nvhttp {
     virtual ~SunshineHTTPS() {
       // Gracefully shutdown the TLS connection
       SimpleWeb::error_code ec;
+      // Waiting for the peer's answer would block every other client of the server's only thread.
+      lowest_layer().non_blocking(true, ec);
       shutdown(ec);
     }
   };
@@ -180,7 +182,7 @@ namespace nvhttp {
   enum class pair_session_insert_e {
     ADDED,  ///< The session was inserted successfully.
     ALREADY_EXISTS,  ///< A session with the same client unique ID is already active.
-    FULL  ///< The bounded session store has reached its limit.
+    FULL  ///< The bounded session store, or the share of one source, has reached its limit.
   };
 
   /**
@@ -411,7 +413,7 @@ namespace nvhttp {
     /**
      * @brief Get the client certificate that a request handler sees.
      *
-     * @return PEM certificate that a launch would record. Call it from a handler.
+     * @return PEM certificate recorded by a launch from this handler; /cancel reads the same one.
      */
     std::string request_client_cert();
 

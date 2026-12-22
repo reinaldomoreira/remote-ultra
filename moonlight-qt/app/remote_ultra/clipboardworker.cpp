@@ -14,18 +14,25 @@
 #define TEXT_TYPE "text/plain; charset=utf-8"
 #define PNG_TYPE "image/png"
 
-static bool isSensitive(const QMimeData& mime)
+// How Qt names the Windows formats that have no MIME type
+#define WINDOWS_FORMAT(name) "application/x-qt-windows-mime;value=\"" name "\""
+
+bool ClipboardData::isSensitive(const QMimeData& mime)
 {
-    // How Qt names the Windows formats that have no MIME type
-    if (mime.hasFormat("application/x-qt-windows-mime;value=\"ExcludeClipboardContentFromMonitorProcessing\"")) {
+    if (mime.hasFormat(WINDOWS_FORMAT("ExcludeClipboardContentFromMonitorProcessing")) ||
+        mime.hasFormat(WINDOWS_FORMAT("Clipboard Viewer Ignore"))) {
         return true;
     }
 
-    // A DWORD. Anything but a readable non-zero value counts as a refusal.
-    const QString canInclude = "application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\"";
-    if (mime.hasFormat(canInclude)) {
-        const QByteArray value = mime.data(canInclude);
-        return value.count('\0') == value.size();
+    // DWORDs. Anything but a readable non-zero value counts as a refusal.
+    for (const char* format : { WINDOWS_FORMAT("CanIncludeInClipboardHistory"),
+                                WINDOWS_FORMAT("CanUploadToCloudClipboard") }) {
+        if (mime.hasFormat(format)) {
+            const QByteArray value = mime.data(format);
+            if (value.count('\0') == value.size()) {
+                return true;
+            }
+        }
     }
 
     return false;
@@ -255,7 +262,8 @@ void ClipboardWorker::poll()
             }
             poll();
         }
-        else if (reply->error() == QNetworkReply::OperationCanceledError) {
+        else if (reply->error() == QNetworkReply::TimeoutError || // since Qt 6
+                 reply->error() == QNetworkReply::OperationCanceledError) {
             poll(); // nothing new on the host for m_IdleTimeoutMs
         }
         else {

@@ -18,6 +18,7 @@
 
 // local includes
 #include "clipboard.h"
+#include "src/config.h"
 
 using namespace std::literals;
 
@@ -34,6 +35,7 @@ namespace remote_ultra::clipboard {
       std::function<bool()> is_running;  ///< Whether the stream is running.
       std::string token;  ///< Token its requests carry.
       std::string cert;  ///< Certificate of its client.
+      std::uint64_t first_seq;  ///< Latest item when the stream began; it never receives that one or older.
       response_t waiter;  ///< Held poll, if any.
     };
 
@@ -81,49 +83,6 @@ namespace remote_ultra::clipboard {
     }
 
     /**
-     * @brief Check that text is well-formed UTF-8.
-     *
-     * @param text Bytes to check.
-     * @return True without truncated, overlong, surrogate or out-of-range sequences.
-     */
-    bool is_utf8(std::string_view text) {
-      for (std::size_t i = 0; i < text.size();) {
-        const auto lead = static_cast<std::uint8_t>(text[i++]);
-        if (lead < 0x80) {
-          continue;
-        }
-        // The second byte's range is what excludes overlong forms, surrogates and values over U+10FFFF.
-        std::size_t trail = 1;
-        std::uint8_t low = 0x80;
-        std::uint8_t high = 0xBF;
-        if (lead < 0xC2 || lead > 0xF4) {
-          return false;
-        }
-        if (lead >= 0xF0) {
-          trail = 3;
-          low = lead == 0xF0 ? 0x90 : low;
-          high = lead == 0xF4 ? 0x8F : high;
-        } else if (lead >= 0xE0) {
-          trail = 2;
-          low = lead == 0xE0 ? 0xA0 : low;
-          high = lead == 0xED ? 0x9F : high;
-        }
-        if (text.size() - i < trail) {
-          return false;
-        }
-        for (std::size_t n = 0; n < trail; ++n) {
-          const auto byte = static_cast<std::uint8_t>(text[i++]);
-          if (byte < low || byte > high) {
-            return false;
-          }
-          low = 0x80;
-          high = 0xBF;
-        }
-      }
-      return true;
-    }
-
-    /**
      * @brief Check the header of a PNG without decoding it.
      *
      * @param png Bytes to check.
@@ -156,12 +115,22 @@ namespace remote_ultra::clipboard {
         return status_e::client_error_payload_too_large;
       }
       if (content.type == text_type) {
-        return is_utf8(content.body) ? status_e::success_no_content : status_e::client_error_bad_request;
+        return status_e::success_no_content;  // Every reader replaces invalid UTF-8.
       }
       if (content.type == png_type) {
         return is_png(content.body) ? status_e::success_no_content : status_e::client_error_bad_request;
       }
       return status_e::client_error_unsupported_media_type;
+    }
+
+    /**
+     * @brief Check whether a stream may use the clipboard. The state must be locked.
+     *
+     * @param session Stream to check.
+     * @return True while it is running, on a host that lets clients type: reading and pasting are no less than that.
+     */
+    bool has_access(const session_t &session) {
+      return config::input.keyboard && session.is_running();
     }
 
     /**
@@ -176,7 +145,7 @@ namespace remote_ultra::clipboard {
         return nullptr;
       }
       const auto session = std::ranges::find_if(state().sessions, [&token = header->second](const session_t &candidate) {
-        return candidate.token.size() == token.size() && CRYPTO_memcmp(candidate.token.data(), token.data(), token.size()) == 0 && candidate.is_running();
+        return candidate.token.size() == token.size() && CRYPTO_memcmp(candidate.token.data(), token.data(), token.size()) == 0 && has_access(candidate);
       });
       return session == state().sessions.end() ? nullptr : &*session;
     }
@@ -186,37 +155,34 @@ namespace remote_ultra::clipboard {
      *
      * @param content Validated item.
      * @param origin Certificate that posted it; empty for the host.
-     * @return False when it repeats the latest item.
      */
-    bool publish(content_t content, std::optional<std::string> origin) {
+    void publish(content_t content, std::optional<std::string> origin) {
       auto &latest = state().latest;
-      if (latest && latest->content.type == content.type && latest->content.body == content.body) {
-        return false;
+      // A client's item reported back by the desktop, should the marker have been lost.
+      if (!origin && latest && latest->origin && latest->content.type == content.type && latest->content.body == content.body) {
+        return;
       }
       latest = {std::move(content), std::move(origin)};
       ++state().seq;
       for (auto &session : state().sessions) {
         if (session.waiter && session.cert != latest->origin) {
           const auto waiter = std::exchange(session.waiter, nullptr);
-          if (session.is_running()) {
+          if (has_access(session)) {
             reply(waiter, status_e::success_ok, &latest->content);
           } else {
             reply(waiter, status_e::client_error_forbidden);
           }
         }
       }
-      return true;
     }
 
     /**
-     * @brief Check whether any stream is running. The state must be locked.
+     * @brief Check whether any stream has access. The state must be locked.
      *
      * @return True while the clipboard is in use.
      */
-    bool any_running() {
-      return std::ranges::any_of(state().sessions, [](const session_t &session) {
-        return session.is_running();
-      });
+    bool any_access() {
+      return std::ranges::any_of(state().sessions, has_access);
     }
 
     /**
@@ -242,7 +208,7 @@ namespace remote_ultra::clipboard {
       if (const auto waiter = std::exchange(session.waiter, nullptr)) {
         reply(waiter, status_e::success_no_content);
       }
-      if (const auto &latest = state().latest; latest && state().seq > seq && latest->origin != session.cert) {
+      if (const auto &latest = state().latest; latest && state().seq > std::max(seq, session.first_seq) && latest->origin != session.cert) {
         return reply(response, status_e::success_ok, &latest->content);
       }
       session.waiter = response;
@@ -260,7 +226,8 @@ namespace remote_ultra::clipboard {
       const auto type = request->header.find("Content-Type");
       content_t content {type == request->header.end() ? ""s : type->second, request->content.string()};
       const auto status = validate(content);
-      if (status == status_e::success_no_content && publish(content, session.cert)) {
+      if (status == status_e::success_no_content) {
+        publish(content, session.cert);
         write(std::move(content));
       }
       reply(response, status);
@@ -279,7 +246,7 @@ namespace remote_ultra::clipboard {
 
   std::shared_ptr<void> track(std::function<bool()> is_running, const crypto::aes_t &key, std::string cert) {
     const std::scoped_lock lock {state().mutex};
-    const auto session = state().sessions.insert(state().sessions.end(), {std::move(is_running), session_token(key), std::move(cert), nullptr});
+    const auto session = state().sessions.insert(state().sessions.end(), {std::move(is_running), session_token(key), std::move(cert), state().seq, nullptr});
     return {nullptr, [session](std::nullptr_t) {
               const std::scoped_lock lock {state().mutex};
               if (session->waiter) {
@@ -303,13 +270,13 @@ namespace remote_ultra::clipboard {
         *started = desktop.start(
           [](content_t content) {
             const std::scoped_lock lock {state().mutex};
-            if (any_running() && validate(content) == status_e::success_no_content) {
+            if (any_access() && validate(content) == status_e::success_no_content) {
               publish(std::move(content), std::nullopt);
             }
           },
           []() {
             const std::scoped_lock lock {state().mutex};
-            return any_running();
+            return any_access();
           }
         );
       }

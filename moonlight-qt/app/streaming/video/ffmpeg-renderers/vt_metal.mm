@@ -601,9 +601,8 @@ public:
         startDisplayLink();
 
         if (hasDisplayLink()) {
-            // Move the buffers into a new AVFrame
-            AVFrame* newFrame = av_frame_alloc();
-            av_frame_move_ref(newFrame, frame);
+            // Share the buffers with a new AVFrame. Pacer may draw the original again.
+            AVFrame* newFrame = av_frame_clone(frame);
 
             // Replace any existing unrendered frame with this new one
             // and signal the CAMetalDisplayLink callback

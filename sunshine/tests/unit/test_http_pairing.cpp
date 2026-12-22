@@ -24,6 +24,7 @@
 // local includes
 #include <src/config.h>
 #include <src/nvhttp.h>
+#include <src/remote_ultra/pairing_source.h>
 
 using namespace nvhttp;
 
@@ -596,7 +597,7 @@ TEST_F(PairingHttpHandlerTest, DuplicateAndCapacityErrorsReturnImmediately) {
   expire_pair_sessions(std::chrono::steady_clock::time_point::max());
   for (std::size_t index = 0; index < MAX_PENDING_PAIRING_SESSIONS; ++index) {
     ASSERT_EQ(
-      insert_pair_session(pending_session(std::format("full-{}", index), "Client", "192.0.2.10"), pairing_id),
+      insert_pair_session(pending_session(std::format("full-{}", index), "Client", std::format("192.0.2.{}", index)), pairing_id),
       pair_session_insert_e::ADDED
     );
   }
@@ -753,7 +754,7 @@ TEST_F(PairingSessionRegistryTest, PendingSessionStorageIsBounded) {
   for (std::size_t index = 0; index < MAX_PENDING_PAIRING_SESSIONS; ++index) {
     std::string pairing_id;
     ASSERT_EQ(
-      insert_pair_session(pending_session(std::format("client-{}", index), "Client", "192.0.2.10"), pairing_id),
+      insert_pair_session(pending_session(std::format("client-{}", index), "Client", std::format("192.0.2.{}", index)), pairing_id),
       pair_session_insert_e::ADDED
     );
     EXPECT_FALSE(pairing_id.empty());
@@ -761,10 +762,31 @@ TEST_F(PairingSessionRegistryTest, PendingSessionStorageIsBounded) {
 
   std::string overflow_pairing_id;
   EXPECT_EQ(
-    insert_pair_session(pending_session("overflow", "Overflow", "192.0.2.20"), overflow_pairing_id),
+    insert_pair_session(pending_session("overflow", "Overflow", "198.51.100.20"), overflow_pairing_id),
     pair_session_insert_e::FULL
   );
   EXPECT_EQ(get_pending_pairings().size(), MAX_PENDING_PAIRING_SESSIONS);
+}
+
+TEST_F(PairingSessionRegistryTest, OneSourceCannotTakeEveryPlace) {
+  std::string pairing_id;
+  for (int index = 0; index < remote_ultra::pairing::MAX_REQUESTS_PER_SOURCE; ++index) {
+    ASSERT_EQ(insert_pair_session(pending_session(std::format("client-{}", index), "Client", "192.0.2.10"), pairing_id), pair_session_insert_e::ADDED);
+  }
+
+  EXPECT_EQ(insert_pair_session(pending_session("one-more", "Client", "192.0.2.10"), pairing_id), pair_session_insert_e::FULL);
+  EXPECT_EQ(insert_pair_session(pending_session("other-source", "Client", "192.0.2.11"), pairing_id), pair_session_insert_e::ADDED);
+}
+
+TEST(PairingSourceTest, Ipv6AddressesOfOneNetworkAreOneSource) {
+  using remote_ultra::pairing::source;
+  EXPECT_EQ(source("2001:db8:0:1::1"), source("2001:db8:0:1:ffff::2"));
+  EXPECT_NE(source("2001:db8:0:1::1"), source("2001:db8:0:2::1"));
+}
+
+TEST(PairingSourceTest, Ipv4AddressesAreSeparateSources) {
+  using remote_ultra::pairing::source;
+  EXPECT_NE(source("192.0.2.10"), source("192.0.2.11"));
 }
 
 TEST_F(PairingSessionRegistryTest, ExpiredApprovalCannotConsumeLaterSession) {
@@ -829,7 +851,7 @@ TEST_F(PairingSessionRegistryTest, ConcurrentInsertionAndCancellationLeaveConsis
   for (std::size_t index = 0; index < session_count; ++index) {
     workers.emplace_back([index, &successful_cancellations]() {
       std::string pairing_id;
-      if (insert_pair_session(pending_session(std::format("concurrent-{}", index), "Client", "192.0.2.10"), pairing_id) == pair_session_insert_e::ADDED && cancel_pairing(pairing_id)) {
+      if (insert_pair_session(pending_session(std::format("concurrent-{}", index), "Client", std::format("192.0.2.{}", index)), pairing_id) == pair_session_insert_e::ADDED && cancel_pairing(pairing_id)) {
         ++successful_cancellations;
       }
     });

@@ -20,6 +20,15 @@ They replace an installed stock Sunshine or Moonlight.
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://localhost:47990/pin` instead.
 
+## Several monitors
+
+A host with two or more monitors shows each one as a tile next to its apps. A tile opens that monitor in its own window;
+*Open All Monitors*, above the tiles or in a monitor's context menu, opens the rest. Each window remembers its place.
+
+During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality or quit. Use the arrow keys, Enter and Esc.
+
+On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
+
 ## Installers
 
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
