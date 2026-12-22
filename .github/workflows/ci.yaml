@@ -108,10 +108,12 @@ jobs:
           export PATH="$PATH:$(cygpath "$NODEJS_PATH")"
           cmake -B build -G Ninja -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
           ninja -C build
-      # SystemTrayVisualTest only takes screenshots for upstream's docs and needs its runner desktop setup.
+      # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
       - name: Test
         timeout-minutes: 15
         working-directory: sunshine/build/tests
+        env:
+          SUNSHINE_CONFIGURE_TRAY_ICONS: '1' # otherwise the only other test that starts the real tray skips itself
         run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
 
   sunshine-macos:
@@ -143,7 +145,7 @@ jobs:
             -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@4)" -DOpus_ROOT_DIR="$(brew --prefix opus)" \
             -DQt6_DIR="$(brew --prefix qtbase)/lib/cmake/Qt6" -DQt6Svg_DIR="$(brew --prefix qtsvg)/lib/cmake/Qt6Svg"
           cmake --build build -j "$(sysctl -n hw.ncpu)"
-      # SystemTrayVisualTest only takes screenshots for upstream's docs and needs its runner desktop setup.
+      # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
       - name: Test
         timeout-minutes: 15
         working-directory: sunshine/build/tests
