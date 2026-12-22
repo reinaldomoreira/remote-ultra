@@ -9,8 +9,10 @@
 // standard includes
 #include <chrono>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -24,10 +26,11 @@ extern "C" {
 #include "src/globals.h"
 #include "src/input.h"
 #include "src/platform/virtualhid_input.h"
+#include "src/process.h"
 #include "src/utility.h"
 
 namespace stream {
-  std::pair<bool, std::vector<bool>> test_app_exit(const std::vector<bool> &monitors);
+  std::vector<bool> test_app_exit(const std::vector<bool> &monitors);
 }  // namespace stream
 
 namespace {
@@ -260,16 +263,95 @@ TEST_F(MonitorInputTest, OnlyTheEndOfTheSessionInUseReleasesGamepadButtons) {
   EXPECT_FALSE(holds_a(left));
 }
 
-TEST(MonitorSessionLifetimeTest, AppExitEndsOnlyUnpinnedSessions) {
-  const auto [ended, running] = stream::test_app_exit({false, true, false});
-  EXPECT_FALSE(ended);
-  EXPECT_EQ(running, (std::vector {false, true, false}));
+TEST_F(MonitorInputTest, EndingOneSessionKeepsTheKeysHeldInAnother) {
+  std::vector<input::testing::keyboard_event_t> events;
+  input::testing::set_keyboard_sink([&events](const auto &event) {
+    events.push_back(event);
+  });
+  const auto restore = util::fail_guard([]() {
+    input::testing::reset_keyboard_state();
+    input::testing::set_keyboard_sink({});
+  });
+  input::testing::reset_keyboard_state();
+  config::input.keyboard = true;
+  config::input.key_repeat_delay = std::chrono::milliseconds {0};
+  auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  input::testing::send_keyboard_packet(left, 'W', 0, 0, false);
+  events.clear();
+
+  end_stream(right);
+  EXPECT_TRUE(events.empty());
+  end_stream(left);
+  ASSERT_EQ(events.size(), 1);
+  EXPECT_EQ(events.front().key_code, 'W');
+  EXPECT_TRUE(events.front().release);
 }
 
-TEST(MonitorSessionLifetimeTest, AppExitEndsTheServerWithoutMonitorSessions) {
-  EXPECT_TRUE(stream::test_app_exit({false, false}).first);
+TEST_F(MonitorInputTest, EndingOneSessionKeepsTheMouseButtonsHeldInAnother) {
+  auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  input::testing::send_mouse_button_packet(left, BUTTON_MIDDLE, false);
+  const auto is_released = [this]() {
+    const auto event = context_->mouse->last_submitted_event();
+    return event.kind == lvh::MouseEventKind::button && event.button == lvh::MouseButton::middle && !event.pressed;
+  };
+
+  end_stream(right);
+  EXPECT_FALSE(is_released());
+  end_stream(left);
+  EXPECT_TRUE(is_released());
 }
 
-TEST(MonitorSessionLifetimeTest, ServerWaitsForTheFirstMonitorSession) {
-  EXPECT_FALSE(stream::test_app_exit({}).first);
+TEST_F(MonitorInputTest, FailedRebindDropsTheGamepadUntilTheNextPacket) {
+  auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  const auto id = input::testing::alloc_gamepad(left, 0, xbox_arrival);
+  ASSERT_GE(id, 0);
+  platf::virtualhid::free_gamepad(*context_, id);
+
+  send_buttons(right, A_FLAG);
+  EXPECT_EQ(input::testing::gamepad_id(right, 0), -1);
+  send_buttons(right, A_FLAG);
+  EXPECT_TRUE(holds_a(right));
+}
+
+TEST(MonitorSessionLifetimeTest, AppExitEndsOnlyAppSessions) {
+  EXPECT_EQ(stream::test_app_exit({false, true, false}), (std::vector {false, true, false}));
+}
+
+TEST(AppPollTest, ReportsAnExitedAppWithoutCleaningUp) {
+  proc::ctx_t app {};
+  app.id = "42";
+  app.name = "Short";
+  app.working_dir = SUNSHINE_SOURCE_DIR;
+#ifdef _WIN32
+  app.cmd = "cmd.exe /c exit";
+#else
+  app.cmd = "/bin/sh -c exit";
+#endif
+  boost::process::v1::environment env = boost::this_process::environment();
+  proc::proc_t process(std::move(env), {std::move(app)});
+  const auto cleanup = util::fail_guard([&process]() {
+    process.terminate();
+  });
+  using enum proc::proc_t::state_e;
+  EXPECT_EQ(process.poll(), stopped);
+  ASSERT_EQ(process.execute(42, std::make_shared<rtsp_stream::launch_session_t>()), 0);
+
+  while (process.poll() == running) {
+    std::this_thread::yield();
+  }
+
+  EXPECT_EQ(process.poll(), exited);
+  EXPECT_EQ(process.running(), 0);
+  EXPECT_EQ(process.poll(), stopped);
+}
+
+TEST(AppPollTest, DoesNotWaitWhileAnotherThreadStartsOrEndsAnApp) {
+  const auto lock = proc::proc_t::lock_for_testing();
+  const auto state = std::async(std::launch::async, []() {
+    return proc::proc.poll();
+  }).get();
+  EXPECT_EQ(state, proc::proc_t::state_e::busy);
 }

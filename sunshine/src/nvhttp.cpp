@@ -1449,7 +1449,7 @@ namespace nvhttp {
 
     const auto monitor = remote_ultra::monitors::find((int) appid);
     const bool is_monitor = monitor || remote_ultra::virtual_display::is_entry((int) appid);
-    const auto plan = remote_ultra::monitors::plan_launch(is_monitor, proc::proc.running(), rtsp_stream::session_count());
+    const auto plan = remote_ultra::monitors::plan_launch(is_monitor, proc::proc.running(), rtsp_stream::app_session_count());
     if (!plan.accept) {
       tree.put("root.resume", 0);
       tree.put("root.<xmlattr>.status_code", 400);
@@ -1458,7 +1458,8 @@ namespace nvhttp {
       return;
     }
 
-    if (plan.set_host_audio) {
+    const bool no_active_sessions {rtsp_stream::session_count() == 0};
+    if (no_active_sessions) {
       host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
     }
     auto launch_session = make_launch_session(host_audio, args);
@@ -1474,16 +1475,16 @@ namespace nvhttp {
     }
 
     if (plan.configure_display && !launch_session->display_lease) {
-      // The display should be restored in case something fails as there are no other sessions.
+      // The display should be restored in case something fails as there are no other app sessions.
       revert_display_configuration = true;
 
-      // We want to prepare display only if there are no active sessions at
+      // We want to prepare display only if there are no active app sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
       display_device::configure_display(config::video, *launch_session);
     }
 
-    if (plan.probe_encoders) {
+    if (no_active_sessions) {
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
       // due to hotplugging, driver crash, primary monitor change,
@@ -1508,7 +1509,7 @@ namespace nvhttp {
       return;
     }
 
-    if (appid > 0 && plan.execute) {
+    if (appid > 0 && !is_monitor) {
       auto err = proc::proc.execute((int) appid, launch_session);
       if (err) {
         tree.put("root.<xmlattr>.status_code", err);
@@ -1601,14 +1602,15 @@ namespace nvhttp {
       return;
     }
 
-    if (no_active_sessions) {
-      // We want to prepare display only if there are no active sessions at
-      // the moment. This should be done before probing encoders as it could
-      // change the active displays.
-      if (!monitor && !launch_session->display_lease) {
-        display_device::configure_display(config::video, *launch_session);
-      }
+    // We want to prepare display only if there are no active app sessions at
+    // the moment. This should be done before probing encoders as it could
+    // change the active displays.
+    const auto plan = remote_ultra::monitors::plan_launch(launch_session->is_monitor, 0, rtsp_stream::app_session_count());
+    if (plan.configure_display && !launch_session->display_lease) {
+      display_device::configure_display(config::video, *launch_session);
+    }
 
+    if (no_active_sessions) {
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
       // due to hotplugging, driver crash, primary monitor change,
@@ -1669,7 +1671,7 @@ namespace nvhttp {
     tree.put("root.cancel", 1);
     tree.put("root.<xmlattr>.status_code", 200);
 
-    if (remote_ultra::monitors::cancel_ends_every_session(proc::proc.running())) {
+    if (proc::proc.running() > 0) {
       rtsp_stream::terminate_sessions();
     } else {
       // Only monitor sessions run without an app, and other clients may have theirs open.

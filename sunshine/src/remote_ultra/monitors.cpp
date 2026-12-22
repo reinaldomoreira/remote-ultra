@@ -184,17 +184,10 @@ namespace remote_ultra::monitors {
     }
   }
 
-  launch_plan_t plan_launch(bool is_monitor, int running_appid, int sessions) {
+  launch_plan_t plan_launch(bool is_monitor, int running_appid, int app_sessions) {
     return {
       .accept = is_monitor || running_appid <= 0,
-      .configure_display = !is_monitor && sessions == 0,
-      .probe_encoders = sessions == 0,
-      .set_host_audio = sessions == 0,
-      .execute = !is_monitor,
+      .configure_display = !is_monitor && app_sessions == 0,
     };
-  }
-
-  bool cancel_ends_every_session(int running_appid) {
-    return running_appid > 0;
   }
 }  // namespace remote_ultra::monitors
