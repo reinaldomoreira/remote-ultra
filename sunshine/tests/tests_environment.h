@@ -10,7 +10,8 @@
 struct SunshineEnvironment: testing::Environment {
   void SetUp() override {
     mail::man = std::make_shared<safe::mail_raw_t>();
-    deinit_log = logging::init(0, "test_sunshine.log");
+    // A "threadsafe" death test runs this again in a child, which would rotate the log away from its parent.
+    deinit_log = logging::init(0, testing::internal::InDeathTestChild() ? "test_sunshine_child.log" : "test_sunshine.log");
   }
 
   void TearDown() override {
