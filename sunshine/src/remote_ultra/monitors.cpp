@@ -142,6 +142,11 @@ namespace remote_ultra::monitors {
   }
 
   std::vector<entry_t> entries(std::vector<monitor_t> monitors, const std::set<int> &app_ids) {
+    // KMS reports a monitor once per active plane.
+    std::set<std::string> seen;
+    std::erase_if(monitors, [&seen](const auto &monitor) {
+      return !seen.insert(monitor.device_id).second;
+    });
     if (monitors.size() < 2) {
       return {};
     }

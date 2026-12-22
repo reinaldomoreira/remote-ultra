@@ -8,14 +8,14 @@
 // standard includes
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
-// lib includes
-#include <display_device/types.h>
-
 // local includes
+#include <src/config.h>
 #include <src/video.h>
 #include <src/video_capture_groups.h>
 
@@ -241,39 +241,176 @@ TEST(VideoCaptureMonitorTest, PinnedWorkerIgnoresSwitches) {
   state.stop_worker();
 }
 
-/**
- * @brief Only a session pinned to the default monitor joins the unpinned group.
- */
-TEST(VideoCaptureMonitorTest, DefaultMonitorJoinsUnpinnedGroup) {
-  EXPECT_EQ(video::capture_group_output("id-a", "DISPLAY1", "DISPLAY1"), "");
-  EXPECT_EQ(video::capture_group_output("id-b", "DISPLAY2", "DISPLAY1"), "id-b");
-  EXPECT_EQ(video::capture_group_output("id-b", "DISPLAY2", ""), "id-b");
+
+namespace {
+  /**
+   * @brief Two monitors that tests can unplug, rename and open.
+   */
+  class CaptureDisplaysTest: public BaseTest {
+  protected:
+    void SetUp() override {
+      BaseTest::SetUp();
+      configured_output_ = config::video.output_name;
+      config::video.output_name.clear();
+    }
+
+    void TearDown() override {
+      config::video.output_name = configured_output_;
+      BaseTest::TearDown();
+    }
+
+    /**
+     * @brief Group a new session joins.
+     */
+    std::string join(const std::string &output_name) {
+      return video::capture_group_output(claims, &encoder, platf::mem_type_e::system, output_name, source);
+    }
+
+    /**
+     * @brief Refresh and select the display of a worker, as its thread does.
+     *
+     * @return Display the worker captures.
+     */
+    std::string run_worker(const std::string &output_name, std::vector<std::string> &names, int &index, std::optional<int> hotkey = {}) {
+      video::refresh_displays(platf::mem_type_e::system, names, index, output_name, source);
+      std::uint64_t applied = 0;
+      const video::display_switch_state_t::request_t request {hotkey ? 1u : 0u, hotkey};
+      claims.select(&encoder, output_name, request, names, index, applied);
+      return names[index];
+    }
+
+    video::encoder_t encoder {};
+    video::display_claims_t claims;
+    std::map<std::string, std::string> outputs {{"id-1", "D1"}, {"id-2", "D2"}};
+    std::vector<std::string> available {"D1", "D2"};
+    std::vector<std::string> opened;
+    video::display_source_t source {
+      [this](const std::string &id) {
+        const auto output = outputs.find(id);
+        return output == outputs.end() ? std::string {} : output->second;
+      },
+      [this](platf::mem_type_e) {
+        return available;
+      },
+      [this](const platf::mem_type_e &, const std::string &name, const video::config_t &) {
+        opened.push_back(name);
+        return std::shared_ptr<platf::display_t> {};
+      },
+    };
+
+  private:
+    std::string configured_output_;
+  };
+}  // namespace
+
+TEST_F(CaptureDisplaysTest, UnpinnedSessionStartsOnTheConfiguredMonitorOrTheFirstOne) {
+  std::vector<std::string> names;
+  int index = -1;
+  EXPECT_EQ(run_worker("", names, index), "D1");
+
+  config::video.output_name = "id-2";
+  names.clear();
+  index = -1;
+  EXPECT_EQ(run_worker("", names, index), "D2");
 }
 
-/**
- * @brief A missing monitor keeps its own group and is never captured as "any display".
- */
-TEST(VideoCaptureMonitorTest, MissingPinnedMonitorNeverFallsBack) {
-  EXPECT_EQ(video::capture_group_output("id-a", "", "DISPLAY1"), "id-a");
-  EXPECT_EQ(video::capture_group_output("id-a", "", ""), "id-a");
-  EXPECT_TRUE(video::pinned_display_missing("id-a", ""));
-  EXPECT_FALSE(video::pinned_display_missing("id-a", "DISPLAY1"));
-  EXPECT_FALSE(video::pinned_display_missing("", ""));
+TEST_F(CaptureDisplaysTest, ConfiguredMonitorSharesTheUnpinnedWorker) {
+  config::video.output_name = "id-2";
+  EXPECT_EQ(join("id-2"), "");
+  EXPECT_EQ(join("id-1"), "id-1");
 }
 
-/**
- * @brief The primary monitor is found wherever it is enumerated, ignoring inactive devices.
- */
-TEST(VideoCaptureMonitorTest, FindsPrimaryDisplay) {
-  std::vector<display_device::EnumeratedDevice> devices(3);
-  devices[1].m_display_name = "DISPLAY1";
-  devices[1].m_info = display_device::EnumeratedDevice::Info {};
-  devices[2].m_display_name = "DISPLAY2";
-  devices[2].m_info = display_device::EnumeratedDevice::Info {};
-  devices[2].m_info->m_primary = true;
-  EXPECT_EQ(video::primary_display_name(devices), "DISPLAY2");
+TEST_F(CaptureDisplaysTest, DefaultMonitorSharesTheUnpinnedWorker) {
+  EXPECT_EQ(join("id-1"), "");
+  EXPECT_EQ(join(""), "");
+  EXPECT_EQ(join("id-2"), "id-2");
+}
 
-  devices[2].m_info->m_primary = false;
-  EXPECT_EQ(video::primary_display_name(devices), "");
-  EXPECT_EQ(video::primary_display_name({}), "");
+TEST_F(CaptureDisplaysTest, DefaultMonitorGetsItsOwnWorkerWhileTheUnpinnedOneShowsAnother) {
+  std::vector<std::string> names;
+  int index = -1;
+  join("");
+  ASSERT_EQ(run_worker("", names, index, 1), "D2");
+  EXPECT_EQ(join("id-1"), "id-1");
+}
+
+TEST_F(CaptureDisplaysTest, MonitorTheUnpinnedWorkerSwitchedToSharesThatWorker) {
+  std::vector<std::string> names;
+  int index = -1;
+  join("");
+  ASSERT_EQ(run_worker("", names, index, 1), "D2");
+  EXPECT_EQ(join("id-2"), "");
+}
+
+TEST_F(CaptureDisplaysTest, UnpinnedSessionSharesThePinnedWorkerOfTheOnlyMonitorLeft) {
+  ASSERT_EQ(join("id-2"), "id-2");
+  available = {"D2"};
+  EXPECT_EQ(join(""), "id-2");
+}
+
+TEST_F(CaptureDisplaysTest, SwitchToAPinnedMonitorIsRefused) {
+  std::vector<std::string> names;
+  int index = -1;
+  ASSERT_EQ(join("id-2"), "id-2");
+  join("");
+  EXPECT_EQ(run_worker("", names, index), "D1");
+  EXPECT_EQ(run_worker("", names, index, 1), "D1");
+}
+
+TEST_F(CaptureDisplaysTest, UnpinnedWorkerThatLostItsMonitorAvoidsPinnedOnes) {
+  available = {"D1", "D2", "D3"};
+  std::vector<std::string> names;
+  int index = -1;
+  ASSERT_EQ(join("id-2"), "id-2");
+  ASSERT_EQ(run_worker("", names, index), "D1");
+  available = {"D2", "D3"};
+  EXPECT_EQ(run_worker("", names, index), "D3");
+}
+
+TEST_F(CaptureDisplaysTest, OtherEncodersNeverShareAWorker) {
+  video::encoder_t other {};
+  ASSERT_EQ(join("id-2"), "id-2");
+  available = {"D2"};
+  EXPECT_EQ(video::capture_group_output(claims, &other, platf::mem_type_e::system, "", source), "");
+}
+
+TEST_F(CaptureDisplaysTest, StoppedGroupReleasesItsMonitor) {
+  video::capture_group_pool_t<capture_context_t> groups {
+    [](auto &) {
+      return 0;
+    },
+    [](auto &) {
+    },
+    &claims,
+  };
+  auto worker = groups.ref(&encoder, join("id-2"));
+  EXPECT_TRUE(claims.held_by_pinned("D2"));
+  worker = {};
+  EXPECT_FALSE(claims.held_by_pinned("D2"));
+}
+
+TEST_F(CaptureDisplaysTest, PinnedWorkerFollowsItsMonitorToANewDisplayName) {
+  std::vector<std::string> names;
+  int index = -1;
+  EXPECT_EQ(run_worker("id-2", names, index), "D2");
+  outputs["id-2"] = "D5";
+  available = {"D1", "D5"};
+  EXPECT_EQ(run_worker("id-2", names, index), "D5");
+}
+
+TEST_F(CaptureDisplaysTest, MissingPinnedMonitorNeverOpensAnotherDisplay) {
+  std::vector<std::string> names;
+  int index = -1;
+  video::config_t config {};
+  config.output_name = "id-2";
+  outputs.erase("id-2");
+  available = {"D1"};
+
+  EXPECT_EQ(join("id-2"), "id-2");
+  EXPECT_FALSE(video::open_display(platf::mem_type_e::system, run_worker("id-2", names, index), config, source));
+  EXPECT_TRUE(opened.empty());
+
+  config.output_name.clear();
+  video::open_display(platf::mem_type_e::system, "", config, source);
+  EXPECT_EQ(opened, std::vector<std::string> {""});
 }
