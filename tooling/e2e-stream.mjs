@@ -1,0 +1,186 @@
+// Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
+//   node tooling/e2e-stream.mjs [--seconds 10] [--codec H.264] [--encoder software] [--decoder software] [--host <sunshine>] [--client <moonlight>]
+// Windows only for now. Safe on a machine in use: own ports and settings, input off, and the client runs muted on a hidden desktop.
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:https';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+// The numbers of the "Global video stats" block Moonlight logs when a stream ends, or null without one.
+export function videoStats(log) {
+  const block = log.split('Global video stats').pop();
+  if (block === log) return null;
+  const number = (label) => {
+    const found = new RegExp(`${label}: ([\\d.]+)`).exec(block);
+    return found ? Number(found[1]) : null;
+  };
+  const host = /Host processing latency min\/max\/average: [\d.]+\/[\d.]+\/([\d.]+)/.exec(block);
+  return {
+    decodedFps: number('Decoding frame rate'),
+    renderedFps: number('Rendering frame rate'),
+    networkDropPercent: number('Frames dropped by your network connection'),
+    hostMs: host ? Number(host[1]) : null,
+    decodeMs: number('Average decoding time'),
+  };
+}
+
+// Why the stream is not acceptable, as messages.
+export function problems(stats) {
+  if (!stats) return ['the client logged no video statistics: no frame was shown'];
+  const out = [];
+  // Of 60 requested. Low on purpose: a CI machine without a GPU must pass, a stalled stream must not.
+  if (!(stats.decodedFps >= 10)) out.push(`too few frames decoded per second: ${stats.decodedFps}`);
+  if (!(stats.renderedFps >= 10)) out.push(`too few frames shown per second: ${stats.renderedFps}`);
+  if (!(stats.networkDropPercent < 5)) out.push(`frames lost on the way: ${stats.networkDropPercent}%`);
+  return out;
+}
+
+async function until(what, seconds, check) {
+  const deadline = Date.now() + seconds * 1000;
+  while (Date.now() < deadline) {
+    const value = await check();
+    if (value) return value;
+    await sleep(250);
+  }
+  throw new Error(`timed out after ${seconds}s: ${what}`);
+}
+
+async function main() {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const { values: opt } = parseArgs({
+    options: {
+      seconds: { type: 'string', default: '10' },
+      codec: { type: 'string', default: 'H.264' },
+      encoder: { type: 'string' },
+      decoder: { type: 'string', default: 'auto' },
+      host: { type: 'string', default: join(root, 'sunshine/build/sunshine.exe') },
+      client: { type: 'string', default: join(root, 'moonlight-qt/build/deploy-x64-release/Moonlight.exe') },
+    },
+  });
+  const hostExe = resolve(opt.host);
+  const clientExe = resolve(opt.client);
+  const port = 42989;
+  const address = `127.0.0.1:${port}`;
+  const password = randomBytes(12).toString('hex');
+  const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
+  const children = [];
+
+  const start = (name, exe, args, options) => {
+    const log = openSync(join(dir, `${name}.out`), 'a');
+    const child = spawn(exe, args, { ...options, stdio: ['ignore', log, log] });
+    closeSync(log);
+    child.on('error', (error) => { child.failure = error; });
+    children.push(child);
+    return child;
+  };
+  const gone = (child) => child.failure || child.exitCode !== null || child.signalCode !== null;
+  const api = (method, path, body) => new Promise((done, fail) => {
+    const req = request({
+      host: '127.0.0.1', port: port + 1, method, path: `/api/${path}`, timeout: 10_000,
+      auth: `e2e:${password}`, rejectUnauthorized: false, // the host signs its own certificate
+      headers: { 'Content-Type': 'application/json' },
+    }, (res) => {
+      let text = '';
+      res.on('data', (part) => { text += part; });
+      res.on('end', () => {
+        if (res.statusCode === 200) done(JSON.parse(text));
+        else fail(new Error(`${method} ${path}: HTTP ${res.statusCode} ${text}`));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error(`${method} ${path}: no answer`)));
+    req.on('error', fail);
+    req.end(body && JSON.stringify(body));
+  });
+  const clientLogs = () => readdirSync(dir)
+    .filter((file) => /^(Moonlight-.*\.log|stream\.out)$/.test(file))
+    .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
+
+  let passed = false;
+  try {
+    writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
+    const conf = join(dir, 'sunshine.conf');
+    writeFileSync(conf, Object.entries({
+      port,
+      file_apps: join(dir, 'apps.json'),
+      file_state: join(dir, 'state.json'),
+      credentials_file: join(dir, 'state.json'),
+      pkey: join(dir, 'key.pem'),
+      cert: join(dir, 'cert.pem'),
+      log_path: join(dir, 'sunshine.log'),
+      bind_address: '127.0.0.1',
+      system_tray: 'disabled',
+      install_steam_audio_drivers: 'disabled',
+      keyboard: 'disabled',
+      mouse: 'disabled',
+      controller: 'disabled',
+      ...(opt.encoder && { encoder: opt.encoder }),
+    }).map(([key, value]) => `${key} = ${value}\n`).join(''));
+    writeFileSync(join(dir, 'portable.dat'), '');
+
+    // Sunshine finds its assets relative to the working directory
+    const inBuild = { cwd: dirname(hostExe) };
+    const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
+    if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stderr}`);
+    const host = start('host', hostExe, [conf], inBuild);
+    await until('the host answers', 60, async () => {
+      if (gone(host)) throw new Error('the host stopped at startup');
+      return api('GET', 'clients/list').catch(() => null);
+    });
+    console.log('host: running');
+
+    const hidden = {
+      cwd: dir,
+      env: { ...process.env, SDL_AUDIODRIVER: 'dummy' },
+    };
+    const startClient = (name, args) => start(name, 'powershell', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), clientExe, ...args,
+    ], hidden);
+    const pin = '4321';
+    const pairing = startClient('pair', ['pair', address, '--pin', pin]);
+    const pending = await until('the client asks to pair', 60, async () => {
+      if (gone(pairing)) throw new Error('the client stopped before pairing');
+      return (await api('GET', 'pin')).pairings[0];
+    });
+    const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
+    if (!answer.status) throw new Error('the host refused the PIN');
+    await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.length);
+    await sleep(2000); // the client saves the pairing, then waits on a dialog
+    pairing.kill();
+    console.log('pairing: ok');
+
+    const stream = startClient('stream', [
+      'stream', address, 'Desktop', '--720', '--fps', '60', '--display-mode', 'windowed',
+      '--video-codec', opt.codec, '--video-decoder', opt.decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
+    ]);
+    await until('the first frame', 60, () => {
+      if (gone(stream)) throw new Error('the client stopped before the first frame');
+      return /Received first video packet/.test(clientLogs());
+    });
+    await sleep(Number(opt.seconds) * 1000);
+    if (gone(stream)) throw new Error('the client stopped during the stream');
+    await api('POST', 'apps/close', {});
+    const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
+    console.log('stream:', stats);
+    const found = problems(stats);
+    if (found.length) throw new Error(found.join('; '));
+    passed = true;
+    console.log('PASS');
+  } finally {
+    for (const child of children) if (!gone(child)) child.kill();
+    await sleep(1000); // Windows frees the files a moment after the exit
+    if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    else console.error(`logs kept in ${dir}`);
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`FAIL: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
