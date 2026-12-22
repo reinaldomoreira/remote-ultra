@@ -46,6 +46,7 @@ export function problems(stats) {
 export function hostReport(log) {
   const sent = log.match(/Sent Frame seq .*/g) ?? [];
   return {
+    encoderFound: !log.includes("Couldn't find any working encoder matching"),
     encoder: [...log.matchAll(/Creating encoder \[(.+?)\]/g)].pop()?.[1] ?? 'none',
     sent: sent.length,
     captured: sent.filter((line) => !/ Dupe\b/.test(line)).length,
@@ -56,10 +57,11 @@ const CODECS = { 'H.264': /264/, HEVC: /hevc|265/, AV1: /av1/ };
 
 // Both programs fall back to another codec or to software without failing: catches that, no capture, and a frozen host.
 // `sentLastSecond`: frames the host sent in the final second.
-export function hostProblems({ encoder, captured }, sentLastSecond, { codec, software }) {
+export function hostProblems({ encoder, encoderFound, captured }, sentLastSecond, { codec, software }) {
   const out = [];
   if (!CODECS[codec]?.test(encoder)) out.push(`asked for ${codec}, the host used ${encoder}`);
   if (encoder.startsWith('lib') !== software) out.push(`asked for ${software ? 'software' : 'GPU'} encoding, the host used ${encoder}`);
+  if (!encoderFound) out.push(`the encoder asked for does not work, the host used ${encoder}`);
   if (!captured) out.push('the host never captured the screen');
   if (!(sentLastSecond >= 10)) out.push(`the stream froze: ${sentLastSecond} frames in the last second`);
   return out;
@@ -82,7 +84,7 @@ async function main() {
       seconds: { type: 'string', default: '20' },
       codec: { type: 'string', default: 'H.264' },
       encoder: { type: 'string' },
-      decoder: { type: 'string', default: 'auto' },
+      decoder: { type: 'string', default: 'hardware' },
       host: { type: 'string', default: join(root, 'sunshine/build/sunshine.exe') },
       client: { type: 'string', default: join(root, 'moonlight-qt/build/deploy-x64-release/Moonlight.exe') },
     },
@@ -159,7 +161,7 @@ async function main() {
     // Sunshine finds its assets relative to the working directory
     const inBuild = { cwd: dirname(hostExe) };
     const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
-    if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stderr}`);
+    if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
     host = start('host', hostExe, [conf], inBuild);
     await until('the host answers', 60, async () => {
       if (gone(host)) throw new Error('the host stopped at startup');

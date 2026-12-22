@@ -274,5 +274,5 @@ jobs:
         run: |
           for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
             echo "== $log"
-            grep -v ': Verbose:' "$log" | tail -n 100
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
           done

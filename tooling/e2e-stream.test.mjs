@@ -49,7 +49,7 @@ Info: Creating encoder [av1_amf]
 Verbose: Sent Frame seq [1] pts [10] shards [4/20%] Dupe Key
 Verbose: Sent Frame seq [2] pts [20] shards [4/20%]
 `;
-const HOST = { encoder: 'av1_amf', sent: 2, captured: 1 };
+const HOST = { encoderFound: true, encoder: 'av1_amf', sent: 2, captured: 1 };
 const ASKED = { codec: 'AV1', software: false };
 
 test('hostReport reads the last encoder and tells new images from repeated ones', () => {
@@ -66,6 +66,11 @@ test('hostProblems rejects another codec', () => {
 
 test('hostProblems rejects a fallback from GPU to software', () => {
   assert.equal(hostProblems({ ...HOST, encoder: 'libsvtav1' }, 60, ASKED).length, 1);
+});
+
+test('hostProblems rejects a host that replaced the encoder asked for', () => {
+  const log = `Error: Couldn't find any working encoder matching [nvenc]\n${HOST_LOG}`;
+  assert.equal(hostProblems(hostReport(log), 60, ASKED).length, 1);
 });
 
 test('hostProblems rejects a host that never captured the screen', () => {
