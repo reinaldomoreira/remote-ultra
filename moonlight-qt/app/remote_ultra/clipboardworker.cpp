@@ -255,7 +255,8 @@ void ClipboardWorker::poll()
             }
             poll();
         }
-        else if (reply->error() == QNetworkReply::OperationCanceledError) {
+        else if (reply->error() == QNetworkReply::TimeoutError || // since Qt 6
+                 reply->error() == QNetworkReply::OperationCanceledError) {
             poll(); // nothing new on the host for m_IdleTimeoutMs
         }
         else {

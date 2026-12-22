@@ -17,6 +17,13 @@ class TestWindowState : public QObject
 
     QTemporaryDir m_Dir;
 
+    // Half a pixel rounds differently between Qt versions
+    static bool isCentered(const QRect& rect, const QRect& screen)
+    {
+        const QPoint offset = rect.center() - screen.center();
+        return qAbs(offset.x()) <= 1 && qAbs(offset.y()) <= 1;
+    }
+
 private slots:
     void initTestCase()
     {
@@ -66,13 +73,13 @@ private slots:
     {
         QRect geometry = *placement(State { LEFT, true }, 1, { PRIMARY, LEFT }, SIZE);
         QCOMPARE(geometry.size(), SIZE);
-        QCOMPARE(geometry.center(), LEFT.center());
+        QVERIFY(isCentered(geometry, LEFT));
     }
 
     void firstRunFollowsTheScreensFromLeftToRight()
     {
-        QCOMPARE(placement({}, 0, { PRIMARY, LEFT }, SIZE)->center(), LEFT.center());
-        QCOMPARE(placement({}, 1, { PRIMARY, LEFT }, SIZE)->center(), PRIMARY.center());
+        QVERIFY(isCentered(*placement({}, 0, { PRIMARY, LEFT }, SIZE), LEFT));
+        QVERIFY(isCentered(*placement({}, 1, { PRIMARY, LEFT }, SIZE), PRIMARY));
     }
 
     void firstRunShrinksToTheScreenKeepingTheShape()
