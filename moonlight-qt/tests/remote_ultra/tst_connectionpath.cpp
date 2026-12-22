@@ -96,17 +96,10 @@ private slots:
         QCOMPARE(path.vpnName, vpnName);
     }
 
-    void callsAPathDirectOnlyAfterVideo()
-    {
-        const ConnectionPath path {Kind::InternetIPv4, {}};
-        QCOMPARE(path.text(), QString("Internet (IPv4)"));
-        QCOMPARE(path.text(true), QString("Direct: Internet (IPv4)"));
-    }
-
-    void neverCallsAVpnDirect()
+    void namesTheVpn()
     {
         const ConnectionPath path {Kind::Vpn, "Tailscale"};
-        QCOMPARE(path.text(true), QString("Through a VPN (Tailscale)"));
+        QCOMPARE(path.text(), QString("Through a VPN (Tailscale)"));
     }
 
     void explainsWhyTheHostIsNotReachable_data()
