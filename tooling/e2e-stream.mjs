@@ -1,0 +1,268 @@
+// Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
+//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--host <sunshine>] [--client <moonlight>]
+// Windows only for now. Safe on a machine in use: own ports and settings, input off, and the client runs muted on a
+// hidden desktop. It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:https';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+// The numbers of the "Global video stats" block Moonlight logs when a stream ends, or null without one.
+export function videoStats(log) {
+  const block = log.split('Global video stats').pop();
+  if (block === log) return null;
+  const number = (label) => {
+    const found = new RegExp(`${label}: ([\\d.]+)`).exec(block);
+    return found ? Number(found[1]) : NaN;
+  };
+  const host = /Host processing latency min\/max\/average: [\d.]+\/[\d.]+\/([\d.]+)/.exec(block);
+  return {
+    decodedFps: number('Decoding frame rate'),
+    renderedFps: number('Rendering frame rate'),
+    networkDropPercent: number('Frames dropped by your network connection'),
+    hostMs: host ? Number(host[1]) : NaN,
+    decodeMs: number('Average decoding time'),
+  };
+}
+
+// Moonlight 6.2.0 cuts the pairing key at its first zero byte and may then call the right PIN wrong (1 pairing in 16).
+// Fixed after that release, so only a stock client still does it.
+export function hitsKeyBug(hostLog, pin) {
+  const salt = [...hostLog.matchAll(/ salt -- ([0-9a-f]{32})/g)].at(-1)?.[1];
+  if (!salt) return false;
+  return createHash('sha256').update(Buffer.from(salt, 'hex')).update(pin).digest().subarray(0, 16).includes(0);
+}
+
+// Why the stream is not acceptable, as messages.
+export function problems(stats) {
+  if (!stats) return ['the client logged no video statistics: no frame was shown'];
+  const out = [];
+  // Of 60 requested. Low on purpose: a CI machine without a GPU must pass, a stalled stream must not.
+  if (!(stats.decodedFps >= 10)) out.push(`too few frames decoded per second: ${stats.decodedFps}`);
+  if (!(stats.renderedFps >= 10)) out.push(`too few frames shown per second: ${stats.renderedFps}`);
+  // Includes what the client discards while its decoder starts, a few percent of a short run.
+  if (!(stats.networkDropPercent < 10)) out.push(`frames lost on the way: ${stats.networkDropPercent}%`);
+  return out;
+}
+
+// What the host did, from its verbose log: the encoder of the stream, the frames sent, and those with a new screen image.
+export function hostReport(log) {
+  const sent = log.match(/Sent Frame seq .*/g) ?? [];
+  return {
+    encoderFound: !log.includes("Couldn't find any working encoder matching"),
+    encoder: [...log.matchAll(/Creating encoder \[(.+?)\]/g)].pop()?.[1] ?? 'none',
+    sent: sent.length,
+    captured: sent.filter((line) => !/ Dupe\b/.test(line)).length,
+  };
+}
+
+const CODECS = { 'H.264': /264/, HEVC: /hevc|265/, AV1: /av1/ };
+
+// Both programs fall back to another codec or to software without failing: catches that, no capture, and a frozen host.
+// `sentLastSecond`: frames the host sent in the final second.
+export function hostProblems({ encoder, encoderFound, captured }, sentLastSecond, { codec, software }) {
+  const out = [];
+  if (!CODECS[codec]?.test(encoder)) out.push(`asked for ${codec}, the host used ${encoder}`);
+  if (encoder.startsWith('lib') !== software) out.push(`asked for ${software ? 'software' : 'GPU'} encoding, the host used ${encoder}`);
+  if (!encoderFound) out.push(`the encoder asked for does not work, the host used ${encoder}`);
+  if (!captured) out.push('the host never captured the screen');
+  if (!(sentLastSecond >= 10)) out.push(`the stream froze: ${sentLastSecond} frames in the last second`);
+  return out;
+}
+
+async function until(what, seconds, check) {
+  const deadline = Date.now() + seconds * 1000;
+  while (Date.now() < deadline) {
+    const value = await check();
+    if (value) return value;
+    await sleep(250);
+  }
+  throw new Error(`timed out after ${seconds}s: ${what}`);
+}
+
+const free = (port) => new Promise((done) => {
+  const server = createServer().on('error', () => done(false));
+  server.listen(port, '127.0.0.1', () => server.close(() => done(true)));
+});
+
+// A base port whose TCP ports nobody uses: HTTPS, HTTP, web interface and RTSP. Random, so parallel runs don't meet.
+async function freePort() {
+  for (;;) {
+    const port = 30000 + randomInt(15000);
+    const open = await Promise.all([-5, 0, 1, 21].map((offset) => free(port + offset)));
+    if (open.every(Boolean)) return port;
+  }
+}
+
+async function main() {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const { values: opt } = parseArgs({
+    options: {
+      seconds: { type: 'string', default: '20' },
+      codec: { type: 'string', default: 'H.264' },
+      encoder: { type: 'string' },
+      decoder: { type: 'string', default: 'hardware' },
+      host: { type: 'string', default: join(root, 'sunshine/build/sunshine.exe') },
+      client: { type: 'string', default: join(root, 'moonlight-qt/build/deploy-x64-release/Moonlight.exe') },
+    },
+  });
+  const hostExe = resolve(opt.host);
+  const clientExe = resolve(opt.client);
+  const port = await freePort();
+  const address = `127.0.0.1:${port}`;
+  const password = randomBytes(12).toString('hex');
+  const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
+  const children = [];
+
+  const start = (name, exe, args, options) => {
+    const log = openSync(join(dir, `${name}.out`), 'a');
+    const child = spawn(exe, args, { ...options, stdio: ['ignore', log, log] });
+    closeSync(log);
+    child.on('error', (error) => { child.failure = error; });
+    children.push(child);
+    return child;
+  };
+  const gone = (child) => child.failure || child.exitCode !== null || child.signalCode !== null;
+  const api = (method, path, body) => new Promise((done, fail) => {
+    const req = request({
+      host: '127.0.0.1', port: port + 1, method, path: `/api/${path}`, timeout: 30_000, // the host answers a refused PIN only after 10 s
+      auth: `e2e:${password}`, rejectUnauthorized: false, // the host signs its own certificate
+      headers: { 'Content-Type': 'application/json' },
+    }, (res) => {
+      let text = '';
+      res.on('data', (part) => { text += part; });
+      res.on('end', () => {
+        if (res.statusCode === 200) done(JSON.parse(text));
+        else fail(new Error(`${method} ${path}: HTTP ${res.statusCode} ${text}`));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error(`${method} ${path}: no answer`)));
+    req.on('error', fail);
+    req.end(body && JSON.stringify(body));
+  });
+  const clientLogs = () => readdirSync(dir)
+    .filter((file) => /^(Moonlight-.*\.log|stream\.out)$/.test(file))
+    .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
+
+  const report = () => hostReport(readFileSync(join(dir, 'host.out'), 'utf8'));
+
+  let passed = false;
+  let host;
+  try {
+    writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
+    const conf = join(dir, 'sunshine.conf');
+    writeFileSync(conf, Object.entries({
+      port,
+      file_apps: join(dir, 'apps.json'),
+      file_state: join(dir, 'state.json'),
+      credentials_file: join(dir, 'state.json'),
+      pkey: join(dir, 'key.pem'),
+      cert: join(dir, 'cert.pem'),
+      log_path: join(dir, 'sunshine.log'),
+      bind_address: '127.0.0.1',
+      system_tray: 'disabled',
+      install_steam_audio_drivers: 'disabled',
+      keyboard: 'disabled',
+      mouse: 'disabled',
+      controller: 'disabled',
+      min_log_level: 'verbose', // reports every frame sent
+      nvenc_opengl_vulkan_on_dxgi: 'disabled', // a global driver setting the host restores only on a clean exit
+      ...(opt.encoder && { encoder: opt.encoder }),
+    }).map(([key, value]) => `${key} = ${value}\n`).join(''));
+    writeFileSync(join(dir, 'portable.dat'), '');
+    // Keeps the test out of the user's Discord status and away from the other hosts on the network
+    const settings = join(dir, 'Moonlight Game Streaming Project');
+    mkdirSync(settings);
+    writeFileSync(join(settings, 'Moonlight.ini'), '[General]\nrichpresence=false\nmdns=false\n');
+
+    // Sunshine finds its assets relative to the working directory
+    const inBuild = { cwd: dirname(hostExe) };
+    const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
+    if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
+    host = start('host', hostExe, [conf], inBuild);
+    await until('the host answers', 60, async () => {
+      if (gone(host)) throw new Error('the host stopped at startup');
+      return api('GET', 'clients/list').catch(() => null);
+    });
+    console.log('host: running');
+
+    const hidden = {
+      cwd: dir,
+      env: { ...process.env, SDL_AUDIODRIVER: 'dummy' },
+    };
+    const startClient = (name, args) => start(name, 'powershell', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), clientExe, ...args,
+    ], hidden);
+    const pin = '4321';
+    let pairing;
+    for (;;) {
+      pairing = startClient('pair', ['pair', address, '--pin', pin]);
+      const pending = await until('the client asks to pair', 60, async () => {
+        if (gone(pairing)) throw new Error('the client stopped before pairing');
+        return (await api('GET', 'pin')).pairings[0];
+      });
+      const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
+      if (answer.status) break;
+      if (!hitsKeyBug(readFileSync(join(dir, 'host.out'), 'utf8'), pin)) throw new Error('the client and the host disagree on the PIN');
+      console.log('pairing: again, the key had a zero byte');
+      pairing.kill();
+    }
+    await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.length);
+    // The client saves the pairing, then waits on a dialog. Before pairing it saves an empty
+    // certificate, and until the backup is gone the save is incomplete: the next start would restore the backup.
+    await until('the client saves the pairing', 30, () => {
+      const saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
+      return /srvcert=.*BEGIN CERTIFICATE-----\\n\w/.test(saved) && !saved.includes('hostsbackup');
+    });
+    pairing.kill();
+    console.log('pairing: ok');
+
+    const stream = startClient('stream', [
+      'stream', address, 'Desktop', '--720', '--fps', '60', '--display-mode', 'windowed',
+      '--video-codec', opt.codec, '--video-decoder', opt.decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
+    ]);
+    await until('the first frame', 60, () => {
+      if (gone(stream)) throw new Error('the client stopped before the first frame');
+      return /Received first video packet/.test(clientLogs());
+    });
+    await sleep(Number(opt.seconds) * 1000);
+    const before = report();
+    await sleep(1000);
+    const after = report();
+    if (gone(stream)) throw new Error('the client stopped during the stream');
+    await api('POST', 'apps/close', {});
+    const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
+    console.log('stream:', { ...after, ...stats });
+    const found = [
+      ...problems(stats),
+      ...hostProblems(after, after.sent - before.sent, { codec: opt.codec, software: opt.encoder === 'software' }),
+    ];
+    if (found.length) throw new Error(found.join('; '));
+    passed = true;
+    console.log('PASS');
+  } finally {
+    // The client first, so the host ends the session and undoes what it changed for it
+    for (const child of children) if (child !== host && !gone(child)) child.kill();
+    if (host && !gone(host)) {
+      await api('POST', 'apps/close', {}).catch(() => {});
+      await sleep(2000);
+      host.kill();
+    }
+    await sleep(1000); // Windows frees the files a moment after the exit
+    if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    else console.error(`logs kept in ${dir}`);
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`FAIL: ${error.message}`);
+    process.exitCode = 1;
+  });
+}

@@ -25,6 +25,7 @@ jobs:
     outputs:
       sunshine: ${{ steps.filter.outputs.sunshine }}
       moonlight: ${{ steps.filter.outputs.moonlight }}
+      stream: ${{ steps.filter.outputs.stream }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -115,6 +116,16 @@ jobs:
         env:
           SUNSHINE_CONFIGURE_TRAY_ICONS: '1' # otherwise the only other test that starts the real tray skips itself
         run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Package for the stream test
+        run: |
+          mkdir build/host
+          strip -o build/host/sunshine.exe build/sunshine.exe
+          cp -rL build/assets build/host/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-windows
+          path: sunshine/build/host
+          retention-days: 7
 
   sunshine-macos:
     needs: changes
@@ -195,6 +206,73 @@ jobs:
         run: |
           set "PATH=%QT_PATH%;%PATH%"
           scripts\build-arch.bat Release x64
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: client-windows
+          path: moonlight-qt/build/deploy-x64-release
+          retention-days: 7
       - name: Build (macOS)
         if: runner.os == 'macOS'
         run: bash scripts/generate-dmg.sh Release
+
+  # A real stream on one machine: what this PR built, each side also against the other's stock release.
+  stream-windows:
+    needs: [changes, sunshine-windows, moonlight]
+    # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        if: needs.sunshine-windows.result == 'success'
+        with:
+          name: host-windows
+          path: built/host-windows
+      - uses: actions/download-artifact@v8
+        if: needs.moonlight.result == 'success'
+        with:
+          name: client-windows
+          path: built/client-windows
+      - name: Download the stock releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 233008e46f4c0e501a586cbfd6c4fd4a4c0d414a0b5fc7f13c070eb92ec3824b
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: 6f91d268b41ed5ca8066d9d7578dc403b8db190991ff48f00b1700465f8f7ebf
+        run: |
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-lite.zip --output host.zip
+          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "MoonlightPortable-x64-$MOONLIGHT.zip" --output client.zip
+          printf '%s *%s\n' "$SUNSHINE_SHA256" host.zip "$MOONLIGHT_SHA256" client.zip | sha256sum -c
+          7z x -ostock-host host.zip > /dev/null
+          7z x -ostock-client client.zip > /dev/null
+      - name: Stream
+        env:
+          BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
+        run: |
+          stream() {
+            echo "== $1 -> $2"
+            node tooling/e2e-stream.mjs --encoder software --decoder software --host "$1" --client "$2"
+          }
+          stock_host=stock-host/Sunshine/sunshine.exe stock_client=stock-client/Moonlight.exe
+          host=built/host-windows/sunshine.exe client=built/client-windows/Moonlight.exe
+          if $BUILT_HOST; then stream "$host" "$stock_client"; fi
+          if $BUILT_CLIENT; then stream "$stock_host" "$client"; fi
+          if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client"; fi
+      - name: Logs
+        if: failure()
+        run: |
+          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done

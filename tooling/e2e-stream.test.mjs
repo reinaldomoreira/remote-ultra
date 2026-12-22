@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { hitsKeyBug, hostProblems, hostReport, problems, videoStats } from './e2e-stream.mjs';
+
+const LOG = `00:00:15 - SDL Info (0):
+Global video stats
+------------------
+Incoming frame rate from network: 60.42 FPS
+Decoding frame rate: 60.42 FPS
+Rendering frame rate: 59.09 FPS
+Host processing latency min/max/average: 1.0/9.9/3.3 ms
+Frames dropped by your network connection: 0.50%
+Frames dropped due to network jitter: 0.10%
+Average network latency: 1 ms (variance: 0 ms)
+Average decoding time: 1.84 ms
+`;
+const GOOD = { decodedFps: 60.42, renderedFps: 59.09, networkDropPercent: 0.5, hostMs: 3.3, decodeMs: 1.84 };
+
+test('videoStats reads the numbers of the final block', () => {
+  assert.deepEqual(videoStats(LOG), GOOD);
+});
+
+test('videoStats returns null for a stream that never showed a frame', () => {
+  assert.equal(videoStats('V-sync disabled'), null);
+});
+
+test('problems accepts a healthy stream', () => {
+  assert.deepEqual(problems(GOOD), []);
+});
+
+test('problems rejects a client without statistics', () => {
+  assert.equal(problems(null).length, 1);
+});
+
+test('problems rejects a stalled stream', () => {
+  assert.equal(problems({ ...GOOD, decodedFps: 1, renderedFps: 0 }).length, 2);
+});
+
+test('problems rejects a stream that loses frames', () => {
+  assert.equal(problems({ ...GOOD, networkDropPercent: 12 }).length, 1);
+});
+
+test('problems rejects a loss it could not read', () => {
+  assert.equal(problems(videoStats(LOG.replace('0.50%', 'nan%'))).length, 1);
+});
+
+const HOST_LOG = `Info: Creating encoder [h264_amf]
+Info: Creating encoder [av1_amf]
+Verbose: Sent Frame seq [1] pts [10] shards [4/20%] Dupe Key
+Verbose: Sent Frame seq [2] pts [20] shards [4/20%]
+`;
+const HOST = { encoderFound: true, encoder: 'av1_amf', sent: 2, captured: 1 };
+const ASKED = { codec: 'AV1', software: false };
+
+test('hostReport reads the last encoder and tells new images from repeated ones', () => {
+  assert.deepEqual(hostReport(HOST_LOG), HOST);
+});
+
+test('hostProblems accepts the encoder that was asked for', () => {
+  assert.deepEqual(hostProblems(HOST, 60, ASKED), []);
+});
+
+test('hostProblems rejects another codec', () => {
+  assert.equal(hostProblems({ ...HOST, encoder: 'h264_amf' }, 60, ASKED).length, 1);
+});
+
+test('hostProblems rejects a fallback from GPU to software', () => {
+  assert.equal(hostProblems({ ...HOST, encoder: 'libsvtav1' }, 60, ASKED).length, 1);
+});
+
+test('hostProblems rejects a host that replaced the encoder asked for', () => {
+  const log = `Error: Couldn't find any working encoder matching [nvenc]\n${HOST_LOG}`;
+  assert.equal(hostProblems(hostReport(log), 60, ASKED).length, 1);
+});
+
+test('hostProblems rejects a host that never captured the screen', () => {
+  assert.equal(hostProblems({ ...HOST, captured: 0 }, 60, ASKED).length, 1);
+});
+
+test('hostProblems rejects a frozen stream', () => {
+  assert.equal(hostProblems(HOST, 0, ASKED).length, 1);
+});
+
+test('hitsKeyBug recognizes a pairing key with a zero byte', () => {
+  assert.equal(hitsKeyBug('Debug: salt -- 2104c8cef2027dfa529b17b9bc9d8aa0', '4321'), true);
+});
+
+test('hitsKeyBug rejects a pairing key without a zero byte', () => {
+  assert.equal(hitsKeyBug('Debug: salt -- ddde357dc407102e9fd5e28e8207f81f', '4321'), false);
+});
+
+test('hitsKeyBug judges the last pairing in the log', () => {
+  assert.equal(hitsKeyBug('salt -- 2104c8cef2027dfa529b17b9bc9d8aa0\nsalt -- ddde357dc407102e9fd5e28e8207f81f', '4321'), false);
+});
