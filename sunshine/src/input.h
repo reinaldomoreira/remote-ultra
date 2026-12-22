@@ -34,7 +34,7 @@ namespace input {
   void reset(std::shared_ptr<input_t> &input);
 
   /**
-   * @brief Destroy every retained virtual gamepad session.
+   * @brief Destroy every retained virtual gamepad session, except those a streaming monitor session uses.
    *
    * Retained gamepads survive a paused transport connection so they can be reused on resume. Call this when the
    * streamed application or all streaming sessions are explicitly terminated.
@@ -42,7 +42,7 @@ namespace input {
   void terminate_gamepads();
 
   /**
-   * @brief Destroy virtual gamepads retained for one paired client.
+   * @brief Destroy virtual gamepads retained for one paired client, its monitor sessions included.
    *
    * @param session_id Stable paired-client identity used by alloc().
    */
@@ -80,9 +80,11 @@ namespace input {
    *
    * @param mail Mailbox used to exchange messages with worker threads.
    * @param session_id Stable paired-client identity shared by launch and resume connections.
+   * @param output_name Monitor the session is pinned to, or empty. Each monitor retains its own state, but all
+   *                    sessions of one client share its gamepads.
    * @return Shared input state bound to the stream mailbox.
    */
-  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id);
+  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name = {});
 
 #ifdef SUNSHINE_TESTS
   namespace testing {

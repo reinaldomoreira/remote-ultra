@@ -1204,6 +1204,67 @@ namespace stream {
   }
 
   /**
+   * @brief Tell a client that its session ended gracefully.
+   *
+   * @param server Control server the client is connected to.
+   * @param session Session that is ending.
+   */
+  void send_termination(control_server_t &server, session_t *session) {
+    // We may not have gotten far enough to have an ENet connection yet
+    if (!session->control.peer) {
+      return;
+    }
+
+    // reason: graceful termination
+    std::uint32_t reason = 0x80030023;
+
+    control_terminate_t plaintext;
+    plaintext.header.type = packetTypes[IDX_TERMINATION];
+    plaintext.header.payloadLength = sizeof(plaintext.ec);
+    plaintext.ec = util::endian::big<uint32_t>(reason);
+
+    std::array<std::uint8_t, sizeof(control_encrypted_t) + crypto::cipher::round_to_pkcs7_padded(sizeof(plaintext)) + crypto::cipher::tag_size>
+      encrypted_payload;
+
+    auto payload = encode_control(session, util::view(plaintext), encrypted_payload);
+
+    if (server.send(payload, session->control.peer)) {
+      TUPLE_2D(port, addr, platf::from_sockaddr_ex((sockaddr *) &session->control.peer->address.address));
+      BOOST_LOG(warning) << "Couldn't send termination code to ["sv << addr << ':' << port << ']';
+    }
+  }
+
+  /**
+   * @brief End the sessions that depend on the app, once no app is running. Monitor sessions continue.
+   *
+   * @param server Control server owning the sessions.
+   * @return Whether the control server itself must end, because every session depended on the app.
+   */
+  bool end_app_sessions(control_server_t &server) {
+    auto lg = server._sessions.lock();
+    const auto pinned = [](const session_t *session) {
+      return !session->config.monitor.output_name.empty();
+    };
+    if (std::ranges::none_of(*server._sessions, pinned)) {
+      // Without an app, the first monitor session arrives after this thread starts, and the next one can
+      // arrive while the last one is still being joined. An empty list must not end the thread.
+      return !server._sessions->empty();
+    }
+
+    for (auto session : *server._sessions) {
+      if (!pinned(session)) {
+        send_termination(server, session);
+        if (session->control.peer) {
+          // The next iteration disconnects the peer, which discards queued packets.
+          server.flush();
+        }
+        session::stop(*session);
+      }
+    }
+    return false;
+  }
+
+  /**
    * @brief Run the broadcast control-channel worker thread.
    *
    * @param server RTSP server instance handling the request.
@@ -1421,7 +1482,7 @@ namespace stream {
       }
 
       // Don't break until any pending sessions either expire or connect
-      if (proc::proc.running() == 0 && !has_session_awaiting_peer) {
+      if (proc::proc.running() == 0 && !has_session_awaiting_peer && end_app_sessions(*server)) {
         BOOST_LOG(info) << "Process terminated"sv;
         break;
       }
@@ -1430,30 +1491,11 @@ namespace stream {
     }
 
     // Let all remaining connections know the server is shutting down
-    // reason: graceful termination
-    std::uint32_t reason = 0x80030023;
-
-    control_terminate_t plaintext;
-    plaintext.header.type = packetTypes[IDX_TERMINATION];
-    plaintext.header.payloadLength = sizeof(plaintext.ec);
-    plaintext.ec = util::endian::big<uint32_t>(reason);
-
-    std::array<std::uint8_t, sizeof(control_encrypted_t) + crypto::cipher::round_to_pkcs7_padded(sizeof(plaintext)) + crypto::cipher::tag_size>
-      encrypted_payload;
-
     auto lg = server->_sessions.lock();
     for (auto pos = std::begin(*server->_sessions); pos != std::end(*server->_sessions); ++pos) {
       auto session = *pos;
 
-      // We may not have gotten far enough to have an ENet connection yet
-      if (session->control.peer) {
-        auto payload = encode_control(session, util::view(plaintext), encrypted_payload);
-
-        if (server->send(payload, session->control.peer)) {
-          TUPLE_2D(port, addr, platf::from_sockaddr_ex((sockaddr *) &session->control.peer->address.address));
-          BOOST_LOG(warning) << "Couldn't send termination code to ["sv << addr << ':' << port << ']';
-        }
-      }
+      send_termination(*server, session);
 
       session->shutdown_event->raise(true);
       session->controlEnd.raise(true);
@@ -1670,6 +1712,31 @@ namespace stream {
     auto lg = server._peer_to_session.lock();
     server._peer_to_session->clear();
     return timeout;
+  }
+
+  /**
+   * @brief Apply an app exit to running sessions without a connected peer.
+   *
+   * @param output_names Monitor of each session; empty for a session that depends on the app.
+   * @return Whether the control server must end, and whether each session is still running.
+   */
+  std::pair<bool, std::vector<bool>> test_app_exit(const std::vector<std::string> &output_names) {
+    control_server_t server;
+    std::vector<std::unique_ptr<session_t>> sessions;
+    for (const auto &output_name : output_names) {
+      auto &session = sessions.emplace_back(std::make_unique<session_t>());
+      session->config.monitor.output_name = output_name;
+      session->shutdown_event = std::make_shared<safe::mail_raw_t>()->event<bool>(mail::shutdown);
+      session->state = session::state_e::RUNNING;
+      server._sessions->push_back(session.get());
+    }
+
+    const auto ended = end_app_sessions(server);
+    std::vector<bool> running;
+    for (const auto &session : sessions) {
+      running.push_back(session::state(*session) == session::state_e::RUNNING && !session->shutdown_event->peek());
+    }
+    return {ended, running};
   }
 #endif
 
@@ -2398,6 +2465,12 @@ namespace stream {
           // We have no app running and also no clients anymore.
           revert_display_config = true;
           input::terminate_gamepads();
+#if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
+          // No app exit resets the tray after a monitor session.
+          if (!session.config.monitor.output_name.empty()) {
+            system_tray::update_tray_stopped("Monitor"s);
+          }
+#endif
         }
 
         if (revert_display_config) {
@@ -2414,12 +2487,12 @@ namespace stream {
      * @brief Start the audio, video, and control workers for a streaming session.
      */
     int start(session_t &session, const std::string &addr_string) {
-      session.input = input::alloc(session.mail, session.input_session_id);
-
       session.broadcast_ref = broadcast.ref();
       if (!session.broadcast_ref) {
         return -1;
       }
+
+      session.input = input::alloc(session.mail, session.input_session_id, session.config.monitor.output_name);
 
       session.control.expected_peer_address = addr_string;
       BOOST_LOG(debug) << "Expecting incoming session connections from "sv << addr_string;
@@ -2448,7 +2521,7 @@ namespace stream {
       if (++running_sessions == 1) {
         platf::streaming_will_start();
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
-        system_tray::update_tray_playing(proc::proc.get_last_run_app_name());
+        system_tray::update_tray_playing(session.config.monitor.output_name.empty() ? proc::proc.get_last_run_app_name() : "Monitor"s);
 #endif
       }
 
