@@ -1106,6 +1106,10 @@ namespace rtsp_stream {
 
     std::int64_t configuredBitrateKbps;
     config.audio.flags[audio::config_t::HOST_AUDIO] = session.host_audio;
+    config.monitor.output_name = session.output_name;
+    if (!config.monitor.output_name.empty()) {
+      BOOST_LOG(info) << "Session pinned to monitor ["sv << config.monitor.output_name << ']';
+    }
     try {
       config.audio.channels = (int) util::from_view(args.at("x-nv-audio.surround.numChannels"sv));
       config.audio.mask = (int) util::from_view(args.at("x-nv-audio.surround.channelMask"sv));
