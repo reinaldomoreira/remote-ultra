@@ -1,9 +1,10 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
-//   node tooling/e2e-stream.mjs [--seconds 10] [--codec H.264] [--encoder software] [--decoder software] [--host <sunshine>] [--client <moonlight>]
-// Windows only for now. Safe on a machine in use: own ports and settings, input off, and the client runs muted on a hidden desktop.
+//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--host <sunshine>] [--client <moonlight>]
+// Windows only for now. Safe on a machine in use: own ports and settings, input off, and the client runs muted on a
+// hidden desktop. It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes, randomInt } from 'node:crypto';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -17,14 +18,14 @@ export function videoStats(log) {
   if (block === log) return null;
   const number = (label) => {
     const found = new RegExp(`${label}: ([\\d.]+)`).exec(block);
-    return found ? Number(found[1]) : null;
+    return found ? Number(found[1]) : NaN;
   };
   const host = /Host processing latency min\/max\/average: [\d.]+\/[\d.]+\/([\d.]+)/.exec(block);
   return {
     decodedFps: number('Decoding frame rate'),
     renderedFps: number('Rendering frame rate'),
     networkDropPercent: number('Frames dropped by your network connection'),
-    hostMs: host ? Number(host[1]) : null,
+    hostMs: host ? Number(host[1]) : NaN,
     decodeMs: number('Average decoding time'),
   };
 }
@@ -36,7 +37,31 @@ export function problems(stats) {
   // Of 60 requested. Low on purpose: a CI machine without a GPU must pass, a stalled stream must not.
   if (!(stats.decodedFps >= 10)) out.push(`too few frames decoded per second: ${stats.decodedFps}`);
   if (!(stats.renderedFps >= 10)) out.push(`too few frames shown per second: ${stats.renderedFps}`);
-  if (!(stats.networkDropPercent < 5)) out.push(`frames lost on the way: ${stats.networkDropPercent}%`);
+  // Includes what the client discards while its decoder starts, a few percent of a short run.
+  if (!(stats.networkDropPercent < 10)) out.push(`frames lost on the way: ${stats.networkDropPercent}%`);
+  return out;
+}
+
+// What the host did, from its verbose log: the encoder of the stream, the frames sent, and those with a new screen image.
+export function hostReport(log) {
+  const sent = log.match(/Sent Frame seq .*/g) ?? [];
+  return {
+    encoder: [...log.matchAll(/Creating encoder \[(.+?)\]/g)].pop()?.[1] ?? 'none',
+    sent: sent.length,
+    captured: sent.filter((line) => !/ Dupe\b/.test(line)).length,
+  };
+}
+
+const CODECS = { 'H.264': /264/, HEVC: /hevc|265/, AV1: /av1/ };
+
+// Both programs fall back to another codec or to software without failing: catches that, no capture, and a frozen host.
+// `sentLastSecond`: frames the host sent in the final second.
+export function hostProblems({ encoder, captured }, sentLastSecond, { codec, software }) {
+  const out = [];
+  if (!CODECS[codec]?.test(encoder)) out.push(`asked for ${codec}, the host used ${encoder}`);
+  if (encoder.startsWith('lib') !== software) out.push(`asked for ${software ? 'software' : 'GPU'} encoding, the host used ${encoder}`);
+  if (!captured) out.push('the host never captured the screen');
+  if (!(sentLastSecond >= 10)) out.push(`the stream froze: ${sentLastSecond} frames in the last second`);
   return out;
 }
 
@@ -54,7 +79,7 @@ async function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const { values: opt } = parseArgs({
     options: {
-      seconds: { type: 'string', default: '10' },
+      seconds: { type: 'string', default: '20' },
       codec: { type: 'string', default: 'H.264' },
       encoder: { type: 'string' },
       decoder: { type: 'string', default: 'auto' },
@@ -64,7 +89,7 @@ async function main() {
   });
   const hostExe = resolve(opt.host);
   const clientExe = resolve(opt.client);
-  const port = 42989;
+  const port = 30000 + randomInt(15000); // runs in parallel worktrees must not collide
   const address = `127.0.0.1:${port}`;
   const password = randomBytes(12).toString('hex');
   const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
@@ -100,7 +125,10 @@ async function main() {
     .filter((file) => /^(Moonlight-.*\.log|stream\.out)$/.test(file))
     .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
 
+  const report = () => hostReport(readFileSync(join(dir, 'host.out'), 'utf8'));
+
   let passed = false;
+  let host;
   try {
     writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
     const conf = join(dir, 'sunshine.conf');
@@ -118,15 +146,21 @@ async function main() {
       keyboard: 'disabled',
       mouse: 'disabled',
       controller: 'disabled',
+      min_log_level: 'verbose', // reports every frame sent
+      nvenc_opengl_vulkan_on_dxgi: 'disabled', // a global driver setting the host restores only on a clean exit
       ...(opt.encoder && { encoder: opt.encoder }),
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
     writeFileSync(join(dir, 'portable.dat'), '');
+    // Keeps the test out of the user's Discord status and away from the other hosts on the network
+    const settings = join(dir, 'Moonlight Game Streaming Project');
+    mkdirSync(settings);
+    writeFileSync(join(settings, 'Moonlight.ini'), '[General]\nrichpresence=false\nmdns=false\n');
 
     // Sunshine finds its assets relative to the working directory
     const inBuild = { cwd: dirname(hostExe) };
     const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stderr}`);
-    const host = start('host', hostExe, [conf], inBuild);
+    host = start('host', hostExe, [conf], inBuild);
     await until('the host answers', 60, async () => {
       if (gone(host)) throw new Error('the host stopped at startup');
       return api('GET', 'clients/list').catch(() => null);
@@ -162,16 +196,28 @@ async function main() {
       return /Received first video packet/.test(clientLogs());
     });
     await sleep(Number(opt.seconds) * 1000);
+    const before = report();
+    await sleep(1000);
+    const after = report();
     if (gone(stream)) throw new Error('the client stopped during the stream');
     await api('POST', 'apps/close', {});
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
-    console.log('stream:', stats);
-    const found = problems(stats);
+    console.log('stream:', { ...after, ...stats });
+    const found = [
+      ...problems(stats),
+      ...hostProblems(after, after.sent - before.sent, { codec: opt.codec, software: opt.encoder === 'software' }),
+    ];
     if (found.length) throw new Error(found.join('; '));
     passed = true;
     console.log('PASS');
   } finally {
-    for (const child of children) if (!gone(child)) child.kill();
+    // The client first, so the host ends the session and undoes what it changed for it
+    for (const child of children) if (child !== host && !gone(child)) child.kill();
+    if (host && !gone(host)) {
+      await api('POST', 'apps/close', {}).catch(() => {});
+      await sleep(2000);
+      host.kill();
+    }
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     else console.error(`logs kept in ${dir}`);

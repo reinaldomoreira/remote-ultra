@@ -125,7 +125,7 @@ jobs:
         with:
           name: host-windows
           path: sunshine/build/host
-          retention-days: 1
+          retention-days: 7
 
   sunshine-macos:
     needs: changes
@@ -211,7 +211,7 @@ jobs:
         with:
           name: client-windows
           path: moonlight-qt/build/deploy-x64-release
-          retention-days: 1
+          retention-days: 7
       - name: Build (macOS)
         if: runner.os == 'macOS'
         run: bash scripts/generate-dmg.sh Release
@@ -232,8 +232,15 @@ jobs:
         with:
           node-version: 22
       - uses: actions/download-artifact@v8
+        if: needs.sunshine-windows.result == 'success'
         with:
-          path: built
+          name: host-windows
+          path: built/host-windows
+      - uses: actions/download-artifact@v8
+        if: needs.moonlight.result == 'success'
+        with:
+          name: client-windows
+          path: built/client-windows
       - name: Download the stock releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -264,4 +271,8 @@ jobs:
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client"; fi
       - name: Logs
         if: failure()
-        run: tail -n 100 "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out
+        run: |
+          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100
+          done

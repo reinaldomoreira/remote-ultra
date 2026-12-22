@@ -1,0 +1,30 @@
+name: e2e-probe
+on:
+  push:
+    branches: [wt/e2e-stream]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Stock programs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2026.914.233613 --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-lite.zip
+          gh release download v6.2.0 --repo moonlight-stream/moonlight-qt --pattern MoonlightPortable-x64-6.2.0.zip
+          7z x -ohost Sunshine-Windows-AMD64-lite.zip > /dev/null; 7z x -oclient MoonlightPortable-x64-6.2.0.zip > /dev/null
+      - shell: bash
+        run: |
+          t() { echo "== $*"; node tooling/e2e-stream.mjs --decoder software --host host/Sunshine/sunshine.exe --client client/Moonlight.exe "$@"; }
+          t --encoder software
+          t --encoder software --codec HEVC || echo "hevc rc=$?"
+          if t --encoder amdvce; then echo "BAD: GPU encoder absent but passed"; exit 1; else echo "good: failed as it must"; fi
+          if t --encoder software --codec AV1; then echo "av1 passed"; else echo "av1 failed"; fi
+          tasklist | grep -i 'sunshine\|moonlight' || echo "no process left"
+          sed -n '/^\[/,$p' "$(cygpath "$TEMP")"/remote-ultra-e2e-*/"Moonlight Game Streaming Project/Moonlight.ini" | grep -i 'rich\|mdns' | sort | uniq -c
+          grep -ic discord "$(cygpath "$TEMP")"/remote-ultra-e2e-*/stream.out || true

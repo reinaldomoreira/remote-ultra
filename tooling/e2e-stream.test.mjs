@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { problems, videoStats } from './e2e-stream.mjs';
+import { hostProblems, hostReport, problems, videoStats } from './e2e-stream.mjs';
 
 const LOG = `00:00:15 - SDL Info (0):
 Global video stats
@@ -40,6 +40,38 @@ test('problems rejects a stream that loses frames', () => {
   assert.equal(problems({ ...GOOD, networkDropPercent: 12 }).length, 1);
 });
 
-test('problems rejects statistics it could not read', () => {
-  assert.equal(problems({ ...GOOD, networkDropPercent: null, decodedFps: null }).length > 0, true);
+test('problems rejects a loss it could not read', () => {
+  assert.equal(problems(videoStats(LOG.replace('0.50%', 'nan%'))).length, 1);
+});
+
+const HOST_LOG = `Info: Creating encoder [h264_amf]
+Info: Creating encoder [av1_amf]
+Verbose: Sent Frame seq [1] pts [10] shards [4/20%] Dupe Key
+Verbose: Sent Frame seq [2] pts [20] shards [4/20%]
+`;
+const HOST = { encoder: 'av1_amf', sent: 2, captured: 1 };
+const ASKED = { codec: 'AV1', software: false };
+
+test('hostReport reads the last encoder and tells new images from repeated ones', () => {
+  assert.deepEqual(hostReport(HOST_LOG), HOST);
+});
+
+test('hostProblems accepts the encoder that was asked for', () => {
+  assert.deepEqual(hostProblems(HOST, 60, ASKED), []);
+});
+
+test('hostProblems rejects another codec', () => {
+  assert.equal(hostProblems({ ...HOST, encoder: 'h264_amf' }, 60, ASKED).length, 1);
+});
+
+test('hostProblems rejects a fallback from GPU to software', () => {
+  assert.equal(hostProblems({ ...HOST, encoder: 'libsvtav1' }, 60, ASKED).length, 1);
+});
+
+test('hostProblems rejects a host that never captured the screen', () => {
+  assert.equal(hostProblems({ ...HOST, captured: 0 }, 60, ASKED).length, 1);
+});
+
+test('hostProblems rejects a frozen stream', () => {
+  assert.equal(hostProblems(HOST, 0, ASKED).length, 1);
 });
