@@ -7,6 +7,7 @@
 // standard includes
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -41,6 +42,11 @@ namespace remote_ultra::virtual_display {
      * @return Value for `output_name`, accepted by display_device::map_output_name().
      */
     virtual std::string selector() const = 0;
+
+    /**
+     * @brief Make this the primary monitor, because the previous primary one was removed.
+     */
+    virtual void make_primary() = 0;
   };
 
   /**
@@ -70,6 +76,9 @@ namespace remote_ultra::virtual_display {
     /**
      * @brief Turn the physical monitors off or back on.
      *
+     * Repeated every few seconds while they should be off, to catch monitors plugged in meanwhile, and until
+     * it succeeds when they should be on.
+     *
      * @param dark Whether they should be off.
      * @return Whether all of them are now in that state.
      */
@@ -85,9 +94,11 @@ namespace remote_ultra::virtual_display {
     /**
      * @brief Clean up what a crash of this process left behind; called once, before any create().
      *
+     * @param before_relight Locks the host if configured; call it once something was found, before any
+     *                       physical monitor can turn on.
      * @return Whether there was anything.
      */
-    virtual bool recover() = 0;
+    virtual bool recover(const std::function<void()> &before_relight) = 0;
   };
 
   /**

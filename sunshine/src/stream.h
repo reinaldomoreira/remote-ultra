@@ -94,5 +94,11 @@ namespace stream {
      * @return PEM certificate associated with the session's client.
      */
     const std::string &client_cert(session_t &session);
+    /**
+     * @brief Count the sessions that are streaming, without cleaning up the finished ones.
+     *
+     * @return Their number.
+     */
+    unsigned int running_count();
   }  // namespace session
 }  // namespace stream

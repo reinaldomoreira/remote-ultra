@@ -33,6 +33,7 @@
 #include "logging.h"
 #include "platform/common.h"
 #include "process.h"
+#include "stream.h"
 #include "system_tray.h"
 #include "utility.h"
 
@@ -413,7 +414,10 @@ namespace proc {
       system_tray::update_tray_stopped(proc::proc.get_last_run_app_name());
 #endif
 
-      display_device::revert_configuration();
+      // The last session reverts it; doing it now would drop the virtual monitors of the others.
+      if (stream::session::running_count() == 0) {
+        display_device::revert_configuration();
+      }
     }
 
     _app_id = -1;

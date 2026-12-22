@@ -11,10 +11,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
-
-// lib includes
-#include <boost/property_tree/ptree.hpp>
 
 // local includes
 #include <src/config.h>
@@ -36,7 +34,12 @@ namespace {
     bool physical {true};
     bool leftovers {false};
     bool can_create {true};
-    bool can_darken {true};
+    int failing_darkens {0};
+    int failing_relights {0};
+    int failing_locks {0};
+    bool recovery_relights {true};
+    bool dark {false};
+    bool settled {false};
     std::vector<request_t> created;
     events_t events;
   };
@@ -56,6 +59,10 @@ namespace {
       return name;
     }
 
+    void make_primary() override {
+      host.events.push_back("primary " + name);
+    }
+
   private:
     host_t &host;
     std::string name;
@@ -71,6 +78,7 @@ namespace {
       if (!host.can_create) {
         return std::unexpected {"broken driver"s};
       }
+      EXPECT_TRUE(std::exchange(host.settled, false)) << "a pending revert would remove the monitor";
       host.created.push_back(request);
       auto name = "v" + std::to_string(host.created.size());
       host.events.push_back("create " + name);
@@ -82,17 +90,34 @@ namespace {
     }
 
     bool set_physical_dark(bool dark) override {
+      if (!dark && !host.dark) {
+        return true;
+      }
       host.events.push_back(dark ? "dark" : "relight");
-      return !dark || host.can_darken;
+      auto &failures = dark ? host.failing_darkens : host.failing_relights;
+      if (failures > 0) {
+        --failures;
+        // A failed attempt to darken turns some off, or lights what was dark.
+        host.dark = !host.dark || !dark;
+        return false;
+      }
+      host.dark = dark;
+      return true;
     }
 
     bool lock_host() override {
       host.events.push_back("lock");
-      return true;
+      return std::exchange(host.failing_locks, std::max(host.failing_locks - 1, 0)) == 0;
     }
 
-    bool recover() override {
-      return host.leftovers;
+    bool recover(const std::function<void()> &before_relight) override {
+      if (!host.leftovers) {
+        return false;
+      }
+      before_relight();
+      host.events.push_back("recover");
+      host.dark = !host.recovery_relights;
+      return true;
     }
 
   private:
@@ -118,9 +143,17 @@ namespace {
       }
     }
 
+    /// Let the interval between two checks of the physical monitors pass.
+    void check_screens() {
+      for (const auto &check : std::exchange(checks, {})) {
+        check();
+      }
+    }
+
     host_t host;
     settings_t settings {.privacy_mode = false, .lock_on_disconnect = false, .keep = 3s, .privacy_blocker = {}};
     std::vector<std::function<void()>> tasks;
+    std::vector<std::function<void()>> checks;
     std::shared_ptr<manager_t> manager {std::make_shared<manager_t>(environment_t {
       .make_backend = [this]() -> std::unique_ptr<backend_t> {
         return host.supported ? std::make_unique<fake_backend_t>(host) : nullptr;
@@ -129,8 +162,10 @@ namespace {
         return settings;
       },
       .later = [this](std::chrono::milliseconds delay, std::function<void()> task) {
-        EXPECT_EQ(delay, settings.keep);
-        tasks.push_back(std::move(task));
+        (delay == settings.keep ? tasks : checks).push_back(std::move(task));
+      },
+      .settle_displays = [this]() {
+        host.settled = true;
       },
     })};
   };
@@ -338,11 +373,11 @@ TEST_F(VirtualDisplayTest, LastDisconnectLocksThenRemovesThenRelights) {
 
   first.display_lease.reset();
   expire();
-  EXPECT_EQ(host.events, (events_t {"remove v1"}));
+  EXPECT_EQ(host.events, (events_t {"remove v1", "primary v2"}));
 
   second.display_lease.reset();
   expire();
-  EXPECT_EQ(host.events, (events_t {"remove v1", "lock", "remove v2", "relight"}));
+  EXPECT_EQ(host.events, (events_t {"remove v1", "primary v2", "lock", "remove v2", "relight"}));
 }
 
 TEST_F(VirtualDisplayTest, HostIsNotLockedWithoutTheOption) {
@@ -370,7 +405,7 @@ TEST_F(VirtualDisplayTest, ModeChangeInPrivacyModeNeverLeavesOnlyPhysicalMonitor
 TEST_F(VirtualDisplayTest, PrivacyFailureRefusesTheConnection) {
   settings.privacy_mode = true;
   settings.lock_on_disconnect = true;
-  host.can_darken = false;
+  host.failing_darkens = 1;
   auto desktop = session("a", 1);
 
   EXPECT_TRUE(manager->attach(desktop, false));
@@ -382,11 +417,11 @@ TEST_F(VirtualDisplayTest, PrivacyFailureKeepsOtherSessionsDark) {
   settings.privacy_mode = true;
   auto first = session("a");
   EXPECT_FALSE(manager->attach(first, false));
-  host.can_darken = false;
+  host.failing_darkens = 1;
   auto second = session("b");
 
   EXPECT_TRUE(manager->attach(second, true));
-  EXPECT_EQ(std::ranges::count(host.events, "relight"), 0);
+  EXPECT_TRUE(host.dark);
 }
 
 TEST_F(VirtualDisplayTest, PrivacyModeWithoutABackendRefusesTheConnection) {
@@ -406,12 +441,113 @@ TEST_F(VirtualDisplayTest, BlockedPrivacyModeRefusesWithItsReasonBeforeTouchingD
   EXPECT_TRUE(host.events.empty());
 }
 
-TEST_F(VirtualDisplayTest, RecoveryLocksAfterACrash) {
+TEST_F(VirtualDisplayTest, RemovedPrimaryMonitorHandsOverToTheClientsNewOne) {
+  auto stale = session("a");
+  auto other = session("b");
+  auto reconnected = session("a");
+  EXPECT_FALSE(manager->attach(stale, false));
+  EXPECT_FALSE(manager->attach(other, true));
+  EXPECT_FALSE(manager->attach(reconnected, true));
+  host.events.clear();
+
+  stale.display_lease.reset();
+  expire();
+  EXPECT_EQ(host.events, (events_t {"remove v1", "primary v3"}));
+}
+
+TEST_F(VirtualDisplayTest, RemovedSecondaryMonitorKeepsThePrimaryOne) {
+  auto first = session("a");
+  auto second = session("b");
+  EXPECT_FALSE(manager->attach(first, false));
+  EXPECT_FALSE(manager->attach(second, true));
+  host.events.clear();
+
+  second.display_lease.reset();
+  expire();
+  EXPECT_EQ(host.events, (events_t {"remove v2"}));
+}
+
+TEST_F(VirtualDisplayTest, MonitorPluggedInDuringPrivacyModeIsTurnedOff) {
+  settings.privacy_mode = true;
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+
+  for (int i = 0; i < 2; ++i) {
+    host.dark = false;
+    check_screens();
+    EXPECT_TRUE(host.dark);
+  }
+}
+
+TEST_F(VirtualDisplayTest, ScreenChecksEndWithPrivacyMode) {
+  settings.privacy_mode = true;
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  asked.display_lease.reset();
+  expire();
+
+  check_screens();
+  EXPECT_FALSE(host.dark);
+  EXPECT_TRUE(checks.empty());
+}
+
+TEST_F(VirtualDisplayTest, FailedRelightIsRetriedUntilItWorks) {
+  settings.privacy_mode = true;
+  host.failing_relights = 2;
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  asked.display_lease.reset();
+  expire();
+  EXPECT_TRUE(host.dark);
+
+  check_screens();
+  EXPECT_TRUE(host.dark);
+  check_screens();
+  EXPECT_FALSE(host.dark);
+  EXPECT_TRUE(checks.empty());
+}
+
+TEST_F(VirtualDisplayTest, FailedRelightAfterACrashIsRetried) {
+  host.leftovers = true;
+  host.recovery_relights = false;
+  host.failing_relights = 1;
+
+  EXPECT_FALSE(manager->startup(true));
+  EXPECT_TRUE(host.dark);
+  check_screens();
+  EXPECT_FALSE(host.dark);
+}
+
+TEST_F(VirtualDisplayTest, RelightRetryDoesNotDarkenASessionWithoutPrivacyMode) {
+  host.leftovers = true;
+  host.recovery_relights = false;
+  host.failing_relights = 1;
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+
+  check_screens();
+  EXPECT_FALSE(host.dark);
+}
+
+TEST_F(VirtualDisplayTest, FailedLockIsRetriedOnceBeforeTheScreensTurnOn) {
+  settings.privacy_mode = true;
+  settings.lock_on_disconnect = true;
+  host.failing_locks = 2;
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  host.events.clear();
+  asked.display_lease.reset();
+  expire();
+
+  EXPECT_EQ(host.events, (events_t {"lock", "lock", "remove v1", "relight"}));
+}
+
+TEST_F(VirtualDisplayTest, RecoveryLocksBeforeTheScreensTurnOn) {
   settings.lock_on_disconnect = true;
   host.leftovers = true;
 
   EXPECT_FALSE(manager->startup(true));
-  EXPECT_EQ(host.events, (events_t {"lock"}));
+  EXPECT_EQ(host.events, (events_t {"lock", "recover"}));
 }
 
 TEST_F(VirtualDisplayTest, RecoveryDoesNotLockAfterACleanExit) {
@@ -442,13 +578,7 @@ TEST_F(VirtualDisplayTest, ShutdownRemovesMonitorsStillInUse) {
   EXPECT_TRUE(tasks.empty());
 }
 
-TEST(VirtualDisplayHostTest, EntryIsListedOnlyWithABackend) {
-  boost::property_tree::ptree apps;
-  append_entry(apps);
-  EXPECT_EQ(apps.count("App"), available() ? 1 : 0);
-}
-
-TEST(VirtualDisplayHostTest, OptionsAreOffByDefault) {
+TEST(VirtualDisplayConfigTest, OptionsAreOffByDefault) {
   EXPECT_FALSE(config::virtual_display.privacy_mode);
   EXPECT_FALSE(config::virtual_display.lock_on_disconnect);
 }

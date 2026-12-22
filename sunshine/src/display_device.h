@@ -119,6 +119,11 @@ namespace display_device {
   void revert_configuration();
 
   /**
+   * @brief Do a scheduled revert now, once, so that it can't undo later display changes.
+   */
+  void finish_pending_revert();
+
+  /**
    * @brief Reset persisted display state and the captured initial state.
    *
    * This is normally used to get out of the "broken" state where the algorithm wants

@@ -2403,6 +2403,10 @@ namespace stream {
   namespace session {
     std::atomic_uint running_sessions;  ///< Running sessions.
 
+    unsigned int running_count() {
+      return running_sessions;
+    }
+
     /**
      * @brief Platform handle returned from stream setup.
      */

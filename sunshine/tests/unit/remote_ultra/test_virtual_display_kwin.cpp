@@ -175,7 +175,7 @@ TEST_F(VirtualDisplayKwinSessionTest, RemovingOneOfTwoMonitorsStaysDark) {
   ASSERT_TRUE(backend->set_physical_dark(true));
   const auto second = backend->create(make_request(1280, 720, 60000, 2));
   ASSERT_TRUE(second) << second.error();
-  ASSERT_TRUE(backend->set_physical_dark(true));
+  EXPECT_FALSE(backend->has_physical_display());
 
   first->reset();
   EXPECT_FALSE(backend->has_physical_display());
@@ -196,7 +196,10 @@ TEST_F(VirtualDisplayKwinSessionTest, NextSessionWithoutPrivacyKeepsPhysicalDisp
 }
 
 TEST_F(VirtualDisplayKwinSessionTest, RecoverRelightsAfterACrash) {
-  EXPECT_FALSE(backend->recover());
+  const auto unexpected = []() {
+    ADD_FAILURE() << "nothing to recover";
+  };
+  EXPECT_FALSE(backend->recover(unexpected));
   EXPECT_EXIT(
     {
       const auto crashing = make_backend();
@@ -206,9 +209,13 @@ TEST_F(VirtualDisplayKwinSessionTest, RecoverRelightsAfterACrash) {
     testing::ExitedWithCode(0),
     ""
   );
-  EXPECT_TRUE(backend->recover());
+  bool dark_when_locking = false;
+  EXPECT_TRUE(backend->recover([&]() {
+    dark_when_locking = !backend->has_physical_display();
+  }));
+  EXPECT_TRUE(dark_when_locking);
   EXPECT_TRUE(backend->has_physical_display());
-  EXPECT_FALSE(backend->recover());
+  EXPECT_FALSE(backend->recover(unexpected));
 }
 
 #endif

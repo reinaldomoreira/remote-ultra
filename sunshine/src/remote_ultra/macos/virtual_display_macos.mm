@@ -5,6 +5,7 @@
 // standard includes
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -127,10 +128,11 @@ namespace remote_ultra::virtual_display {
 
     class mac_monitor_t: public monitor_t {
     public:
-      mac_monitor_t(slots_t &slots, slot_t &slot):
+      mac_monitor_t(slots_t &slots, desktop_t &desktop, slot_t &slot):
           slots_ {slots},
+          desktop_ {desktop},
           display_ {*slot.display},
-          selector_ {std::to_string(slot.os_display_id)} {
+          os_display_id_ {slot.os_display_id} {
       }
 
       ~mac_monitor_t() override {
@@ -139,13 +141,20 @@ namespace remote_ultra::virtual_display {
       }
 
       std::string selector() const override {
-        return selector_;
+        return std::to_string(os_display_id_);
+      }
+
+      void make_primary() override {
+        if (!desktop_.make_primary(os_display_id_)) {
+          BOOST_LOG(warning) << "Couldn't make the virtual monitor the primary one; apps may open on another"sv;
+        }
       }
 
     private:
       slots_t &slots_;
+      desktop_t &desktop_;
       vdd::MacVirtualDisplay &display_;
-      std::string selector_;
+      std::uint32_t os_display_id_;
     };
 
     std::string error_text(const vdd::MacDisplayResult &result) {
@@ -221,7 +230,7 @@ namespace remote_ultra::virtual_display {
         if (request.primary && !desktop_->make_primary(slot.os_display_id)) {
           BOOST_LOG(warning) << "Couldn't make the virtual monitor the primary one; apps may open on another"sv;
         }
-        return std::make_unique<mac_monitor_t>(*slots_, slot);
+        return std::make_unique<mac_monitor_t>(*slots_, *desktop_, slot);
       }
 
       bool has_physical_display() override {
@@ -262,8 +271,9 @@ namespace remote_ultra::virtual_display {
                }));
       }
 
-      bool recover() override {
-        // Virtual monitors and captured displays end with the process that made them.
+      bool recover(const std::function<void()> &) override {
+        // Virtual monitors and captured displays end with the process that made them, so after a crash the
+        // screens are already on and nothing tells that it happened: the Mac isn't locked.
         return false;
       }
 
