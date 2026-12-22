@@ -1501,6 +1501,53 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     </tr>
 </table>
 
+### privacy_mode
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Turn the host's own screens off while a client is connected. Every session then streams a virtual monitor.
+            A connection is refused when the host can't create one or can't turn its screens off.
+            @note{Not available on Windows yet, where connections are refused while it is enabled.}
+            @warning{The keyboard and mouse of the host keep working.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}disabled@endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            privacy_mode = enabled
+            @endcode</td>
+    </tr>
+</table>
+
+### lock_on_disconnect
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Lock the host once the last session that streams a virtual monitor has ended, before its screens turn back on.
+            It waits for [dd_config_revert_delay](#dd_config_revert_delay), so a client that reconnects quickly finds the host unlocked.
+            @note{Sessions that stream a physical monitor don't lock the host.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}disabled@endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            lock_on_disconnect = enabled
+            @endcode</td>
+    </tr>
+</table>
+
 ### max_bitrate
 
 <table>

@@ -35,6 +35,7 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
 #include "string_hash.h"
 #include "system_tray.h"
@@ -1368,6 +1369,7 @@ namespace nvhttp {
 
       apps.push_back(std::make_pair("App", app));
     }
+    remote_ultra::virtual_display::append_entry(apps);
   }
 
   /**
@@ -1415,7 +1417,8 @@ namespace nvhttp {
     auto appid = util::from_view(get_arg(args, "appid"));
 
     auto current_appid = proc::proc.running();
-    if (current_appid > 0) {
+    const bool virtual_monitor = remote_ultra::virtual_display::is_entry((int) appid);
+    if (current_appid > 0 && !virtual_monitor) {
       tree.put("root.resume", 0);
       tree.put("root.<xmlattr>.status_code", 400);
       tree.put("root.<xmlattr>.status_message", "An app is already running on this host");
@@ -1426,6 +1429,14 @@ namespace nvhttp {
     host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
     auto launch_session = make_launch_session(host_audio, args);
 
+    if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
+      tree.put("root.gamesession", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", *error);
+
+      return;
+    }
+
     if (rtsp_stream::session_count() == 0) {
       // The display should be restored in case something fails as there are no other sessions.
       revert_display_configuration = true;
@@ -1433,7 +1444,9 @@ namespace nvhttp {
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
-      display_device::configure_display(config::video, *launch_session);
+      if (!launch_session->display_lease) {
+        display_device::configure_display(config::video, *launch_session);
+      }
 
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
@@ -1459,7 +1472,7 @@ namespace nvhttp {
       return;
     }
 
-    if (appid > 0) {
+    if (appid > 0 && !virtual_monitor) {
       auto err = proc::proc.execute((int) appid, launch_session);
       if (err) {
         tree.put("root.<xmlattr>.status_code", err);
@@ -1541,11 +1554,21 @@ namespace nvhttp {
     }
     const auto launch_session = make_launch_session(host_audio, args);
 
+    if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
+      tree.put("root.resume", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", *error);
+
+      return;
+    }
+
     if (no_active_sessions) {
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
-      display_device::configure_display(config::video, *launch_session);
+      if (!launch_session->display_lease) {
+        display_device::configure_display(config::video, *launch_session);
+      }
 
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed

@@ -59,6 +59,8 @@
         "resolution_only": [],
         "refresh_rate_only": []
       },
+      "privacy_mode": "disabled",
+      "lock_on_disconnect": "disabled",
       "max_bitrate": 0,
       "max_stream_resolution": "",
       "minimum_fps_target": 0

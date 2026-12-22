@@ -797,6 +797,8 @@ namespace config {
     0  // minimum_fps_target (0 = framerate)
   };
 
+  virtual_display_t virtual_display {};  ///< Both settings are off by default.
+
   /**
    * @brief Default audio configuration values used before file and CLI overrides.
    */
@@ -1793,6 +1795,9 @@ namespace config {
       int_between_f(vars, "dd_wa_hdr_toggle_delay", value, {0, 3000});
       video.dd.wa.hdr_toggle_delay = std::chrono::milliseconds {value};
     }
+
+    bool_f(vars, "privacy_mode", virtual_display.privacy_mode);
+    bool_f(vars, "lock_on_disconnect", virtual_display.lock_on_disconnect);
 
     int_f(vars, "max_bitrate", video.max_bitrate);
     double_between_f(vars, "minimum_fps_target", video.minimum_fps_target, {0.0, 1000.0});
