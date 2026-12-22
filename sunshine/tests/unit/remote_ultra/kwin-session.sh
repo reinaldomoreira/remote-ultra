@@ -2,7 +2,7 @@
 # Runs the tests that change a KDE session's monitors, inside a throwaway Plasma of a container (Docker needed).
 # Custom modes on virtual monitors need Plasma 6.7, newer than what the supported Ubuntu releases ship, so the
 # test binary built there runs in Arch with its own loader and libraries. Image and packages are of one fixed day.
-# KWin only makes virtual monitors with OpenGL, which needs a DRM device: `modprobe vkms` gives one without a GPU.
+# KWin only makes virtual monitors with OpenGL, which needs a DRM device: `modprobe vgem` gives one without a GPU.
 set -euo pipefail
 
 if [ "${1:-}" != inside ]; then

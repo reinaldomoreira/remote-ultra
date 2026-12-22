@@ -239,7 +239,7 @@ jobs:
       - name: Test virtual monitors in a KDE session
         timeout-minutes: 15
         run: |
-          sudo modprobe vkms || { sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe vkms; }
+          sudo modprobe vgem # KWin's OpenGL needs a DRM device
           bash tests/unit/remote_ultra/kwin-session.sh
 
   moonlight:
