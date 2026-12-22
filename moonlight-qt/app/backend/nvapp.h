@@ -15,7 +15,8 @@ public:
                 hdrSupported == other.hdrSupported &&
                 isAppCollectorGame == other.isAppCollectorGame &&
                 hidden == other.hidden &&
-                directLaunch == other.directLaunch;
+                directLaunch == other.directLaunch &&
+                isMonitor == other.isMonitor;
     }
 
     bool operator!=(const NvApp& other) const
@@ -39,6 +40,7 @@ public:
     bool isAppCollectorGame = false;
     bool hidden = false;
     bool directLaunch = false;
+    bool isMonitor = false;
 };
 
 Q_DECLARE_METATYPE(NvApp)
