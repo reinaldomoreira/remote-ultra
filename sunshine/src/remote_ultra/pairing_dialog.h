@@ -7,6 +7,7 @@
 #if defined(SUNSHINE_TRAY) && SUNSHINE_TRAY >= 1
 
   // standard includes
+  #include <functional>
   #include <memory>
   #include <string>
   #include <string_view>
@@ -23,9 +24,10 @@ namespace remote_ultra::pairing {
    *
    * @param requests Requests waiting for approval.
    * @param chosen Request the user chose, or empty when they chose none.
+   * @param may_preselect Whether a lone request may be selected for the user.
    * @return Identifier of the request to select, or empty for none.
    */
-  std::string select_request(const std::vector<nvhttp::pending_pairing_t> &requests, std::string_view chosen);
+  std::string select_request(const std::vector<nvhttp::pending_pairing_t> &requests, std::string_view chosen, bool may_preselect);
 
   /**
    * @brief Make a device name sent by an unauthenticated client safe to show and store.
@@ -38,9 +40,10 @@ namespace remote_ultra::pairing {
   /**
    * @brief Create the pairing window, hidden. Call it on the Qt thread.
    *
+   * @param is_streaming Whether a remote user could be controlling this computer. Must not wait for the Qt thread.
    * @return The window.
    */
-  std::unique_ptr<QDialog> make_dialog();
+  std::unique_ptr<QDialog> make_dialog(std::function<bool()> is_streaming);
 
   /**
    * @brief Show the only pairing window and bring it to the front. Call it on the Qt thread.

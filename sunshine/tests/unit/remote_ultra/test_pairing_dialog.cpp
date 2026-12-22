@@ -9,12 +9,24 @@
 
   // standard includes
   #include <algorithm>
+  #include <array>
   #include <chrono>
   #include <cstdio>
   #include <cstdlib>
+  #include <format>
   #include <functional>
+  #include <future>
+  #include <sstream>
+  #include <thread>
+
+  // lib includes
+  #include <boost/property_tree/xml_parser.hpp>
+  #include <Simple-Web-Server/client_http.hpp>
+  #include <Simple-Web-Server/server_http.hpp>
 
   // local includes
+  #include <src/config.h>
+  #include <src/crypto.h>
   #include <src/remote_ultra/pairing_dialog.h>
 
   // lib includes, after the others because Qt defines macros such as `emit` and `slots`
@@ -51,7 +63,7 @@ namespace {
    * @brief The visible pairing window and its controls.
    */
   struct window_t {
-    std::unique_ptr<QDialog> dialog = make_dialog();
+    std::unique_ptr<QDialog> dialog;
     QTreeWidget *requests = dialog->findChild<QTreeWidget *>("requests");
     QLineEdit *pin = dialog->findChild<QLineEdit *>("pin");
     QPushButton *pair = dialog->findChild<QPushButton *>("pair");
@@ -59,7 +71,10 @@ namespace {
     QLabel *status = dialog->findChild<QLabel *>("status");
     QTimer *timer = dialog->findChild<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
 
-    window_t() {
+    explicit window_t(std::function<bool()> is_streaming = []() {
+      return false;
+    }):
+        dialog {make_dialog(std::move(is_streaming))} {
       dialog->show();
       // Tests refresh by hand, so that no result depends on the clock.
       timer->stop();
@@ -87,6 +102,87 @@ namespace {
       ADD_FAILURE() << "No such request on screen";
     }
   };
+
+  constexpr auto client_pin = "1234";  ///< PIN shown by the client in pair_with_client().
+
+  /**
+   * @brief Pair as a Moonlight client that knows its PIN.
+   *
+   * @param port Port of the host.
+   */
+  void run_client(const unsigned short port) {
+    const std::string salt = "ff5dc6eda99339a8a0793e216c4257c4";
+    const auto credentials = crypto::gen_creds("Client", 2048);
+    crypto::cipher::ecb_t cipher {crypto::gen_aes_key(util::from_hex<std::array<uint8_t, 16>>(salt, true), client_pin), false};
+    SimpleWeb::Client<SimpleWeb::HTTP> client {std::format("127.0.0.1:{}", port)};
+    const auto request = [&client](const std::string &query) {
+      std::istringstream body {client.request("GET", "/pair?uniqueid=client&" + query)->content.string()};
+      boost::property_tree::ptree tree;
+      boost::property_tree::read_xml(body, tree);
+      return tree;
+    };
+    const auto encrypt = [&cipher](const std::string &plaintext) {
+      std::vector<uint8_t> encrypted;
+      cipher.encrypt(plaintext, encrypted);
+      return util::hex_vec(encrypted, true);
+    };
+
+    request(std::format("phrase=getservercert&devicename=Laptop&salt={}&clientcert={}", salt, util::hex_vec(credentials.x509, true)));
+    const auto challenge = request("clientchallenge=" + encrypt(crypto::rand(16)));
+    std::vector<uint8_t> answer;
+    cipher.decrypt(util::from_hex_vec(challenge.get<std::string>("root.challengeresponse"), true), answer);
+    ASSERT_EQ(answer.size(), 48);
+
+    const auto certificate = crypto::x509(credentials.x509);
+    const auto secret = crypto::rand(16);
+    std::string proof {answer.begin() + 32, answer.end()};
+    proof += crypto::signature(certificate);
+    proof += secret;
+    const auto hash = crypto::hash(proof);
+    request("serverchallengeresp=" + encrypt({hash.begin(), hash.end()}));
+
+    const auto sign = crypto::sign256(crypto::pkey(credentials.pkey), secret);
+    request("clientpairingsecret=" + util::hex_vec(secret + std::string {sign.begin(), sign.end()}, true));
+  }
+
+  /**
+   * @brief Type a PIN for a client that completes the real handshake.
+   *
+   * @param typed_pin PIN typed in the window.
+   * @return Result shown by the window.
+   */
+  QString pair_with_client(const char *typed_pin) {
+    config::sunshine.flags[config::flag::FRESH_STATE] = true;  // Never write the paired client to disk.
+    nvhttp::test_support::reset_client_state();
+    const auto host = crypto::gen_creds("Host", 2048);
+    nvhttp::setup(host.pkey, host.x509);
+
+    SimpleWeb::Server<SimpleWeb::HTTP> server;
+    server.config.port = 0;
+    server.config.address = "127.0.0.1";
+    server.resource["^/pair$"]["GET"] = nvhttp::test_support::pair_http;
+    std::promise<unsigned short> port;
+    std::jthread server_thread {[&server, &port]() {
+      server.start([&port](const unsigned short assigned) {
+        port.set_value(assigned);
+      });
+    }};
+    std::jthread client_thread {run_client, port.get_future().get()};
+
+    const window_t window;
+    while (window.requests->topLevelItemCount() == 0) {
+      window.refresh();
+      std::this_thread::yield();
+    }
+    window.pin->setText(typed_pin);
+    window.pair->click();
+    while (!window.pin->isEnabled()) {
+      QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
+    }
+    client_thread.join();
+    server.stop();
+    return window.status->text();
+  }
 
   /**
    * @brief Run a test body with an offscreen QApplication, then end the process.
@@ -146,23 +242,27 @@ namespace {
 }  // namespace
 
 TEST(PairingSelectionTest, NoRequestSelectsNothing) {
-  EXPECT_EQ(select_request({}, ""), "");
+  EXPECT_EQ(select_request({}, "", true), "");
 }
 
 TEST(PairingSelectionTest, SingleRequestIsPreselected) {
-  EXPECT_EQ(select_request(requests_of({"a"}), ""), "a");
+  EXPECT_EQ(select_request(requests_of({"a"}), "", true), "a");
 }
 
 TEST(PairingSelectionTest, SeveralRequestsSelectNothing) {
-  EXPECT_EQ(select_request(requests_of({"a", "b"}), ""), "");
+  EXPECT_EQ(select_request(requests_of({"a", "b"}), "", true), "");
 }
 
 TEST(PairingSelectionTest, ChosenRequestStaysSelected) {
-  EXPECT_EQ(select_request(requests_of({"a", "b"}), "b"), "b");
+  EXPECT_EQ(select_request(requests_of({"a", "b"}), "b", true), "b");
 }
 
 TEST(PairingSelectionTest, ChosenRequestThatLeftIsNotReplacedAmongSeveral) {
-  EXPECT_EQ(select_request(requests_of({"a", "b"}), "c"), "");
+  EXPECT_EQ(select_request(requests_of({"a", "b"}), "c", true), "");
+}
+
+TEST(PairingSelectionTest, LoneRequestIsNotSelectedAfterAnotherWas) {
+  EXPECT_EQ(select_request(requests_of({"a"}), "", false), "");
 }
 
 TEST(PairingNameTest, OrdinaryNameIsKept) {
@@ -230,35 +330,91 @@ TEST_F(PairingDialogTest, SecondRequestRemovesThePreselection) {
   });
 }
 
-TEST_F(PairingDialogTest, TypedPinIsNotCarriedToAnotherRequest) {
+TEST_F(PairingDialogTest, EndedRequestIsNotReplacedByAnother) {
   expect_passes([]() {
     const auto first = add_request("a");
-    add_request("b");
     const window_t window;
-    window.choose(first);
     window.pin->setText("1234");
     ASSERT_TRUE(window.pair->isEnabled());
     nvhttp::cancel_pairing(first);
+    add_request("b");
     window.refresh();
-    EXPECT_EQ(window.requests->selectedItems().size(), 1);
+    EXPECT_EQ(window.requests->topLevelItemCount(), 1);
+    EXPECT_TRUE(window.requests->selectedItems().isEmpty());
     EXPECT_TRUE(window.pin->text().isEmpty());
-    EXPECT_FALSE(window.pair->isEnabled());
   });
 }
 
-TEST_F(PairingDialogTest, FailedPinConsumesTheRequest) {
+TEST_F(PairingDialogTest, ReopenedWindowPreselectsALoneRequest) {
+  expect_passes([]() {
+    const auto first = add_request("a");
+    const window_t window;
+    nvhttp::cancel_pairing(first);
+    add_request("b");
+    window.refresh();
+    window.dialog->close();
+    window.dialog->show();
+    EXPECT_EQ(window.requests->selectedItems().size(), 1);
+  });
+}
+
+TEST_F(PairingDialogTest, StreamBlocksPairing) {
   expect_passes([]() {
     add_request("a");
-    const window_t window;
+    const window_t window {[]() {
+      return true;
+    }};
     window.pin->setText("1234");
-    window.pair->click();
     EXPECT_FALSE(window.pin->isEnabled());
-    while (!window.pin->isEnabled()) {
-      QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
-    }
+    EXPECT_FALSE(window.pair->isEnabled());
+    EXPECT_TRUE(window.status->text().contains("End the stream"));
+  });
+}
+
+TEST_F(PairingDialogTest, StreamThatStartedSinceTheLastRefreshBlocksPairing) {
+  expect_passes([]() {
+    add_request("a");
+    bool streaming = false;
+    const window_t window {[&streaming]() {
+      return streaming;
+    }};
+    window.pin->setText("1234");
+    ASSERT_TRUE(window.pair->isEnabled());
+    streaming = true;
+    window.pair->click();
+    EXPECT_EQ(nvhttp::get_pending_pairings().size(), 1);
+    EXPECT_TRUE(window.pin->text().isEmpty());
+    EXPECT_TRUE(window.status->text().contains("End the stream"));
+  });
+}
+
+TEST_F(PairingDialogTest, PairingIsPossibleAgainAfterTheStream) {
+  expect_passes([]() {
+    add_request("a");
+    bool streaming = true;
+    const window_t window {[&streaming]() {
+      return streaming;
+    }};
+    streaming = false;
+    window.refresh();
+    window.pin->setText("1234");
+    EXPECT_TRUE(window.pair->isEnabled());
+    EXPECT_TRUE(window.status->text().isEmpty());
+  });
+}
+
+TEST_F(PairingDialogTest, WrongPinDoesNotPair) {
+  expect_passes([]() {
+    EXPECT_TRUE(pair_with_client("0000").startsWith("Not paired"));
     EXPECT_TRUE(nvhttp::get_pending_pairings().empty());
-    EXPECT_EQ(window.requests->topLevelItemCount(), 0);
-    EXPECT_TRUE(window.status->text().startsWith("Not paired"));
+    EXPECT_TRUE(nvhttp::get_all_clients().empty());
+  });
+}
+
+TEST_F(PairingDialogTest, RightPinPairs) {
+  expect_passes([]() {
+    EXPECT_EQ(pair_with_client(client_pin).toStdString(), "Laptop is paired.");
+    EXPECT_EQ(nvhttp::get_all_clients().size(), 1);
   });
 }
 
