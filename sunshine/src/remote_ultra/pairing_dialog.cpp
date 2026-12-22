@@ -16,6 +16,8 @@
 
   // local includes
   #include "src/logging.h"
+  #include "src/rtsp.h"
+  #include "src/stream.h"
 
   // lib includes, after the others because Qt defines macros such as `emit` and `slots`
   #include <QApplication>
@@ -45,8 +47,11 @@ namespace remote_ultra::pairing {
     public:
       /**
        * @brief Build the window.
+       *
+       * @param is_streaming Whether a remote user could be controlling this computer.
        */
-      dialog_t() {
+      explicit dialog_t(std::function<bool()> is_streaming):
+          is_streaming_ {std::move(is_streaming)} {
         setWindowTitle(QStringLiteral("Pair a Device"));
         // Closing the last window would otherwise end the tray's event loop, and the host with it.
         setAttribute(Qt::WA_QuitOnClose, false);
@@ -97,6 +102,7 @@ namespace remote_ultra::pairing {
 
         connect(requests_, &QTreeWidget::itemSelectionChanged, this, [this]() {
           chosen_ = selected();
+          had_selection_ = true;
           update_controls();
         });
         connect(pin_, &QLineEdit::textChanged, this, [this]() {
@@ -142,6 +148,13 @@ namespace remote_ultra::pairing {
           if (!pairing_) {
             status_->clear();
           }
+          const QSignalBlocker blocker {requests_};
+          requests_->clear();
+          pending_.clear();
+          chosen_.clear();
+          had_selection_ = false;
+          streaming_ = false;
+          update_controls();
         }
         QDialog::hideEvent(event);
       }
@@ -163,15 +176,31 @@ namespace remote_ultra::pairing {
       void update_controls() {
         const bool can_act = !pairing_ && !requests_->selectedItems().isEmpty();
         requests_->setEnabled(!pairing_);
-        pin_->setEnabled(!pairing_);
-        pair_->setEnabled(can_act && pin_->hasAcceptableInput());
+        pin_->setEnabled(!pairing_ && !streaming_);
+        pair_->setEnabled(can_act && !streaming_ && pin_->hasAcceptableInput());
         reject_->setEnabled(can_act);
+      }
+
+      /**
+       * @brief Block pairing while a stream runs: its user could otherwise approve more devices with injected input.
+       */
+      void update_streaming() {
+        if (const bool streaming = is_streaming_(); streaming != streaming_) {
+          streaming_ = streaming;
+          pin_->clear();
+          status_->setText(
+            streaming ? QStringLiteral("Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI (\"Open Sunshine\" in the tray menu).") :
+                        QString {}
+          );
+          update_controls();
+        }
       }
 
       /**
        * @brief Show the requests that are waiting now.
        */
       void refresh() {
+        update_streaming();
         auto pending = nvhttp::get_pending_pairings();
         if (std::ranges::equal(pending, pending_, {}, &nvhttp::pending_pairing_t::id, &nvhttp::pending_pairing_t::id)) {
           return;
@@ -179,10 +208,11 @@ namespace remote_ultra::pairing {
         pending_ = std::move(pending);
 
         const auto previous = selected();
-        const auto next = select_request(pending_, chosen_);
+        const auto next = select_request(pending_, chosen_, !had_selection_);
         if (next != chosen_) {
           chosen_.clear();
         }
+        had_selection_ = had_selection_ || !next.empty();
         {
           const QSignalBlocker blocker {requests_};
           requests_->clear();
@@ -192,8 +222,8 @@ namespace remote_ultra::pairing {
             item->setSelected(request.id == next);
           }
         }
-        // A typed PIN belongs to the request it was typed for: never carry it to one the user did not choose.
-        if (!next.empty() && next != previous) {
+        // A typed PIN belongs to the request it was typed for.
+        if (next != previous) {
           pin_->clear();
         }
         update_controls();
@@ -203,6 +233,12 @@ namespace remote_ultra::pairing {
        * @brief Send the typed PIN to the selected request.
        */
       void pair() {
+        // A stream may have started since the last refresh.
+        update_streaming();
+        if (streaming_) {
+          return;
+        }
+
         const auto id = selected();
         const auto request = std::ranges::find(pending_, id, &nvhttp::pending_pairing_t::id);
         if (request == pending_.end()) {
@@ -258,15 +294,19 @@ namespace remote_ultra::pairing {
       QTimer refresh_timer_ {this};  ///< Refreshes the list while visible.
       std::vector<nvhttp::pending_pairing_t> pending_;  ///< Requests on screen.
       std::string chosen_;  ///< Request the user chose, or empty.
+      std::function<bool()> is_streaming_;  ///< Whether a remote user could be controlling this computer.
+      bool had_selection_ = false;  ///< Whether a request was selected since the window opened.
+      bool streaming_ = false;  ///< Whether pairing is blocked by a stream.
       bool pairing_ = false;  ///< Whether a PIN was sent and its result is pending.
     };
   }  // namespace
 
-  std::string select_request(const std::vector<nvhttp::pending_pairing_t> &requests, const std::string_view chosen) {
+  std::string select_request(const std::vector<nvhttp::pending_pairing_t> &requests, const std::string_view chosen, const bool may_preselect) {
     if (std::ranges::find(requests, chosen, &nvhttp::pending_pairing_t::id) != requests.end()) {
       return std::string {chosen};
     }
-    return requests.size() == 1 ? requests.front().id : std::string {};
+    // Never replace a request that ended: an attacker can end one and send their own under the same name.
+    return may_preselect && requests.size() == 1 ? requests.front().id : std::string {};
   }
 
   std::string display_name(const std::string_view name) {
@@ -283,13 +323,13 @@ namespace remote_ultra::pairing {
     return clean.isEmpty() ? "Unnamed device"s : clean.toStdString();
   }
 
-  std::unique_ptr<QDialog> make_dialog() {
-    return std::make_unique<dialog_t>();
+  std::unique_ptr<QDialog> make_dialog(std::function<bool()> is_streaming) {
+    return std::make_unique<dialog_t>(std::move(is_streaming));
   }
 
   void open_pairing_dialog() {
     // Never destroyed: static destructors can run on another thread than Qt's.
-    static auto *dialog = make_dialog().release();
+    static auto *dialog = make_dialog(stream::session::any_running).release();
     dialog->setWindowState(dialog->windowState() & ~Qt::WindowMinimized);
     dialog->show();
     dialog->raise();

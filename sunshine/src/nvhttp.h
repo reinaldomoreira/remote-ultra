@@ -182,7 +182,7 @@ namespace nvhttp {
   enum class pair_session_insert_e {
     ADDED,  ///< The session was inserted successfully.
     ALREADY_EXISTS,  ///< A session with the same client unique ID is already active.
-    FULL  ///< The bounded session store has reached its limit.
+    FULL  ///< The bounded session store, or the share of one source, has reached its limit.
   };
 
   /**

@@ -2409,8 +2409,8 @@ namespace stream {
       return running_app_sessions;
     }
 
-    unsigned int running_count() {
-      return running_sessions;
+    bool any_running() {
+      return running_sessions > 0;
     }
 
     /**

@@ -38,6 +38,7 @@
 #include "remote_ultra/clipboard.h"
 #include "remote_ultra/keys.h"
 #include "remote_ultra/monitors.h"
+#include "remote_ultra/pairing_source.h"
 #include "remote_ultra/reachability.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
@@ -662,6 +663,11 @@ namespace nvhttp {
       return pair_session_insert_e::ALREADY_EXISTS;
     }
     if (map_id_sess.size() >= MAX_PENDING_PAIRING_SESSIONS) {
+      return pair_session_insert_e::FULL;
+    }
+    if (std::ranges::count(map_id_sess, remote_ultra::pairing::source(sess.async_insert_pin.address), [](const auto &entry) {
+          return remote_ultra::pairing::source(entry.second.async_insert_pin.address);
+        }) >= remote_ultra::pairing::MAX_REQUESTS_PER_SOURCE) {
       return pair_session_insert_e::FULL;
     }
 

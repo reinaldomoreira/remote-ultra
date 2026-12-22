@@ -440,7 +440,7 @@ namespace proc {
 #endif
 
       // The last session reverts it if doing it now would drop the virtual monitors of the others.
-      if (stream::session::running_count() == 0 || !remote_ultra::virtual_display::in_use()) {
+      if (!stream::session::any_running() || !remote_ultra::virtual_display::in_use()) {
         display_device::revert_configuration();
       }
     }

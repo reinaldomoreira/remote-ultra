@@ -81,6 +81,12 @@ namespace stream {
      */
     void join(session_t &session);
     /**
+     * @brief Check whether any session can still inject input, without waiting for a lock.
+     *
+     * @return `true` from the start of the first session until the last one has ended.
+     */
+    bool any_running();
+    /**
      * @brief Platform handle returned from stream setup.
      *
      * @param session Active streaming or pairing session for the request.
@@ -100,11 +106,5 @@ namespace stream {
      * @return Number of sessions not joined yet.
      */
     int app_session_count();
-    /**
-     * @brief Count the sessions that are streaming, without cleaning up the finished ones.
-     *
-     * @return Their number.
-     */
-    unsigned int running_count();
   }  // namespace session
 }  // namespace stream
