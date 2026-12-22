@@ -1,5 +1,6 @@
 #include "runner.h"
 #include "remote_ultra/hostlock.h"
+#include "remote_ultra/reconnect.h"
 
 #include <QGuiApplication>
 #include <QStandardPaths>
@@ -23,6 +24,15 @@ static int holdLock()
     return 0;
 }
 
+// The process that TestReconnect starts
+static int printAttempt()
+{
+    const auto& attempt = Reconnect::currentAttempt();
+    puts(attempt ? qPrintable(QString::number(attempt->fullBitrateKbps)) : "none");
+    puts(qEnvironmentVariableIsSet(Reconnect::ENVIRONMENT_VARIABLE) ? "inherited" : "cleared");
+    return 0;
+}
+
 int main(int argc, char* argv[])
 {
     // Never touch the real screen or clipboard of the machine that runs the tests
@@ -33,6 +43,9 @@ int main(int argc, char* argv[])
 
     if (argc == 2 && !strcmp(argv[1], "--hold-lock")) {
         return holdLock();
+    }
+    if (argc == 2 && !strcmp(argv[1], "--print-attempt")) {
+        return printAttempt();
     }
 
     int failures = 0;

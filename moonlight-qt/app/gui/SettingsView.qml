@@ -1486,7 +1486,7 @@ Flickable {
                         ToolTip.delay: 1000
                         ToolTip.timeout: 10000
                         ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Characters types what your own keyboard layout produces, for when the host uses another layout. Games need Physical keys. Linux hosts always use Physical keys.")
+                        ToolTip.text: qsTr("Characters types what your own keyboard layout produces, for when the host uses another layout. Games and input methods (IMEs), such as those for Chinese, Japanese and Korean, need Physical keys. Linux hosts always use Physical keys.")
                     }
                 }
 

@@ -242,6 +242,36 @@ private slots:
         QCOMPARE(release(map, SDL_SCANCODE_A, KMOD_LCTRL, SDLK_a), swallowed);
     }
 
+    void releasingAModifierDoesNotTurnTextOn_data()
+    {
+        QTest::addColumn<int>("modifier");
+        QTest::addColumn<int>("mod");
+        QTest::addColumn<int>("key");
+        QTest::newRow("Ctrl+Z with Z still held") << int(SDL_SCANCODE_LCTRL) << int(KMOD_LCTRL) << int(SDL_SCANCODE_Z);
+        QTest::newRow("Alt code") << int(SDL_SCANCODE_LALT) << int(KMOD_LALT | KMOD_NUM) << int(SDL_SCANCODE_KP_1);
+    }
+
+    void releasingAModifierDoesNotTurnTextOn()
+    {
+        QFETCH(int, modifier);
+        QFETCH(int, mod);
+        QFETCH(int, key);
+        KeyMap map(Os::Windows, Os::Windows, true, true);
+        press(map, (SDL_Scancode)modifier, mod);
+        press(map, (SDL_Scancode)key, mod);
+        release(map, (SDL_Scancode)modifier);
+        QVERIFY(!map.acceptsText());
+    }
+
+    void typingAfterAShortcutIsText()
+    {
+        KeyMap map(Os::Windows, Os::Windows, true, true);
+        press(map, SDL_SCANCODE_LCTRL, KMOD_LCTRL);
+        release(map, SDL_SCANCODE_LCTRL);
+        press(map, SDL_SCANCODE_A, 0, SDLK_a);
+        QVERIFY(map.acceptsText());
+    }
+
     void altGrIsHeldBack()
     {
         KeyMap map(Os::Windows, Os::Windows, true, true);

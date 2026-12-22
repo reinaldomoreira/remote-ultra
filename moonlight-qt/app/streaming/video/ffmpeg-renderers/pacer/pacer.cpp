@@ -210,8 +210,10 @@ int Pacer::renderThread(void* context)
             // the not empty condition
             QMutexLocker locker(&me->m_FrameQueueLock);
 
-            // Wait for a frame to be ready to render
-            while (!me->m_Stopping && me->m_RenderQueue.isEmpty() && !me->m_RedrawPending) {
+            // Wait for a frame to be ready to render. Something must be drawn after each waitToRender(),
+            // so a redraw waits for the first frame.
+            while (!me->m_Stopping && me->m_RenderQueue.isEmpty() &&
+                   !(me->m_RedrawPending && me->m_DeferredFreeFrame != nullptr)) {
                 me->m_RenderQueueNotEmpty.wait(&me->m_FrameQueueLock);
             }
 

@@ -87,7 +87,10 @@ bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, b
     // On a Mac both Option keys compose characters, elsewhere only AltGr does
     const bool shortcut = (physical.mod & (KMOD_CTRL | KMOD_GUI)) ||
                           (m_Client != Os::MacOS && (physical.mod & KMOD_LALT));
-    m_AcceptsText = m_Characters && !shortcut;
+    if (pressed) {
+        // Not on a release: the rest of a shortcut may still be held, and an Alt code types after Alt is up
+        m_AcceptsText = m_Characters && !shortcut;
+    }
 
     // Without capture, this computer handles the GUI keys itself
     if (!systemKeysCaptured) {

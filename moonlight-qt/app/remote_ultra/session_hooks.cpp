@@ -12,7 +12,7 @@
 #include <QRegularExpression>
 #include <QUdpSocket>
 
-#include <algorithm>
+#include <climits>
 
 // Longer than a launch takes, so that a stuck process doesn't block the others forever
 #define LAUNCH_LOCK_TIMEOUT_MS 60000
@@ -21,6 +21,8 @@
 #define WINDOW_LOCK_TIMEOUT_MS 3000
 
 #define ADDRESS_CHECK_INTERVAL_MS 500
+
+#define LOWERED_NOTICE_MS 10000
 
 void Session::startHooks()
 {
@@ -69,7 +71,8 @@ bool Session::shouldPlayAudio()
 
 void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags)
 {
-    if (!m_App.isMonitor) {
+    // A launched process that shows no monitor continues the window of another process
+    if (!m_App.isMonitor && !Launcher::isLaunchedProcess()) {
         return;
     }
 
@@ -118,7 +121,7 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
 void Session::saveWindow()
 {
     Uint32 flags = SDL_GetWindowFlags(m_Window);
-    if (!m_App.isMonitor || (flags & SDL_WINDOW_MINIMIZED)) {
+    if ((!m_App.isMonitor && m_RelaunchArguments.isEmpty()) || (flags & SDL_WINDOW_MINIMIZED)) {
         return;
     }
 
@@ -148,8 +151,8 @@ bool Session::handleMenuEvent(const SDL_Event& event)
             m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
         }
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
-        if (changed && m_ConnectionLost && m_VideoDecoder != nullptr) {
-            m_VideoDecoder->redrawLastFrame();
+        if (changed) {
+            redrawOverlay();
         }
     }
     else if (m_MenuOpen && (!m_MenuNotice || event.type == SDL_MOUSEBUTTONDOWN ||
@@ -165,7 +168,8 @@ bool Session::handleMenuEvent(const SDL_Event& event)
     case StreamMenu::Action::SwitchMonitor:
         for (const NvApp& app : std::as_const(m_Monitors)) {
             if (app.name == result.monitor) {
-                relaunch(app, m_Preferences->bitrateKbps);
+                // Another try at the quality that the user chose, if the network made us lower it
+                relaunch(app, fullBitrateKbps() > 0 ? fullBitrateKbps() : m_Preferences->bitrateKbps);
                 break;
             }
         }
@@ -250,6 +254,8 @@ void Session::launchFinished()
     m_LaunchLock.reset();
 
     if (m_AsyncConnectionSuccess) {
+        m_ConnectedTicks = SDL_GetTicks();
+
         // Connecting a UDP socket only selects the route
         QUdpSocket socket;
         socket.setProxy(QNetworkProxy::NoProxy);
@@ -258,6 +264,12 @@ void Session::launchFinished()
             m_LocalAddress = socket.localAddress();
         }
     }
+}
+
+int Session::launchTimeLimit() const
+{
+    const auto& attempt = Reconnect::currentAttempt();
+    return attempt ? attempt->timeLeft(QDateTime::currentMSecsSinceEpoch()) : INT_MAX;
 }
 
 // Called in the thread of startConnectionAsync(). True if the user needs no message about the failure.
@@ -278,6 +290,12 @@ bool Session::retryLaunch()
 // knows whether the user quit first.
 bool Session::connectionLost(int errorCode)
 {
+    // Read before the current time, or the difference could wrap
+    const Uint32 lastSign = m_LastFrameTicks != 0 ? m_LastFrameTicks : m_ConnectedTicks;
+    if (Reconnect::endedByHost(errorCode, lastSign != 0 ? SDL_GetTicks() - lastSign : 0)) {
+        return false;
+    }
+
     const auto retry = planReconnect(errorCode);
     if (retry) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Connection lost: %d", errorCode);
@@ -302,15 +320,24 @@ bool Session::checkConnection()
 {
     const Uint32 lastFrame = m_LastFrameTicks; // read before the current time, or the difference could wrap
     const Uint32 now = SDL_GetTicks();
-    const bool lost = m_Terminated || (lastFrame != 0 && now - lastFrame >= Reconnect::LOST_AFTER_MS);
+    const bool noVideo = m_Terminated || (lastFrame != 0 && now - lastFrame >= Reconnect::NO_VIDEO_AFTER_MS);
+    const bool loweredNotice = fullBitrateKbps() > 0 && lastFrame != 0 && now - m_FirstFrameTicks < LOWERED_NOTICE_MS;
 
-    if (lost != m_ConnectionLost) {
-        m_ConnectionLost = lost;
+    if (noVideo != m_NoVideo || loweredNotice != m_LoweredNotice) {
+        m_NoVideo = noVideo;
+        m_LoweredNotice = loweredNotice;
+        if (loweredNotice) {
+            const QString suffix = " (quality lowered: slow network)";
+            const QString title = QString::fromUtf8(SDL_GetWindowTitle(m_Window));
+            if (!title.endsWith(suffix)) {
+                SDL_SetWindowTitle(m_Window, (title + suffix).toUtf8().constData());
+            }
+        }
         if (!m_MenuOpen) {
             refreshStatusOverlay();
         }
     }
-    if (!lost) {
+    if (!noVideo) {
         return false;
     }
 
@@ -319,22 +346,14 @@ bool Session::checkConnection()
         retry = m_TerminationRetry;
     }
     else if (!m_LocalAddress.isNull() && now - m_LastAddressCheckTicks >= ADDRESS_CHECK_INTERVAL_MS) {
-        // Without its local address this connection can't recover, so don't wait for the timeout
+        // Don't wait for the timeout
         m_LastAddressCheckTicks = now;
-        const QList<QHostAddress> addresses = QNetworkInterface::allAddresses();
-        if (std::none_of(addresses.begin(), addresses.end(), [this](const QHostAddress& address) {
-                return address.isEqual(m_LocalAddress);
-            })) {
+        if (Reconnect::isAddressGone(m_LocalAddress, QNetworkInterface::allAddresses())) {
             retry = planReconnect(-1);
         }
     }
-    if (!retry) {
-        return false;
-    }
-
-    // What is still queued may be the user's request to quit, which wins
-    SDL_PumpEvents();
-    if (SDL_HasEvent(SDL_QUIT) || SDL_HasEvent(SDL_KEYDOWN) || SDL_HasEvent(SDL_CONTROLLERBUTTONDOWN)) {
+    // The user's request to quit wins
+    if (!retry || Reconnect::isUserInputPending()) {
         return false;
     }
 
@@ -350,15 +369,39 @@ void Session::reconnect(const Reconnect::Retry& retry)
     m_ReconnectAttempt = retry.attempt.encode();
 }
 
+// The bitrate that the user chose, if reconnecting lowered it. Otherwise 0.
+int Session::fullBitrateKbps() const
+{
+    const auto& attempt = Reconnect::currentAttempt();
+    return attempt ? attempt->fullBitrateKbps : 0;
+}
+
+// Whether something more important than a warning uses the status overlay
+bool Session::isStatusOverlayTaken() const
+{
+    return m_MenuOpen || m_NoVideo || m_LoweredNotice;
+}
+
+// Makes a change of the overlay or the window visible while no frame does it.
+// shortcut: nothing to draw after the decoder was recreated, as a fullscreen toggle does on Windows and
+// macOS. Hand the last frame to the new decoder if the blank window bothers people.
+void Session::redrawOverlay()
+{
+    if (m_NoVideo && m_VideoDecoder != nullptr) {
+        m_VideoDecoder->redrawLastFrame();
+    }
+}
+
 // Shows what belongs in the status overlay while the menu is closed
 void Session::refreshStatusOverlay()
 {
-    if (m_ConnectionLost) {
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Connection lost, reconnecting");
+    if (m_NoVideo || m_LoweredNotice) {
+        // Not "connection lost": a host whose display is off or restarting sends no video either
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
+                                           m_NoVideo ? "No video from the host" :
+                                                       "Slow network: quality lowered");
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
-        if (m_VideoDecoder != nullptr) {
-            m_VideoDecoder->redrawLastFrame();
-        }
+        redrawOverlay();
         return;
     }
 
