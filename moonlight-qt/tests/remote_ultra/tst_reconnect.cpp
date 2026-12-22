@@ -98,6 +98,29 @@ private slots:
         QCOMPARE(Reconnect::endedByHost(errorCode, silentMs), ended);
     }
 
+    void silenceCountsFromTheLatestSign_data()
+    {
+        QTest::addColumn<QList<quint32>>("signsOfLife"); // video, audio, connection
+        QTest::addColumn<quint32>("now");
+        QTest::addColumn<quint32>("silentMs");
+
+        QTest::newRow("audio without video") << QList<quint32> { 5000, 29950, 1000 } << 30000u << 50u;
+        QTest::newRow("video without audio") << QList<quint32> { 29950, 5000, 1000 } << 30000u << 50u;
+        QTest::newRow("both stopped") << QList<quint32> { 19000, 20000, 1000 } << 30000u << 10000u;
+        QTest::newRow("only connected") << QList<quint32> { 0, 0, 1000 } << 4000u << 3000u;
+        QTest::newRow("not connected") << QList<quint32> { 0, 0, 0 } << 30000u << 0u;
+        QTest::newRow("ticks wrapped") << QList<quint32> { 0xFFFFFF00u, 0xFFFFFFF0u, 1000 } << 16u << 32u;
+    }
+
+    void silenceCountsFromTheLatestSign()
+    {
+        QFETCH(QList<quint32>, signsOfLife);
+        QFETCH(quint32, now);
+        QFETCH(quint32, silentMs);
+
+        QCOMPARE(Reconnect::silentMs(signsOfLife, now), silentMs);
+    }
+
     void firstLossOpensAWindowAtOnce()
     {
         const auto retry = Reconnect::afterTermination(std::nullopt, -1, 0, BITRATE, NOW);
