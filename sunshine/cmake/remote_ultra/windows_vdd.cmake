@@ -19,6 +19,7 @@ target_link_libraries(remote_ultra_vdd
         ole32
         setupapi
         ${PLATFORM_LIBRARIES})
+target_include_directories(remote_ultra_vdd PRIVATE "${CMAKE_SOURCE_DIR}")
 target_compile_options(remote_ultra_vdd PRIVATE ${SUNSHINE_COMPILE_OPTIONS})
 set_target_properties(remote_ultra_vdd PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
 
