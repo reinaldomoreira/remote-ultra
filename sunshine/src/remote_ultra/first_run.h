@@ -6,7 +6,7 @@
 
 // lib includes
 #include <boost/asio/ip/address.hpp>
-#include <Simple-Web-Server/utility.hpp>
+#include <Simple-Web-Server/server_http.hpp>
 
 namespace remote_ultra::first_run {
   constexpr auto REFUSED_MESSAGE =
