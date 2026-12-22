@@ -101,6 +101,10 @@ public:
                         const auto appList = http.getAppList();
                         m_Arguments.isPrintCSV() ? printAppsCSV(appList) : printApps(appList);
 
+                        // Its downloads only finish while the application still exists; later, the process would never exit
+                        delete m_BoxArtManager;
+                        m_BoxArtManager = nullptr;
+
                         QCoreApplication::exit(0);
                     } catch (std::exception& exception) {
                         fprintf(stderr, "%s\n", exception.what());
