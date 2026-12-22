@@ -9,7 +9,11 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
+
+// lib includes
+#include <display_device/types.h>
 
 // local includes
 #include <src/video.h>
@@ -181,4 +185,95 @@ TEST(VideoCaptureGroupTest, CleansUpFailedStartupBeforeRetry) {
   retry = {};
   EXPECT_EQ(stops, 1);
   EXPECT_EQ(resource.use_count(), 1);
+}
+
+/**
+ * @brief Streams of one encoder share a worker only when they capture the same monitor.
+ */
+TEST(VideoCaptureGroupTest, SeparatesMonitorsOfTheSameEncoder) {
+  int starts = 0;
+  int stops = 0;
+  video::capture_group_pool_t<capture_context_t> groups {
+    [&starts](auto &) {
+      ++starts;
+      return 0;
+    },
+    [&stops](auto &) {
+      ++stops;
+    },
+  };
+  video::encoder_t encoder {};
+  auto unpinned = groups.ref(&encoder);
+  auto left = groups.ref(&encoder, "left");
+  auto right = groups.ref(&encoder, "right");
+  auto left_again = groups.ref(&encoder, "left");
+  EXPECT_EQ(starts, 3);
+  EXPECT_NE(left.get(), right.get());
+  EXPECT_NE(left.get(), unpinned.get());
+  EXPECT_EQ(left.get(), left_again.get());
+
+  left = {};
+  EXPECT_EQ(stops, 0);
+  left_again = {};
+  EXPECT_EQ(stops, 1);
+}
+
+/**
+ * @brief A pinned worker, which holds no switch event, never sees a monitor switch.
+ */
+TEST(VideoCaptureMonitorTest, PinnedWorkerIgnoresSwitches) {
+  video::display_switch_state_t state;
+  auto mailbox = std::make_shared<safe::mail_raw_t>();
+  auto request = mailbox->event<int>("monitor");
+  state.start_worker();
+  request->raise(1);
+
+  EXPECT_FALSE(state.poll(nullptr).index);
+  EXPECT_TRUE(request->peek());
+  ASSERT_EQ(state.poll(request).index, 1);
+
+  std::uint64_t applied_generation = 0;
+  int display_index = 0;
+  const auto pinned = state.poll(nullptr);
+  pinned.apply(display_index, 1, applied_generation);
+  EXPECT_EQ(display_index, 0);
+  EXPECT_EQ(pinned.generation, applied_generation);
+  state.stop_worker();
+}
+
+/**
+ * @brief Only a session pinned to the default monitor joins the unpinned group.
+ */
+TEST(VideoCaptureMonitorTest, DefaultMonitorJoinsUnpinnedGroup) {
+  EXPECT_EQ(video::capture_group_output("id-a", "DISPLAY1", "DISPLAY1"), "");
+  EXPECT_EQ(video::capture_group_output("id-b", "DISPLAY2", "DISPLAY1"), "id-b");
+  EXPECT_EQ(video::capture_group_output("id-b", "DISPLAY2", ""), "id-b");
+}
+
+/**
+ * @brief A missing monitor keeps its own group and is never captured as "any display".
+ */
+TEST(VideoCaptureMonitorTest, MissingPinnedMonitorNeverFallsBack) {
+  EXPECT_EQ(video::capture_group_output("id-a", "", "DISPLAY1"), "id-a");
+  EXPECT_EQ(video::capture_group_output("id-a", "", ""), "id-a");
+  EXPECT_TRUE(video::pinned_display_missing("id-a", ""));
+  EXPECT_FALSE(video::pinned_display_missing("id-a", "DISPLAY1"));
+  EXPECT_FALSE(video::pinned_display_missing("", ""));
+}
+
+/**
+ * @brief The primary monitor is found wherever it is enumerated, ignoring inactive devices.
+ */
+TEST(VideoCaptureMonitorTest, FindsPrimaryDisplay) {
+  std::vector<display_device::EnumeratedDevice> devices(3);
+  devices[1].m_display_name = "DISPLAY1";
+  devices[1].m_info = display_device::EnumeratedDevice::Info {};
+  devices[2].m_display_name = "DISPLAY2";
+  devices[2].m_info = display_device::EnumeratedDevice::Info {};
+  devices[2].m_info->m_primary = true;
+  EXPECT_EQ(video::primary_display_name(devices), "DISPLAY2");
+
+  devices[2].m_info->m_primary = false;
+  EXPECT_EQ(video::primary_display_name(devices), "");
+  EXPECT_EQ(video::primary_display_name({}), "");
 }

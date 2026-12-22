@@ -795,10 +795,16 @@ namespace video {
      * @tparam Context Capture worker context.
      * @tparam Start Callback starting one worker.
      * @tparam Stop Callback stopping one worker.
+     * @param pinned Whether the workers capture a fixed monitor and so take no part in monitor switches.
      * @return Pool of capture workers for the specified context type.
      */
     template<class Context, int (*Start)(Context &), void (*Stop)(Context &)>
-    capture_group_pool_t<Context> &capture_groups() {
+    capture_group_pool_t<Context> &capture_groups(bool pinned) {
+      static capture_group_pool_t<Context> pinned_groups {Start, Stop};
+      if (pinned) {
+        return pinned_groups;
+      }
+
       auto &switches = capture_display_switches();
       static capture_group_pool_t<Context> groups {
         [&switches](Context &context) {
@@ -1704,7 +1710,9 @@ namespace video {
     // We try this twice, in case we still get an error on reinitialization
     for (int x = 0; x < 2; ++x) {
       disp.reset();
-      disp = platf::display(type, display_name, config);
+      if (!pinned_display_missing(config.output_name, display_name)) {
+        disp = platf::display(type, display_name, config);
+      }
       if (disp) {
         break;
       }
@@ -1714,16 +1722,38 @@ namespace video {
     }
   }
 
+  std::string primary_display_name(const std::vector<display_device::EnumeratedDevice> &devices) {
+    const auto primary = std::ranges::find_if(devices, [](const auto &device) {
+      return device.m_info && device.m_info->m_primary;
+    });
+    return primary == devices.end() ? std::string {} : primary->m_display_name;
+  }
+
   /**
    * @brief Update the list of display names before or during a stream.
    * @details This will attempt to keep `current_display_index` pointing at the same display.
    * @param dev_type The encoder device type used for display lookup.
    * @param display_names The list of display names to repopulate.
    * @param current_display_index The current display index or -1 if not yet known.
+   * @param pinned_output Monitor to capture exclusively; empty follows the configured output.
    */
-  void refresh_displays(platf::mem_type_e dev_type, std::vector<std::string> &display_names, int &current_display_index) {
+  void refresh_displays(platf::mem_type_e dev_type, std::vector<std::string> &display_names, int &current_display_index, const std::string &pinned_output) {
+    if (!pinned_output.empty()) {
+      // Mapped on every call because a monitor that returns may do so under another display name
+      auto display_name {display_device::map_output_name(pinned_output)};
+#if !defined(_WIN32) && !defined(__APPLE__)
+      // Backends here capture another output when they don't know the name
+      if (!std::ranges::contains(platf::display_names(dev_type), display_name)) {
+        display_name.clear();
+      }
+#endif
+      display_names = {std::move(display_name)};
+      current_display_index = 0;
+      return;
+    }
+
     // It is possible that the output name may be empty even if it wasn't before (device disconnected) or vice-versa
-    const auto output_name {display_device::map_output_name(config::video.output_name)};
+    auto output_name {display_device::map_output_name(config::video.output_name)};
     std::string current_display_name;
 
     // If we have a current display index, let's start with that
@@ -1742,6 +1772,11 @@ namespace video {
       return;
     } else if (display_names.empty()) {
       display_names.emplace_back(output_name);
+    }
+
+    // Sessions pinned to the primary monitor join this group, so it must start there
+    if (output_name.empty() && current_display_name.empty() && display_names.size() > 1) {
+      output_name = primary_display_name(display_device::enumerate_devices());
     }
 
     // We now have a new display name list, so reset the index back to 0
@@ -1795,7 +1830,6 @@ namespace video {
       }
     });
 
-    auto switch_display_event = mail::man->event<int>(mail::switch_display);
     std::uint64_t applied_display_generation = 0;
 
     // Wait for the initial capture context or a request to stop the queue
@@ -1805,13 +1839,21 @@ namespace video {
     }
     capture_ctxs.emplace_back(std::move(*initial_capture_ctx));
     const auto &encoder = *capture_ctxs.front().encoder_p;
+    const auto pinned_output = capture_ctxs.front().config.output_name;
+
+    // A pinned worker must not consume the switches meant for the unpinned ones
+    auto switch_display_event = pinned_output.empty() ? mail::man->event<int>(mail::switch_display) : nullptr;
 
     // Get all the monitor names now, rather than at boot, to
     // get the most up-to-date list available monitors
     std::vector<std::string> display_names;
     int display_p = -1;
-    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
+    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, pinned_output);
     capture_display_switches().poll(switch_display_event).apply(display_p, display_names.size(), applied_display_generation);
+    if (pinned_display_missing(pinned_output, display_names[display_p])) {
+      BOOST_LOG(error) << "Monitor ["sv << pinned_output << "] is not available"sv;
+      return;
+    }
     auto disp = platf::display(encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
     if (!disp) {
       return;
@@ -2000,7 +2042,7 @@ namespace video {
               disp.reset();
 
               // Refresh display names since a display removal might have caused the reinitialization
-              refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
+              refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, pinned_output);
 
               // Process any pending display switch with the new list of displays
               capture_display_switches().poll(switch_display_event).apply(display_p, display_names.size(), applied_display_generation);
@@ -3002,8 +3044,6 @@ namespace video {
   ) {
     std::shared_ptr<platf::display_t> disp;
 
-    auto switch_display_event = mail::man->event<int>(mail::switch_display);
-
     if (synced_session_ctxs.empty()) {
       auto ctx = encode_session_ctx_queue.pop();
       if (!ctx) {
@@ -3014,10 +3054,33 @@ namespace video {
     }
 
     const auto &encoder = *synced_session_ctxs.front()->encoder_p;
+    const auto pinned_output = synced_session_ctxs.front()->config.output_name;
+
+    // A pinned worker must not consume the switches meant for the unpinned ones
+    auto switch_display_event = pinned_output.empty() ? mail::man->event<int>(mail::switch_display) : nullptr;
 
     while (encode_session_ctx_queue.running()) {
+      if (!pinned_output.empty()) {
+        // An unplugged monitor may never return, so let its sessions end while waiting for it
+        while (encode_session_ctx_queue.peek()) {
+          if (auto ctx = encode_session_ctx_queue.pop()) {
+            synced_session_ctxs.emplace_back(std::make_unique<sync_session_ctx_t>(std::move(*ctx)));
+          }
+        }
+        std::erase_if(synced_session_ctxs, [](const auto &ctx) {
+          if (!ctx->shutdown_event->peek()) {
+            return false;
+          }
+          ctx->join_event->raise(true);
+          return true;
+        });
+        if (synced_session_ctxs.empty()) {
+          return encode_e::ok;
+        }
+      }
+
       // Refresh display names since a display removal might have caused the reinitialization
-      refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
+      refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, pinned_output);
 
       // Process any pending display switch with the new list of displays
       capture_display_switches().poll(switch_display_event).apply(display_p, display_names.size(), applied_display_generation);
@@ -3198,7 +3261,7 @@ namespace video {
       shutdown_event->raise(true);
     });
 
-    auto ref = capture_groups<capture_thread_async_ctx_t, start_capture_async, end_capture_async>().ref(&encoder);
+    auto ref = capture_groups<capture_thread_async_ctx_t, start_capture_async, end_capture_async>(!config.output_name.empty()).ref(&encoder, config.output_name);
     if (!ref) {
       return;
     }
@@ -3288,12 +3351,20 @@ namespace video {
 
     config = resolve_dynamic_range(*encoder, config);
 
+    if (!config.output_name.empty()) {
+      auto default_display {display_device::map_output_name(config::video.output_name)};
+      if (default_display.empty()) {
+        default_display = primary_display_name(display_device::enumerate_devices());
+      }
+      config.output_name = capture_group_output(config.output_name, display_device::map_output_name(config.output_name), default_display);
+    }
+
     idr_events->raise(true);
     if (encoder->flags & PARALLEL_ENCODING) {
       capture_async(std::move(mail), config, *encoder, channel_data);
     } else {
       safe::signal_t join_event;
-      auto ref = capture_groups<capture_thread_sync_ctx_t, start_capture_sync, end_capture_sync>().ref(encoder);
+      auto ref = capture_groups<capture_thread_sync_ctx_t, start_capture_sync, end_capture_sync>(!config.output_name.empty()).ref(encoder, config.output_name);
       if (!ref) {
         return;
       }
