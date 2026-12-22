@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <random>
 #include <string>
+#include <vector>
 
 // local includes
 #include <src/remote_ultra/adaptive_bitrate.h>
@@ -225,9 +226,10 @@ TEST(AdaptiveBitrateTests, CutsBelowWhatGotThroughUnderHeavyLoss) {
   EXPECT_EQ(windows.next(500, 30), 9'000);
 }
 
-TEST(AdaptiveBitrateTests, CutsForTheSecondSlowWindow) {
+TEST(AdaptiveBitrateTests, CutsForTheThirdSlowWindow) {
   windows_t windows {20'000};
   windows.next(0, 0);
+  EXPECT_EQ(windows.next(0, 0, 60ms), std::nullopt);
   EXPECT_EQ(windows.next(0, 0, 60ms), std::nullopt);
   EXPECT_EQ(windows.next(0, 0, 60ms), 15'000);
 }
@@ -243,7 +245,7 @@ TEST(AdaptiveBitrateTests, HoldsThreeSecondsAfterACut) {
 TEST(AdaptiveBitrateTests, DoesNotTakeLossAfterCutsForDelayAsRandom) {
   windows_t windows {20'000};
   windows.next(0, 0);
-  for (int i = 0; i < 5; ++i) {
+  for (int i = 0; i < 6; ++i) {
     windows.next(0, 0, 60ms);
   }
   ASSERT_EQ(windows.controller.bitrate(), 11'250);
@@ -256,7 +258,7 @@ TEST(AdaptiveBitrateTests, DoesNotTakeLossAsRandomWhenADelayCameBetweenTheCuts) 
   windows_t windows {20'000};
   windows.next(0, 0);
   EXPECT_EQ(windows.next(200, 10), 14'400);
-  windows.next(200, 10);
+  windows.next(200, 10, 60ms);
   windows.next(200, 10, 60ms);
   EXPECT_EQ(windows.next(200, 10, 60ms), 10'368);
   windows.next(200, 10);
@@ -278,10 +280,31 @@ TEST(AdaptiveBitrateTests, RaisesEveryTwoSecondsAfterFiveCleanWindows) {
 TEST(AdaptiveBitrateTests, AcceptsARouteThatBecameLonger) {
   windows_t windows {20'000};
   windows.next(0, 0, 20ms);
+  std::vector<int> path;
   for (int i = 0; i < 180; ++i) {
-    windows.next(0, 0, 90ms);
+    if (const auto bitrate = windows.next(0, 0, 90ms)) {
+      path.push_back(*bitrate);
+    }
   }
-  EXPECT_EQ(windows.controller.bitrate(), 20'000);
+  EXPECT_EQ(path, (std::vector {15'000, 11'250, 10'000, 10'500, 11'025, 11'576, 12'154, 12'761, 13'399, 14'068, 14'771, 15'509, 16'284, 17'098, 17'952, 18'849, 19'791, 20'000}));
+}
+
+TEST(AdaptiveBitrateTests, IgnoresAStallThatEnetSmoothsOverTwoWindows) {
+  windows_t windows {20'000};
+  windows.next(0, 0);
+  EXPECT_EQ(windows.next(0, 0, 80ms), std::nullopt);
+  EXPECT_EQ(windows.next(0, 0, 66ms), std::nullopt);
+  EXPECT_EQ(windows.next(0, 0, 55ms), std::nullopt);
+}
+
+TEST(AdaptiveBitrateTests, CutsForLossBelowHalfOfTheBitrateBeforeTheDelay) {
+  windows_t windows {20'000};
+  windows.next(0, 0);
+  for (int i = 0; i < 12; ++i) {
+    windows.next(0, 0, 60ms);
+  }
+  ASSERT_EQ(windows.controller.bitrate(), 10'000);
+  EXPECT_EQ(windows.next(20, 2, 60ms), 7'500);
 }
 
 namespace {

@@ -59,7 +59,7 @@ namespace remote_ultra::adaptive_bitrate {
     int bitrate() const;
 
   private:
-    void cut(clock::time_point now, double loss, bool slow);
+    void cut(clock::time_point now, double loss, bool lossy, bool slow);
 
     int ceiling;
     int floor;
@@ -75,6 +75,9 @@ namespace remote_ultra::adaptive_bitrate {
     int cuts = 0;
     int target_before_cuts = 0;
     double loss_before_cuts = 0;
+
+    // Bitrate before the cuts for delay alone, 0 after a cut for loss
+    int target_before_delay = 0;
 
     clock::time_point no_cut_until;
     clock::time_point no_raise_until;

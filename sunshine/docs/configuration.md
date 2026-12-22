@@ -2061,6 +2061,8 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
         <td colspan="2">
             Lower the video bitrate while the network of a client can't keep up, and raise it again when it recovers,
             never above the bitrate the client asked for. It does nothing on a healthy network.
+            Delay alone, without lost packets, lowers it to half at most, because the cause may be traffic that a lower
+            bitrate doesn't help against.
             @note{NVENC (native), VideoToolbox, QuickSync and x264 change their bitrate while running. The other encoders
             are replaced, so they change it less often and in larger steps.}
         </td>

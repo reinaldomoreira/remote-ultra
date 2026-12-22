@@ -17,11 +17,14 @@ namespace remote_ultra::adaptive_bitrate {
   constexpr std::uint64_t MAX_LOST_FRAMES = 1;
   constexpr double MAX_LOSS = 0.10;
   constexpr auto MAX_QUEUE = 40ms;
-  constexpr int SLOW_WINDOWS = 2;
+  // ENet smooths the RTT, so a single stall of half a second still looks slow in two windows
+  constexpr int SLOW_WINDOWS = 3;
   // A minute, so that a route that became longer for good stops looking like a queue
   constexpr std::size_t RTT_WINDOWS = 60;
 
   constexpr double CUT = 0.75;
+  // Delay without loss may have a cause that cutting doesn't cure, such as another device's traffic
+  constexpr double DELAY_FLOOR = 0.5;
   constexpr double DELIVERED_SHARE = 0.9;
   constexpr auto CUT_HOLD = 3s;
 
@@ -85,7 +88,7 @@ namespace remote_ultra::adaptive_bitrate {
         cuts = 0;
         ignore_loss_until = now + RANDOM_LOSS_IGNORED;
       } else {
-        cut(now, loss, slow);
+        cut(now, loss, lossy, slow);
       }
     } else if (clean_windows >= CLEAN_WINDOWS && now >= no_raise_until && kbps >= target * MIN_USE) {
       target = std::min(ceiling, static_cast<int>(target * RAISE));
@@ -95,7 +98,7 @@ namespace remote_ultra::adaptive_bitrate {
     return target == before ? std::nullopt : std::optional {target};
   }
 
-  void controller_t::cut(clock::time_point now, double loss, bool slow) {
+  void controller_t::cut(clock::time_point now, double loss, bool lossy, bool slow) {
     if (slow) {
       // A queue is congestion, so the cuts before it say nothing about random loss
       cuts = 0;
@@ -103,9 +106,14 @@ namespace remote_ultra::adaptive_bitrate {
       target_before_cuts = target;
       loss_before_cuts = loss;
     }
+    target_before_delay = lossy ? 0 : std::max(target_before_delay, target);
+    const int lowest = std::max(floor, static_cast<int>(target_before_delay * DELAY_FLOOR));
     // Under heavy loss go straight below what got through: steps of CUT, one per CUT_HOLD, would take too long
-    target = std::max(floor, static_cast<int>(target * std::min(CUT, (1 - loss) * DELIVERED_SHARE)));
-    no_cut_until = now + CUT_HOLD;
+    const int before = target;
+    target = std::max(lowest, static_cast<int>(target * std::min(CUT, (1 - loss) * DELIVERED_SHARE)));
+    if (target != before) {
+      no_cut_until = now + CUT_HOLD;
+    }
   }
 
   int controller_t::bitrate() const {
