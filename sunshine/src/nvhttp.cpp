@@ -35,6 +35,7 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/clipboard.h"
 #include "rtsp.h"
 #include "string_hash.h"
 #include "system_tray.h"
@@ -1778,6 +1779,7 @@ namespace nvhttp {
       resume(host_audio, resp, req);
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
+    const auto clipboard = remote_ultra::clipboard::mount(https_server);
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);

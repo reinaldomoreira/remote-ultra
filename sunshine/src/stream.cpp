@@ -30,6 +30,7 @@
 #include "network.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/clipboard.h"
 #include "stream.h"
 #include "sync.h"
 #include "system_tray.h"
@@ -575,6 +576,7 @@ namespace stream {
     safe::signal_t controlEnd;  ///< Signal raised when the control channel exits.
 
     std::atomic<session::state_e> state;  ///< Current lifecycle state observed by stream workers.
+    std::shared_ptr<void> clipboard;  ///< Clipboard access; last, so that it ends before the state it reads is destroyed.
   };
 
   /**
@@ -2528,6 +2530,10 @@ namespace stream {
       session->state.store(state_e::STOPPED, std::memory_order_relaxed);
 
       session->mail = std::move(mail);
+      auto is_running = [session = session.get()]() {
+        return state(*session) == state_e::RUNNING;
+      };
+      session->clipboard = remote_ultra::clipboard::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
 
       return session;
     }

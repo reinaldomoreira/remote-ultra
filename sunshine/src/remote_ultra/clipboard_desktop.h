@@ -5,10 +5,17 @@
 #pragma once
 
 // standard includes
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 
 namespace remote_ultra::clipboard {
+  constexpr auto text_type = "text/plain; charset=utf-8";  ///< MIME type of text items.
+  constexpr auto png_type = "image/png";  ///< MIME type of image items.
+  constexpr std::size_t max_body_size = 16 * 1024 * 1024;  ///< Largest item, in bytes.
+  constexpr std::uint64_t max_pixels = 64'000'000;  ///< Largest image, in pixels.
+
   /**
    * @brief One clipboard item.
    */
