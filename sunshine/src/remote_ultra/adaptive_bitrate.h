@@ -57,7 +57,7 @@ namespace remote_ultra::adaptive_bitrate {
     int bitrate() const;
 
   private:
-    void cut(clock::time_point now, double loss);
+    void cut(clock::time_point now, double loss, bool slow);
 
     int ceiling;
     int floor;
@@ -69,7 +69,7 @@ namespace remote_ultra::adaptive_bitrate {
     int slow_windows = 0;
     int clean_windows = 0;
 
-    // Cuts since the link was last clean, to tell congestion from random loss
+    // Cuts for loss alone since the link was last clean or slow, to tell congestion from random loss
     int cuts = 0;
     int target_before_cuts = 0;
     double loss_before_cuts = 0;

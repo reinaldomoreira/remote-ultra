@@ -81,7 +81,7 @@ namespace remote_ultra::adaptive_bitrate {
         cuts = 0;
         ignore_loss_until = now + RANDOM_LOSS_IGNORED;
       } else {
-        cut(now, loss);
+        cut(now, loss, slow);
       }
     } else if (clean_windows >= CLEAN_WINDOWS && now >= no_raise_until && kbps >= target * MIN_USE) {
       target = std::min(ceiling, static_cast<int>(target * RAISE));
@@ -91,8 +91,11 @@ namespace remote_ultra::adaptive_bitrate {
     return target == before ? std::nullopt : std::optional {target};
   }
 
-  void controller_t::cut(clock::time_point now, double loss) {
-    if (cuts++ == 0) {
+  void controller_t::cut(clock::time_point now, double loss, bool slow) {
+    if (slow) {
+      // A queue is congestion, so the cuts before it say nothing about random loss
+      cuts = 0;
+    } else if (cuts++ == 0) {
       target_before_cuts = target;
       loss_before_cuts = loss;
     }

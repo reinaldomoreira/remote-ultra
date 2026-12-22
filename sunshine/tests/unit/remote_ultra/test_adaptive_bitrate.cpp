@@ -239,6 +239,30 @@ TEST(AdaptiveBitrateTests, HoldsThreeSecondsAfterACut) {
   EXPECT_EQ(windows.next(20, 2), 11'250);
 }
 
+TEST(AdaptiveBitrateTests, DoesNotTakeLossAfterCutsForDelayAsRandom) {
+  windows_t windows {20'000};
+  windows.next(0, 0);
+  for (int i = 0; i < 5; ++i) {
+    windows.next(0, 0, 60ms);
+  }
+  ASSERT_EQ(windows.controller.bitrate(), 11'250);
+  windows.next(0, 0);
+  windows.next(0, 0);
+  EXPECT_EQ(windows.next(200, 10), 8'100);
+}
+
+TEST(AdaptiveBitrateTests, DoesNotTakeLossAsRandomWhenADelayCameBetweenTheCuts) {
+  windows_t windows {20'000};
+  windows.next(0, 0);
+  EXPECT_EQ(windows.next(200, 10), 14'400);
+  windows.next(200, 10);
+  windows.next(200, 10, 60ms);
+  EXPECT_EQ(windows.next(200, 10, 60ms), 10'368);
+  windows.next(200, 10);
+  windows.next(200, 10);
+  EXPECT_EQ(windows.next(200, 10), 7'464);
+}
+
 TEST(AdaptiveBitrateTests, RaisesEveryTwoSecondsAfterFiveCleanWindows) {
   windows_t windows {20'000};
   EXPECT_EQ(windows.next(20, 2), 15'000);
