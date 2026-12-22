@@ -77,9 +77,7 @@ namespace nvenc {
      * @param bitrate_kbps New bitrate in kilobits per second.
      * @return `false` when the encoder keeps its bitrate.
      */
-    virtual bool set_bitrate([[maybe_unused]] int bitrate_kbps) {
-      return false;
-    }
+    virtual bool set_bitrate(int bitrate_kbps) = 0;
   };
 
 }  // namespace nvenc

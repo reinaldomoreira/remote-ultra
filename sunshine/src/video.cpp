@@ -2176,9 +2176,10 @@ namespace video {
    * @param packets Output queue that receives encoded packets.
    * @param channel_data Stream session that receives each encoded packet.
    * @param frame_timestamp Capture timestamp associated with the encoded frame.
+   * @param drain Send no frame, only collect those the encoder still holds. It takes no more frames afterwards.
    * @return 0 when packets are queued; nonzero when encoding or packetization fails.
    */
-  int encode_avcodec(int64_t frame_nr, avcodec_encode_session_t &session, safe::mail_raw_t::queue_t<packet_t> &packets, stream::session_t *channel_data, std::optional<std::chrono::steady_clock::time_point> frame_timestamp) {
+  int encode_avcodec(int64_t frame_nr, avcodec_encode_session_t &session, safe::mail_raw_t::queue_t<packet_t> &packets, stream::session_t *channel_data, std::optional<std::chrono::steady_clock::time_point> frame_timestamp, bool drain = false) {
     auto &frame = session.device->frame;
     frame->pts = frame_nr;
 
@@ -2190,7 +2191,7 @@ namespace video {
     auto &vps = session.vps;
 
     // send the frame to the encoder
-    auto ret = avcodec_send_frame(ctx.get(), frame);
+    auto ret = avcodec_send_frame(ctx.get(), drain ? nullptr : frame);
     if (ret < 0) {
       std::array<char, AV_ERROR_MAX_STRING_SIZE> err_str {0};
       BOOST_LOG(error) << "Could not send a frame for encoding: "sv << av_make_error_string(err_str.data(), AV_ERROR_MAX_STRING_SIZE, ret);
@@ -2817,6 +2818,23 @@ namespace video {
   std::unique_ptr<platf::encode_device_t> make_encode_device(platf::display_t &disp, const encoder_t &encoder, const config_t &config);
 
   /**
+   * @brief Destroy an encode session, on a thread of its own if the encoder supports that.
+   *
+   * @param encoder Encoder of the session.
+   * @param session Session to destroy.
+   */
+  void teardown_encode_session(const encoder_t &encoder, std::unique_ptr<encode_session_t> session) {
+    if (session && encoder.flags & ASYNC_TEARDOWN) {
+      std::jthread encoder_teardown_thread {[session = std::move(session)]() mutable {
+        BOOST_LOG(info) << "Starting async encoder teardown";
+        session.reset();
+        BOOST_LOG(info) << "Async encoder teardown complete";
+      }};
+      encoder_teardown_thread.detach();
+    }
+  }
+
+  /**
    * @brief Run one encode loop for a display capture stream.
    *
    * @param frame_nr Frame counter updated as frames are encoded.
@@ -2863,15 +2881,9 @@ namespace video {
     // to restart encoding as soon as possible. For cases where the NVENC driver
     // hang occurs, this thread may probably never exit, but it will allow
     // streaming to continue without requiring a full restart of Sunshine.
-    auto fail_guard = util::fail_guard([&encoder, &session] {
-      if (encoder.flags & ASYNC_TEARDOWN) {
-        std::jthread encoder_teardown_thread {[session = std::move(session)]() mutable {
-          BOOST_LOG(info) << "Starting async encoder teardown";
-          session.reset();
-          BOOST_LOG(info) << "Async encoder teardown complete";
-        }};
-        encoder_teardown_thread.detach();
-      }
+    auto fail_guard = util::fail_guard([&encoder, &session, &replaced_session] {
+      teardown_encode_session(encoder, std::move(session));
+      teardown_encode_session(encoder, std::move(replaced_session));
     });
 
     // set max frame time based on client-requested target framerate.
@@ -2922,7 +2934,9 @@ namespace video {
         }
       }
       if (replaced_session && frame_nr >= replaced_session_end) {
-        replaced_session.reset();
+        const auto start = std::chrono::steady_clock::now();
+        teardown_encode_session(encoder, std::move(replaced_session));
+        BOOST_LOG(info) << "Closing the replaced encoder held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
       }
 
       std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
@@ -2933,13 +2947,19 @@ namespace video {
           frame_timestamp = img->frame_timestamp;
 
           // Only with a new image, because a new encoder has no previous one to repeat
-          if (config.bitrate != encoder_bitrate && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
+          if (const auto start = std::chrono::steady_clock::now(); config.bitrate != encoder_bitrate && replacements.allow(start, encoder_bitrate, config.bitrate)) {
             auto new_device = make_encode_device(*disp, encoder, config);
             auto new_session = new_device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(new_device)) : nullptr;
             if (new_session) {
+              // A frame left inside would be lost, and the client would ask for another IDR frame
+              if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(session.get())) {
+                encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, std::nullopt, true);
+              }
+              teardown_encode_session(encoder, std::move(replaced_session));
               replaced_session = std::exchange(session, std::move(new_session));
               replaced_session_end = frame_nr + config.framerate;
               encoder_bitrate = config.bitrate;
+              BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
             } else {
               BOOST_LOG(warning) << "Could not replace the encoder to change its bitrate"sv;
             }

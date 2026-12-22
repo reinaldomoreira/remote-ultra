@@ -16,6 +16,7 @@
   #include <memory>
   #include <mutex>
   #include <optional>
+  #include <random>
   #include <thread>
   #include <type_traits>
   #include <vector>
@@ -280,7 +281,7 @@ namespace {
    * @param luma Value written to every luma sample.
    * @return Image holding the sample and pixel buffers.
    */
-  std::shared_ptr<platf::av_img_t> make_nv12_image(int width, int height, uint8_t luma) {
+  std::shared_ptr<platf::av_img_t> make_nv12_image(int width, int height, uint8_t luma, std::mt19937 *noise = nullptr) {
     const void *keys[] = {kCVPixelBufferIOSurfacePropertiesKey};
     cf_ptr<CFDictionaryRef> empty {CFDictionaryCreate(kCFAllocatorDefault, nullptr, nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)};
     const void *values[] = {empty.get()};
@@ -294,6 +295,11 @@ namespace {
       auto *base = static_cast<uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(raw_pixel_buffer, plane));
       const auto size = CVPixelBufferGetBytesPerRowOfPlane(raw_pixel_buffer, plane) * CVPixelBufferGetHeightOfPlane(raw_pixel_buffer, plane);
       std::fill(base, base + size, plane == 0 ? luma : 128);
+      if (noise && plane == 0) {
+        std::generate(base, base + size, [noise] {
+          return static_cast<uint8_t>((*noise)());
+        });
+      }
     }
     CVPixelBufferUnlockBaseAddress(raw_pixel_buffer, 0);
 
@@ -1177,14 +1183,31 @@ TEST_P(VTEncodeDeviceTest, IdrRequestAppliesToTheNextSubmittedFrame) {
 }
 
 TEST_P(VTEncodeDeviceTest, ChangesTheBitrateWithoutAnIdrFrame) {
-  auto image = make_nv12_image(width, height, 96);
-  ASSERT_TRUE(submit(*image, 1, true));
-  ASSERT_TRUE(device->set_bitrate(2000));
-  ASSERT_TRUE(submit(*image, 2));
-  ASSERT_TRUE(collector.wait_for(2));
+  constexpr uint64_t second = 60;
+  std::mt19937 rng {1};
+  for (uint64_t frame_index = 1; frame_index <= 4 * second; ++frame_index) {
+    if (frame_index == 2 * second + 1) {
+      ASSERT_TRUE(device->set_bitrate(1500));
+    }
+    // Noise, so that the bitrate is what limits the size
+    auto image = make_nv12_image(width, height, 0, &rng);
+    ASSERT_TRUE(submit(*image, frame_index, frame_index == 1));
+  }
+  ASSERT_TRUE(collector.wait_for(4 * second));
 
   std::lock_guard lg {collector.mutex};
-  EXPECT_FALSE(collector.frames[1].idr);
+  const auto size_of_second = [&](uint64_t n) {
+    size_t size = 0;
+    for (auto i = n * second; i < (n + 1) * second; ++i) {
+      size += collector.frames[i].data.size();
+    }
+    return size;
+  };
+  EXPECT_LT(size_of_second(3), size_of_second(1) * 3 / 4);
+  EXPECT_EQ(std::ranges::count_if(collector.frames, [](const auto &frame) {
+              return frame.idr;
+            }),
+            1);
 }
 
 TEST_P(VTEncodeDeviceTest, NoFramesReachASinkAfterTeardown) {

@@ -560,9 +560,7 @@ namespace video {
      * @param bitrate_kbps New bitrate in kilobits per second.
      * @return False when the encoder can't, and has to be replaced instead.
      */
-    virtual bool set_bitrate([[maybe_unused]] int bitrate_kbps) {
-      return false;
-    }
+    virtual bool set_bitrate(int bitrate_kbps) = 0;
   };
 
   // encoders
