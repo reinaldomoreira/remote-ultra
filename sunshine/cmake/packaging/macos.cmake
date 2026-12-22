@@ -138,6 +138,14 @@ qt6_deploy_runtime_dependencies(
           if(NOT rc4 EQUAL 0)
               message(FATAL_ERROR \"codesign --verify failed\")
           endif()
+        else()
+          # Apple Silicon refuses to run unsigned code, so sign ad hoc.
+          execute_process(COMMAND /usr/bin/codesign --force --deep --sign - \"\${_app}\"
+              RESULT_VARIABLE rc5
+          )
+          if(NOT rc5 EQUAL 0)
+              message(FATAL_ERROR \"ad-hoc codesign failed\")
+          endif()
         endif()
     " COMPONENT Runtime)
 

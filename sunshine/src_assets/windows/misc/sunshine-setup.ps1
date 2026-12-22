@@ -15,7 +15,7 @@ param(
 )
 
 # Constants
-$DocsUrl = "https://docs.lizardbyte.dev/projects/sunshine"
+$DocsUrl = "https://github.com/reinaldomoreira/remote-ultra#first-use"
 
 # Set preference variables for output streams
 $InformationPreference = 'Continue'
