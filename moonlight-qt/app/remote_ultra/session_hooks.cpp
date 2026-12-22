@@ -173,8 +173,11 @@ void Session::relaunch(const QString& appName, int bitrateKbps)
         }
     }
 
-    m_RelaunchArguments = StreamMenu::relaunchArguments(QCoreApplication::arguments().mid(1),
-                                                        m_Computer->uuid, appName, bitrateKbps);
+    // A window that showed something else lacks the options of a monitor window
+    const QStringList current = appName != m_App.name && !m_App.isMonitor ?
+                Launcher::arguments(m_Computer->uuid, appName, m_Preferences->windowMode == StreamingPreferences::WM_FULLSCREEN) :
+                QCoreApplication::arguments().mid(1);
+    m_RelaunchArguments = StreamMenu::relaunchArguments(current, m_Computer->uuid, appName, bitrateKbps);
     pushQuitEvent();
 }
 
