@@ -2,6 +2,7 @@
 shared: &shared
   - '.gitmodules'
   - '.github/workflows/ci.yaml'
+  - '.github/actions/**'
   - '.github/path-filters.yaml'
 sunshine:
   - *shared

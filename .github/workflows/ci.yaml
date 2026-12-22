@@ -11,6 +11,8 @@ name: CI
 on:
   push: # TEMPORARY: compile the integration branch on hosted runners; drop before the PR
     branches: ["wt/integration*"]
+  schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
+    - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
 
 concurrency:
@@ -26,8 +28,8 @@ jobs:
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ steps.filter.outputs.sunshine }}
-      moonlight: ${{ steps.filter.outputs.moonlight }}
+      sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
       stream: ${{ steps.filter.outputs.stream }}
     steps:
       - uses: actions/checkout@v7
@@ -90,7 +92,12 @@ jobs:
           pacman -Syu --noconfirm git mingw-w64-$t-boost mingw-w64-$t-cmake mingw-w64-$t-cppwinrt \
             mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-graphviz mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
             mingw-w64-$t-onevpl mingw-w64-$t-openssl mingw-w64-$t-opus mingw-w64-$t-toolchain \
-            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-nsis
+            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-nsis mingw-w64-$t-ccache
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: sunshine-windows
+          compiler: gcc
+          shell: msys2 {0}
       - uses: actions/setup-node@v7
         with:
           node-version: 'lts/*'
@@ -112,6 +119,10 @@ jobs:
           export PATH="$PATH:$(cygpath "$NODEJS_PATH")"
           cmake -B build -G Ninja -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
           ninja -k 0 -C build
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+        with:
+          shell: msys2 {0}
       # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
       - name: Test
         timeout-minutes: 15
@@ -174,6 +185,10 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 10
         run: brew install --force boost cmake node pkgconf miniupnpc openssl@4 opus qtbase qtsvg
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: sunshine-macos
+          compiler: clang
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
@@ -186,9 +201,21 @@ jobs:
             -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@4)" -DOpus_ROOT_DIR="$(brew --prefix opus)" \
             -DQt6_DIR="$(brew --prefix qtbase)/lib/cmake/Qt6" -DQt6Svg_DIR="$(brew --prefix qtsvg)/lib/cmake/Qt6Svg"
           cmake --build build -j "$(sysctl -n hw.ncpu)" -- -k
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+      # Without an answer to the permission prompt, each AudioTest case waits 3 minutes. As upstream's ci-homebrew.yml.
+      - name: Allow system audio recording
+        if: runner.environment == 'github-hosted' # never change the permissions of someone's own Mac
+        run: |
+          for app in /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh \
+            /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh; do
+            sql="INSERT OR IGNORE INTO access VALUES('kTCCServiceAudioCapture','$app',1,2,4,1,NULL,NULL,NULL,'UNUSED',NULL,0,0,NULL,NULL,'UNUSED',0);"
+            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
+            sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
+          done
       # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
       - name: Test
-        timeout-minutes: 30 # AudioTest waits about 3 minutes per case on hosted runners, upstream's included (17 minutes in all)
+        timeout-minutes: 30
         working-directory: sunshine/build/tests
         run: ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
       - name: Package the installer
@@ -221,12 +248,18 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 30
         run: ./scripts/linux_build.sh --step=deps
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: sunshine-linux
+          compiler: gcc-14
       - name: Configure
         run: |
           ./scripts/linux_build.sh --step=cmake
           ./scripts/linux_build.sh --step=validation
       - name: Build
         run: ./scripts/linux_build.sh --step=build
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
       - name: Package the installer
         run: ./scripts/linux_build.sh --step=package
       - uses: actions/upload-artifact@v7
@@ -321,6 +354,11 @@ jobs:
           set "PATH=%QT_PATH%;%PATH%"
           call scripts\build-arch.bat Release arm64 || exit /b 1
           scripts\generate-bundle.bat Release
+      - uses: ./.github/actions/ccache-restore
+        if: runner.os == 'macOS'
+        with:
+          name: moonlight-macos
+          compiler: clang
       - name: Build (macOS)
         if: runner.os == 'macOS'
         run: bash scripts/generate-dmg.sh Release
@@ -331,6 +369,8 @@ jobs:
       - name: Test (macOS)
         if: runner.os == 'macOS'
         run: bash tests/remote_ultra/run.sh
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
       - uses: actions/upload-artifact@v7
         with:
           name: installer-moonlight-${{ matrix.os }}
@@ -365,6 +405,10 @@ jobs:
             libxext-dev libxi-dev libxinerama-dev libxkbcommon-dev libxrandr-dev libxss-dev libxt-dev libxv-dev libxxf86vm-dev libxcb-dri3-dev libx11-xcb-dev \
             libxfixes-dev libxtst-dev wayland-protocols libopus-dev libvdpau-dev libgl-dev libpipewire-0.3-dev liburing-dev libexpat1-dev vulkan-sdk cmake ninja-build libssl-dev libsdl2-dev
           sudo pip3 install meson==1.13.1
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: moonlight-linux
+          compiler: gcc
       # Newer than the distribution's; versions and options are upstream's, its tags pinned to their commits.
       - name: Build libraries
         timeout-minutes: 45
@@ -408,7 +452,7 @@ jobs:
           sudo ninja install -C dav1d/build
           echo "::group::FFmpeg"
           cd FFmpeg
-          ./configure --enable-pic --enable-lto --disable-static --enable-shared --disable-all --disable-autodetect \
+          ./configure --cc='ccache gcc' --enable-pic --enable-lto --disable-static --enable-shared --disable-all --disable-autodetect \
             --enable-avcodec --enable-avformat --enable-swscale \
             --enable-decoder=h264 --enable-decoder=hevc --enable-decoder=av1 \
             --enable-vaapi --enable-hwaccel=h264_vaapi --enable-hwaccel=hevc_vaapi --enable-hwaccel=av1_vaapi \
@@ -445,6 +489,8 @@ jobs:
       - name: Test
         timeout-minutes: 15
         run: bash tests/remote_ultra/run.sh
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
 
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
