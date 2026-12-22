@@ -58,6 +58,7 @@
 #include "platform/common.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/first_run.h"
 #include "rtsp.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -1826,6 +1827,8 @@ namespace confighttp {
    * }
    * @endcode
    *
+   * While no credentials exist, only a request from the host itself is accepted; any other gets 403.
+   *
    * @api_examples{/api/password|:| POST|:| {"currentUsername":"admin","currentPassword":"admin","newUsername":"admin","newPassword":"admin","confirmNewPassword":"admin"}}
    */
   void savePassword(const resp_https_t &response, const req_https_t &request) {
@@ -1833,6 +1836,21 @@ namespace confighttp {
       return;
     }
     if (!config::sunshine.username.empty() && !authenticate(response, request)) {
+      return;
+    }
+    if (config::sunshine.username.empty() && !remote_ultra::first_run::is_from_host(request->remote_endpoint().address(), request->local_endpoint().address(), request->header)) {
+      BOOST_LOG(warning) << "Web UI: ["sv << net::addr_to_normalized_string(request->remote_endpoint().address()) << "] -- refused to create the first credentials from another computer"sv;
+      constexpr auto code = SimpleWeb::StatusCode::client_error_forbidden;
+      nlohmann::json tree;
+      tree["status_code"] = code;
+      tree["status"] = false;
+      tree["error"] = remote_ultra::first_run::REFUSED_MESSAGE;
+      const SimpleWeb::CaseInsensitiveMultimap headers {
+        {"Content-Type", "application/json"},
+        {"X-Frame-Options", "DENY"},
+        {"Content-Security-Policy", "frame-ancestors 'none';"}
+      };
+      response->write(code, tree.dump(), headers);
       return;
     }
 

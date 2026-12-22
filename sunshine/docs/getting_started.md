@@ -668,6 +668,8 @@ by default. You may replace *localhost* with your internal ip address.
 
 > [!CAUTION]
 > If running for the first time, make sure to note the username and password that you created.
+> The first ones can only be created on the host itself, at *localhost* or with
+> `sunshine --creds {new-username} {new-password}` followed by a restart of Sunshine.
 
 1. Change the web-ui to your desired theme, using the dropdown menu in the navbar.
    ![Theme Selection](images/split-themes.png)

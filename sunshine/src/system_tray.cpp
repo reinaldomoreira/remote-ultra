@@ -88,6 +88,7 @@
   #include "logging.h"
   #include "platform/common.h"
   #include "process.h"
+  #include "remote_ultra/pairing_dialog.h"
   #include "src/entry_handler.h"
   #include "string_hash.h"
   #include "system_tray.h"
@@ -182,6 +183,15 @@ namespace system_tray {
   void tray_open_ui_cb([[maybe_unused]] struct tray_menu *item) {
     BOOST_LOG(info) << "Opening UI from system tray"sv;
     launch_ui();
+  }
+
+  /**
+   * @brief Open the pairing window from the tray menu.
+   *
+   * @param item Tray menu item that received the click.
+   */
+  void tray_pair_device_cb([[maybe_unused]] struct tray_menu *item) {
+    remote_ultra::pairing::open_pairing_dialog();
   }
 
   void tray_donate_github_cb([[maybe_unused]] struct tray_menu *item) {
@@ -311,6 +321,7 @@ namespace system_tray {
       (struct tray_menu[]) {
         // Tray menu labels currently use the project's English source strings.
         {.text = "Open Sunshine", .cb = tray_open_ui_cb},
+        {.text = "Pair a Device", .cb = tray_pair_device_cb},
         {.text = "-"},
   #if defined(_WIN32) || defined(__APPLE__)
         {.text = "Virtual HID Broker", .submenu = virtualhid_license_menu.data()},
@@ -966,9 +977,7 @@ namespace system_tray {
     tray.notification_text = "Click here to complete the pairing process";
     tray.notification_icon = notification_icon_path(1);
     tray.tooltip = PROJECT_NAME;
-    tray.notification_cb = []() {
-      launch_ui("/pin");
-    };
+    tray.notification_cb = remote_ultra::pairing::open_pairing_dialog;
     tray_update(&tray);
   }
 
