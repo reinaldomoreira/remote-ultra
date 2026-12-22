@@ -105,6 +105,8 @@ namespace nvhttp {
     virtual ~SunshineHTTPS() {
       // Gracefully shutdown the TLS connection
       SimpleWeb::error_code ec;
+      // Waiting for the peer's answer would block every other client of the server's only thread.
+      lowest_layer().non_blocking(true, ec);
       shutdown(ec);
     }
   };

@@ -445,6 +445,9 @@ namespace {
       server->resource["^/whoami$"]["GET"] = [](auto response, auto) {
         response->write(nvhttp::test_support::request_client_cert());
       };
+      server->default_resource["GET"] = [](auto response, auto) {
+        response->write("missing");
+      };
     }
 
     /**
@@ -484,6 +487,29 @@ namespace {
     ASSERT_EQ(owner_connection.get("/whoami"), owner.x509);
 
     EXPECT_EQ(guest_connection.get("/whoami"), guest.x509);
+  }
+
+  /**
+   * @brief A refused client that keeps its connection open does not hold up the others.
+   */
+  TEST_F(ClientIdentityTest, RefusedClientThatNeverClosesDoesNotBlockOthers) {
+    std::optional<connection_t> stranger {std::in_place, port, crypto::gen_creds("Stranger", 2048)};
+    ASSERT_TRUE(stranger->get("/whoami").contains("status_code=\"401\""));
+
+    auto answer = std::async(std::launch::async, [this]() {
+      return connection_t {port, owner}.get("/whoami");
+    });
+    EXPECT_EQ(answer.wait_for(5s), std::future_status::ready);
+    stranger.reset();  // Frees a blocked server, so that a failure does not hang.
+    EXPECT_EQ(answer.get(), owner.x509);
+  }
+
+  /**
+   * @brief A refused client gets the same answer for a path that does not exist.
+   */
+  TEST_F(ClientIdentityTest, RefusedClientLearnsNoPaths) {
+    connection_t stranger {port, crypto::gen_creds("Stranger", 2048)};
+    EXPECT_TRUE(stranger.get("/missing").contains("status_code=\"401\""));
   }
 
   /**

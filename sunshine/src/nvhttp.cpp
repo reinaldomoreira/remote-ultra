@@ -123,13 +123,17 @@ namespace nvhttp {
         });
 
         // Other clients may have connected, or this one may have been removed, since its handshake.
-        for (auto &[_, methods] : resource) {
+        const auto protect = [this](auto &methods) {
           for (auto &[_, handler] : methods) {
             handler = [this, handler = std::move(handler)](auto response, auto request) {
               (verify(SimpleWeb::Server<SunshineHTTPS>::tls(*request)) ? handler : on_verify_failed)(response, request);
             };
           }
+        };
+        for (auto &[_, methods] : resource) {
+          protect(methods);
         }
+        protect(default_resource);
       }
     }
 
@@ -143,7 +147,9 @@ namespace nvhttp {
     void handle_handshake(const std::shared_ptr<Session> &session, const SimpleWeb::error_code &ec) {
       if (!ec) {
         if (verify && !verify(session->connection->socket->native_handle())) {
-          this->write(session, on_verify_failed);
+          // Refused once its request is read: closing with unread data would reset the connection and lose the answer.
+          constexpr std::size_t max_refused_request_size = 16 * 1024;
+          this->read(std::make_shared<Session>(max_refused_request_size, session->connection));
         } else {
           this->read(session);
         }
