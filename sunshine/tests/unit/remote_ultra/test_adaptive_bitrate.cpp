@@ -9,6 +9,7 @@
 // standard includes
 #include <algorithm>
 #include <random>
+#include <string>
 
 // local includes
 #include <src/remote_ultra/adaptive_bitrate.h>
@@ -281,4 +282,70 @@ TEST(AdaptiveBitrateTests, AcceptsARouteThatBecameLonger) {
     windows.next(0, 0, 90ms);
   }
   EXPECT_EQ(windows.controller.bitrate(), 20'000);
+}
+
+namespace {
+  // SS_FRAME_FEC_STATUS of a frame with 40 data and 8 parity packets
+  std::string frame_status(int missing_before_highest, int received_data, int received_parity) {
+    std::string payload(4, '\0');
+    for (const int field : {0, 0, missing_before_highest, 40, 8, received_data, received_parity}) {
+      payload += static_cast<char>(field >> 8);
+      payload += static_cast<char>(field & 0xFF);
+    }
+    return payload + std::string(3, '\0');
+  }
+
+  // Bitrate after a second of ten frames in which the client sent the same report `reports` times
+  std::optional<int> after_reports(const std::string &payload, int reports) {
+    stream_t stream {20'000, {}};
+    for (int i = 0; i < 10; ++i) {
+      stream.on_frame_sent(40'000, 48);
+    }
+    for (int i = 0; i < reports; ++i) {
+      stream.on_frame_status(payload);
+    }
+    return stream.update(clock::time_point {1s}, 20ms);
+  }
+}  // namespace
+
+TEST(AdaptiveBitrateStreamTests, KeepsTheBitrateWithoutReports) {
+  EXPECT_EQ(after_reports({}, 0), std::nullopt);
+}
+
+TEST(AdaptiveBitrateStreamTests, CutsForTwoFramesTheClientCouldNotRecover) {
+  EXPECT_EQ(after_reports(frame_status(9, 32, 7), 1), std::nullopt);
+  EXPECT_EQ(after_reports(frame_status(9, 32, 7), 2), 15'000);
+}
+
+TEST(AdaptiveBitrateStreamTests, DoesNotCountPacketsARecoveredFrameDidNotWaitFor) {
+  // 8 of 48 had not arrived, but only 1 was skipped: 10 of 480 lost, not 80
+  EXPECT_EQ(after_reports(frame_status(1, 39, 1), 10), std::nullopt);
+}
+
+TEST(AdaptiveBitrateStreamTests, CutsForHeavyLossInRecoveredFrames) {
+  EXPECT_EQ(after_reports(frame_status(8, 32, 8), 10), 15'000);
+}
+
+TEST(AdaptiveBitrateStreamTests, IgnoresATruncatedReport) {
+  EXPECT_EQ(after_reports(frame_status(9, 32, 7).substr(0, 17), 10), std::nullopt);
+}
+
+TEST(AdaptiveBitrateReplacementTests, IgnoresStepsBelowAQuarter) {
+  replacements_t replacements;
+  EXPECT_FALSE(replacements.allow({}, 20'000, 15'001));
+  EXPECT_FALSE(replacements.allow({}, 16'000, 19'999));
+}
+
+TEST(AdaptiveBitrateReplacementTests, WaitsFiveSecondsToLowerAgain) {
+  replacements_t replacements;
+  EXPECT_TRUE(replacements.allow({}, 20'000, 15'000));
+  EXPECT_FALSE(replacements.allow(clock::time_point {4999ms}, 15'000, 11'250));
+  EXPECT_TRUE(replacements.allow(clock::time_point {5s}, 15'000, 11'250));
+}
+
+TEST(AdaptiveBitrateReplacementTests, WaitsThirtySecondsToRaise) {
+  replacements_t replacements;
+  EXPECT_TRUE(replacements.allow({}, 20'000, 15'000));
+  EXPECT_FALSE(replacements.allow(clock::time_point {29'999ms}, 15'000, 20'000));
+  EXPECT_TRUE(replacements.allow(clock::time_point {30s}, 15'000, 20'000));
 }

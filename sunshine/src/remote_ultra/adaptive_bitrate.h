@@ -5,10 +5,12 @@
 #pragma once
 
 // standard includes
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <string_view>
 
 namespace remote_ultra::adaptive_bitrate {
   using clock = std::chrono::steady_clock;
@@ -77,5 +79,69 @@ namespace remote_ultra::adaptive_bitrate {
     clock::time_point no_cut_until;
     clock::time_point no_raise_until;
     clock::time_point ignore_loss_until;
+  };
+
+  /**
+   * @brief The controller of one stream, fed by the thread that sends its video and the one that serves its control channel.
+   */
+  class stream_t {
+  public:
+    /**
+     * @brief Start at the bitrate the client asked for.
+     *
+     * @param ceiling Bitrate of the client in kbps.
+     * @param now Current time.
+     */
+    stream_t(int ceiling, clock::time_point now);
+
+    /**
+     * @brief Count a frame. Called by the sending thread, once per frame.
+     *
+     * @param encoded_bytes Size of the encoded frame.
+     * @param packets Packets it was sent in, FEC included.
+     */
+    void on_frame_sent(std::size_t encoded_bytes, std::size_t packets);
+
+    /**
+     * @brief Count the losses in a client's `SS_FRAME_FEC_STATUS` message. Called by the control thread.
+     *
+     * @param payload Message without its type and length; ignored when too short.
+     */
+    void on_frame_status(std::string_view payload);
+
+    /**
+     * @brief Evaluate the stream. Called by the control thread, at least every second.
+     *
+     * @param now Current time.
+     * @param rtt Current round trip time.
+     * @return The new bitrate in kbps, only when it changed.
+     */
+    std::optional<int> update(clock::time_point now, std::chrono::milliseconds rtt);
+
+  private:
+    controller_t controller;
+    std::atomic<std::uint64_t> encoded_bytes {0};
+    std::atomic<std::uint64_t> packets_sent {0};
+    std::uint64_t packets_lost = 0;
+    std::uint64_t frames_lost = 0;
+  };
+
+  /**
+   * @brief Limits how often an encoder is replaced to change its bitrate, because each new one starts with an IDR frame.
+   */
+  class replacements_t {
+  public:
+    /**
+     * @brief Decide whether to replace the encoder now. A yes counts as a replacement.
+     *
+     * @param now Current time.
+     * @param current Bitrate of the encoder in kbps.
+     * @param wanted Bitrate it should have in kbps.
+     * @return True to replace it.
+     */
+    bool allow(clock::time_point now, int current, int wanted);
+
+  private:
+    std::optional<clock::time_point> last;
   };
 }  // namespace remote_ultra::adaptive_bitrate

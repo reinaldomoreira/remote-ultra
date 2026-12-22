@@ -1176,6 +1176,17 @@ TEST_P(VTEncodeDeviceTest, IdrRequestAppliesToTheNextSubmittedFrame) {
   EXPECT_FALSE(collector.frames[4].idr);
 }
 
+TEST_P(VTEncodeDeviceTest, ChangesTheBitrateWithoutAnIdrFrame) {
+  auto image = make_nv12_image(width, height, 96);
+  ASSERT_TRUE(submit(*image, 1, true));
+  ASSERT_TRUE(device->set_bitrate(2000));
+  ASSERT_TRUE(submit(*image, 2));
+  ASSERT_TRUE(collector.wait_for(2));
+
+  std::lock_guard lg {collector.mutex};
+  EXPECT_FALSE(collector.frames[1].idr);
+}
+
 TEST_P(VTEncodeDeviceTest, NoFramesReachASinkAfterTeardown) {
   auto image = make_nv12_image(width, height, 160);
   for (uint64_t frame_index = 1; frame_index <= 3; ++frame_index) {

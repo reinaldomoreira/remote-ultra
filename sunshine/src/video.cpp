@@ -34,6 +34,7 @@ extern "C" {
 #include "logging.h"
 #include "nvenc/nvenc_encoder.h"
 #include "platform/common.h"
+#include "remote_ultra/adaptive_bitrate.h"
 #include "sync.h"
 #include "video.h"
 #include "video_capture_groups.h"
@@ -534,6 +535,24 @@ namespace video {
       request_idr_frame();
     }
 
+    bool set_bitrate(int bitrate_kbps) override {
+      // FFmpeg reads these fields on every frame for x264 and QSV. It does for NVENC too, but then forces an IDR frame.
+      const std::string_view codec {avcodec_ctx->codec->name};
+      if (codec != "libx264"sv && !codec.ends_with("_qsv"sv)) {
+        return false;
+      }
+
+      const auto previous = avcodec_ctx->rc_max_rate;
+      const auto bitrate = static_cast<std::int64_t>(bitrate_kbps) * 1000;
+      avcodec_ctx->rc_max_rate = bitrate;
+      avcodec_ctx->bit_rate += bitrate - previous;  // Stays 1 below the maximum where that selects VBR
+      if (avcodec_ctx->rc_min_rate) {
+        avcodec_ctx->rc_min_rate = bitrate;
+      }
+      avcodec_ctx->rc_buffer_size = static_cast<int>(avcodec_ctx->rc_buffer_size * bitrate / previous);
+      return true;
+    }
+
     avcodec_ctx_t avcodec_ctx;  ///< FFmpeg codec context owned by the encode session.
     std::unique_ptr<platf::avcodec_encode_device_t> device;  ///< Platform device used by the FFmpeg hardware encoder.
 
@@ -603,6 +622,10 @@ namespace video {
       if (!device->nvenc->invalidate_ref_frames(first_frame, last_frame)) {
         force_idr = true;
       }
+    }
+
+    bool set_bitrate(int bitrate_kbps) override {
+      return device && device->nvenc && device->nvenc->set_bitrate(bitrate_kbps);
     }
 
     /**
@@ -676,6 +699,10 @@ namespace video {
      */
     void invalidate_ref_frames(int64_t first_frame, int64_t last_frame) override {
       force_idr = true;
+    }
+
+    bool set_bitrate(int bitrate_kbps) override {
+      return device && device->set_bitrate(bitrate_kbps);
     }
 
     /**
@@ -2787,13 +2814,15 @@ namespace video {
     return nullptr;
   }
 
+  std::unique_ptr<platf::encode_device_t> make_encode_device(platf::display_t &disp, const encoder_t &encoder, const config_t &config);
+
   /**
    * @brief Run one encode loop for a display capture stream.
    *
    * @param frame_nr Frame counter updated as frames are encoded.
    * @param mail Session mail bus.
    * @param images Captured image event source.
-   * @param config Video configuration.
+   * @param config Video configuration; its bitrate follows the adaptive bitrate controller.
    * @param disp Display being encoded.
    * @param encode_device Platform encode device.
    * @param reinit_event Signal raised while the encoder/display is reinitializing.
@@ -2804,17 +2833,28 @@ namespace video {
     int &frame_nr,  // Store progress of the frame number
     safe::mail_t mail,
     img_event_t images,
-    config_t config,
+    config_t &config,
     std::shared_ptr<platf::display_t> disp,
     std::unique_ptr<platf::encode_device_t> encode_device,
     safe::signal_t &reinit_event,
     const encoder_t &encoder,
     stream::session_t *channel_data
   ) {
+    auto bitrate_events = mail->event<int>(mail::ru_bitrate);
+    if (const auto bitrate = bitrate_events->try_pop()) {
+      config.bitrate = *bitrate;
+    }
+
     auto session = make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(encode_device));
     if (!session) {
       return;
     }
+
+    int encoder_bitrate = config.bitrate;
+    remote_ultra::adaptive_bitrate::replacements_t replacements;
+    // Queued packets point into the session that encoded them, so a replaced one outlives them by a second or two
+    std::unique_ptr<encode_session_t> replaced_session;
+    int replaced_session_end = 0;
 
     // As a workaround for NVENC hangs and to generally speed up encoder reinit,
     // we will complete the encoder teardown in a separate thread if supported.
@@ -2872,12 +2912,38 @@ namespace video {
         session->request_idr_frame();
       }
 
+      if (bitrate_events->peek()) {
+        if (const auto bitrate = bitrate_events->try_pop()) {
+          config.bitrate = *bitrate;
+          if (session->set_bitrate(config.bitrate)) {
+            encoder_bitrate = config.bitrate;
+          }
+        }
+      }
+      if (replaced_session && frame_nr >= replaced_session_end) {
+        replaced_session.reset();
+      }
+
       std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
 
       // Encode at a minimum FPS to avoid image quality issues with static content
       if (!requested_idr_frame || images->peek()) {
         if (auto img = images->pop(max_frametime)) {
           frame_timestamp = img->frame_timestamp;
+
+          // Only with a new image, because a new encoder has no previous one to repeat
+          if (config.bitrate != encoder_bitrate && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
+            auto new_device = make_encode_device(*disp, encoder, config);
+            auto new_session = new_device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(new_device)) : nullptr;
+            if (new_session) {
+              replaced_session = std::exchange(session, std::move(new_session));
+              replaced_session_end = frame_nr + config.framerate;
+              encoder_bitrate = config.bitrate;
+            } else {
+              BOOST_LOG(warning) << "Could not replace the encoder to change its bitrate"sv;
+            }
+          }
+
           if (session->convert(*img)) {
             BOOST_LOG(error) << "Could not convert image"sv;
             return;

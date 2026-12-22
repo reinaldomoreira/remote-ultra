@@ -30,6 +30,7 @@
 #include "network.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/adaptive_bitrate.h"
 #include "remote_ultra/clipboard.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
@@ -535,6 +536,9 @@ namespace stream {
       safe::mail_raw_t::event_t<std::pair<int64_t, int64_t>> invalidate_ref_frames_events;  ///< Event carrying the reference-frame range to invalidate.
 
       std::unique_ptr<platf::deinit_t> qos;  ///< Lifetime guard for video-socket QoS configuration.
+
+      std::optional<remote_ultra::adaptive_bitrate::stream_t> adaptive_bitrate;  ///< Bitrate controller; empty when disabled.
+      safe::mail_raw_t::event_t<int> bitrate_events;  ///< Event carrying the bitrate the encoder must switch to, in kbps.
     } video;  ///< Video worker thread state for the active stream.
 
     struct {
@@ -1293,6 +1297,12 @@ namespace stream {
         << "---end stats---";
     });
 
+    server->map(SS_FRAME_FEC_PTYPE, [](session_t *session, const std::string_view &payload) {
+      if (session->video.adaptive_bitrate) {
+        session->video.adaptive_bitrate->on_frame_status(payload);
+      }
+    });
+
     server->map(packetTypes[IDX_REQUEST_IDR_FRAME], [&](session_t *session, const std::string_view &payload) {
       BOOST_LOG(debug) << "type [IDX_REQUEST_IDR_FRAME]"sv;
 
@@ -1470,6 +1480,14 @@ namespace stream {
               auto hdr_info = hdr_queue->pop();
 
               send_hdr_mode(session, std::move(hdr_info));
+            }
+
+            if (session->control.peer && session->video.adaptive_bitrate) {
+              const std::chrono::milliseconds rtt {session->control.peer->roundTripTime};
+              if (const auto bitrate = session->video.adaptive_bitrate->update(now, rtt)) {
+                BOOST_LOG(debug) << "Adaptive bitrate: "sv << *bitrate << " kbps, round trip "sv << rtt.count() << " ms"sv;
+                session->video.bitrate_events->raise(*bitrate);
+              }
             }
           }
 
@@ -2056,6 +2074,9 @@ namespace stream {
           lowseq += shards.size();
         });
 
+        if (session->video.adaptive_bitrate) {
+          session->video.adaptive_bitrate->on_frame_sent(packet->data_size(), lowseq - session->video.lowseq);
+        }
         session->video.lowseq = lowseq;
       } catch (const std::exception &e) {
         BOOST_LOG(error) << "Broadcast video failed "sv << e.what();
@@ -2583,6 +2604,11 @@ namespace stream {
 
       session->video.idr_events = mail->event<bool>(mail::idr);
       session->video.invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
+      session->video.bitrate_events = mail->event<int>(mail::ru_bitrate);
+      if (config::stream.adaptive_bitrate) {
+        const auto bitrate = config.monitor.bitrate;
+        session->video.adaptive_bitrate.emplace(config::video.max_bitrate > 0 ? std::min(bitrate, config::video.max_bitrate) : bitrate, std::chrono::steady_clock::now());
+      }
       session->video.lowseq = 0;
       session->video.ping_payload = launch_session.av_ping_payload;
       if (config.encryptionFlagsEnabled & SS_ENC_VIDEO) {
