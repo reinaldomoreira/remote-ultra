@@ -1,0 +1,326 @@
+#include "runner.h"
+
+#include "remote_ultra/clipboardworker.h"
+
+#include <QBuffer>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QtEndian>
+
+#include <functional>
+#include <memory>
+
+#define WINDOWS_FORMAT(name) "application/x-qt-windows-mime;value=\"" name "\""
+
+// Answers each request with what onRequest returns; an empty answer holds it.
+class FakeHost : public QTcpServer
+{
+public:
+    struct Request
+    {
+        QByteArray line; // "GET /path"
+        QByteArray head;
+        QByteArray body;
+    };
+
+    std::function<QByteArray(const Request&)> onRequest;
+    QList<Request> requests;
+
+    FakeHost()
+    {
+        listen(QHostAddress::LocalHost);
+        connect(this, &QTcpServer::newConnection, this, [this]() {
+            QTcpSocket* socket = nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, this, [this, socket]() { read(socket); });
+        });
+    }
+
+    QUrl url() const
+    {
+        return QUrl("http://127.0.0.1:" + QString::number(serverPort()));
+    }
+
+    static QByteArray answer(const QByteArray& status, const QByteArray& headers, const QByteArray& body = {})
+    {
+        return "HTTP/1.1 " + status + "\r\n" + headers + "Connection: close\r\nContent-Length: " +
+               QByteArray::number(body.size()) + "\r\n\r\n" + body;
+    }
+
+private:
+    void read(QTcpSocket* socket)
+    {
+        const QByteArray data = socket->peek(socket->bytesAvailable());
+        const auto end = data.indexOf("\r\n\r\n");
+        if (end < 0) {
+            return;
+        }
+
+        qint64 length = 0;
+        for (const QByteArray& header : data.left(end).split('\n')) {
+            if (header.toLower().startsWith("content-length:")) {
+                length = header.mid(15).trimmed().toLongLong();
+            }
+        }
+        if (data.size() < end + 4 + length) {
+            return;
+        }
+        socket->readAll();
+
+        const Request request { data.left(data.indexOf(" HTTP/")), data.left(end), data.mid(end + 4, length) };
+        requests.append(request);
+        const QByteArray reply = onRequest(request);
+        if (!reply.isEmpty()) {
+            socket->write(reply);
+            socket->disconnectFromHost();
+        }
+    }
+};
+
+class TestClipboard : public QObject
+{
+    Q_OBJECT
+
+    static QByteArray png(int width, int height)
+    {
+        QImage image(width, height, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        image.save(&buffer, "PNG");
+        return bytes;
+    }
+
+    static ClipboardWorker* worker(const FakeHost& host, bool receive = true)
+    {
+        return new ClipboardWorker(host.url(), QSslConfiguration(), QSslCertificate(), "token", [receive]() { return receive; });
+    }
+
+    static inline const QByteArray PATH = "/remote-ultra/clipboard";
+    static inline const QByteArray SEQ_7 = "X-Remote-Ultra-Clipboard: 7\r\n";
+
+private slots:
+    void sessionTokenMatchesTheContractVector()
+    {
+        QCOMPARE(ClipboardData::sessionToken(QByteArray::fromHex("000102030405060708090a0b0c0d0e0f")),
+                 QByteArray("afb541976b50dcdeef3dc361fc06629d485322f3f4fd417fbf63481a0725ad9f"));
+    }
+
+    void textWinsOverImage()
+    {
+        QMimeData mime;
+        mime.setImageData(QImage(1, 1, QImage::Format_RGB32));
+        mime.setText("text");
+        const auto item = ClipboardData::fromMime(mime);
+        QVERIFY(item);
+        QCOMPARE(item->text, QString("text"));
+        QVERIFY(item->image.isNull());
+    }
+
+    void imageAloneIsShared()
+    {
+        QMimeData mime;
+        mime.setImageData(QImage(3, 2, QImage::Format_RGB32));
+        const auto item = ClipboardData::fromMime(mime);
+        QVERIFY(item);
+        QCOMPARE(item->image.size(), QSize(3, 2));
+    }
+
+    void copiedLinkIsSharedAsText()
+    {
+        QMimeData mime;
+        mime.setUrls({ QUrl("https://example.com/") });
+        mime.setText("https://example.com/");
+        QVERIFY(ClipboardData::fromMime(mime));
+    }
+
+    void copiedFilesAreNotShared()
+    {
+        QMimeData mime;
+        mime.setUrls({ QUrl::fromLocalFile("/tmp/file.txt") });
+        mime.setText("file.txt");
+        QVERIFY(!ClipboardData::fromMime(mime));
+    }
+
+    void ownContentIsNotShared()
+    {
+        const std::unique_ptr<QMimeData> mime(ClipboardData::toMime({ "text", {} }));
+        QCOMPARE(mime->text(), QString("text"));
+        QVERIFY(!ClipboardData::fromMime(*mime));
+    }
+
+    void sensitiveContentIsNotShared_data()
+    {
+        QTest::addColumn<QString>("format");
+        QTest::addColumn<QByteArray>("value");
+        QTest::addColumn<bool>("shared");
+
+        const QString exclude = WINDOWS_FORMAT("ExcludeClipboardContentFromMonitorProcessing");
+        const QString canInclude = WINDOWS_FORMAT("CanIncludeInClipboardHistory");
+        QTest::newRow("excluded from monitors") << exclude << QByteArray() << false;
+        QTest::newRow("history 0") << canInclude << QByteArray(4, '\0') << false;
+        QTest::newRow("history unreadable") << canInclude << QByteArray() << false;
+        QTest::newRow("history 1") << canInclude << QByteArray("\1\0\0\0", 4) << true;
+    }
+
+    void sensitiveContentIsNotShared()
+    {
+        QFETCH(QString, format);
+        QFETCH(QByteArray, value);
+        QFETCH(bool, shared);
+
+        QMimeData mime;
+        mime.setText("secret");
+        mime.setData(format, value);
+        QCOMPARE(ClipboardData::fromMime(mime).has_value(), shared);
+    }
+
+    void encodeRefusesTextOverTheLimit()
+    {
+        const int limit = int(ClipboardData::MAX_BODY_BYTES);
+        QVERIFY(ClipboardData::encode({ QString(limit, 'a'), {} }));
+        QVERIFY(!ClipboardData::encode({ QString(limit + 1, 'a'), {} }));
+    }
+
+    void imageSurvivesEncodeAndDecode()
+    {
+        QImage image(3, 2, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        const auto body = ClipboardData::encode({ {}, image });
+        QVERIFY(body);
+        const auto item = ClipboardData::decode("image/png", *body);
+        QVERIFY(item);
+        QCOMPARE(item->image.convertToFormat(QImage::Format_RGB32), image);
+    }
+
+    void decodeRefusesBadBodies_data()
+    {
+        QTest::addColumn<QByteArray>("type");
+        QTest::addColumn<QByteArray>("body");
+
+        QByteArray huge = png(1, 1);
+        qToBigEndian<quint32>(0xFFFFFFFF, huge.data() + 16);
+        qToBigEndian<quint32>(0xFFFFFFFF, huge.data() + 20);
+        QTest::newRow("too many pixels") << QByteArray("image/png") << huge;
+        QTest::newRow("truncated header") << QByteArray("image/png") << png(1, 1).left(20);
+        QTest::newRow("not a PNG") << QByteArray("image/png") << QByteArray(64, 'x');
+        QTest::newRow("other type") << QByteArray("text/html") << QByteArray("<b>");
+        QTest::newRow("empty") << QByteArray("text/plain") << QByteArray();
+    }
+
+    void decodeRefusesBadBodies()
+    {
+        QFETCH(QByteArray, type);
+        QFETCH(QByteArray, body);
+        QVERIFY(!ClipboardData::decode(type, body));
+    }
+
+    void stopsWhenTheHostDoesNotShare_data()
+    {
+        QTest::addColumn<QByteArray>("answer");
+        QTest::newRow("stock host") << FakeHost::answer("200 OK", {}, "<root status_code=\"404\"/>");
+        QTest::newRow("no desktop") << FakeHost::answer("501 Not Implemented", SEQ_7);
+    }
+
+    void stopsWhenTheHostDoesNotShare()
+    {
+        QFETCH(QByteArray, answer);
+        FakeHost host;
+        host.onRequest = [&](const FakeHost::Request&) { return answer; };
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        QSignalSpy ready(client.get(), &ClipboardWorker::ready);
+        QSignalSpy stopped(client.get(), &ClipboardWorker::stopped);
+
+        client->start();
+        QVERIFY(stopped.wait());
+        QCOMPARE(ready.count(), 0);
+        QCOMPARE(host.requests.size(), 1);
+    }
+
+    void probesAgainWhileTheSessionIsNotRunning()
+    {
+        FakeHost host;
+        host.onRequest = [&](const FakeHost::Request&) {
+            return host.requests.size() == 1 ? FakeHost::answer("403 Forbidden", SEQ_7)
+                                             : FakeHost::answer("204 No Content", SEQ_7);
+        };
+        const std::unique_ptr<ClipboardWorker> client(worker(host, false));
+        client->m_RetryMs = 0;
+        QSignalSpy ready(client.get(), &ClipboardWorker::ready);
+
+        client->start();
+        QVERIFY(ready.wait());
+        QCOMPARE(host.requests.size(), 2);
+    }
+
+    void receivesItemsNewerThanTheProbe()
+    {
+        FakeHost host;
+        host.onRequest = [](const FakeHost::Request& request) {
+            if (request.line == "GET " + PATH) {
+                return FakeHost::answer("204 No Content", SEQ_7);
+            }
+            if (request.line == "GET " + PATH + "?after=7") {
+                return FakeHost::answer("200 OK", "X-Remote-Ultra-Clipboard: 9\r\n"
+                                                  "Content-Type: text/plain; charset=utf-8\r\n", "ol\xc3\xa1");
+            }
+            return QByteArray();
+        };
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        QString text;
+        connect(client.get(), &ClipboardWorker::received, this, [&](const ClipboardItem& item) { text = item.text; });
+
+        client->start();
+        QTRY_COMPARE(host.requests.size(), 3);
+        QCOMPARE(text, QString::fromUtf8("ol\xc3\xa1"));
+        QCOMPARE(host.requests[2].line, QByteArray("GET " + PATH + "?after=9"));
+        QVERIFY(host.requests[2].head.toLower().contains("x-remote-ultra-session: token"));
+    }
+
+    void repeatsAPollThatTimedOut()
+    {
+        FakeHost host;
+        host.onRequest = [](const FakeHost::Request& request) {
+            return request.line.contains("after") ? QByteArray() : FakeHost::answer("204 No Content", SEQ_7);
+        };
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        client->m_RetryMs = 60 * 60 * 1000; // repeated at once, not as after a failure
+        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->m_IdleTimeoutMs = 50; });
+
+        client->start();
+        QTRY_VERIFY(host.requests.size() >= 3);
+        QCOMPARE(host.requests[2].line, QByteArray("GET " + PATH + "?after=7"));
+    }
+
+    void stopsOnABodyOverTheLimit()
+    {
+        FakeHost host;
+        host.onRequest = [](const FakeHost::Request& request) {
+            return request.line.contains("after")
+                       ? QByteArray("HTTP/1.1 200 OK\r\n" + SEQ_7 + "Content-Length: 16777217\r\n\r\nx")
+                       : FakeHost::answer("204 No Content", SEQ_7);
+        };
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        QSignalSpy stopped(client.get(), &ClipboardWorker::stopped);
+
+        client->start();
+        QVERIFY(stopped.wait());
+    }
+
+    void sendsWithoutReceivingWhenAnotherProcessReceives()
+    {
+        FakeHost host;
+        host.onRequest = [](const FakeHost::Request&) { return FakeHost::answer("204 No Content", SEQ_7); };
+        const std::unique_ptr<ClipboardWorker> client(worker(host, false));
+        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }); });
+
+        client->start();
+        QTRY_COMPARE(host.requests.size(), 2);
+        QCOMPARE(host.requests[1].line, QByteArray("POST " + PATH));
+        QCOMPARE(host.requests[1].body, QByteArray("text"));
+        QVERIFY(host.requests[1].head.toLower().contains("content-type: text/plain; charset=utf-8"));
+    }
+};
+
+REGISTER_TEST(TestClipboard)
+#include "tst_clipboard.moc"

@@ -11,6 +11,7 @@ public:
         Launch, // one launch at a time: the host drops a second pending one
         Audio,  // the holder plays the sound
         Window, // one window per monitor
+        Clipboard, // the holder receives the host's clipboard
     };
 
     // appId tells Window locks apart; the other purposes leave it at 0.
