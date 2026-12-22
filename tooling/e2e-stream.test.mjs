@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hostProblems, hostReport, problems, videoStats } from './e2e-stream.mjs';
+import { hitsKeyBug, hostProblems, hostReport, problems, videoStats } from './e2e-stream.mjs';
 
 const LOG = `00:00:15 - SDL Info (0):
 Global video stats
@@ -79,4 +79,16 @@ test('hostProblems rejects a host that never captured the screen', () => {
 
 test('hostProblems rejects a frozen stream', () => {
   assert.equal(hostProblems(HOST, 0, ASKED).length, 1);
+});
+
+test('hitsKeyBug recognizes a pairing key with a zero byte', () => {
+  assert.equal(hitsKeyBug('Debug: salt -- 2104c8cef2027dfa529b17b9bc9d8aa0', '4321'), true);
+});
+
+test('hitsKeyBug rejects a pairing key without a zero byte', () => {
+  assert.equal(hitsKeyBug('Debug: salt -- ddde357dc407102e9fd5e28e8207f81f', '4321'), false);
+});
+
+test('hitsKeyBug judges the last pairing in the log', () => {
+  assert.equal(hitsKeyBug('salt -- 2104c8cef2027dfa529b17b9bc9d8aa0\nsalt -- ddde357dc407102e9fd5e28e8207f81f', '4321'), false);
 });

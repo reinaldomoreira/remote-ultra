@@ -3,7 +3,7 @@
 // Windows only for now. Safe on a machine in use: own ports and settings, input off, and the client runs muted on a
 // hidden desktop. It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { createServer } from 'node:net';
@@ -29,6 +29,14 @@ export function videoStats(log) {
     hostMs: host ? Number(host[1]) : NaN,
     decodeMs: number('Average decoding time'),
   };
+}
+
+// Moonlight 6.2.0 cuts the pairing key at its first zero byte and may then call the right PIN wrong (1 pairing in 16).
+// Fixed after that release, so only a stock client still does it.
+export function hitsKeyBug(hostLog, pin) {
+  const salt = [...hostLog.matchAll(/ salt -- ([0-9a-f]{32})/g)].at(-1)?.[1];
+  if (!salt) return false;
+  return createHash('sha256').update(Buffer.from(salt, 'hex')).update(pin).digest().subarray(0, 16).includes(0);
 }
 
 // Why the stream is not acceptable, as messages.
@@ -123,7 +131,7 @@ async function main() {
   const gone = (child) => child.failure || child.exitCode !== null || child.signalCode !== null;
   const api = (method, path, body) => new Promise((done, fail) => {
     const req = request({
-      host: '127.0.0.1', port: port + 1, method, path: `/api/${path}`, timeout: 10_000,
+      host: '127.0.0.1', port: port + 1, method, path: `/api/${path}`, timeout: 30_000, // the host answers a refused PIN only after 10 s
       auth: `e2e:${password}`, rejectUnauthorized: false, // the host signs its own certificate
       headers: { 'Content-Type': 'application/json' },
     }, (res) => {
@@ -192,13 +200,19 @@ async function main() {
       '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), clientExe, ...args,
     ], hidden);
     const pin = '4321';
-    const pairing = startClient('pair', ['pair', address, '--pin', pin]);
-    const pending = await until('the client asks to pair', 60, async () => {
-      if (gone(pairing)) throw new Error('the client stopped before pairing');
-      return (await api('GET', 'pin')).pairings[0];
-    });
-    const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
-    if (!answer.status) throw new Error('the host refused the PIN');
+    let pairing;
+    for (;;) {
+      pairing = startClient('pair', ['pair', address, '--pin', pin]);
+      const pending = await until('the client asks to pair', 60, async () => {
+        if (gone(pairing)) throw new Error('the client stopped before pairing');
+        return (await api('GET', 'pin')).pairings[0];
+      });
+      const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
+      if (answer.status) break;
+      if (!hitsKeyBug(readFileSync(join(dir, 'host.out'), 'utf8'), pin)) throw new Error('the client and the host disagree on the PIN');
+      console.log('pairing: again, the key had a zero byte');
+      pairing.kill();
+    }
     await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.length);
     // The client saves the pairing, then waits on a dialog. Before pairing it saves an empty
     // certificate, and until the backup is gone the save is incomplete: the next start would restore the backup.
