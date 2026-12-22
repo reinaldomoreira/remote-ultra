@@ -45,6 +45,9 @@ public:
 
     void renderOnMainThread();
 
+    // Called on the main thread. Draws the overlays again, over the last frame.
+    void redraw();
+
 private:
     static int vsyncThread(void* context);
 
@@ -55,6 +58,8 @@ private:
     void enqueueFrameForRenderingAndUnlock(AVFrame* frame);
 
     void renderFrame(AVFrame* frame);
+
+    void redrawLastFrame();
 
     void dropFrameForEnqueue(QQueue<AVFrame*>& queue);
 
@@ -71,6 +76,7 @@ private:
     AVFrame* m_DeferredFreeFrame;
     bool m_Stopping;
     bool m_VsyncPending;
+    bool m_RedrawPending = false;
 
     IVsyncSource* m_VsyncSource;
     IFFmpegRenderer* m_VsyncRenderer;

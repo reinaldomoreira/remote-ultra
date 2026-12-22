@@ -32,6 +32,12 @@ Limits of this check:
 - A VPN that runs on the router, not on the client, looks like a direct connection.
 - It does not test the stream. A network can answer and still block the video, which uses UDP.
 
+## If the connection drops
+
+After 2 seconds without video the stream shows "Connection lost, reconnecting". The client then opens it again by itself,
+also over another network or address, for up to 2 minutes. If a game ended in the meantime, it is not started again.
+Closing the window stops the attempts.
+
 ## Open ports
 
 Turn on UPnP in Sunshine's network settings and the router may open the ports by itself. Otherwise forward these to the host:

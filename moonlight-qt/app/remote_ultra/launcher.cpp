@@ -1,4 +1,5 @@
 #include "launcher.h"
+#include "reconnect.h"
 
 #include <QCoreApplication>
 #include <QProcess>
@@ -12,9 +13,16 @@ QStringList Launcher::arguments(const QString& hostUuid, const QString& appName,
     return arguments;
 }
 
-bool Launcher::start(const QStringList& arguments)
+bool Launcher::start(const QStringList& arguments, const QString& reconnectAttempt)
 {
+    QProcess process;
     // An AppImage runs from a mount that disappears with this process, so start the image itself
-    return QProcess::startDetached(qEnvironmentVariable("APPIMAGE", QCoreApplication::applicationFilePath()),
-                                   arguments);
+    process.setProgram(qEnvironmentVariable("APPIMAGE", QCoreApplication::applicationFilePath()));
+    process.setArguments(arguments);
+    if (!reconnectAttempt.isEmpty()) {
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(Reconnect::ENVIRONMENT_VARIABLE, reconnectAttempt);
+        process.setProcessEnvironment(environment);
+    }
+    return process.startDetached();
 }
