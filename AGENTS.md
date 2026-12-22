@@ -35,7 +35,7 @@ The **single instruction file for every AI tool and contributor** (Claude Code, 
 Rules 3 to 5 are an agent proposal (2026-12-12; owner may change or drop them); rules 1 and 2 are the owner's.
 
 1. **Free and open.** No feature behind a paid tier; everything ships under GPL-3.0.
-2. **Hosts and clients on Windows and macOS first**, Linux next. A feature that can't ship on one of them says why and gets the owner's approval — never deferred silently.
+2. **Hosts and clients on Windows, macOS and Linux.** What we build and in which order: [ROADMAP.md](ROADMAP.md). A feature that can't ship on one of them says why and gets the owner's approval — never deferred silently.
 3. **Latency first.** A change that adds latency to the capture → encode → network → decode → present path needs a measurement and the owner's approval.
 4. **Stay compatible with stock Moonlight and Sunshine** unless the owner approved a protocol break: a stock client must still connect to our host, and ours to a stock host.
 5. **Remote access is a security product.** Pairing, encryption and input injection changes get a security review (`/security-review`) before the PR.

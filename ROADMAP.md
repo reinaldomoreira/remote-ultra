@@ -1,0 +1,77 @@
+# Roadmap
+
+What we build and in which order. Approved by the owner on 2026-12-22. Each phase gets its own design before implementation. Every phase covers Windows, macOS and Linux unless it says otherwise.
+
+**First usable version:** phases 0, 1, 1B and 2, plus the clipboard (3.2).
+
+## Phase 0: Reliable base
+
+- **0.1** Validate real streams between two machines, across Windows, macOS and Linux, and from the stock Moonlight apps on Android and iOS. Include the lock screen, UAC prompts, and access before login and after a reboot.
+- **0.2** Repeatable latency measurement; set the target from the first results.
+- **0.3** Unsigned installers from CI; Linux build and tests in CI.
+- **0.4** Encryption on the local network: off by default upstream. Measure its cost and turn it on by default if the cost is low.
+- **0.5** Decide on virtual gamepads. Upstream needs a driver with a paid license on macOS, and for modern gamepad profiles on Windows, where the free alternative (ViGEmBus) is limited to Xbox 360 and DualShock 4 and has reached end of life. This conflicts with "free and open".
+
+## Phase 1: Multiple monitors
+
+- **1.1** Host: each session picks its monitor (today the setting is global).
+- **1.2** Client: one window per remote monitor, opened with one click, positions remembered.
+- **1.3** Mouse and keyboard move between windows; audio plays once.
+- **1.4** Monitors have clear names (name, position, resolution) and appear in the app list, so stock phone apps can choose one.
+- **1.5** Minimal in-session menu: monitor, quality, quit.
+
+## Phase 1B: Easy start
+
+- **1B.1** Pairing inside the app, without the web page.
+- **1B.2** Simple installer, still unsigned.
+
+## Phase 2: Virtual monitors
+
+- **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection.
+- **2.2** macOS: `CGVirtualDisplay`.
+- **2.3** Linux: one desktop environment first.
+- **2.4** The virtual monitor matches the client's resolution and refresh rate.
+- **2.5** A host without a monitor gets a virtual one automatically.
+- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect.
+
+## Phase 3: Work and sharing
+
+- **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase.
+- **3.2** Two-way clipboard, text and images.
+- **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected.
+- **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2.
+- **3.5** File transfer.
+- **3.6** Client microphone on the host.
+
+## Phase 4: Away from home
+
+- **4A Network, without an account**
+  - **4A.1** Direct connection without opening ports (IPv6, UPnP, NAT traversal), with a measured success rate.
+  - **4A.2** Automatic reconnection and quality adaptation on bad networks.
+  - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible.
+- **4B Optional account**
+  - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server.
+  - **4B.2** A stolen password is not enough: an already trusted device approves each new one. Two-factor login, and a recovery path for someone who loses their only device.
+  - **4B.3** Invitation links over the internet.
+
+## Phase 5: Product
+
+- **5.1** One installer and one app, with host and client together.
+- **5.2** Name, icon, code signing, automatic updates and Linux packages.
+
+## Phase 6: Own mobile app
+
+- **6.1** Forks of Moonlight for Android and iOS, with login and work gestures. Until then the stock apps work with PIN pairing and an address or VPN, without the account.
+
+## Decisions and accepted risks
+
+- **Multiple monitors use multiple connections,** one client process each, because the client protocol library supports one connection per process. This keeps stock Moonlight compatible at the cost of more GPU and bandwidth. Measure it before promising three or more monitors.
+- **No relay server.** Video goes directly between the machines. Some networks (carrier-grade NAT on both sides, corporate) will not connect without a VPN, and VPNs such as Tailscale may relay traffic themselves. Review only if the failure rate measured in 4A.1 is high.
+- **Third-party virtual display driver on Windows,** because our own would need Microsoft's signature. The candidate's signature and license must be confirmed first.
+- **Private API on macOS** for virtual monitors, as there is no public one. A system update can break it, and the app can't ship on the App Store.
+
+## Out of scope for now
+
+- Separate desktop per person on one host: future enhancement, [issue 2](https://github.com/reinaldomoreira/remote-ultra/issues/2).
+- Browser client, USB passthrough, webcam, pen tilt.
+- Company features: SSO, SCIM, admin panel, certifications.
