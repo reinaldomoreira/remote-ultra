@@ -581,6 +581,7 @@ namespace stream {
 
     safe::mail_raw_t::event_t<bool> shutdown_event;  ///< Event raised when the stream should shut down.
     safe::signal_t controlEnd;  ///< Signal raised when the control channel exits.
+    std::atomic_bool ended_on_purpose;  ///< Whether the client must be told that its session ended.
 
     std::atomic<session::state_e> state;  ///< Current lifecycle state observed by stream workers.
     std::shared_ptr<void> clipboard;  ///< Clipboard access; last, so that it ends before the state it reads is destroyed.
@@ -778,6 +779,14 @@ namespace stream {
     auto res = enet_host_service(_host.get(), &event, (enet_uint32) timeout.count());
 
     if (res > 0) {
+      if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+        // The end of a peer whose session is already gone. get_session() could give it one that waits for its client.
+        auto lg = _peer_to_session.lock();
+        if (!_peer_to_session->contains(event.peer)) {
+          return;
+        }
+      }
+
       auto session = get_session(event.peer, event.data);
       if (!session) {
         BOOST_LOG(warning) << "Rejected connection from ["sv << platf::from_sockaddr((sockaddr *) &event.peer->address.address) << "]: it's not properly set up"sv;
@@ -1253,14 +1262,39 @@ namespace stream {
     for (auto session : *server._sessions) {
       if (!session->is_monitor) {
         BOOST_LOG(info) << "Process terminated"sv;
-        send_termination(server, session);
-        if (session->control.peer) {
-          // The next iteration disconnects the peer, which discards queued packets.
-          server.flush();
-        }
-        session::stop(*session);
+        session::end(*session);
       }
     }
+  }
+
+  /**
+   * @brief Disconnect the client of a session that is stopping, without waiting for it.
+   *
+   * @param server Control server the client is connected to.
+   * @param session Session that is stopping.
+   * @param unreachable Whether the client stopped answering.
+   */
+  void disconnect_client(control_server_t &server, session_t *session, bool unreachable) {
+    if (!session->control.peer) {
+      return;
+    }
+
+    {
+      auto ptslg = server._peer_to_session.lock();
+      server._peer_to_session->erase(session->control.peer);
+    }
+
+    if (unreachable) {
+      enet_peer_disconnect_now(session->control.peer, 0);
+      return;
+    }
+
+    if (session->ended_on_purpose) {
+      send_termination(server, session);
+    }
+    // Not now: a client that receives the disconnect together with the reason for it drops the reason unread
+    enet_peer_disconnect_later(session->control.peer, 0);
+    server.flush();
   }
 
   /**
@@ -1440,7 +1474,8 @@ namespace stream {
 
           auto session = *pos;
 
-          if (now > session->pingTimeout) {
+          const bool ping_timeout = now > session->pingTimeout;
+          if (ping_timeout) {
             auto address = session->control.peer ? platf::from_sockaddr((sockaddr *) &session->control.peer->address.address) : session->control.expected_peer_address;
             BOOST_LOG(info) << address << ": Ping Timeout"sv;
             session::stop(*session);
@@ -1449,14 +1484,7 @@ namespace stream {
           if (session->state.load(std::memory_order_acquire) == session::state_e::STOPPING) {
             pos = server->_sessions->erase(pos);
 
-            if (session->control.peer) {
-              {
-                auto ptslg = server->_peer_to_session.lock();
-                server->_peer_to_session->erase(session->control.peer);
-              }
-
-              enet_peer_disconnect_now(session->control.peer, 0);
-            }
+            disconnect_client(*server, session, ping_timeout);
 
             session->controlEnd.raise(true);
             continue;
@@ -1735,6 +1763,76 @@ namespace stream {
     auto lg = server._peer_to_session.lock();
     server._peer_to_session->clear();
     return timeout;
+  }
+
+  /**
+   * @brief Stop a session whose client is connected but reads nothing until the host is done with it.
+   *
+   * @param on_purpose Whether to end the session instead of only stopping it.
+   * @return Types of the control messages the client then reads before the disconnect, or `std::nullopt` when it
+   *         could not connect or was never disconnected.
+   */
+  std::optional<std::vector<std::uint16_t>> test_stop_messages(bool on_purpose) {
+    constexpr std::uint32_t connect_data = 0x5E551D02;
+
+    auto session = std::make_unique<session_t>();
+    session->config.mlFeatureFlags = ML_FF_SESSION_ID_V1;
+    session->control.connect_data = connect_data;
+    session->shutdown_event = std::make_shared<safe::mail_raw_t>()->event<bool>(mail::shutdown);
+    session->state = session::state_e::RUNNING;
+
+    control_server_t server;
+    if (server.bind(net::af_e::IPV4, 0)) {
+      return std::nullopt;
+    }
+    server._sessions->push_back(session.get());
+
+    net::host_t client {enet_host_create(AF_INET, nullptr, 1, 1, 0, 0)};
+    if (!client) {
+      return std::nullopt;
+    }
+    ENetAddress address = server._host->address;
+    reinterpret_cast<sockaddr_in *>(&address.address)->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (!enet_host_connect(client.get(), &address, 1, connect_data)) {
+      return std::nullopt;
+    }
+
+    ENetEvent event;
+    bool connected = false;
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while ((!connected || !session->control.peer) && std::chrono::steady_clock::now() < deadline) {
+      connected |= enet_host_service(client.get(), &event, 10) > 0 && event.type == ENET_EVENT_TYPE_CONNECT;
+      server.iterate(10ms);
+    }
+    if (!connected || !session->control.peer) {
+      return std::nullopt;
+    }
+
+    if (on_purpose) {
+      session::end(*session);
+    } else {
+      session::stop(*session);
+    }
+    server._sessions->clear();
+    disconnect_client(server, session.get(), false);
+    server.iterate(10ms);
+
+    std::vector<std::uint16_t> messages;
+    while (std::chrono::steady_clock::now() < deadline) {
+      if (enet_host_service(client.get(), &event, 10) > 0) {
+        if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+          return messages;
+        }
+        if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+          net::packet_t packet {event.packet};
+          if (const auto message = parse_control_packet(*packet)) {
+            messages.push_back(message->first);
+          }
+        }
+      }
+      server.iterate(10ms);
+    }
+    return std::nullopt;
   }
 
   /**
@@ -2460,6 +2558,14 @@ namespace stream {
       }
 
       session.shutdown_event->raise(true);
+    }
+
+    void end(session_t &session) {
+      while_starting_do_nothing(session.state);
+      if (session.state.load(std::memory_order_acquire) == state_e::RUNNING) {
+        session.ended_on_purpose = true;
+      }
+      stop(session);
     }
 
     /**

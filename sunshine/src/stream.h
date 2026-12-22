@@ -75,6 +75,12 @@ namespace stream {
      */
     void stop(session_t &session);
     /**
+     * @brief Stop a streaming session on purpose, which its client is told so that it doesn't reconnect.
+     *
+     * @param session Active streaming session.
+     */
+    void end(session_t &session);
+    /**
      * @brief Wait for worker threads owned by the session to exit.
      *
      * @param session Active streaming or pairing session for the request.

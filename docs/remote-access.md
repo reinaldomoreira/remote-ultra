@@ -37,7 +37,7 @@ Limits of this check:
 After 2 seconds without video the stream shows "No video from the host". If the network is gone, the client closes the
 window and opens the stream again by itself, also over another network or address, for about 2 minutes. If a game ended in
 the meantime, it is not started again. Closing the window stops the attempts. A stream that the host or another device
-ends stays closed.
+ends stays closed: our host tells the client that it ended on purpose.
 
 If the network is too slow for any picture to arrive, the client tries again at half the quality and says so. The next
 reconnection after 30 seconds of video, or a switch to another monitor, goes back to the quality you chose.

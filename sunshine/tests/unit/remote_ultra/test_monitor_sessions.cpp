@@ -31,6 +31,7 @@ extern "C" {
 
 namespace stream {
   std::vector<bool> test_app_exit(const std::vector<bool> &monitors);
+  std::optional<std::vector<std::uint16_t>> test_stop_messages(bool on_purpose);
 }  // namespace stream
 
 namespace {
@@ -318,6 +319,15 @@ TEST_F(MonitorInputTest, FailedRebindDropsTheGamepadUntilTheNextPacket) {
 
 TEST(MonitorSessionLifetimeTest, AppExitEndsOnlyAppSessions) {
   EXPECT_EQ(stream::test_app_exit({false, true, false}), (std::vector {false, true, false}));
+}
+
+TEST(SessionStopTest, TellsTheClientThatItsSessionWasEndedOnPurpose) {
+  constexpr std::uint16_t termination = 0x0109;
+  EXPECT_EQ(stream::test_stop_messages(true), (std::vector {termination}));
+}
+
+TEST(SessionStopTest, GivesNoReasonForAFailure) {
+  EXPECT_EQ(stream::test_stop_messages(false), std::vector<std::uint16_t> {});
 }
 
 TEST(AppPollTest, ReportsAnExitedAppWithoutCleaningUp) {

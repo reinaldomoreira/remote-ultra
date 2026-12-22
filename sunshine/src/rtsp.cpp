@@ -624,7 +624,7 @@ namespace rtsp_stream {
       for (auto i = _session_slots->begin(); i != _session_slots->end();) {
         auto &slot = *(*i);
         if (all || stream::session::state(slot) == stream::session::state_e::STOPPING) {
-          stream::session::stop(slot);
+          stream::session::end(slot);
           stream::session::join(slot);
 
           i = _session_slots->erase(i);
@@ -644,7 +644,7 @@ namespace rtsp_stream {
       for (auto i = _session_slots->begin(); i != _session_slots->end();) {
         auto &slot = *(*i);
         if (stream::session::client_cert(slot) == cert) {
-          stream::session::stop(slot);
+          stream::session::end(slot);
           stream::session::join(slot);
           i = _session_slots->erase(i);
         } else {
