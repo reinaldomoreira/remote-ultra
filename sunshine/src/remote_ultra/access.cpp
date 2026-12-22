@@ -48,12 +48,21 @@ namespace remote_ultra::access {
 
   level_e handle_t::level(const instant_t &at) const {
     const std::scoped_lock lock {mutex};
+    return has_ended(at) ? level_e::none : grant.level;
+  }
+
+  bool handle_t::expired(const instant_t &at) const {
+    const std::scoped_lock lock {mutex};
+    return has_ended(at);
+  }
+
+  bool handle_t::has_ended(const instant_t &at) const {
     if (grant.expires_at == 0) {
-      return grant.level;
+      return false;
     }
     const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(at.monotonic - counted_from).count();
     const bool clock_moved_back = at.utc < grant.granted_at && grant.granted_at - at.utc > clock_tolerance;
-    return at.utc >= grant.expires_at || elapsed >= remaining || clock_moved_back ? level_e::none : grant.level;
+    return at.utc >= grant.expires_at || elapsed >= remaining || clock_moved_back;
   }
 
   void sync(const std::vector<device_t> &devices, const instant_t &at) {

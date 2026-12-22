@@ -140,6 +140,29 @@ namespace {
     EXPECT_EQ(access->level(after(120)), level_e::none);
   }
 
+  TEST_F(AccessTest, AccessEndedByAWrongClockIsReportedAsExpired) {
+    const std::vector devices {device({level_e::view, start, start + 60})};
+    sync(devices, after(3600, 0));
+    sync(devices, after(1));
+    EXPECT_EQ(handle("cert")->level(after(1)), level_e::none);
+    EXPECT_TRUE(handle("cert")->expired(after(1)));
+  }
+
+  TEST_F(AccessTest, GrantingAgainRestoresAccessEndedByAWrongClock) {
+    sync({device({level_e::view, start, start + 60})}, after(3600, 0));
+    sync({device({level_e::view, start + 1, start + 60})}, after(1));
+    EXPECT_EQ(handle("cert")->level(after(1)), level_e::view);
+    EXPECT_FALSE(handle("cert")->expired(after(1)));
+  }
+
+  TEST_F(AccessTest, DisabledDeviceIsNotReportedAsExpired) {
+    auto paired = device({level_e::view, start, start + 60});
+    paired.enabled = false;
+    sync({paired}, after(0));
+    EXPECT_FALSE(handle("cert")->expired(after(59)));
+    EXPECT_TRUE(handle("cert")->expired(after(60)));
+  }
+
   TEST_F(AccessTest, GrantAlreadyExpiredWhenLoadedHasNoAccess) {
     sync({device({level_e::full, start - 120, start - 60})}, after(0));
     EXPECT_EQ(handle("cert")->level(after(0)), level_e::none);

@@ -77,8 +77,26 @@ namespace remote_ultra::access {
      */
     level_e level(const instant_t &at = now()) const;
 
+    /**
+     * @brief Check whether temporary access has ended.
+     * @details Show this instead of comparing `expires_at` with the clock: access that ended while the clock was
+     * wrong stays ended until it is granted again, even if `expires_at` is still ahead.
+     *
+     * @param at Moment to check.
+     * @return True once it expired, whether or not the device is enabled.
+     */
+    bool expired(const instant_t &at = now()) const;
+
   private:
     friend void sync(const std::vector<device_t> &devices, const instant_t &at);
+
+    /**
+     * @brief Check whether temporary access has ended. The handle must be locked.
+     *
+     * @param at Moment to check.
+     * @return True once it expired.
+     */
+    bool has_ended(const instant_t &at) const;
 
     mutable std::mutex mutex;  ///< Protects the other members.
     grant_t grant {level_e::none};  ///< Current access.
