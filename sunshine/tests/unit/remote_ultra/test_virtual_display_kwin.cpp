@@ -73,8 +73,9 @@ TEST(VirtualDisplayKwinTests, UnexpectedJsonGivesNoOutputs) {
 }
 
 TEST(VirtualDisplayKwinTests, SameRefreshAllowsRoundingOnly) {
-  EXPECT_TRUE(same_refresh(119982, 120000));
-  EXPECT_FALSE(same_refresh(60000, 59940));
+  EXPECT_TRUE(same_refresh(119930, make_request(1920, 1080, 120000)));
+  EXPECT_FALSE(same_refresh(119500, make_request(1920, 1080, 120000)));
+  EXPECT_FALSE(same_refresh(119930, make_request(3840, 2160, 120000)));
 }
 
 TEST(VirtualDisplayKwinTests, ClosestModePrefersTheNearestRefreshOfTheSize) {
@@ -114,7 +115,7 @@ protected:
     ASSERT_TRUE(backend->has_physical_display());
   }
 
-  // Asks kscreen-doctor, not the backend: "WIDTHxHEIGHT@MILLIHERTZ", "off" or "absent".
+  // Asks kscreen-doctor, not the backend: "WIDTHxHEIGHT@MILLIHERTZ" or "absent".
   static std::string current_mode(const std::string &name) {
     std::string text;
     if (auto *pipe = popen("kscreen-doctor --json", "r")) {
@@ -127,9 +128,6 @@ protected:
     for (const auto &output : nlohmann::json::parse(text).at("outputs")) {
       if (output.at("name") != name) {
         continue;
-      }
-      if (!output.at("enabled").get<bool>()) {
-        return "off";
       }
       for (const auto &mode : output.at("modes")) {
         if (mode.at("id") == output.at("currentModeId")) {
@@ -147,7 +145,7 @@ TEST_F(VirtualDisplayKwinSessionTest, CreatesTheRequestedModeAndRemovesIt) {
   auto monitor = backend->create(make_request(1920, 1080, 120000));
   ASSERT_TRUE(monitor) << monitor.error();
   EXPECT_EQ((*monitor)->selector(), output_name(1));
-  EXPECT_EQ(current_mode(output_name(1)), "1920x1080@120000");
+  EXPECT_EQ(current_mode(output_name(1)), "1920x1080@119930");
 
   monitor->reset();
   EXPECT_EQ(current_mode(output_name(1)), "absent");

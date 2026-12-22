@@ -67,13 +67,15 @@ namespace remote_ultra::virtual_display::kwin {
   std::vector<output_t> parse_outputs(const std::string &json);
 
   /**
-   * @brief Check whether a refresh rate is the wanted one, allowing for the rounding of video timings.
+   * @brief Check whether a refresh rate is the requested one.
+   *
+   * KWin rounds the pixel clock of custom modes to 250 kHz: 1920x1080 at 120 Hz becomes 119.93 Hz.
    *
    * @param refresh_mhz Refresh rate in millihertz.
-   * @param wanted_mhz Wanted refresh rate in millihertz.
-   * @return Whether it is; 59.94 Hz is not 60 Hz.
+   * @param request The wanted mode.
+   * @return Whether it is, within that rounding.
    */
-  bool same_refresh(int refresh_mhz, int wanted_mhz);
+  bool same_refresh(int refresh_mhz, const request_t &request);
 
   /**
    * @brief Find the mode with the requested size and the closest refresh rate.
