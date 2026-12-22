@@ -316,7 +316,12 @@ NvHTTP::getAppList()
                                             REQUEST_TIMEOUT_MS,
                                             NvLogLevel::NVLL_ERROR);
     verifyResponseStatus(appxml);
+    return parseAppList(appxml);
+}
 
+QVector<NvApp>
+NvHTTP::parseAppList(QString appxml)
+{
     QXmlStreamReader xmlReader(appxml);
     QVector<NvApp> apps;
     while (!xmlReader.atEnd()) {
@@ -351,6 +356,9 @@ NvHTTP::getAppList()
                 }
                 else if (XML_NAME_EQUALS(name, "IsAppCollectorGame")) {
                     apps.last().isAppCollectorGame = xmlReader.readElementText() == "1";
+                }
+                else if (XML_NAME_EQUALS(name, "RemoteUltraMonitor")) {
+                    apps.last().isMonitor = xmlReader.readElementText() == "1";
                 }
             }
         }
