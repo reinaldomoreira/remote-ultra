@@ -5,8 +5,9 @@ name: CI
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
 # The workflows inside sunshine/ and moonlight-qt/ are upstream's and never run from a subdirectory; the build
-# steps below mirror them (sunshine/.github/workflows/ci-windows.yml and ci-macos.yml,
-# moonlight-qt/.github/workflows/build-win-mac.yml). Re-check them after an upstream sync.
+# steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml and ci-linux.yml,
+# moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml). Re-check them after an upstream sync.
+# The `installer-*` artifacts are the unsigned installers.
 on:
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
 
@@ -126,6 +127,14 @@ jobs:
           name: host-windows
           path: sunshine/build/host
           retention-days: 7
+      - name: Package the installer
+        run: cd build && cpack -G WIX
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-sunshine-windows
+          path: sunshine/build/cpack_artifacts/Sunshine.msi
+          retention-days: 7
+          if-no-files-found: error
 
   sunshine-macos:
     needs: changes
@@ -161,6 +170,51 @@ jobs:
         timeout-minutes: 30 # AudioTest waits about 3 minutes per case on hosted runners, upstream's included (17 minutes in all)
         working-directory: sunshine/build/tests
         run: ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Package the installer
+        # hdiutil sometimes fails with "Resource busy": retry once, as upstream does
+        run: |
+          cpack -G DragNDrop --config build/CPackConfig.cmake ||
+            cpack -G DragNDrop --config build/CPackConfig.cmake --verbose
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-sunshine-macos
+          path: sunshine/build/cpack_artifacts/Sunshine.dmg
+          retention-days: 7
+          if-no-files-found: error
+
+  sunshine-linux:
+    needs: changes
+    if: needs.changes.outputs.sunshine == 'true'
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: sunshine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        timeout-minutes: 30
+        run: ./scripts/linux_build.sh --step=deps
+      - name: Configure
+        run: |
+          ./scripts/linux_build.sh --step=cmake
+          ./scripts/linux_build.sh --step=validation
+      - name: Build
+        run: ./scripts/linux_build.sh --step=build
+      - name: Package the installer
+        run: ./scripts/linux_build.sh --step=package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-sunshine-linux
+          path: sunshine/build/cpack_artifacts/*.deb
+          retention-days: 7
+          if-no-files-found: error
+      - name: Test
+        timeout-minutes: 15
+        working-directory: sunshine/build/tests
+        run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
 
   moonlight:
     needs: changes
@@ -198,6 +252,14 @@ jobs:
           tools: ${{ runner.os == 'Windows' && 'tools_qtcreator_gui' || '' }}
           version: ${{ matrix.qt_version }}
           aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        if: runner.os == 'Windows'
+        with:
+          cache: true
+          set-env: false
+          add-tools-to-path: false
+          arch: win64_msvc2022_arm64_cross_compiled
+          version: ${{ matrix.qt_version }}
       - name: Build (Windows x64)
         if: runner.os == 'Windows'
         shell: cmd
@@ -212,9 +274,123 @@ jobs:
           name: client-windows
           path: moonlight-qt/build/deploy-x64-release
           retention-days: 7
+      # One installer carries both architectures; upstream's bundle needs the two of them.
+      - name: Build the installer (Windows x64 and ARM64)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          call scripts\build-arch.bat Release arm64 || exit /b 1
+          scripts\generate-bundle.bat Release
       - name: Build (macOS)
         if: runner.os == 'macOS'
         run: bash scripts/generate-dmg.sh Release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-moonlight-${{ matrix.os }}
+          path: moonlight-qt/build/${{ matrix.os == 'windows' && 'installer-release/*.exe' || 'installer-Release/*.dmg' }}
+          retention-days: 7
+          if-no-files-found: error
+
+  moonlight-linux:
+    needs: changes
+    if: needs.changes.outputs.moonlight == 'true'
+    runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: moonlight-qt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: |
+          sudo wget -qO /etc/apt/trusted.gpg.d/lunarg.asc https://packages.lunarg.com/lunarg-signing-key-pub.asc
+          sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan.list https://packages.lunarg.com/vulkan/1.4.313/lunarg-vulkan-1.4.313-jammy.list
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev libqt6svg6-dev qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtquick-layouts \
+            qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick python3-pip nasm libgbm-dev libdrm-dev libfreetype-dev libasound2-dev \
+            libdbus-1-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libglu1-mesa-dev libibus-1.0-dev libpulse-dev libudev-dev libx11-dev libxcursor-dev \
+            libxext-dev libxi-dev libxinerama-dev libxkbcommon-dev libxrandr-dev libxss-dev libxt-dev libxv-dev libxxf86vm-dev libxcb-dri3-dev libx11-xcb-dev \
+            libxfixes-dev libxtst-dev wayland-protocols libopus-dev libvdpau-dev libgl-dev libpipewire-0.3-dev liburing-dev libexpat1-dev vulkan-sdk cmake
+          sudo pip3 install meson
+      # Newer than the distribution's; versions and options are upstream's.
+      - name: Build libraries
+        timeout-minutes: 45
+        run: |
+          mkdir "$RUNNER_TEMP/deps"
+          cd "$RUNNER_TEMP/deps"
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 "$2" "$3"
+            git -C "$1" checkout -q FETCH_HEAD
+            git -C "$1" submodule update -q --init --recursive --depth 1
+          }
+          fetch SDL https://github.com/libsdl-org/SDL.git a3788bf74a279e1f82fc38cec8c8fccbbf248a5c
+          fetch sdl2-compat https://github.com/libsdl-org/sdl2-compat.git 405a13b6aadf11cb440a9df49d18ee6cb8a87bd7
+          fetch SDL_ttf https://github.com/libsdl-org/SDL_ttf.git a883e490e30fb44a5336ea3dcb990c6982c5216f
+          fetch libva https://github.com/intel/libva.git 2.24.1
+          fetch libplacebo https://github.com/haasn/libplacebo.git v7.387.0
+          fetch dav1d https://code.videolan.org/videolan/dav1d.git 1.5.5
+          fetch FFmpeg https://github.com/FFmpeg/FFmpeg.git n9.1
+
+          echo "::group::SDL"
+          cmake -DSDL_KMSDRM=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_INSTALL_DOCS=OFF -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -S SDL -B SDL/build
+          cmake --build SDL/build -j "$(nproc)"
+          sudo cmake --install SDL/build
+          echo "::group::sdl2-compat"
+          cmake -DSDL2COMPAT_TESTS=OFF -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -S sdl2-compat -B sdl2-compat/build
+          cmake --build sdl2-compat/build -j "$(nproc)"
+          sudo cmake --install sdl2-compat/build
+          echo "::group::SDL_ttf"
+          (cd SDL_ttf && ./autogen.sh && ./configure && make -j "$(nproc)" && sudo make install)
+          echo "::group::libva"
+          (cd libva && ./autogen.sh && ./configure --enable-x11=yes --enable-glx=no --enable-drm=no --enable-wayland=no &&
+            make -j "$(nproc)" && sudo make install)
+          echo "::group::libplacebo"
+          meson setup libplacebo/build libplacebo -Dvulkan=enabled -Dopengl=disabled -Ddemos=false
+          ninja -C libplacebo/build
+          sudo ninja install -C libplacebo/build
+          echo "::group::dav1d"
+          meson setup dav1d/build dav1d -Ddefault_library=static -Dbuildtype=release -Denable_tools=false -Denable_tests=false
+          ninja -C dav1d/build
+          sudo ninja install -C dav1d/build
+          echo "::group::FFmpeg"
+          cd FFmpeg
+          ./configure --enable-pic --enable-lto --disable-static --enable-shared --disable-all --disable-autodetect \
+            --enable-avcodec --enable-avformat --enable-swscale \
+            --enable-decoder=h264 --enable-decoder=hevc --enable-decoder=av1 \
+            --enable-vaapi --enable-hwaccel=h264_vaapi --enable-hwaccel=hevc_vaapi --enable-hwaccel=av1_vaapi \
+            --enable-vdpau --enable-hwaccel=h264_vdpau --enable-hwaccel=hevc_vdpau --enable-hwaccel=av1_vdpau \
+            --enable-libdrm --enable-vulkan --enable-hwaccel=h264_vulkan --enable-hwaccel=hevc_vulkan --enable-hwaccel=av1_vulkan \
+            --enable-libdav1d --enable-decoder=libdav1d
+          make -j "$(nproc)"
+          sudo make install
+          echo "::endgroup::"
+          sudo ldconfig
+      - name: Build
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1' # linuxdeploy is an AppImage itself; this way it needs no FUSE
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP/bin"
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-x86_64.AppImage
+          printf '%s *%s\n' c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d linuxdeploy-x86_64.AppImage \
+            15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724 linuxdeploy-plugin-qt-x86_64.AppImage | sha256sum -c
+          chmod +x ./*.AppImage
+          cd "$GITHUB_WORKSPACE/moonlight-qt"
+          PATH="$RUNNER_TEMP/bin:$PATH" bash scripts/build-appimage.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-moonlight-linux
+          path: moonlight-qt/build/installer-release/Moonlight-*.AppImage
+          retention-days: 7
+          if-no-files-found: error
 
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
