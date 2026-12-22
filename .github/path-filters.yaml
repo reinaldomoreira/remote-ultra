@@ -5,9 +5,11 @@ shared: &shared
   - '.github/path-filters.yaml'
 sunshine:
   - *shared
+  - 'tooling/check-dmg.sh'
   - 'sunshine/**'
 moonlight:
   - *shared
+  - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 stream: # the unattended stream between host and client
   - *shared
