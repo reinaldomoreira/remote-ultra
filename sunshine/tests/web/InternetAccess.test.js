@@ -23,7 +23,7 @@ async function mountWith(config, status = {}) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('internet access', () => {
-  it('turns port mapping and IPv6 on and off together', async () => {
+  it('turns IPv6 on with port mapping and leaves it on', async () => {
     const config = { upnp: 'disabled', address_family: 'ipv4', pair_from_internet: 'disabled' }
     const wrapper = await mountWith(config)
 
@@ -31,12 +31,13 @@ describe('internet access', () => {
     expect(config).toMatchObject({ upnp: 'enabled', address_family: 'both', pair_from_internet: 'disabled' })
 
     await wrapper.get('#upnp').setValue(false)
-    expect(config).toMatchObject({ upnp: 'disabled', address_family: 'ipv4' })
+    expect(config).toMatchObject({ upnp: 'disabled', address_family: 'both' })
   })
 
   it('shows no status while it is off', async () => {
     const wrapper = await mountWith({ upnp: 'disabled', pair_from_internet: 'disabled' })
     expect(wrapper.find('#network_status').exists()).toBe(false)
+    expect(wrapper.find('#pair_from_internet').exists()).toBe(true)
   })
 
   it('shows the state, the address and the ports in use', async () => {

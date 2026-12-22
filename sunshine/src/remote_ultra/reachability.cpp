@@ -7,12 +7,15 @@
 #include <cstdlib>
 #include <format>
 #include <mutex>
+#include <set>
 #include <tuple>
 #include <utility>
 
 // lib includes
 #include <boost/asio.hpp>
 #include <boost/property_tree/ptree.hpp>
+#include <miniupnpc/miniupnpc.h>
+#include <miniupnpc/upnpcommands.h>
 #include <nlohmann/json.hpp>
 
 // local includes
@@ -73,6 +76,10 @@ namespace remote_ultra::reachability {
 
     pcp::port_t to_port(const std::string &port, std::string_view proto) {
       return {static_cast<std::uint16_t>(std::atoi(port.c_str())), proto == "UDP"sv};
+    }
+
+    std::string to_string(pcp::port_t port) {
+      return std::format("{} {}", port.udp ? "UDP" : "TCP", port.number);
     }
 
     bool all_mapped(const state_t &state) {
@@ -152,52 +159,101 @@ namespace remote_ultra::reachability {
     return std::nullopt;
   }
 
-  bool is_internet_peer(const ip::address &peer_address, const ip::address &local_address, const std::vector<interfaces::address_t> &addresses) {
+  bool is_internet_peer(const ip::address &peer_address, const ip::address &local_address, const std::vector<interfaces::address_t> &addresses, const std::vector<ip::address> &gateways) {
     const auto peer = net::normalize_address(peer_address);
     const auto local = net::normalize_address(local_address);
 
-    // Tailscale uses the range of carrier-grade NAT, and so do the neighbors behind the same provider.
-    // Only the first connect to an address of ours in that range.
-    constexpr auto SHARED = "100.64.0.0/10";
-    if (peer.is_v4() && contains(SHARED, peer.to_v4())) {
-      return !local.is_v4() || !contains(SHARED, local.to_v4());
-    }
-
-    if (net::from_address(peer.to_string()) != net::WAN) {
+    if (peer.is_v6() && peer.to_v6().is_loopback()) {
       return false;
     }
+    const auto same_host = [](const ip::address &a, const ip::address &b) {
+      // The scope of a link-local address only says which interface it was seen on.
+      return a.is_v6() && b.is_v6() ? a.to_v6().to_bytes() == b.to_v6().to_bytes() : a == b;
+    };
+    if (std::ranges::any_of(addresses, [&](const auto &own) {
+          return same_host(own.address, peer);
+        })) {
+      return false;
+    }
+    if (std::ranges::any_of(gateways, [&](const auto &gateway) {
+          return same_host(gateway, peer);
+        })) {
+      return true;
+    }
 
-    // Computers on the same network also talk over their global addresses.
-    return std::ranges::none_of(addresses, [&peer](const interfaces::address_t &own) {
-      if (own.address.is_v4() != peer.is_v4()) {
+    if (peer.is_v6()) {
+      if (net::from_address(peer.to_string()) != net::WAN) {
+        return false;
+      }
+      // Computers on the same network also talk over their global addresses.
+      // Tunnels such as Teredo and 6to4 call a large part of the internet on-link.
+      return std::ranges::none_of(addresses, [&peer](const auto &own) {
+        const auto network = [&own](const ip::address &address) {
+          return ip::network_v6 {ip::address_v6 {address.to_v6().to_bytes()}, static_cast<unsigned short>(own.prefix)}.network();
+        };
+        return own.address.is_v6() && own.prefix >= 64 && network(own.address) == network(peer);
+      });
+    }
+
+    const auto peer_v4 = peer.to_v4();
+    if (peer_v4.is_loopback()) {
+      return false;
+    }
+    if (classify(peer_v4) == address_class_e::cgnat) {
+      // Tailscale uses the range of carrier-grade NAT, but gives its interface a /32.
+      // shortcut: a modem that also gets a /32 from its provider looks the same, tell them apart by interface if it matters.
+      return std::ranges::none_of(addresses, [&local](const auto &own) {
+        return own.address == local && own.prefix == 32 && local.is_v4() && classify(local.to_v4()) == address_class_e::cgnat;
+      });
+    }
+    // Providers also use private ranges, and their public subnets are full of strangers,
+    // so only the neighbors on a private network count as local.
+    return std::ranges::none_of(addresses, [&peer_v4](const auto &own) {
+      if (!own.address.is_v4() || own.prefix < 8 || classify(own.address.to_v4()) != address_class_e::local) {
         return false;
       }
       const auto prefix = static_cast<unsigned short>(own.prefix);
-      if (peer.is_v4()) {
-        return prefix >= 8 && ip::network_v4 {own.address.to_v4(), prefix}.network() == ip::network_v4 {peer.to_v4(), prefix}.network();
-      }
-      // Tunnels such as Teredo and 6to4 call a large part of the internet on-link.
-      const auto network = [prefix](const ip::address_v6 &address) {
-        return ip::network_v6 {ip::address_v6 {address.to_bytes()}, prefix}.network();
-      };
-      return prefix >= 64 && network(own.address.to_v6()) == network(peer.to_v6());
+      return ip::network_v4 {own.address.to_v4(), prefix}.network() == ip::network_v4 {peer_v4, prefix}.network();
     });
   }
 
+  namespace {
+    bool is_internet_peer(const ip::address &peer, const ip::address &local) {
+      std::vector<ip::address> gateways;
+      for (const bool ipv6 : {false, true}) {
+        if (const auto gateway = interfaces::default_gateway(ipv6)) {
+          gateways.push_back(*gateway);
+        }
+      }
+      return reachability::is_internet_peer(peer, local, interfaces::addresses(), gateways);
+    }
+  }  // namespace
+
   bool refuse_pairing(const ip::address &peer, const ip::address &local, boost::property_tree::ptree &tree) {
-    if (!is_enabled() || config::nvhttp.pair_from_internet || !is_internet_peer(peer, local, interfaces::addresses())) {
+    if (config::nvhttp.pair_from_internet || !is_internet_peer(peer, local)) {
       return false;
     }
-    BOOST_LOG(info) << "Refused to pair with "sv << net::addr_to_normalized_string(peer) << ", which is on the internet"sv;
+    BOOST_LOG(info) << "Refused to pair with "sv << net::addr_to_normalized_string(peer) << ", which may be on the internet. The option pair_from_internet allows it."sv;
     tree.put("root.paired", 0);
     tree.put("root.<xmlattr>.status_code", 403);
-    tree.put("root.<xmlattr>.status_message", "This computer does not pair over the internet. Pair on its local network or through a VPN first.");
+    tree.put("root.<xmlattr>.status_message", "This computer does not pair over the internet. Pair on its local network, or turn on \"Allow new devices to pair from the internet\" (pair_from_internet) in its network settings.");
     return true;
+  }
+
+  void redact_server_info(const ip::address &peer, const ip::address &local, boost::property_tree::ptree &tree) {
+    if (!is_internet_peer(peer, local)) {
+      return;
+    }
+    // Clients ignore a loopback LocalIP and read the rest again over HTTPS once paired. They need the name and the id to pair.
+    tree.put("root.LocalIP", "127.0.0.1");
+    tree.put("root.currentgame", 0);
+    tree.put("root.state", "SUNSHINE_SERVER_FREE");
   }
 
   void add_server_info(boost::property_tree::ptree &tree) {
     const auto summary = summarize(get_state(), is_enabled(), config::nvhttp.external_ip);
-    if (!summary.external_ip.empty()) {
+    // The caller already sent an address typed by the user.
+    if (config::nvhttp.external_ip.empty() && !summary.external_ip.empty()) {
       tree.put("root.ExternalIP", summary.external_ip);
     }
     if (!summary.ipv6.empty()) {
@@ -213,7 +269,7 @@ namespace remote_ultra::reachability {
     auto conflicts = nlohmann::json::array();
     for (const auto &[port, port_state] : state.ports) {
       if (port_state == port_state_e::conflict) {
-        conflicts.push_back(std::format("{} {}", port.udp ? "UDP" : "TCP", port.number));
+        conflicts.push_back(to_string(port));
       }
     }
 
@@ -228,62 +284,99 @@ namespace remote_ultra::reachability {
     return output;
   }
 
-  mapper_t::mapper_t() {
+  commands_t router_commands() {
+    return {
+      [](const mapping_t &mapping, pcp::port_t port) {
+        return UPNP_DeletePortMapping(mapping.control_url.c_str(), mapping.service_type.c_str(), std::to_string(port.number).c_str(), port.udp ? "UDP" : "TCP", nullptr);
+      },
+      [](const pinhole_t &pinhole) {
+        return UPNP_DeletePinhole(pinhole.control_url.c_str(), pinhole.service_type.c_str(), pinhole.id.c_str());
+      }
+    };
+  }
+
+  mapper_t::mapper_t(commands_t commands):
+      commands {std::move(commands)} {
     const auto random = crypto::rand(nonce.size());
     std::ranges::copy(random, nonce.begin());
   }
 
   void mapper_t::begin() {
-    results.clear();
-    router_ip.reset();
-    pinhole_address.reset();
-    pinhole_failed = false;
+    if (current.results.empty()) {
+      ++silent_rounds;
+    } else {
+      silent_rounds = 0;
+      previous = std::move(current);
+    }
+    current = {};
   }
 
   void mapper_t::external_ip(const char *address) {
     boost::system::error_code ec;
     if (const auto parsed = ip::make_address_v4(address, ec); !ec && !parsed.is_unspecified()) {
-      router_ip = parsed;
+      current.router_ip = parsed;
     }
   }
 
   void mapper_t::record(const std::string &port, std::string_view proto, bool mapped) {
     const auto key = to_port(port, proto);
     if (mapped) {
-      results[key] = port_state_e::mapped;
-      owned.insert(key);
+      current.results[key] = port_state_e::mapped;
     } else {
-      results.try_emplace(key, port_state_e::failed);
+      current.results.try_emplace(key, port_state_e::failed);
     }
   }
 
   void mapper_t::conflict(const std::string &port, std::string_view proto) {
     const auto key = to_port(port, proto);
-    results[key] = port_state_e::conflict;
+    current.results[key] = port_state_e::conflict;
     owned.erase(key);
   }
 
-  bool mapper_t::owns(const std::string &port, std::string_view proto) const {
-    return owned.contains(to_port(port, proto));
+  void mapper_t::own(const std::string &port, std::string_view proto, mapping_t mapping) {
+    owned[to_port(port, proto)] = std::move(mapping);
+  }
+
+  bool mapper_t::reclaim(const std::string &port, std::string_view proto, std::string_view client) {
+    const auto it = owned.find(to_port(port, proto));
+    if (it == owned.end() || it->second.client != client) {
+      return false;
+    }
+    commands.delete_mapping(it->second, it->first);
+    return true;
+  }
+
+  void mapper_t::own_pinhole(const std::string &port, std::string_view proto, pinhole_t pinhole) {
+    if (pinhole.id.empty()) {
+      return;
+    }
+    const auto [it, inserted] = owned_pinholes.try_emplace(to_port(port, proto), pinhole);
+    if (!inserted && it->second != pinhole) {
+      commands.delete_pinhole(it->second);
+      it->second = std::move(pinhole);
+    }
   }
 
   void mapper_t::pinhole(const char *address, bool opened) {
     boost::system::error_code ec;
     if (const auto parsed = ip::make_address_v6(address, ec); !ec && is_global(parsed)) {
-      pinhole_address = parsed;
+      current.pinhole_address = parsed;
     }
-    pinhole_failed |= !opened;
+    current.pinhole_failed |= !opened;
   }
 
   state_t mapper_t::collect(const std::vector<pcp::port_t> &required) const {
+    constexpr int MAX_SILENT_ROUNDS = 3;
+    const auto &round = current.results.empty() && silent_rounds < MAX_SILENT_ROUNDS ? previous : current;
+
     state_t state;
     for (const auto &port : required) {
-      const auto it = results.find(port);
-      state.ports[port] = it == results.end() ? port_state_e::failed : it->second;
+      const auto it = round.results.find(port);
+      state.ports[port] = it == round.results.end() ? port_state_e::failed : it->second;
     }
-    state.external_ip = router_ip;
-    if (pinhole_address && !pinhole_failed) {
-      state.ipv6 = pinhole_address;
+    state.external_ip = round.router_ip;
+    if (round.pinhole_address && !round.pinhole_failed) {
+      state.ipv6 = round.pinhole_address;
       state.pinholed = true;
     }
     return state;
@@ -376,7 +469,40 @@ namespace remote_ultra::reachability {
     }
   }
 
+  void mapper_t::release_upnp() {
+    // A router that left would hold the shutdown for a timeout per port.
+    std::set<std::string> unreachable;
+    const auto close = [&unreachable](const std::string &control_url, const std::string &name, const auto &command) {
+      if (unreachable.contains(control_url)) {
+        return;
+      }
+      const int status = command();
+      if (status == UPNPCOMMAND_HTTP_ERROR) {
+        unreachable.insert(control_url);
+      }
+      if (status != UPNPCOMMAND_SUCCESS && status != 714 && status != 704) {  // NoSuchEntryInArray, NoSuchEntry
+        BOOST_LOG(warning) << "Failed to close "sv << name << " on the router: "sv << status;
+      } else {
+        BOOST_LOG(debug) << "Closed "sv << name << " on the router"sv;
+      }
+    };
+
+    for (const auto &[port, mapping] : owned) {
+      close(mapping.control_url, to_string(port), [&]() {
+        return commands.delete_mapping(mapping, port);
+      });
+    }
+    for (const auto &[port, pinhole] : owned_pinholes) {
+      close(pinhole.control_url, to_string(port) + " over IPv6", [&]() {
+        return commands.delete_pinhole(pinhole);
+      });
+    }
+    owned.clear();
+    owned_pinholes.clear();
+  }
+
   void mapper_t::release() {
+    release_upnp();
     const auto close = [this](const ip::address &source) {
       const auto gateway = interfaces::default_gateway(source.is_v6());
       if (auto client = gateway ? pcp::connect(*gateway, source, nonce) : std::nullopt) {

@@ -23,8 +23,10 @@ const upnp = computed({
   get: () => props.config.upnp,
   set: value => {
     props.config.upnp = value
-    // Behind carrier-grade NAT only IPv6 can be reached.
-    props.config.address_family = isOn(value) ? 'both' : 'ipv4'
+    // Behind carrier-grade NAT only IPv6 can be reached. Off leaves it alone: it may serve the LAN or a VPN.
+    if (isOn(value)) {
+      props.config.address_family = 'both'
+    }
   },
 })
 
@@ -67,7 +69,6 @@ onMounted(async () => {
               locale-prefix="config"
               v-model="config.pair_from_internet"
               default="false"
-              v-if="isOn(config.upnp)"
     ></Checkbox>
   </div>
 </template>

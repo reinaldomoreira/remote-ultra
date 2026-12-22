@@ -1635,9 +1635,9 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
         <td colspan="2">
             Sunshine will attempt to open ports for streaming over the internet, with UPnP, PCP or NAT-PMP.
             A port the router already forwards to another device is left alone; change the port instead.
-            While this is enabled, new devices cannot pair from the internet unless
-            [pair_from_internet](#pair_from_internet) is enabled. The switch in the web UI also sets
-            [address_family](#address_family).
+            The port of the web UI is never opened. New devices cannot pair from the internet unless
+            [pair_from_internet](#pair_from_internet) is enabled. Turning the switch on in the web UI also sets
+            [address_family](#address_family) to "both".
         </td>
     </tr>
     <tr>
@@ -1847,8 +1847,11 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     <tr>
         <td>Description</td>
         <td colspan="2">
-            Accept pairing requests from the internet while [upnp](#upnp) is enabled. Devices on the local network
-            or on a VPN can always pair, and paired devices can always connect.
+            Accept pairing requests from the internet, whether or not [upnp](#upnp) is enabled. Devices on the same
+            local network, Tailscale or ZeroTier network can always pair, and paired devices can always connect.
+            Peers that cannot be told from strangers count as internet: another subnet, a VPN whose interface has
+            a /32 address (common with WireGuard), or the default router itself, such as a phone that shares its
+            connection.
             @warning{Anyone who finds this computer can then send pairing requests.}
         </td>
     </tr>
