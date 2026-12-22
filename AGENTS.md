@@ -46,7 +46,7 @@ sunshine/       fork of SunshineStream/Sunshine (host: capture, encode, input). 
 moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6, qmake.
                 moonlight-qt/moonlight-common-c is the protocol library, still an upstream submodule;
                 Sunshine fetches the same library through CPM (sunshine/package-lock.cmake).
-tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.mjs (unattended stream test)
+tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.mjs (unattended stream test), bad-network.mjs (proxy that adds loss, delay, a rate limit and outages)
 .agents/        pipeline.json: this project's entry for the agent pipeline (§7)
 .github/        ci.yaml (PR checks), merge.yaml (merge on label), path-filters.yaml, dependabot.yml
 .githooks/      pre-commit, pre-push, scan-secrets
