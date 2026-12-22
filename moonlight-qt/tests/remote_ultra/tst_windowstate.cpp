@@ -1,0 +1,91 @@
+#include "runner.h"
+#include "remote_ultra/windowstate.h"
+
+#include <QSettings>
+#include <QTemporaryDir>
+
+using WindowState::State;
+using WindowState::placement;
+
+static const QRect LEFT(-1920, 0, 1920, 1080);
+static const QRect PRIMARY(0, 0, 2560, 1440);
+static const QSize SIZE(1280, 720);
+
+class TestWindowState : public QObject
+{
+    Q_OBJECT
+
+    QTemporaryDir m_Dir;
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(m_Dir.isValid());
+        QCoreApplication::setOrganizationName("remote-ultra-tests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_Dir.path());
+    }
+
+    void savedStateIsLoaded()
+    {
+        WindowState::save("a/b", 7, { QRect(-10, 20, 300, 200), true });
+
+        std::optional<State> state = WindowState::load("a/b", 7);
+        QVERIFY(state.has_value());
+        QCOMPARE(state->geometry, QRect(-10, 20, 300, 200));
+        QVERIFY(state->fullscreen);
+    }
+
+    void unknownWindowHasNoState()
+    {
+        WindowState::save("known", 7, { QRect(0, 0, 300, 200), false });
+
+        QVERIFY(!WindowState::load("known", 8));
+        QVERIFY(!WindowState::load("other", 7));
+    }
+
+    void visiblePositionIsRestored()
+    {
+        QRect geometry(-1800, 50, 800, 600);
+        QCOMPARE(placement(State { geometry, false }, 1, { PRIMARY, LEFT }, SIZE), geometry);
+    }
+
+    void positionOffEveryScreenFallsBackToTheMonitorScreen()
+    {
+        State saved { QRect(-1800, 50, 800, 600), false };
+        QCOMPARE(placement(saved, 0, { PRIMARY }, SIZE)->center(), PRIMARY.center());
+    }
+
+    void unreachableTitleBarCountsAsOffScreen()
+    {
+        State saved { QRect(100, -400, 800, 600), false };
+        QCOMPARE(placement(saved, 0, { PRIMARY }, SIZE)->center(), PRIMARY.center());
+    }
+
+    void fullscreenRestoresOnlyTheScreen()
+    {
+        QRect geometry = *placement(State { LEFT, true }, 1, { PRIMARY, LEFT }, SIZE);
+        QCOMPARE(geometry.size(), SIZE);
+        QCOMPARE(geometry.center(), LEFT.center());
+    }
+
+    void firstRunFollowsTheScreensFromLeftToRight()
+    {
+        QCOMPARE(placement({}, 0, { PRIMARY, LEFT }, SIZE)->center(), LEFT.center());
+        QCOMPARE(placement({}, 1, { PRIMARY, LEFT }, SIZE)->center(), PRIMARY.center());
+    }
+
+    void firstRunShrinksToTheScreenKeepingTheShape()
+    {
+        QCOMPARE(placement({}, 0, { LEFT }, QSize(3840, 2160))->size(), QSize(1536, 864));
+    }
+
+    void moreMonitorsThanScreensKeepsTheDefault()
+    {
+        QVERIFY(!placement({}, 2, { PRIMARY, LEFT }, SIZE));
+        QVERIFY(!placement({}, -1, { PRIMARY, LEFT }, SIZE));
+    }
+};
+
+REGISTER_TEST(TestWindowState)
+#include "tst_windowstate.moc"

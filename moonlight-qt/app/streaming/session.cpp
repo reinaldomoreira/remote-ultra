@@ -172,8 +172,8 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
         return;
     }
 
-    if (s_ActiveSession->m_MouseEmulationRefCount > 0) {
-        // Don't display the overlay if mouse emulation is already using it
+    if (s_ActiveSession->m_MouseEmulationRefCount > 0 || s_ActiveSession->m_MenuOpen) {
+        // Don't display the overlay if mouse emulation or the menu is already using it
         return;
     }
 
@@ -1265,13 +1265,15 @@ private:
         // Only quit the running app if our session terminated gracefully
         bool shouldQuit =
                 !m_Session->m_UnexpectedTermination &&
-                m_Session->m_Preferences->quitAppAfter;
+                m_Session->m_Preferences->quitAppAfter &&
+                !m_Session->m_App.isMonitor &&
+                m_Session->m_RelaunchArguments.isEmpty();
 
         // Notify the UI
         if (shouldQuit) {
             emit m_Session->quitStarting();
         }
-        else {
+        else if (m_Session->m_RelaunchArguments.isEmpty()) {
             emit m_Session->sessionFinished(m_Session->m_PortTestResults);
         }
 
@@ -1282,6 +1284,8 @@ private:
 
         // Finish cleanup of the connection state
         LiStopConnection();
+
+        m_Session->finishHooks();
 
         // Perform a best-effort app quit
         if (shouldQuit) {
@@ -1579,6 +1583,10 @@ void Session::notifyMouseEmulationMode(bool enabled)
     m_MouseEmulationRefCount += enabled ? 1 : -1;
     SDL_assert(m_MouseEmulationRefCount >= 0);
 
+    if (m_MenuOpen) {
+        return;
+    }
+
     // We re-use the status update overlay for mouse mode notification
     if (m_MouseEmulationRefCount > 0) {
         m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Gamepad mouse mode active\nLong press Start to deactivate");
@@ -1602,6 +1610,7 @@ public:
     void run() override
     {
         m_Session->m_AsyncConnectionSuccess = m_Session->startConnectionAsync();
+        m_Session->m_LaunchLock.reset();
     }
 
     Session* m_Session;
@@ -1613,7 +1622,12 @@ bool Session::startConnectionAsync()
     // The UI should have ensured the old game was already quit
     // if we decide to stream a different game.
     Q_ASSERT(m_Computer->currentGameId == 0 ||
-             m_Computer->currentGameId == m_App.id);
+             m_Computer->currentGameId == m_App.id ||
+             m_App.isMonitor);
+
+    if (!acquireLaunchLocks()) {
+        return false;
+    }
 
     bool enableGameOptimizations;
     if (m_Computer->isNvidiaServerSoftware) {
@@ -1642,7 +1656,7 @@ bool Session::startConnectionAsync()
 
     try {
         NvHTTP http(m_Computer);
-        http.startApp(m_Computer->currentGameId != 0 ? "resume" : "launch",
+        http.startApp(m_Computer->currentGameId != 0 && !m_App.isMonitor ? "resume" : "launch",
                       m_Computer->isNvidiaServerSoftware,
                       m_App.id, &m_StreamConfig,
                       enableGameOptimizations,
@@ -1789,6 +1803,8 @@ void Session::start()
     // NB: m_InputHandler must be initialize before starting the connection.
     m_InputHandler = new SdlInputHandler(*m_Preferences, m_StreamConfig.width, m_StreamConfig.height);
 
+    startHooks();
+
     // Kick off the async connection thread then return to the caller to pump the event loop
     auto thread = new AsyncConnectionStartThread(this);
     QObject::connect(thread, &QThread::finished, this, &Session::exec);
@@ -1877,6 +1893,11 @@ void Session::exec()
 #else
     std::string windowName = QString(m_Computer->name + " - Moonlight").toStdString();
 #endif
+    if (m_App.isMonitor) {
+        windowName = m_App.name.toStdString() + " - " + windowName;
+    }
+
+    restoreWindow(x, y, width, height, defaultWindowFlags);
 
     m_Window = SDL_CreateWindow(windowName.c_str(),
                                 x,
@@ -2027,6 +2048,10 @@ void Session::exec()
             continue;
         }
 #endif
+        if (handleMenuEvent(event)) {
+            continue;
+        }
+
         switch (event.type) {
         case SDL_QUIT:
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
@@ -2396,6 +2421,7 @@ DispatchDeferredCleanup:
 
     // This must be called after the decoder is deleted, because
     // the renderer may want to interact with the window
+    saveWindow();
     SDL_DestroyWindow(m_Window);
 
     if (iconSurface != nullptr) {

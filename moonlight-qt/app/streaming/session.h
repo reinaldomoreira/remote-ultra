@@ -11,6 +11,11 @@
 #include "video/decoder.h"
 #include "audio/renderers/renderer.h"
 #include "video/overlaymanager.h"
+#include "remote_ultra/hostlock.h"
+#include "remote_ultra/menu.h"
+
+#include <atomic>
+#include <memory>
 
 class SupportedVideoFormatList : public QList<int>
 {
@@ -173,6 +178,17 @@ private:
 
     void updateOptimalWindowDisplayMode();
 
+    // Implemented in remote_ultra/session_hooks.cpp
+    void startHooks();
+    bool acquireLaunchLocks();
+    bool shouldPlayAudio();
+    void restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags);
+    void saveWindow();
+    bool handleMenuEvent(const SDL_Event& event);
+    void relaunch(const QString& appName, int bitrateKbps);
+    void pushQuitEvent();
+    void finishHooks();
+
     enum class DecoderAvailability {
         None,
         Software,
@@ -279,6 +295,14 @@ private:
     Uint32 m_DropAudioEndTime;
 
     Overlay::OverlayManager m_OverlayManager;
+
+    QVector<NvApp> m_Monitors;
+    std::unique_ptr<StreamMenu> m_Menu;
+    std::atomic<bool> m_MenuOpen { false };
+    std::unique_ptr<AudioTurn> m_AudioTurn; // null: always our turn
+    std::unique_ptr<HostLock> m_LaunchLock;
+    std::unique_ptr<HostLock> m_WindowLock;
+    QStringList m_RelaunchArguments; // not empty: reopen the stream when this one ends
 
     static CONNECTION_LISTENER_CALLBACKS k_ConnCallbacks;
     static Session* s_ActiveSession;
