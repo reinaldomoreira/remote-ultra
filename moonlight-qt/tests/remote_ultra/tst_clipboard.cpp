@@ -160,6 +160,10 @@ private slots:
         QTest::newRow("excluded from monitors") << exclude << QByteArray() << false;
         QTest::newRow("history 0") << canInclude << QByteArray(4, '\0') << false;
         QTest::newRow("history unreadable") << canInclude << QByteArray() << false;
+        const QString canUpload = WINDOWS_FORMAT("CanUploadToCloudClipboard");
+        QTest::newRow("cloud 0") << canUpload << QByteArray(4, '\0') << false;
+        QTest::newRow("cloud 1") << canUpload << QByteArray("\1\0\0\0", 4) << true;
+        QTest::newRow("viewer ignore") << WINDOWS_FORMAT("Clipboard Viewer Ignore") << QByteArray() << false;
         QTest::newRow("history 1") << canInclude << QByteArray("\1\0\0\0", 4) << true;
     }
 

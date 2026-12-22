@@ -105,6 +105,8 @@ namespace nvhttp {
     virtual ~SunshineHTTPS() {
       // Gracefully shutdown the TLS connection
       SimpleWeb::error_code ec;
+      // Waiting for the peer's answer would block every other client of the server's only thread.
+      lowest_layer().non_blocking(true, ec);
       shutdown(ec);
     }
   };
@@ -411,7 +413,7 @@ namespace nvhttp {
     /**
      * @brief Get the client certificate that a request handler sees.
      *
-     * @return PEM certificate that a launch would record. Call it from a handler.
+     * @return PEM certificate recorded by a launch from this handler; /cancel reads the same one.
      */
     std::string request_client_cert();
 
