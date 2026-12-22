@@ -204,6 +204,64 @@ TEST(RtspDescribeTest, SurroundParamsCompensateClientRotationForEveryStreamConfi
 }
 
 /**
+ * @brief Encryption flags a DESCRIBE response offers and requests.
+ */
+struct encryption_offer_t {
+  unsigned long supported;  ///< Features the client may enable.
+  unsigned long requested;  ///< Features the client is asked to enable.
+};
+
+/**
+ * @brief Send a DESCRIBE from loopback, which counts as the local network.
+ * @return Encryption flags of the response.
+ */
+static encryption_offer_t describe_encryption_from_lan() {
+  using boost::asio::ip::tcp;
+
+  boost::asio::io_context io;
+  tcp::acceptor acceptor {io, {boost::asio::ip::address_v4::loopback(), 0}};
+  tcp::socket client {io};
+  client.connect(acceptor.local_endpoint());
+  auto server_socket = acceptor.accept();
+
+  rtsp_stream::launch_session_t session {};
+  rtsp_stream::msg_t request {new RTSP_MESSAGE {}};
+  rtsp_stream::cmd_describe(nullptr, server_socket, session, std::move(request));
+  server_socket.shutdown(tcp::socket::shutdown_send);
+
+  std::string response;
+  boost::system::error_code read_error;
+  boost::asio::read(client, boost::asio::dynamic_buffer(response), read_error);
+
+  const auto flags = [&response](std::string_view attribute) {
+    return std::stoul(response.substr(response.find(attribute) + attribute.size()));
+  };
+  return {flags("a=x-ss-general.encryptionSupported:"), flags("a=x-ss-general.encryptionRequested:")};
+}
+
+/**
+ * @brief The default offers video encryption on the local network without requesting it from clients that opt out.
+ */
+TEST(RtspDescribeTest, DefaultConfigOffersLanVideoEncryptionWithoutRequestingIt) {
+  const auto offer = describe_encryption_from_lan();
+  EXPECT_TRUE(offer.supported & SS_ENC_VIDEO);
+  EXPECT_FALSE(offer.requested & SS_ENC_VIDEO);
+}
+
+/**
+ * @brief Disabling encryption on the local network stops offering it for video.
+ */
+TEST(RtspDescribeTest, DisabledLanEncryptionDoesNotOfferVideoEncryption) {
+  auto &lan_encryption = config::stream.lan_encryption_mode;
+  auto restore = util::fail_guard([&lan_encryption, old_encryption = lan_encryption] {
+    lan_encryption = old_encryption;
+  });
+  lan_encryption = config::ENCRYPTION_MODE_NEVER;
+
+  EXPECT_FALSE(describe_encryption_from_lan().supported & SS_ENC_VIDEO);
+}
+
+/**
  * @brief Reject invalid H.263+ resolutions before negotiating stream encryption.
  */
 TEST(RtspAnnounceTest, ValidatesH263PlusDimensionsAfterApplyingResolutionCap) {

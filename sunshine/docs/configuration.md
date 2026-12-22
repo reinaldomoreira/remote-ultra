@@ -1800,13 +1800,13 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     <tr>
         <td>Default</td>
         <td colspan="2">@code{}
-            0
+            1
             @endcode</td>
     </tr>
     <tr>
         <td>Example</td>
         <td colspan="2">@code{}
-            lan_encryption_mode = 0
+            lan_encryption_mode = 1
             @endcode</td>
     </tr>
     <tr>
