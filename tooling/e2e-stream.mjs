@@ -42,7 +42,8 @@ export function problems(stats) {
   return out;
 }
 
-// What the host did, from its verbose log: the encoder of the stream, the frames sent, and those with a new screen image.
+// What the host did, from its verbose log: the encoder of the stream, the frames sent, those with a new
+// screen image, and whether the video was encrypted.
 export function hostReport(log) {
   const sent = log.match(/Sent Frame seq .*/g) ?? [];
   return {
@@ -50,6 +51,7 @@ export function hostReport(log) {
     encoder: [...log.matchAll(/Creating encoder \[(.+?)\]/g)].pop()?.[1] ?? 'none',
     sent: sent.length,
     captured: sent.filter((line) => !/ Dupe\b/.test(line)).length,
+    encrypted: log.includes('Video encryption enabled'),
   };
 }
 
@@ -77,20 +79,36 @@ async function until(what, seconds, check) {
   throw new Error(`timed out after ${seconds}s: ${what}`);
 }
 
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+export const HOST = join(root, 'sunshine/build/sunshine.exe');
+export const CLIENT = join(root, 'moonlight-qt/build/deploy-x64-release/Moonlight.exe');
+
 async function main() {
-  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const { values: opt } = parseArgs({
     options: {
       seconds: { type: 'string', default: '20' },
       codec: { type: 'string', default: 'H.264' },
       encoder: { type: 'string' },
       decoder: { type: 'string', default: 'hardware' },
-      host: { type: 'string', default: join(root, 'sunshine/build/sunshine.exe') },
-      client: { type: 'string', default: join(root, 'moonlight-qt/build/deploy-x64-release/Moonlight.exe') },
+      host: { type: 'string', default: HOST },
+      client: { type: 'string', default: CLIENT },
     },
   });
-  const hostExe = resolve(opt.host);
-  const clientExe = resolve(opt.client);
+  const { hostLog, ...report } = await stream(opt);
+  console.log('stream:', report);
+  console.log('PASS');
+}
+
+// Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
+// `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
+// lasts until it settles, and at least `seconds`.
+export async function stream({
+  seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
+  resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming,
+}) {
+  const hostExe = resolve(hostPath);
+  const clientExe = resolve(clientPath);
   const port = 30000 + randomInt(15000); // runs in parallel worktrees must not collide
   const address = `127.0.0.1:${port}`;
   const password = randomBytes(12).toString('hex');
@@ -127,7 +145,8 @@ async function main() {
     .filter((file) => /^(Moonlight-.*\.log|stream\.out)$/.test(file))
     .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
 
-  const report = () => hostReport(readFileSync(join(dir, 'host.out'), 'utf8'));
+  const hostLog = () => readFileSync(join(dir, 'host.out'), 'utf8');
+  const report = () => hostReport(hostLog());
 
   let passed = false;
   let host;
@@ -150,7 +169,8 @@ async function main() {
       controller: 'disabled',
       min_log_level: 'verbose', // reports every frame sent
       nvenc_opengl_vulkan_on_dxgi: 'disabled', // a global driver setting the host restores only on a clean exit
-      ...(opt.encoder && { encoder: opt.encoder }),
+      ...(encoder && { encoder }),
+      ...hostSettings,
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
     writeFileSync(join(dir, 'portable.dat'), '');
     // Keeps the test out of the user's Discord status and away from the other hosts on the network
@@ -171,7 +191,7 @@ async function main() {
 
     const hidden = {
       cwd: dir,
-      env: { ...process.env, SDL_AUDIODRIVER: 'dummy' },
+      env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
     };
     const startClient = (name, args) => start(name, 'powershell', [
       '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), clientExe, ...args,
@@ -189,29 +209,35 @@ async function main() {
     pairing.kill();
     console.log('pairing: ok');
 
-    const stream = startClient('stream', [
-      'stream', address, 'Desktop', '--720', '--fps', '60', '--display-mode', 'windowed',
-      '--video-codec', opt.codec, '--video-decoder', opt.decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
+    const streaming = startClient('stream', [
+      'stream', address, 'Desktop', '--resolution', resolution, '--fps', String(fps), '--display-mode', 'windowed',
+      '--video-codec', codec, '--video-decoder', decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
+      ...(bitrateKbps ? ['--bitrate', String(bitrateKbps)] : []),
     ]);
     await until('the first frame', 60, () => {
-      if (gone(stream)) throw new Error('the client stopped before the first frame');
+      if (gone(streaming)) throw new Error('the client stopped before the first frame');
       return /Received first video packet/.test(clientLogs());
     });
-    await sleep(Number(opt.seconds) * 1000);
+    await Promise.all([
+      sleep(Number(seconds) * 1000),
+      onStreaming?.({ hostPid: host.pid, launcherPid: streaming.pid }),
+    ]);
     const before = report();
     await sleep(1000);
     const after = report();
-    if (gone(stream)) throw new Error('the client stopped during the stream');
+    if (gone(streaming)) throw new Error('the client stopped during the stream');
     await api('POST', 'apps/close', {});
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
-    console.log('stream:', { ...after, ...stats });
     const found = [
       ...problems(stats),
-      ...hostProblems(after, after.sent - before.sent, { codec: opt.codec, software: opt.encoder === 'software' }),
+      ...hostProblems(after, after.sent - before.sent, { codec, software: encoder === 'software' }),
     ];
-    if (found.length) throw new Error(found.join('; '));
+    if (found.length) {
+      console.log('stream:', { ...after, ...stats });
+      throw new Error(found.join('; '));
+    }
     passed = true;
-    console.log('PASS');
+    return { ...after, ...stats, hostLog: hostLog() };
   } finally {
     // The client first, so the host ends the session and undoes what it changed for it
     for (const child of children) if (child !== host && !gone(child)) child.kill();
