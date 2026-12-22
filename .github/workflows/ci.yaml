@@ -147,7 +147,7 @@ jobs:
           cmake --build build -j "$(sysctl -n hw.ncpu)"
       # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
       - name: Test
-        timeout-minutes: 15
+        timeout-minutes: 30 # AudioTest waits about 3 minutes per case on hosted runners, upstream's included (17 minutes in all)
         working-directory: sunshine/build/tests
         run: ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
 
