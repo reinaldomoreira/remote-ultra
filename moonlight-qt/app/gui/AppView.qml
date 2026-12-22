@@ -68,7 +68,23 @@ CenteredGridView {
         return model
     }
 
+    function openAllMonitors()
+    {
+        if (!appModel.openAllMonitors()) {
+            monitorErrorDialog.open()
+        }
+    }
+
     model: appModel
+
+    header: Button {
+        // Mouse only: with a keyboard or gamepad, this is in the context menu of each monitor
+        focusPolicy: Qt.NoFocus
+        visible: appModel.monitorCount > 1
+        height: visible ? implicitHeight : 0
+        text: qsTr("Open All Monitors")
+        onClicked: openAllMonitors()
+    }
 
     delegate: NavigableItemDelegate {
         width: 220; height: 287;
@@ -203,8 +219,22 @@ CenteredGridView {
             }
         }
 
+        // A held Enter key or a double click must not start several processes
+        Timer {
+            id: monitorOpening
+            interval: 1000
+        }
+
         function launchOrResumeSelectedApp(quitExistingApp)
         {
+            if (model.isMonitor) {
+                if (!monitorOpening.running && !appModel.openMonitor(index)) {
+                    monitorErrorDialog.open()
+                }
+                monitorOpening.restart()
+                return
+            }
+
             var runningId = appModel.getRunningAppId()
             if (runningId !== 0 && runningId !== model.appid) {
                 if (quitExistingApp) {
@@ -296,8 +326,13 @@ CenteredGridView {
                 id: appContextMenu
                 initiator: appContextMenuLoader.parent
                 NavigableMenuItem {
-                    text: model.running ? qsTr("Resume Game") : qsTr("Launch Game")
+                    text: model.isMonitor ? qsTr("Open Monitor") : model.running ? qsTr("Resume Game") : qsTr("Launch Game")
                     onTriggered: launchOrResumeSelectedApp(true)
+                }
+                NavigableMenuItem {
+                    text: qsTr("Open All Monitors")
+                    onTriggered: openAllMonitors()
+                    visible: model.isMonitor && appModel.monitorCount > 1
                 }
                 NavigableMenuItem {
                     text: qsTr("Quit Game")
@@ -343,6 +378,12 @@ CenteredGridView {
             verticalAlignment: Text.AlignVCenter
             wrapMode: Text.Wrap
         }
+    }
+
+    NavigableMessageDialog {
+        id: monitorErrorDialog
+        text: qsTr("Unable to open the monitor in a new window.")
+        standardButtons: Dialog.Ok
     }
 
     NavigableMessageDialog {

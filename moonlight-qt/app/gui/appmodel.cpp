@@ -1,4 +1,5 @@
 #include "appmodel.h"
+#include "remote_ultra/launcher.h"
 
 #include <utility>
 
@@ -49,6 +50,40 @@ Session* AppModel::createSessionForApp(int appIndex)
     return new Session(m_Computer, app);
 }
 
+bool AppModel::openMonitor(int appIndex)
+{
+    Q_ASSERT(appIndex >= 0 && appIndex < m_VisibleApps.count());
+
+    return Launcher::start(Launcher::arguments(m_Computer->uuid, m_VisibleApps.at(appIndex).name,
+                                               StreamingPreferences::get()->windowMode == StreamingPreferences::WM_FULLSCREEN));
+}
+
+bool AppModel::openAllMonitors()
+{
+    bool allStarted = true;
+
+    for (int i = 0; i < m_VisibleApps.count(); i++) {
+        if (m_VisibleApps[i].isMonitor && !m_VisibleApps[i].hidden) {
+            allStarted &= openMonitor(i);
+        }
+    }
+
+    return allStarted;
+}
+
+int AppModel::monitorCount() const
+{
+    int count = 0;
+
+    for (const NvApp& app : m_VisibleApps) {
+        if (app.isMonitor && !app.hidden) {
+            count++;
+        }
+    }
+
+    return count;
+}
+
 int AppModel::getDirectLaunchAppIndex()
 {
     for (int i = 0; i < m_VisibleApps.count(); i++) {
@@ -95,6 +130,8 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
         return app.directLaunch;
     case AppCollectorGameRole:
         return app.isAppCollectorGame;
+    case IsMonitorRole:
+        return app.isMonitor;
     default:
         return QVariant();
     }
@@ -111,6 +148,7 @@ QHash<int, QByteArray> AppModel::roleNames() const
     names[AppIdRole] = "appid";
     names[DirectLaunchRole] = "directLaunch";
     names[AppCollectorGameRole] = "appCollectorGame";
+    names[IsMonitorRole] = "isMonitor";
 
     return names;
 }
@@ -205,6 +243,8 @@ void AppModel::updateAppList(QVector<NvApp> newList)
     }
 
     Q_ASSERT(newVisibleList == m_VisibleApps);
+
+    emit monitorCountChanged();
 }
 
 void AppModel::setAppHidden(int appIndex, bool hidden)

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "SDL_compat.h"
-
 #include <QString>
 #include <QStringList>
+
+#include "SDL_compat.h"
 
 // The menu over the stream (Ctrl+Alt+Shift+O). It only keeps state: the session feeds it events, draws
 // text() on the overlay and carries out the chosen action.
@@ -33,7 +33,28 @@ public:
     QString text() const;
 
     // Command line (without the program) that reopens the stream after a choice. current: the arguments of
-    // this process, which has no `stream` command when it was started from the GUI.
+    // this process, which has no `stream` command when it was started from the GUI. Pass
+    // Launcher::arguments() as current to give a window that showed something else the options of a monitor.
+    // bitrateKbps: 0 keeps the current one.
     static QStringList relaunchArguments(const QStringList& current, const QString& hostUuid,
                                          const QString& appName, int bitrateKbps);
+
+private:
+    enum class Page {
+        Closed,
+        Main,
+        Monitor,
+        Quality,
+    };
+
+    void open(Page page);
+    QStringList items() const;
+    int currentItem() const;
+    Result choose();
+
+    QStringList m_Monitors;
+    QString m_CurrentMonitor;
+    int m_BitrateKbps;
+    Page m_Page = Page::Closed;
+    int m_Selected = 0;
 };

@@ -188,6 +188,10 @@ public:
     QVector<NvApp>
     getAppList();
 
+    static
+    QVector<NvApp>
+    parseAppList(QString appxml);
+
     QImage
     getBoxArt(int appId);
 
