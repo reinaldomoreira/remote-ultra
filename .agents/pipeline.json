@@ -1,0 +1,10 @@
+{
+  "name": "remote-ultra",
+  "owner": "reinaldomoreira",
+  "repo": "reinaldomoreira/remote-ultra",
+  "project": 4,
+  "ci": { "workflow": "ci.yaml", "check": null, "runners": [] },
+  "reviewUser": "Reinaldo",
+  "agentMax": 1,
+  "claudeMax": 1
+}
