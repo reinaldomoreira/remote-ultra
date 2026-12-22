@@ -5,6 +5,7 @@
 #pragma once
 
 // standard includes
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -81,7 +82,8 @@ namespace remote_ultra::virtual_display {
    *
    * @param system Creates and removes the monitors.
    * @param desktop Everything else.
+   * @param pending Set while a removal is postponed; must outlive the process's last postponed removal.
    * @return The backend, or null if this macOS can't create virtual monitors.
    */
-  std::unique_ptr<backend_t> make_backend(std::shared_ptr<::virtual_display::driver::MacDisplaySystem> system, std::unique_ptr<desktop_t> desktop);
+  std::unique_ptr<backend_t> make_backend(std::shared_ptr<::virtual_display::driver::MacDisplaySystem> system, std::unique_ptr<desktop_t> desktop, std::atomic_bool &pending);
 }  // namespace remote_ultra::virtual_display

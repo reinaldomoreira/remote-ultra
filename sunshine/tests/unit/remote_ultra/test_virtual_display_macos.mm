@@ -13,7 +13,6 @@
 #include <vector>
 
 // local includes
-#include <src/remote_ultra/macos/host_hooks.h>
 #include <src/remote_ultra/macos/virtual_display_macos.h>
 
 namespace {
@@ -153,13 +152,14 @@ namespace {
   protected:
     void SetUp() override {
       BaseTest::SetUp();
-      rvd::removal_pending = false;
-      backend = rvd::make_backend(system, std::make_unique<fake_desktop_t>(desktop, *system));
+      backend = rvd::make_backend(system, std::make_unique<fake_desktop_t>(desktop, *system), pending);
       ASSERT_TRUE(backend);
     }
 
     std::shared_ptr<fake_system_t> system = std::make_shared<fake_system_t>();
     desktop_state_t desktop;
+    // Never freed: a backend with a postponed removal keeps reporting after its test.
+    std::atomic_bool &pending = *new std::atomic_bool {false};
     std::unique_ptr<rvd::backend_t> backend;
   };
 }  // namespace
@@ -184,7 +184,8 @@ TEST(MacVirtualMonitorBackendTest, NoBackendWithoutTheSystemApi) {
   desktop_state_t desktop;
   const auto system = std::make_shared<fake_system_t>();
   system->available = false;
-  EXPECT_FALSE(rvd::make_backend(system, std::make_unique<fake_desktop_t>(desktop, *system)));
+  std::atomic_bool pending {false};
+  EXPECT_FALSE(rvd::make_backend(system, std::make_unique<fake_desktop_t>(desktop, *system), pending));
 }
 
 TEST_F(MacVirtualMonitorTest, CreateReturnsTheDisplayIdAsSelector) {
@@ -219,7 +220,7 @@ TEST_F(MacVirtualMonitorTest, RemovedMonitorIsCreatedAgainInANewMode) {
   auto monitor = backend->create(REQUEST);
   ASSERT_TRUE(monitor) << monitor.error();
   monitor->reset();
-  EXPECT_FALSE(rvd::removal_pending);
+  EXPECT_FALSE(pending);
 
   auto request = REQUEST;
   request.width = 1920;
@@ -251,7 +252,7 @@ TEST_F(MacVirtualMonitorTest, MonitorRemovedWhileLockedStaysUntilItIsSafe) {
   ASSERT_TRUE(monitor) << monitor.error();
   system->locked = true;
   monitor->reset();
-  EXPECT_TRUE(rvd::removal_pending);
+  EXPECT_TRUE(pending);
   EXPECT_TRUE(system->is_display_online(101));
 }
 
@@ -277,7 +278,7 @@ TEST_F(MacVirtualMonitorTest, ReconnectWhileLockedReusesTheMonitorInItsOldMode) 
   ASSERT_TRUE(monitor) << monitor.error();
   EXPECT_EQ((*monitor)->selector(), "101");
   EXPECT_EQ(system->created().size(), 1u);
-  EXPECT_FALSE(rvd::removal_pending);
+  EXPECT_FALSE(pending);
 }
 
 TEST_F(MacVirtualMonitorTest, SleepingDisplaysAreWokenFirst) {

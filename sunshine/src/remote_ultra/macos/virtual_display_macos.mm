@@ -113,12 +113,13 @@ namespace remote_ultra::virtual_display {
     };
 
     struct slots_t {
+      std::atomic_bool &pending;
       std::mutex mutex;  ///< Guards the map against the library's report threads.
       std::map<std::uint64_t, slot_t> by_id;
 
       void update_removal_pending() {
         std::scoped_lock lock {mutex};
-        removal_pending = std::ranges::any_of(by_id, [](const auto &entry) {
+        pending = std::ranges::any_of(by_id, [](const auto &entry) {
           return entry.second.display->is_removal_pending();
         });
       }
@@ -162,9 +163,10 @@ namespace remote_ultra::virtual_display {
 
     class mac_backend_t: public backend_t {
     public:
-      mac_backend_t(std::shared_ptr<vdd::MacDisplaySystem> system, std::unique_ptr<desktop_t> desktop):
+      mac_backend_t(std::shared_ptr<vdd::MacDisplaySystem> system, std::unique_ptr<desktop_t> desktop, std::atomic_bool &pending):
           system_ {std::move(system)},
-          desktop_ {std::move(desktop)} {
+          desktop_ {std::move(desktop)},
+          slots_ {new slots_t {.pending = pending}} {
       }
 
       ~mac_backend_t() override {
@@ -195,7 +197,7 @@ namespace remote_ultra::virtual_display {
         const bool kept = slot.display->is_removal_pending();
 
         auto result = slot.display->create_temporary_display(wanted);
-        if (result.status == vdd::MacDisplayStatus::DisplaysAsleep && !removal_pending && system_->wake_displays()) {
+        if (result.status == vdd::MacDisplayStatus::DisplaysAsleep && !slots_->pending && system_->wake_displays()) {
           wait_until([this]() {
             return !system_->are_displays_asleep();
           });
@@ -313,7 +315,7 @@ namespace remote_ultra::virtual_display {
 
       std::shared_ptr<vdd::MacDisplaySystem> system_;
       std::unique_ptr<desktop_t> desktop_;
-      std::unique_ptr<slots_t> slots_ = std::make_unique<slots_t>();
+      std::unique_ptr<slots_t> slots_;
       std::set<std::uint32_t> captured_;
     };
   }  // namespace
@@ -327,14 +329,14 @@ namespace remote_ultra::virtual_display {
     };
   }
 
-  std::unique_ptr<backend_t> make_backend(std::shared_ptr<vdd::MacDisplaySystem> system, std::unique_ptr<desktop_t> desktop) {
+  std::unique_ptr<backend_t> make_backend(std::shared_ptr<vdd::MacDisplaySystem> system, std::unique_ptr<desktop_t> desktop, std::atomic_bool &pending) {
     if (!system->is_available()) {
       return nullptr;
     }
-    return std::make_unique<mac_backend_t>(std::move(system), std::move(desktop));
+    return std::make_unique<mac_backend_t>(std::move(system), std::move(desktop), pending);
   }
 
   std::unique_ptr<backend_t> make_backend() {
-    return make_backend(vdd::make_macos_display_system(), std::make_unique<core_graphics_desktop_t>());
+    return make_backend(vdd::make_macos_display_system(), std::make_unique<core_graphics_desktop_t>(), removal_pending);
   }
 }  // namespace remote_ultra::virtual_display
