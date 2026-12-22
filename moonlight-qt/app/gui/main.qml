@@ -378,7 +378,7 @@ ApplicationWindow {
 
                 Component.onCompleted: {
                     AutoUpdateChecker.onUpdateAvailable.connect(updateAvailable)
-                    AutoUpdateChecker.start()
+                    // Not started: it would offer stock Moonlight as an update
                 }
 
                 Keys.onDownPressed: {
