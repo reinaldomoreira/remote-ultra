@@ -1,0 +1,261 @@
+#include "runner.h"
+
+#include "cli/commandlineparser.h"
+#include "remote_ultra/menu.h"
+
+using Action = StreamMenu::Action;
+
+namespace
+{
+    SDL_Event key(SDL_Keycode sym, int mod = KMOD_NONE, bool repeat = false)
+    {
+        SDL_Event event = {};
+        event.type = SDL_KEYDOWN;
+        event.key.state = SDL_PRESSED;
+        event.key.repeat = repeat;
+        event.key.keysym.sym = sym;
+        event.key.keysym.mod = (Uint16)mod;
+        return event;
+    }
+
+    SDL_Event combo(bool repeat = false)
+    {
+        return key(SDLK_o, KMOD_LCTRL | KMOD_LALT | KMOD_LSHIFT, repeat);
+    }
+
+    // Presses the keys in order and returns what the last one did
+    StreamMenu::Result press(StreamMenu& menu, const QList<SDL_Keycode>& keys)
+    {
+        StreamMenu::Result result;
+        for (SDL_Keycode sym : keys) {
+            result = menu.handleEvent(key(sym));
+        }
+        return result;
+    }
+
+    const QStringList MONITORS { "Monitor 1", "Monitor 2", "Monitor 3" };
+}
+
+class TestMenu : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init()
+    {
+        StreamingPreferences::get()->reload();
+    }
+
+    void closedMenuLeavesInputAlone()
+    {
+        StreamMenu menu(MONITORS, "Monitor 1", 30000);
+
+        QVERIFY(!menu.handleEvent(key(SDLK_o)).consumed);
+        QVERIFY(!menu.handleEvent(key(SDLK_RETURN)).consumed);
+        QVERIFY(!menu.isOpen());
+        QCOMPARE(menu.text(), QString());
+    }
+
+    void comboTogglesTheMenu()
+    {
+        StreamMenu menu(MONITORS, "Monitor 1", 30000);
+
+        QVERIFY(menu.handleEvent(combo()).consumed);
+        QVERIFY(menu.isOpen());
+        QVERIFY(menu.handleEvent(combo(true)).consumed);
+        QVERIFY(menu.isOpen());
+        QVERIFY(menu.handleEvent(combo()).consumed);
+        QVERIFY(!menu.isOpen());
+    }
+
+    void comboWorksByPositionOnANonLatinLayout()
+    {
+        StreamMenu menu(MONITORS, "Monitor 1", 30000);
+        SDL_Event event = combo();
+        event.key.keysym.sym = 0x449;
+        event.key.keysym.scancode = SDL_SCANCODE_O;
+
+        menu.handleEvent(event);
+
+        QVERIFY(menu.isOpen());
+    }
+
+    void openMenuSwallows_data()
+    {
+        QTest::addColumn<int>("type");
+        QTest::addColumn<bool>("swallowed");
+        QTest::newRow("key press") << (int)SDL_KEYDOWN << true;
+        QTest::newRow("key release") << (int)SDL_KEYUP << true;
+        QTest::newRow("mouse motion") << (int)SDL_MOUSEMOTION << true;
+        QTest::newRow("mouse press") << (int)SDL_MOUSEBUTTONDOWN << true;
+        QTest::newRow("mouse release") << (int)SDL_MOUSEBUTTONUP << false;
+        QTest::newRow("wheel") << (int)SDL_MOUSEWHEEL << true;
+        QTest::newRow("gamepad press") << (int)SDL_CONTROLLERBUTTONDOWN << true;
+        QTest::newRow("gamepad release") << (int)SDL_CONTROLLERBUTTONUP << false;
+        QTest::newRow("gamepad stick") << (int)SDL_CONTROLLERAXISMOTION << false;
+        QTest::newRow("touch press") << (int)SDL_FINGERDOWN << true;
+        QTest::newRow("touch release") << (int)SDL_FINGERUP << false;
+        QTest::newRow("window event") << (int)SDL_WINDOWEVENT << false;
+        QTest::newRow("quit") << (int)SDL_QUIT << false;
+    }
+
+    void openMenuSwallows()
+    {
+        QFETCH(int, type);
+        QFETCH(bool, swallowed);
+        StreamMenu menu(MONITORS, "Monitor 1", 30000);
+        menu.handleEvent(combo());
+        SDL_Event event = {};
+        event.type = (Uint32)type;
+
+        QCOMPARE(menu.handleEvent(event).consumed, swallowed);
+        QVERIFY(menu.isOpen());
+    }
+
+    void arrowsWrapAround()
+    {
+        StreamMenu menu(MONITORS, "Monitor 1", 30000);
+        menu.handleEvent(combo());
+        QCOMPARE(menu.text(), QString("> Monitor\n  Quality\n  Quit"));
+
+        press(menu, { SDLK_UP });
+        QCOMPARE(menu.text(), QString("  Monitor\n  Quality\n> Quit"));
+
+        press(menu, { SDLK_DOWN });
+        QCOMPARE(menu.text(), QString("> Monitor\n  Quality\n  Quit"));
+    }
+
+    void escapeGoesBackThenCloses()
+    {
+        StreamMenu menu(MONITORS, "Monitor 1", 30000);
+        menu.handleEvent(combo());
+
+        press(menu, { SDLK_RETURN, SDLK_ESCAPE });
+        QCOMPARE(menu.text(), QString("> Monitor\n  Quality\n  Quit"));
+
+        const auto result = press(menu, { SDLK_ESCAPE });
+        QVERIFY(result.consumed);
+        QCOMPARE(result.action, Action::None);
+        QVERIFY(!menu.isOpen());
+    }
+
+    void heldEnterChoosesOnlyOnce()
+    {
+        StreamMenu menu(MONITORS, "Monitor 1", 30000);
+        menu.handleEvent(combo());
+        press(menu, { SDLK_RETURN, SDLK_DOWN });
+
+        QCOMPARE(menu.handleEvent(key(SDLK_RETURN, KMOD_NONE, true)).action, Action::None);
+        QVERIFY(menu.isOpen());
+    }
+
+    void monitorPageStartsAtTheCurrentOneAndSwitches()
+    {
+        StreamMenu menu(MONITORS, "Monitor 2", 30000);
+        menu.handleEvent(combo());
+        press(menu, { SDLK_RETURN });
+        QCOMPARE(menu.text(), QString("  Monitor 1\n> Monitor 2 *\n  Monitor 3"));
+
+        const auto result = press(menu, { SDLK_DOWN, SDLK_RETURN });
+
+        QVERIFY(result.consumed);
+        QCOMPARE(result.action, Action::SwitchMonitor);
+        QCOMPARE(result.monitor, QString("Monitor 3"));
+        QVERIFY(!menu.isOpen());
+    }
+
+    void choosingTheCurrentMonitorOnlyCloses()
+    {
+        StreamMenu menu(MONITORS, "Monitor 2", 30000);
+        menu.handleEvent(combo());
+
+        const auto result = press(menu, { SDLK_RETURN, SDLK_RETURN });
+
+        QCOMPARE(result.action, Action::None);
+        QVERIFY(!menu.isOpen());
+    }
+
+    void qualityPageSetsTheBitrate()
+    {
+        StreamMenu menu(MONITORS, "Monitor 1", 30000);
+        menu.handleEvent(combo());
+        press(menu, { SDLK_DOWN, SDLK_RETURN });
+        QCOMPARE(menu.text(), QString("  Low (10 Mbps)\n> Medium (30 Mbps) *\n  High (80 Mbps)"));
+
+        const auto result = press(menu, { SDLK_DOWN, SDLK_KP_ENTER });
+
+        QCOMPARE(result.action, Action::SetBitrate);
+        QCOMPARE(result.bitrateKbps, 80000);
+    }
+
+    void stockHostHasNoMonitorItem()
+    {
+        StreamMenu menu({}, QString(), 20000);
+        menu.handleEvent(combo());
+        QCOMPARE(menu.text(), QString("> Quality\n  Quit"));
+
+        const auto result = press(menu, { SDLK_DOWN, SDLK_RETURN });
+
+        QCOMPARE(result.action, Action::Quit);
+        QVERIFY(!menu.isOpen());
+    }
+
+    void relaunch_data()
+    {
+        QTest::addColumn<QStringList>("current");
+        QTest::addColumn<int>("bitrate");
+        QTest::addColumn<QStringList>("expected");
+        QTest::newRow("started from the GUI")
+            << QStringList() << 0 << QStringList({ "stream", "uuid", "New" });
+        QTest::newRow("started from the GUI, new bitrate")
+            << QStringList() << 10000 << QStringList({ "stream", "uuid", "New", "--bitrate", "10000" });
+        QTest::newRow("options survive a monitor switch")
+            << QStringList({ "stream", "host", "Old", "--absolute-mouse", "--display-mode", "borderless" }) << 0
+            << QStringList({ "stream", "uuid", "New", "--absolute-mouse", "--display-mode", "borderless" });
+        QTest::newRow("options before and between the names")
+            << QStringList({ "--fps", "60", "stream", "-resolution", "800x600", "host", "--fps=30", "Old" }) << 0
+            << QStringList({ "stream", "uuid", "New", "--fps", "60", "-resolution", "800x600", "--fps=30" });
+        QTest::newRow("names after a double dash")
+            << QStringList({ "stream", "--hdr", "--", "host", "-Old" }) << 0
+            << QStringList({ "stream", "uuid", "New", "--hdr" });
+        QTest::newRow("bitrate goes last")
+            << QStringList({ "stream", "host", "Old", "--bitrate", "5000", "--hdr" }) << 80000
+            << QStringList({ "stream", "uuid", "New", "--bitrate", "5000", "--hdr", "--bitrate", "80000" });
+    }
+
+    void relaunch()
+    {
+        QFETCH(QStringList, current);
+        QFETCH(int, bitrate);
+        QFETCH(QStringList, expected);
+
+        QCOMPARE(StreamMenu::relaunchArguments(current, "uuid", "New", bitrate), expected);
+    }
+
+    void appendedBitrateWinsInTheRealParser_data()
+    {
+        QTest::addColumn<QStringList>("options");
+        QTest::newRow("alone") << QStringList();
+        QTest::newRow("over an earlier one") << QStringList({ "--bitrate", "5000" });
+        QTest::newRow("over an earlier one with =") << QStringList({ "--bitrate=5000" });
+        QTest::newRow("over the default of a resolution") << QStringList({ "--4K", "--fps", "120" });
+    }
+
+    void appendedBitrateWinsInTheRealParser()
+    {
+        QFETCH(QStringList, options);
+        StreamingPreferences* preferences = StreamingPreferences::get();
+        const QStringList current = QStringList({ "stream", "host", "Old" }) + options;
+
+        StreamCommandLineParser parser;
+        parser.parse(QStringList("moonlight") + StreamMenu::relaunchArguments(current, "uuid", "New", 80000),
+                     preferences);
+
+        QCOMPARE(preferences->bitrateKbps, 80000);
+        QCOMPARE(parser.getHost(), QString("uuid"));
+        QCOMPARE(parser.getAppName(), QString("New"));
+    }
+};
+
+REGISTER_TEST(TestMenu)
+#include "tst_menu.moc"
