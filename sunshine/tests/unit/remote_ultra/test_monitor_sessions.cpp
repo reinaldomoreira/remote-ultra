@@ -21,6 +21,11 @@ extern "C" {
 #include <moonlight-common-c/src/Input.h>
 }
 
+#include <boost/process/v1.hpp>
+#ifdef _WIN32
+  #include <boost/process/v1/windows.hpp>
+#endif
+
 // local includes
 #include "src/config.h"
 #include "src/globals.h"
@@ -331,23 +336,20 @@ TEST(SessionStopTest, GivesNoReasonForAFailure) {
 }
 
 TEST(AppPollTest, ReportsAnExitedAppWithoutCleaningUp) {
-  proc::ctx_t app {};
-  app.id = "42";
-  app.name = "Short";
-  app.working_dir = SUNSHINE_SOURCE_DIR;
-#ifdef _WIN32
-  app.cmd = "cmd.exe /c exit";
-#else
-  app.cmd = "/bin/sh -c exit";
-#endif
   boost::process::v1::environment env = boost::this_process::environment();
-  proc::proc_t process(std::move(env), {std::move(app)});
+  proc::proc_t process(std::move(env), {});
   const auto cleanup = util::fail_guard([&process]() {
     process.terminate();
   });
   using enum proc::proc_t::state_e;
   EXPECT_EQ(process.poll(), stopped);
-  ASSERT_EQ(process.execute(42, std::make_shared<rtsp_stream::launch_session_t>()), 0);
+  // execute() launches with CREATE_BREAKAWAY_FROM_JOB, which Windows refuses inside the CI runner's job.
+#ifdef _WIN32
+  boost::process::v1::child child {"cmd.exe /c exit", boost::process::v1::windows::create_no_window};
+#else
+  boost::process::v1::child child {"/bin/sh -c exit"};
+#endif
+  process.adopt_for_testing(42, std::move(child));
 
   while (process.poll() == running) {
     std::this_thread::yield();

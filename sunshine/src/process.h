@@ -186,6 +186,17 @@ namespace proc {
     static std::unique_lock<std::recursive_mutex> lock_for_testing();
 
     /**
+     * @brief Treat a process as the app that execute() launched.
+     * @param app_id Id of the app.
+     * @param child Process to adopt.
+     */
+    void adopt_for_testing(int app_id, boost::process::v1::child child) {
+      _app_id = app_id;
+      _app = {};
+      _process = std::move(child);
+    }
+
+    /**
      * @brief Get the current process environment (strictly for unit tests).
      */
     const boost::process::v1::environment &get_env() const {
