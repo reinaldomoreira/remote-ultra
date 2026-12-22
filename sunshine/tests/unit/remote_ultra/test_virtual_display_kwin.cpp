@@ -125,7 +125,8 @@ protected:
       }
       pclose(pipe);
     }
-    for (const auto &output : nlohmann::json::parse(text).at("outputs")) {
+    const auto config = nlohmann::json::parse(text);  // named: GCC 14 destroys a temporary before the loop runs
+    for (const auto &output : config.at("outputs")) {
       if (output.at("name") != name) {
         continue;
       }

@@ -2,6 +2,7 @@
 # Runs the tests that change a KDE session's monitors, inside a throwaway Plasma of a container (Docker needed).
 # Custom modes on virtual monitors need Plasma 6.7, newer than what the supported Ubuntu releases ship, so the
 # test binary built there runs in Arch with its own loader and libraries. Image and packages are of one fixed day.
+# KWin only makes virtual monitors with OpenGL, which needs a DRM device: `modprobe vgem` gives one without a GPU.
 set -euo pipefail
 
 if [ "${1:-}" != inside ]; then
@@ -11,7 +12,7 @@ if [ "${1:-}" != inside ]; then
   trap 'rm -rf "$libs"' EXIT
   ldd "$tests/test_sunshine" | grep -o '/[^ ]*' | xargs cp -Lt "$libs"
   chmod 755 "$libs"
-  docker run --rm -v "$tests:/tests:ro" -v "$libs:/libs:ro" -v "$script:/kwin-session.sh:ro" \
+  docker run --rm --device /dev/dri -v "$tests:/tests:ro" -v "$libs:/libs:ro" -v "$script:/kwin-session.sh:ro" \
     archlinux:base-20261220.0.641360@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334 bash /kwin-session.sh inside
   exit
 fi
@@ -23,6 +24,8 @@ if [ "$(id -u)" = 0 ]; then
     cat /tmp/pacman.log
     exit 1
   }
+  setcap -r /usr/bin/kwin_wayland # a container has no CAP_SYS_NICE to give, and the program would not start
+  chmod a+rw /dev/dri/*
   useradd -m tester # KWin refuses to run as root
   install -d -o tester -m 700 /run/user/1000
   exec runuser -u tester -- dbus-run-session bash "$0" inside
@@ -30,21 +33,29 @@ fi
 
 export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-test
 export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 REMOTE_ULTRA_TEST_KWIN=1
+export GCOV_PREFIX=/tmp/gcov # the build directory the coverage counters go to does not exist here
 trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
 wait_for() {
   for _ in $(seq 100); do
-    [ -S "$XDG_RUNTIME_DIR/$1" ] && return
+    "$@" > /dev/null 2>&1 && return
     sleep 0.2
   done
-  echo "$1 never appeared"
+  echo "Gave up waiting for: $*"
   cat /tmp/kwin.log
+  kwin_info || true
   exit 1
 }
-pipewire &
-wait_for pipewire-0
-wireplumber &
+kwin_info() {
+  gdbus call --session -d org.kde.KWin -o /KWin -m org.kde.KWin.supportInformation
+}
+kwin_renders() {
+  kwin_info | grep 'Compositing is active' | grep 'OpenGL version'
+}
+pipewire > /tmp/pipewire.log 2>&1 &
+wait_for test -S "$XDG_RUNTIME_DIR/pipewire-0"
+wireplumber > /tmp/wireplumber.log 2>&1 &
 kwin_wayland --virtual --width 1280 --height 800 --socket "$WAYLAND_DISPLAY" > /tmp/kwin.log 2>&1 &
-wait_for "$WAYLAND_DISPLAY"
+wait_for kwin_renders
 
 mkdir /tmp/run
 cd /tmp/run
