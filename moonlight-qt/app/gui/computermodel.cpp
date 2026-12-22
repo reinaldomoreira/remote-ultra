@@ -17,6 +17,19 @@ void ComputerModel::initialize(ComputerManager* computerManager)
     m_Computers = m_ComputerManager->getComputers();
 }
 
+// Caller must hold the computer's lock
+static ConnectionPath connectionPath(const NvComputer* computer)
+{
+    switch (computer->state) {
+    case NvComputer::CS_ONLINE:
+        return computer->connectionPath;
+    case NvComputer::CS_OFFLINE:
+        return {ConnectionPath::Kind::NotReachable, {}};
+    default:
+        return {};
+    }
+}
+
 QVariant ComputerModel::data(const QModelIndex& index, int role) const
 {
     if (!index.isValid()) {
@@ -43,6 +56,8 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
         return computer->state == NvComputer::CS_UNKNOWN;
     case ServerSupportedRole:
         return computer->isSupportedServerVersion;
+    case ConnectionRole:
+        return connectionPath(computer).text();
     case DetailsRole: {
         QString state, pairState;
 
@@ -81,7 +96,9 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
                tr("MAC Address: %1").arg(computer->macAddress.isEmpty() ? tr("Unknown") : QString(computer->macAddress.toHex(':'))) + '\n' +
                tr("Pair State: %1").arg(pairState) + '\n' +
                tr("Running Game ID: %1").arg(computer->state == NvComputer::CS_ONLINE ? QString::number(computer->currentGameId) : tr("Unknown")) + '\n' +
-               tr("HTTPS Port: %1").arg(computer->state == NvComputer::CS_ONLINE ? QString::number(computer->activeHttpsPort) : tr("Unknown"));
+               tr("HTTPS Port: %1").arg(computer->state == NvComputer::CS_ONLINE ? QString::number(computer->activeHttpsPort) : tr("Unknown")) + '\n' +
+               tr("Connection: %1").arg(connectionPath(computer).text()) + '\n' +
+               connectionPath(computer).explanation(computer->hostNetwork);
     }
     default:
         return QVariant();
@@ -111,6 +128,7 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[StatusUnknownRole] = "statusUnknown";
     names[ServerSupportedRole] = "serverSupported";
     names[DetailsRole] = "details";
+    names[ConnectionRole] = "connection";
 
     return names;
 }

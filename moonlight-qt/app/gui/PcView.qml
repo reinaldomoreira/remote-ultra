@@ -153,10 +153,21 @@ CenteredGridView {
 
             width: parent.width
             anchors.top: pcIcon.bottom
-            anchors.bottom: parent.bottom
+            anchors.bottom: connectionText.top
             font.pointSize: 30
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
+            elide: Text.ElideRight
+        }
+
+        Label {
+            id: connectionText
+            text: model.connection
+
+            width: parent.width
+            anchors.bottom: parent.bottom
+            font.pointSize: 12
+            horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
         }
 
