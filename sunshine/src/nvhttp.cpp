@@ -35,6 +35,7 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/reachability.h"
 #include "rtsp.h"
 #include "string_hash.h"
 #include "system_tray.h"
@@ -1097,6 +1098,10 @@ namespace nvhttp {
       response->close_connection_after_response = true;
     });
 
+    if (remote_ultra::reachability::refuse_pairing(request->remote_endpoint().address(), request->local_endpoint().address(), tree)) {
+      return;
+    }
+
     auto args = request->parse_query_string();
     if (args.find("uniqueid"s) == std::end(args)) {
       tree.put("root.<xmlattr>.status_code", 400);
@@ -1307,6 +1312,9 @@ namespace nvhttp {
 
     if (!config::nvhttp.external_ip.empty()) {
       tree.put("root.ExternalIP", config::nvhttp.external_ip);
+    }
+    if constexpr (std::is_same_v<SunshineHTTPS, T>) {
+      remote_ultra::reachability::add_server_info(tree);
     }
 
     auto current_appid = proc::proc.running();

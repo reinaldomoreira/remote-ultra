@@ -75,6 +75,7 @@
       "origin_web_ui_allowed": "lan",
       "csrf_allowed_origins": "",
       "external_ip": "",
+      "pair_from_internet": "disabled",
       "lan_encryption_mode": 0,
       "wan_encryption_mode": 1,
       "ping_timeout": 10000,

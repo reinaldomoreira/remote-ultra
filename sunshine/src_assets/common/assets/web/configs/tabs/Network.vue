@@ -5,6 +5,7 @@ import {
   TriangleAlert,
 } from '@lucide/vue'
 import Checkbox from "../../Checkbox.vue";
+import InternetAccess from "../../remote_ultra/InternetAccess.vue";
 
 const props = defineProps({
   platform: String,
@@ -20,12 +21,7 @@ const effectivePort = computed(() => Number(config.value?.port ?? defaultMoonlig
 <template>
   <div id="network" class="config-page">
     <!-- UPnP -->
-    <Checkbox class="mb-3"
-              id="upnp"
-              locale-prefix="config"
-              v-model="config.upnp"
-              default="false"
-    ></Checkbox>
+    <InternetAccess :config="config" />
 
     <!-- Address family -->
     <div class="mb-3">

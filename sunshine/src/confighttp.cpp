@@ -58,6 +58,7 @@
 #include "platform/common.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/reachability.h"
 #include "rtsp.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -2606,6 +2607,11 @@ namespace confighttp {
     server.resource["^/api/virtual-input/license$"]["GET"] = getVirtualInputLicense;
     server.resource["^/api/virtual-input/license$"]["POST"] = updateVirtualInputLicense;
     server.resource["^/api/virtual-input/status$"]["GET"] = getVirtualInputStatus;
+    server.resource["^/api/remote-ultra/network$"]["GET"] = [](const resp_https_t &response, const req_https_t &request) {
+      if (authenticate(response, request)) {
+        send_response(response, remote_ultra::reachability::status());
+      }
+    };
 
     // static/dynamic resources
     server.resource["^/images/sunshine.ico$"]["GET"] = getFaviconImage;
