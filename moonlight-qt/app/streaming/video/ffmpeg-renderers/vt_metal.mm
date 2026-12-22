@@ -66,6 +66,8 @@ public:
           m_MetalLayer(nullptr),
           m_MetalDisplayLink(nullptr),
           m_LatestUnrenderedFrame(nullptr),
+          m_LastDrawnFrame(nullptr),
+          m_RedrawPending(false),
           m_FrameLock(SDL_CreateMutex()),
           m_FrameReady(SDL_CreateCond()),
           m_TextureCache(nullptr),
@@ -91,6 +93,7 @@ public:
         // Stop the display link and free associated state
         stopDisplayLink();
         av_frame_free(&m_LatestUnrenderedFrame);
+        av_frame_free(&m_LastDrawnFrame);
         SDL_DestroyCond(m_FrameReady);
         SDL_DestroyMutex(m_FrameLock);
 
@@ -579,6 +582,15 @@ public:
     // Caller frees frame after we return
     virtual void renderFrame(AVFrame* frame) override
     { @autoreleasepool {
+        // Pacer redraws the frame it gave us last, which is empty if we moved its buffers out below
+        if (frame->buf[0] == nullptr) {
+            SDL_LockMutex(m_FrameLock);
+            m_RedrawPending = true;
+            SDL_UnlockMutex(m_FrameLock);
+            SDL_CondSignal(m_FrameReady);
+            return;
+        }
+
         // Handle changes to the frame's colorspace from last time we rendered
         if (!updateColorSpaceForFrame(frame)) {
             // Trigger the main thread to recreate the decoder
@@ -601,8 +613,9 @@ public:
         startDisplayLink();
 
         if (hasDisplayLink()) {
-            // Share the buffers with a new AVFrame. Pacer may draw the original again.
-            AVFrame* newFrame = av_frame_clone(frame);
+            // Move the buffers into a new AVFrame
+            AVFrame* newFrame = av_frame_alloc();
+            av_frame_move_ref(newFrame, frame);
 
             // Replace any existing unrendered frame with this new one
             // and signal the CAMetalDisplayLink callback
@@ -922,6 +935,7 @@ public:
     void renderLatestFrameOnDrawable(id<CAMetalDrawable> drawable, CFTimeInterval targetTimestamp)
     {
         AVFrame* frame = nullptr;
+        bool redraw = false;
 
         // Determine how long we can wait depending on how long our CAMetalDisplayLink
         // says we have until the next frame needs to be rendered. We will wait up to
@@ -933,16 +947,22 @@ public:
 
         // Wait for a new frame to be ready
         SDL_LockMutex(m_FrameLock);
-        if (m_LatestUnrenderedFrame != nullptr || SDL_CondWaitTimeout(m_FrameReady, m_FrameLock, waitTimeMs) == 0) {
+        if (m_LatestUnrenderedFrame != nullptr || m_RedrawPending || SDL_CondWaitTimeout(m_FrameReady, m_FrameLock, waitTimeMs) == 0) {
             frame = m_LatestUnrenderedFrame;
             m_LatestUnrenderedFrame = nullptr;
+            redraw = m_RedrawPending;
+            m_RedrawPending = false;
         }
         SDL_UnlockMutex(m_FrameLock);
 
         // Render a frame if we got one in time
         if (frame != nullptr) {
             renderFrameIntoDrawable(frame, drawable);
-            av_frame_free(&frame);
+            av_frame_free(&m_LastDrawnFrame);
+            m_LastDrawnFrame = frame;
+        }
+        else if (redraw && m_LastDrawnFrame != nullptr) {
+            renderFrameIntoDrawable(m_LastDrawnFrame, drawable);
         }
     }
 
@@ -954,6 +974,8 @@ private:
     CAMetalDisplayLink* m_MetalDisplayLink API_AVAILABLE(macos(14.0));
     CAFrameRateRange m_FrameRateRange;
     AVFrame* m_LatestUnrenderedFrame;
+    AVFrame* m_LastDrawnFrame; // used by the display link callback only
+    bool m_RedrawPending; // protected by m_FrameLock
     SDL_mutex* m_FrameLock;
     SDL_cond* m_FrameReady;
     CVMetalTextureCacheRef m_TextureCache;

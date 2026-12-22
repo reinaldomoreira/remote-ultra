@@ -181,7 +181,7 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
         return;
     }
 
-    if (s_ActiveSession->m_MouseEmulationRefCount > 0 || s_ActiveSession->m_MenuOpen || s_ActiveSession->m_ConnectionLost) {
+    if (s_ActiveSession->m_MouseEmulationRefCount > 0 || s_ActiveSession->isStatusOverlayTaken()) {
         // Don't display the overlay if something else is already using it
         return;
     }
@@ -1592,7 +1592,7 @@ void Session::notifyMouseEmulationMode(bool enabled)
     m_MouseEmulationRefCount += enabled ? 1 : -1;
     SDL_assert(m_MouseEmulationRefCount >= 0);
 
-    if (m_MenuOpen || m_ConnectionLost) {
+    if (isStatusOverlayTaken()) {
         return;
     }
 
@@ -1672,9 +1672,13 @@ bool Session::startConnectionAsync()
                       m_Preferences->playAudioOnHost,
                       m_InputHandler->getAttachedGamepadMask(),
                       !m_Preferences->multiController,
-                      rtspSessionUrl);
+                      rtspSessionUrl,
+                      launchTimeLimit());
     } catch (const GfeHttpResponseException& e) {
-        emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));
+        // The 5xx ones pass, such as a display that is still waking up
+        if (e.getStatusCode() < 500 || !retryLaunch()) {
+            emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));
+        }
         return false;
     } catch (const QtNetworkReplyException& e) {
         if (!retryLaunch()) {
@@ -2232,6 +2236,7 @@ void Session::exec()
                         updateOptimalWindowDisplayMode();
                     }
 
+                    redrawOverlay();
                     break;
                 }
             }

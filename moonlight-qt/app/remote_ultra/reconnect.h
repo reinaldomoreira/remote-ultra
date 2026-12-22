@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QHostAddress>
+#include <QList>
 #include <QString>
 
 #include <optional>
@@ -15,19 +17,22 @@ namespace Reconnect
     constexpr qint64 STABLE_MS = 30000; // a stream that lasted this long earns a new window
     constexpr qint64 FAILED_LAUNCH_DELAY_MS = 10000; // the host drops a launch that nobody used after this long
     constexpr qint64 MIN_SEEK_MS = 5000;
-    constexpr quint32 LOST_AFTER_MS = 2000; // without frames
+    constexpr quint32 NO_VIDEO_AFTER_MS = 2000;
+    constexpr quint32 OUTAGE_MS = 8000; // common-c takes 10 s without an answer to notice that the network is gone
 
     // A process that exists to bring back a lost stream
     struct Attempt
     {
         qint64 deadline;
         qint64 notBefore;
+        int fullBitrateKbps = 0; // what the user chose, if this process uses less. 0: not lowered
 
         QString encode() const;
         static std::optional<Attempt> decode(const QString& text, qint64 now);
 
         qint64 delay(qint64 now) const;
         qint64 seekTimeout(qint64 now) const; // counted from the end of the delay
+        int timeLeft(qint64 now) const;
     };
 
     struct Retry
@@ -35,6 +40,11 @@ namespace Reconnect
         Attempt attempt;
         int bitrateKbps; // 0: unchanged
     };
+
+    // Whether the host, or another device through it, closed a connection that worked. The host may just
+    // disconnect, which common-c reports like a lost network.
+    // silentMs: since the last frame, or since the connection if there was none.
+    bool endedByHost(int errorCode, quint32 silentMs);
 
     // current: the attempt this process is, if any.
     // errorCode: what common-c passed to connectionTerminated.
@@ -48,6 +58,12 @@ namespace Reconnect
 
     // Whether to start again an app that ended while the connection was lost
     bool mayStart(const QString& appName, bool isMonitor);
+
+    // Whether the address this computer reached the host from is gone. Without it a connection can't recover.
+    bool isAddressGone(const QHostAddress& address, const QList<QHostAddress>& current);
+
+    // Whether SDL's queue holds what may be a request to quit
+    bool isUserInputPending();
 
     // The attempt this process is. Not inherited by the processes it starts.
     const std::optional<Attempt>& currentAttempt();

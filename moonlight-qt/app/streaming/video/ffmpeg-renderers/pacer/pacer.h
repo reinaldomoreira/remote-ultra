@@ -45,7 +45,7 @@ public:
 
     void renderOnMainThread();
 
-    // Called on the main thread. Draws the overlays again, over the last frame.
+    // Called on the main thread. Draws the overlays again, over the last frame if there is one.
     void redraw();
 
 private:

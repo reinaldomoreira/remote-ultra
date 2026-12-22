@@ -192,11 +192,15 @@ private:
     void relaunch(const NvApp& app, int bitrateKbps);
     void pushQuitEvent();
     void launchFinished();
+    int launchTimeLimit() const;
     bool retryLaunch();
     bool connectionLost(int errorCode);
     bool checkConnection();
     std::optional<Reconnect::Retry> planReconnect(int errorCode) const;
     void reconnect(const Reconnect::Retry& retry);
+    int fullBitrateKbps() const;
+    bool isStatusOverlayTaken() const;
+    void redrawOverlay();
     void refreshStatusOverlay();
     void finishHooks();
 
@@ -319,7 +323,9 @@ private:
 
     std::atomic<Uint32> m_FirstFrameTicks { 0 }; // 0: none yet
     std::atomic<Uint32> m_LastFrameTicks { 0 };
-    std::atomic<bool> m_ConnectionLost { false }; // the status overlay says so
+    std::atomic<Uint32> m_ConnectedTicks { 0 }; // 0: not yet
+    std::atomic<bool> m_NoVideo { false }; // the status overlay says so
+    std::atomic<bool> m_LoweredNotice { false }; // the status overlay tells that the bitrate was lowered
     std::atomic<bool> m_Interrupted { false };
     std::atomic<bool> m_Terminated { false };
     Reconnect::Retry m_TerminationRetry; // valid once m_Terminated is set
