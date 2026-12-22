@@ -48,7 +48,8 @@ moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6
                 Sunshine fetches the same library through CPM (sunshine/package-lock.cmake).
 docs/           user guides: remote-access.md
 tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.mjs (unattended stream test),
-                latency.mjs (capture-to-present latency)
+                latency.mjs (capture-to-present latency), bad-network.mjs (proxy that adds loss, delay,
+                a rate limit and outages)
 .agents/        pipeline.json: this project's entry for the agent pipeline (§7)
 .github/        ci.yaml (PR checks), merge.yaml (merge on label), path-filters.yaml, dependabot.yml
 .githooks/      pre-commit, pre-push, scan-secrets
