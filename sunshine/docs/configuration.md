@@ -1630,7 +1630,11 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     <tr>
         <td>Description</td>
         <td colspan="2">
-            Sunshine will attempt to open ports for streaming over the internet.
+            Sunshine will attempt to open ports for streaming over the internet, with UPnP, PCP or NAT-PMP.
+            A port the router already forwards to another device is left alone; change the port instead.
+            While this is enabled, new devices cannot pair from the internet unless
+            [pair_from_internet](#pair_from_internet) is enabled. The switch in the web UI also sets
+            [address_family](#address_family).
         </td>
     </tr>
     <tr>
@@ -1830,6 +1834,31 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
         <td>Example</td>
         <td colspan="2">@code{}
             external_ip = 123.456.789.12
+            @endcode</td>
+    </tr>
+</table>
+
+### pair_from_internet
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Accept pairing requests from the internet while [upnp](#upnp) is enabled. Devices on the local network
+            or on a VPN can always pair, and paired devices can always connect.
+            @warning{Anyone who finds this computer can then send pairing requests.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            disabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            pair_from_internet = enabled
             @endcode</td>
     </tr>
 </table>
