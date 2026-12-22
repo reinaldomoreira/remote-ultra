@@ -49,11 +49,15 @@ Info: Creating encoder [av1_amf]
 Verbose: Sent Frame seq [1] pts [10] shards [4/20%] Dupe Key
 Verbose: Sent Frame seq [2] pts [20] shards [4/20%]
 `;
-const HOST = { encoderFound: true, encoder: 'av1_amf', sent: 2, captured: 1 };
+const HOST = { encoderFound: true, encoder: 'av1_amf', sent: 2, captured: 1, encrypted: false };
 const ASKED = { codec: 'AV1', software: false };
 
 test('hostReport reads the last encoder and tells new images from repeated ones', () => {
   assert.deepEqual(hostReport(HOST_LOG), HOST);
+});
+
+test('hostReport tells an encrypted stream', () => {
+  assert.equal(hostReport(`Info: Video encryption enabled\n${HOST_LOG}`).encrypted, true);
 });
 
 test('hostProblems accepts the encoder that was asked for', () => {
