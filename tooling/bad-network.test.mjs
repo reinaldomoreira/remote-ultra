@@ -62,15 +62,16 @@ test('link holds reliable traffic until the outage ends', () => {
 });
 
 test('options reads the command line', () => {
-  assert.deepEqual(options(['--port', '47989', '--loss', '3', '--kbps', '8000', '--delay', '20', '--outage', '10:5', '--seed', '9']), {
+  assert.deepEqual(options(['--port', '47989', '--loss', '3', '--kbps', '8000', '--kbps-at', '12:4000', '--delay', '20', '--outage', '10:5', '--seed', '9']), {
     ...hostPorts(47989),
     conditions: { loss: 3, kbps: 8000, delay: 20 },
     outages: [{ after: 10_000, length: 5000 }],
+    changes: [{ after: 12_000, kbps: 4000 }],
     seed: 9,
   });
 });
 
-for (const args of [[], ['--port', 'x'], ['--port', '47989', '--loss', '101'], ['--port', '47989', '--outage', '5']]) {
+for (const args of [[], ['--port', 'x'], ['--port', '47989', '--loss', '101'], ['--port', '47989', '--outage', '5'], ['--port', '47989', '--kbps-at', '5:0']]) {
   test(`options rejects "${args.join(' ')}"`, () => {
     assert.throws(() => options(args));
   });
@@ -138,7 +139,7 @@ test('the proxy answers each UDP client from the address it used', { timeout: 30
   const host = await udpSocket(t);
   const { port } = host.address();
   host.on('message', (data, from) => host.send(`echo ${data}`, from.port, from.address));
-  await proxy(t, { udp: [port] });
+  const running = await proxy(t, { udp: [port] });
   const answers = await Promise.all(['a', 'b'].map(async (name) => {
     const client = await udpSocket(t);
     const answer = once(client, 'message');
@@ -147,6 +148,20 @@ test('the proxy answers each UDP client from the address it used', { timeout: 30
     return `${data} from ${from.address}:${from.port}`;
   }));
   assert.deepEqual(answers, ['a', 'b'].map((name) => `echo ${name} from 127.0.0.2:${port}`));
+  assert.equal(running.udpFromHost(), 2);
+});
+
+test('the proxy changes the rate limit after the first UDP packet', { timeout: 30_000 }, async (t) => {
+  const host = await udpSocket(t);
+  const { port } = host.address();
+  const conditions = {};
+  await proxy(t, { udp: [port], conditions, changes: [{ after: 0, kbps: 8000 }] });
+  assert.equal(conditions.kbps, undefined);
+  const changed = new Promise((done) => {
+    Object.defineProperty(conditions, 'kbps', { set: done, configurable: true });
+  });
+  (await udpSocket(t)).send('a', port, '127.0.0.2');
+  assert.equal(await changed, 8000);
 });
 
 test('the proxy loses exactly the UDP packets the seed decides', { timeout: 30_000 }, async (t) => {

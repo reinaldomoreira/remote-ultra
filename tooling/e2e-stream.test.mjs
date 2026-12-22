@@ -40,6 +40,10 @@ test('problems rejects a stream that loses frames', () => {
   assert.equal(problems({ ...GOOD, networkDropPercent: 12 }).length, 1);
 });
 
+test('problems accepts lost frames on a bad network', () => {
+  assert.deepEqual(problems({ ...GOOD, networkDropPercent: 12 }, { badNetwork: true }), []);
+});
+
 test('problems rejects a loss it could not read', () => {
   assert.equal(problems(videoStats(LOG.replace('0.50%', 'nan%'))).length, 1);
 });
@@ -49,11 +53,16 @@ Info: Creating encoder [av1_amf]
 Verbose: Sent Frame seq [1] pts [10] shards [4/20%] Dupe Key
 Verbose: Sent Frame seq [2] pts [20] shards [4/20%]
 `;
-const HOST = { encoderFound: true, encoder: 'av1_amf', sent: 2, captured: 1, encrypted: false };
+const HOST = { encoderFound: true, encoder: 'av1_amf', sent: 2, captured: 1, encrypted: false, bitrates: [] };
 const ASKED = { codec: 'AV1', software: false };
 
 test('hostReport reads the last encoder and tells new images from repeated ones', () => {
   assert.deepEqual(hostReport(HOST_LOG), HOST);
+});
+
+test('hostReport lists the bitrates the host changed to', () => {
+  const log = 'Debug: Adaptive bitrate: 15000 kbps, round trip 3 ms\nDebug: Adaptive bitrate: 7200 kbps, round trip 150 ms\n';
+  assert.deepEqual(hostReport(log).bitrates, [15000, 7200]);
 });
 
 test('hostReport tells an encrypted stream', () => {
