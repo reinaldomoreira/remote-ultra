@@ -9,6 +9,7 @@
 
 // test includes
 #include "../tests_common.h"
+#include "../tests_log_checker.h"
 
 // standard includes
 #include <array>
@@ -286,4 +287,44 @@ TEST(RtspAnnounceTest, ValidatesH263PlusDimensionsAfterApplyingResolutionCap) {
     ASSERT_EQ(read_error, boost::asio::error::eof);
     EXPECT_TRUE(response.starts_with(std::format("RTSP/1.0 {} ", test_case.status))) << response;
   }
+}
+
+/**
+ * @brief The monitor chosen at launch reaches the video configuration of the stream.
+ */
+TEST(RtspAnnounceTest, PinnedSessionCarriesItsMonitorToTheVideoConfig) {
+  using boost::asio::ip::tcp;
+
+  auto &lan_encryption = config::stream.lan_encryption_mode;
+  auto restore = util::fail_guard([old_encryption = lan_encryption] {
+    config::stream.lan_encryption_mode = old_encryption;
+  });
+  // The encryption gate rejects the request before a stream starts.
+  lan_encryption = config::ENCRYPTION_MODE_MANDATORY;
+
+  const std::string sdp =
+    "a=x-nv-audio.surround.numChannels:2\r\n"
+    "a=x-nv-audio.surround.channelMask:3\r\n"
+    "a=x-nv-audio.surround.AudioQuality:0\r\n"
+    "a=x-nv-video[0].packetSize:1024\r\n"
+    "a=x-nv-video[0].clientViewportWd:1280\r\n"
+    "a=x-nv-video[0].clientViewportHt:720\r\n"
+    "a=x-nv-video[0].maxFPS:60\r\n"
+    "a=x-nv-vqos[0].bw.maximumBitrateKbps:3000\r\n"
+    "a=x-nv-video[0].videoEncoderSlicesPerFrame:1\r\n"
+    "a=x-nv-video[0].maxNumReferenceFrames:1\r\n";
+  auto message = std::format("ANNOUNCE rtsp://localhost RTSP/1.0\r\nCSeq: 42\r\nContent-Length: {}\r\n\r\n{}", sdp.size(), sdp);
+  rtsp_stream::msg_t request {new RTSP_MESSAGE {}};
+  ASSERT_EQ(parseRtspMessage(request.get(), message.data(), message.size()), RTSP_ERROR_SUCCESS);
+
+  boost::asio::io_context io;
+  tcp::acceptor acceptor {io, {boost::asio::ip::address_v4::loopback(), 0}};
+  tcp::socket client {io};
+  client.connect(acceptor.local_endpoint());
+  auto server_socket = acceptor.accept();
+  rtsp_stream::launch_session_t session {};
+  session.output_name = "{pinned-test-monitor}";
+  rtsp_stream::cmd_announce(nullptr, server_socket, session, std::move(request));
+
+  EXPECT_TRUE(log_checker::line_contains("test_sunshine.log", "Session pinned to monitor [{pinned-test-monitor}]"));
 }

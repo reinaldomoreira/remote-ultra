@@ -36,6 +36,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/clipboard.h"
+#include "remote_ultra/monitors.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
 #include "string_hash.h"
@@ -1370,6 +1371,8 @@ namespace nvhttp {
 
       apps.push_back(std::make_pair("App", app));
     }
+
+    remote_ultra::monitors::append_to(apps, remote_ultra::monitors::list(), video::active_hevc_mode >= 3);
     remote_ultra::virtual_display::append_entry(apps);
   }
 
@@ -1417,9 +1420,10 @@ namespace nvhttp {
 
     auto appid = util::from_view(get_arg(args, "appid"));
 
-    auto current_appid = proc::proc.running();
-    const bool virtual_monitor = remote_ultra::virtual_display::is_entry((int) appid);
-    if (current_appid > 0 && !virtual_monitor) {
+    const auto monitor = remote_ultra::monitors::find((int) appid);
+    const bool is_monitor = monitor || remote_ultra::virtual_display::is_entry((int) appid);
+    const auto plan = remote_ultra::monitors::plan_launch(is_monitor, proc::proc.running(), rtsp_stream::session_count());
+    if (!plan.accept) {
       tree.put("root.resume", 0);
       tree.put("root.<xmlattr>.status_code", 400);
       tree.put("root.<xmlattr>.status_message", "An app is already running on this host");
@@ -1427,8 +1431,11 @@ namespace nvhttp {
       return;
     }
 
-    host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
+    if (plan.set_host_audio) {
+      host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
+    }
     auto launch_session = make_launch_session(host_audio, args);
+    launch_session->output_name = monitor.value_or("");
 
     if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
       tree.put("root.gamesession", 0);
@@ -1438,17 +1445,17 @@ namespace nvhttp {
       return;
     }
 
-    if (rtsp_stream::session_count() == 0) {
+    if (plan.configure_display && !launch_session->display_lease) {
       // The display should be restored in case something fails as there are no other sessions.
       revert_display_configuration = true;
 
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
-      if (!launch_session->display_lease) {
-        display_device::configure_display(config::video, *launch_session);
-      }
+      display_device::configure_display(config::video, *launch_session);
+    }
 
+    if (plan.probe_encoders) {
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
       // due to hotplugging, driver crash, primary monitor change,
@@ -1473,7 +1480,7 @@ namespace nvhttp {
       return;
     }
 
-    if (appid > 0 && !virtual_monitor) {
+    if (appid > 0 && plan.execute) {
       auto err = proc::proc.execute((int) appid, launch_session);
       if (err) {
         tree.put("root.<xmlattr>.status_code", err);
@@ -1554,6 +1561,8 @@ namespace nvhttp {
       host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
     }
     const auto launch_session = make_launch_session(host_audio, args);
+    const auto monitor = remote_ultra::monitors::find(launch_session->appid);
+    launch_session->output_name = monitor.value_or("");
 
     if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
       tree.put("root.resume", 0);
@@ -1567,7 +1576,7 @@ namespace nvhttp {
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
-      if (!launch_session->display_lease) {
+      if (!monitor && !launch_session->display_lease) {
         display_device::configure_display(config::video, *launch_session);
       }
 
@@ -1631,14 +1640,21 @@ namespace nvhttp {
     tree.put("root.cancel", 1);
     tree.put("root.<xmlattr>.status_code", 200);
 
-    rtsp_stream::terminate_sessions();
+    if (remote_ultra::monitors::cancel_ends_every_session(proc::proc.running())) {
+      rtsp_stream::terminate_sessions();
+    } else {
+      // Only monitor sessions run without an app, and other clients may have theirs open.
+      rtsp_stream::terminate_sessions_by_cert(last_verified_client_cert);
+    }
 
     if (proc::proc.running() > 0) {
       proc::proc.terminate();
     }
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
-    display_device::revert_configuration();
+    if (rtsp_stream::session_count() == 0) {
+      display_device::revert_configuration();
+    }
   }
 
   /**
