@@ -1787,14 +1787,22 @@ namespace video {
     if (claims.active(encoder, output_name) || (output_name.empty() && !claims.any_pinned())) {
       return output_name;
     }
-    std::string default_display;
-    if (!claims.active(encoder, {})) {
-      std::vector<std::string> display_names;
-      int display_index = -1;
-      refresh_displays(dev_type, display_names, display_index, {}, source);
-      default_display = display_names[display_index];
+    if (!output_name.empty()) {
+      return claims.route(encoder, output_name, source.map_output_name(output_name));
     }
-    return claims.route(encoder, output_name, output_name.empty() ? default_display : source.map_output_name(output_name), default_display);
+    std::vector<std::string> display_names;
+    int display_index = -1;
+    refresh_displays(dev_type, display_names, display_index, {}, source);
+    return claims.route(encoder, output_name, display_names[display_index]);
+  }
+
+  std::string update_display(display_claims_t &claims, const encoder_t *encoder, platf::mem_type_e dev_type, const std::string &output_name, const display_switch_state_t::request_t &request, std::vector<std::string> &display_names, int &display_index, std::uint64_t &applied_generation, const display_source_t &source) {
+    std::string stays_on;
+    do {
+      stays_on = claims.monitor(encoder, output_name);
+      refresh_displays(dev_type, display_names, display_index, stays_on, source);
+    } while (!claims.select(encoder, output_name, stays_on, request, display_names, display_index, applied_generation));
+    return stays_on;
   }
 
   /**
@@ -1915,9 +1923,8 @@ namespace video {
     // get the most up-to-date list available monitors
     std::vector<std::string> display_names;
     int display_p = -1;
-    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, pinned_output);
-    capture_display_claims().select(&encoder, pinned_output, capture_display_switches().poll(switch_display_event), display_names, display_p, applied_display_generation);
     auto display_config = capture_ctxs.front().config;
+    display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, pinned_output, capture_display_switches().poll(switch_display_event), display_names, display_p, applied_display_generation);
     auto disp = open_display(encoder.platform_formats->dev_type, display_names[display_p], display_config);
     if (!disp) {
       return;
@@ -2110,11 +2117,9 @@ namespace video {
               // only support a single display session per device/application.
               disp.reset();
 
-              // Refresh display names since a display removal might have caused the reinitialization
-              refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, pinned_output);
-
-              // Process any pending display switch with the new list of displays
-              capture_display_claims().select(&encoder, pinned_output, capture_display_switches().poll(switch_display_event), display_names, display_p, applied_display_generation);
+              // Refresh display names since a display removal might have caused the reinitialization,
+              // and process any pending display switch with the new list of displays
+              display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, pinned_output, capture_display_switches().poll(switch_display_event), display_names, display_p, applied_display_generation);
 
               // reset_display() will sleep between retries
               reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], display_config);
@@ -3189,7 +3194,7 @@ namespace video {
     auto switch_display_event = pinned_output.empty() ? mail::man->event<int>(mail::switch_display) : nullptr;
 
     while (encode_session_ctx_queue.running()) {
-      if (!pinned_output.empty()) {
+      if (!capture_display_claims().monitor(&encoder, pinned_output).empty()) {
         // An unplugged monitor may never return, so let its sessions end while waiting for it
         while (encode_session_ctx_queue.peek()) {
           if (auto ctx = encode_session_ctx_queue.pop()) {
@@ -3208,14 +3213,13 @@ namespace video {
         }
       }
 
-      // Refresh display names since a display removal might have caused the reinitialization
-      refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, pinned_output);
-
-      // Process any pending display switch with the new list of displays
-      capture_display_claims().select(&encoder, pinned_output, capture_display_switches().poll(switch_display_event), display_names, display_p, applied_display_generation);
+      // Refresh display names since a display removal might have caused the reinitialization,
+      // and process any pending display switch with the new list of displays
+      auto display_config = synced_session_ctxs.front()->config;
+      display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, pinned_output, capture_display_switches().poll(switch_display_event), display_names, display_p, applied_display_generation);
 
       // reset_display() will sleep between retries
-      reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], synced_session_ctxs.front()->config);
+      reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], display_config);
       if (disp) {
         break;
       }
