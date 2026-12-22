@@ -34,6 +34,7 @@
 #include "logging.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -438,8 +439,8 @@ namespace proc {
       system_tray::update_tray_stopped(proc::proc.get_last_run_app_name());
 #endif
 
-      // The last session reverts it; doing it now would drop the virtual monitors of the others.
-      if (stream::session::running_count() == 0) {
+      // The last session reverts it if doing it now would drop the virtual monitors of the others.
+      if (stream::session::running_count() == 0 || !remote_ultra::virtual_display::in_use()) {
         display_device::revert_configuration();
       }
     }

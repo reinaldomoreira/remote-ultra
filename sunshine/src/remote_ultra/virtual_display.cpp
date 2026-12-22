@@ -155,6 +155,7 @@ namespace remote_ultra::virtual_display {
 
     BOOST_LOG(info) << "Created virtual monitor ["sv << (*monitor)->selector() << "] "sv << request.width << 'x' << request.height << '@' << request.refresh_mhz / 1000;
     slots_.push_back({.lease = ++last_lease_, .client = client, .request = request, .monitor = std::move(*monitor), .held = true});
+    in_use_ = true;
     if (const auto slot = find(replaced); slot != slots_.end()) {
       erase(slot);
     }
@@ -203,6 +204,7 @@ namespace remote_ultra::virtual_display {
     const auto client = slot->client;
     const bool primary = slot->request.primary;
     slots_.erase(slot);
+    in_use_ = !slots_.empty();
     if (!primary || std::ranges::any_of(slots_, [](const slot_t &other) {
           return other.request.primary;
         })) {
@@ -327,6 +329,10 @@ namespace remote_ultra::virtual_display {
     return backend() != nullptr;
   }
 
+  bool manager_t::in_use() const {
+    return in_use_;
+  }
+
   void manager_t::shutdown() {
     std::scoped_lock lock {mutex_};
     while (!slots_.empty()) {
@@ -371,6 +377,10 @@ namespace remote_ultra::virtual_display {
 
   bool available() {
     return manager().available();
+  }
+
+  bool in_use() {
+    return manager().in_use();
   }
 
   void shutdown() {

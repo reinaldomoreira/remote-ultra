@@ -196,6 +196,16 @@ TEST_F(VirtualDisplayTest, VirtualEntryGetsAMonitorInTheClientsMode) {
   EXPECT_TRUE(host.created[0].primary);
 }
 
+TEST_F(VirtualDisplayTest, IsInUseUntilTheMonitorIsRemoved) {
+  EXPECT_FALSE(manager->in_use());
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  EXPECT_TRUE(manager->in_use());
+
+  manager->shutdown();
+  EXPECT_FALSE(manager->in_use());
+}
+
 TEST_F(VirtualDisplayTest, MissingClientModeFallsBackTo1080p60) {
   auto asked = session("a");
   asked.width = asked.height = asked.fps = 0;

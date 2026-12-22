@@ -31,6 +31,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/clipboard.h"
+#include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "sync.h"
 #include "system_tray.h"
@@ -2493,7 +2494,8 @@ namespace stream {
         }
       }
 
-      if (revert_display_config) {
+      // Restoring it would drop the virtual monitors of the remaining sessions
+      if (revert_display_config && (last_session || !remote_ultra::virtual_display::in_use())) {
         display_device::revert_configuration();
       }
 

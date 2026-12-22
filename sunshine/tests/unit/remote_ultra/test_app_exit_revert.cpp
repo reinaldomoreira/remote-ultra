@@ -91,8 +91,8 @@ TEST_F(AppExitRevertTest, LastAppExitRestoresTheDisplays) {
   EXPECT_EQ(reverts, 1);
 }
 
-TEST_F(AppExitRevertTest, AppExitLeavesTheDisplaysOfRemainingSessionsAlone) {
+TEST_F(AppExitRevertTest, AppExitRestoresTheDisplaysWhileOnlyPhysicalMonitorsAreStreamed) {
   stream::session::running_sessions = 1;
   proc::proc.terminate();
-  EXPECT_EQ(reverts, 0);
+  EXPECT_EQ(reverts, 1);
 }
