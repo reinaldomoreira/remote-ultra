@@ -139,8 +139,14 @@ qt6_deploy_runtime_dependencies(
               message(FATAL_ERROR \"codesign --verify failed\")
           endif()
         else()
-          # Apple Silicon refuses to run unsigned code, so sign ad hoc.
-          execute_process(COMMAND /usr/bin/codesign --force --deep --sign - \"\${_app}\"
+          # Apple Silicon refuses to run unsigned code, so sign ad hoc: nested code first, then the app with its
+          # entitlements. No hardened runtime: its library validation rejects ad-hoc signed libraries.
+          execute_process(
+              COMMAND /usr/bin/codesign --force --deep --sign - \"\${_app}\"
+              COMMAND_ERROR_IS_FATAL ANY
+          )
+          execute_process(
+              COMMAND /usr/bin/codesign --force --sign - --entitlements \"${APPLE_ENTITLEMENTS_FILE}\" \"\${_app}\"
               RESULT_VARIABLE rc5
           )
           if(NOT rc5 EQUAL 0)

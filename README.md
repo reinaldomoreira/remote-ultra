@@ -6,14 +6,16 @@ Working name. Free, open-source remote desktop for games and work, built on fork
 
 ## First use
 
-The installers are not signed yet, so the system warns about them. Download them only from this repository's
+The installers have no paid certificate, so the system warns about them. Download them only from this repository's
 [releases](https://github.com/reinaldomoreira/remote-ultra/releases) and never turn the protection off for the whole system.
 They replace an installed stock Sunshine or Moonlight.
 
 1. **Install** Sunshine on the computer you want to control (the host) and Moonlight on the one you will use (the client).
 2. **Allow the warning**, for these files only:
    - Windows: *More info*, then *Run anyway*.
-   - macOS: open the app once, then *System Settings > Privacy & Security > Open Anyway*.
+   - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
+     Then click *Open Anyway* at the bottom of *System Settings > Privacy & Security* and confirm with your password.
+     It asks once per installed version.
 3. **macOS host only:** allow Sunshine under *Screen Recording* and *Accessibility* in *Privacy & Security*, then restart it.
    macOS may ask again after each update.
 4. **Pair:** in Moonlight, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose

@@ -7,7 +7,7 @@ name: CI
 # The workflows inside sunshine/ and moonlight-qt/ are upstream's and never run from a subdirectory; the build
 # steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml and ci-linux.yml,
 # moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml). Re-check them after an upstream sync.
-# The `installer-*` artifacts are the unsigned installers.
+# The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
   push: # TEMPORARY: compile the integration branch on hosted runners; drop before the PR
     branches: ["wt/integration*"]
@@ -196,6 +196,9 @@ jobs:
         run: |
           cpack -G DragNDrop --config build/CPackConfig.cmake ||
             cpack -G DragNDrop --config build/CPackConfig.cmake --verbose
+      - name: Check the installer's signature
+        timeout-minutes: 5
+        run: ../tooling/check-dmg.sh build/cpack_artifacts/Sunshine.dmg Sunshine
       - uses: actions/upload-artifact@v7
         with:
           name: installer-sunshine-macos
@@ -321,6 +324,10 @@ jobs:
       - name: Build (macOS)
         if: runner.os == 'macOS'
         run: bash scripts/generate-dmg.sh Release
+      - name: Check the installer's signature (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: ../tooling/check-dmg.sh build/installer-Release/Moonlight-*.dmg Moonlight
       - name: Test (macOS)
         if: runner.os == 'macOS'
         run: bash tests/remote_ultra/run.sh
