@@ -1509,6 +1509,7 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
         <td colspan="2">
             Turn the host's own screens off while a client is connected. Every session then streams a virtual monitor.
             A connection is refused when the host can't create one or can't turn its screens off.
+            A screen that is plugged in during a session stays on for up to a few seconds.
             @note{Not available on Windows yet, where connections are refused while it is enabled.}
             @warning{The keyboard and mouse of the host keep working.}
         </td>
@@ -1534,6 +1535,8 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
             Lock the host once the last session that streams a virtual monitor has ended, before its screens turn back on.
             It waits for [dd_config_revert_delay](#dd_config_revert_delay), so a client that reconnects quickly finds the host unlocked.
             @note{Sessions that stream a physical monitor don't lock the host.}
+            @warning{If the host refuses to lock twice, its screens turn back on unlocked and the log says so.
+            After a crash of Sunshine, Windows and Linux hosts lock before their screens turn back on. A Mac doesn't: macOS turns them on by itself.}
         </td>
     </tr>
     <tr>

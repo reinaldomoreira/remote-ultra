@@ -9,9 +9,12 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <mutex>
 #include <ranges>
 #include <thread>
+#include <utility>
 
 // platform includes
 #include <Windows.h>
@@ -91,6 +94,36 @@ namespace remote_ultra::virtual_display {
   }
 
   namespace {
+    dd::StringSet virtual_ids(const dd::EnumeratedDeviceList &devices) {
+      dd::StringSet ids;
+      for (const auto &device : devices) {
+        if (device.m_edid && device.m_edid->m_manufacturer_id == "MTT" && device.m_edid->m_product_code == "1337") {
+          ids.insert(device.m_device_id);
+        }
+      }
+      return ids;
+    }
+  }  // namespace
+
+  std::optional<dd::ActiveTopology> physical_screens(const dd::ActiveTopology &topology, const dd::EnumeratedDeviceList &devices) {
+    dd::StringSet on;
+    for (const auto &device : devices) {
+      // Only active displays have a name.
+      if (device.m_info || !device.m_display_name.empty()) {
+        on.insert(device.m_device_id);
+      }
+    }
+    dd::StringSet listed;
+    for (const auto &id : topology | std::views::join) {
+      listed.insert(id);
+    }
+    if (on != listed) {
+      return std::nullopt;
+    }
+    return without(topology, virtual_ids(devices));
+  }
+
+  namespace {
     template<class Predicate>
     bool wait_until(std::chrono::milliseconds timeout, Predicate &&done) {
       const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -139,7 +172,15 @@ namespace remote_ultra::virtual_display {
 
         platf::syncThreadDesktop();
         // Read first: restarting the adapter can make Windows rearrange everything.
-        const auto physical = dark ? dd::ActiveTopology {} : physical_topology();
+        std::optional<dd::ActiveTopology> physical {dd::ActiveTopology {}};
+        // Windows doesn't answer while it switches to the lock screen or a UAC prompt.
+        if (!dark && !wait_until(2s, [&]() {
+              platf::syncThreadDesktop();
+              physical = physical_topology();
+              return physical.has_value();
+            })) {
+          return std::unexpected {"Windows did not report the host's screens. Try again."s};
+        }
         const auto wanted = driver_modes({&request, 1});
 
         auto id = free_monitor();
@@ -155,14 +196,14 @@ namespace remote_ultra::virtual_display {
               disable();
             } else {
               // The restart may have lit the physical screens and reset the other streams.
-              arrange(physical, std::nullopt);
+              arrange(*physical, std::nullopt);
             }
             return std::unexpected {error.value_or("Windows did not add the virtual monitor.")};
           }
         }
 
         active.emplace(*id, request);
-        if (!arrange(physical, restart ? std::nullopt : id)) {
+        if (!arrange(*physical, restart ? std::nullopt : id)) {
           remove(*id);
           return std::unexpected {"Windows refused the resolution or refresh rate of the virtual monitor."s};
         }
@@ -174,28 +215,43 @@ namespace remote_ultra::virtual_display {
         active.erase(id);
         if (active.empty()) {
           disable();
-        } else if (!arrange(dark ? dd::ActiveTopology {} : physical_topology(), std::nullopt)) {
+          return;
+        }
+        const auto physical = dark ? dd::ActiveTopology {} : physical_topology();
+        if (!physical || !arrange(*physical, std::nullopt)) {
           BOOST_LOG(warning) << "Could not remove the virtual monitor "sv << id << " from the desktop"sv;
+        }
+      }
+
+      void make_primary(const std::string &id) {
+        platf::syncThreadDesktop();
+        active.at(id).primary = true;
+        if (!device_display.setAsPrimary(id)) {
+          BOOST_LOG(warning) << "Could not make the virtual monitor "sv << id << " the primary one"sv;
         }
       }
 
       bool has_physical() {
         platf::syncThreadDesktop();
-        return !physical_topology().empty();
+        const auto physical = physical_topology();
+        // Unknown counts as yes: nobody gets a virtual monitor by mistake.
+        return !physical || !physical->empty();
       }
 
       bool darken() {
         platf::syncThreadDesktop();
         const auto physical = physical_topology();
-        if (!physical.empty() && active.empty()) {
+        if (!physical || (!physical->empty() && active.empty())) {
           return false;
         }
-        if (!dark) {
-          lit = physical;
-          dark = true;
+        const bool was_dark = std::exchange(dark, true);
+        if (!was_dark) {
+          lit = *physical;
         }
-        if (!physical.empty() && !arrange({}, std::nullopt)) {
-          light();
+        if (!physical->empty() && !arrange({}, std::nullopt)) {
+          if (!was_dark) {
+            light();
+          }
           return false;
         }
         return true;
@@ -210,13 +266,14 @@ namespace remote_ultra::virtual_display {
         return !dark;
       }
 
-      bool recover() {
+      bool recover(const std::function<void()> &before_relight) {
         ULONG status = 0;
         ULONG problem = 0;
         if (CM_Get_DevNode_Status(&status, &problem, device, 0) != CR_SUCCESS || ((status & DN_HAS_PROBLEM) && problem == CM_PROB_DISABLED)) {
           return false;
         }
         BOOST_LOG(warning) << "Removing the virtual monitors of a previous run"sv;
+        before_relight();
         platf::syncThreadDesktop();
         if (disable() && !wait_for_physical()) {
           BOOST_LOG(error) << "The physical screens are still off"sv;
@@ -237,17 +294,21 @@ namespace remote_ultra::virtual_display {
       dd::ActiveTopology lit;  ///< Physical screens to turn back on.
 
       dd::StringSet virtual_monitors() const {
-        dd::StringSet ids;
-        for (const auto &device : device_display.enumAvailableDevices()) {
-          if (device.m_edid && device.m_edid->m_manufacturer_id == "MTT" && device.m_edid->m_product_code == "1337") {
-            ids.insert(device.m_device_id);
-          }
-        }
-        return ids;
+        return virtual_ids(device_display.enumAvailableDevices());
       }
 
-      dd::ActiveTopology physical_topology() const {
-        return without(device_display.getCurrentTopology(), virtual_monitors());
+      /**
+       * @brief Read which physical screens are on.
+       * @return Them, or nothing when Windows didn't tell.
+       */
+      std::optional<dd::ActiveTopology> physical_topology() const {
+        const auto topology = device_display.getCurrentTopology();
+        const auto devices = device_display.enumAvailableDevices();
+        // Both are also empty after an error, and nothing at all is rare enough to ask again.
+        if (topology.empty() && devices.empty() && !api->queryDisplayConfig(dd::QueryType::Active)) {
+          return std::nullopt;
+        }
+        return physical_screens(topology, devices);
       }
 
       dd::ActiveTopology topology_with(dd::ActiveTopology physical) const {
@@ -389,8 +450,8 @@ namespace remote_ultra::virtual_display {
       bool wait_for_physical() {
         const auto is_lit = [&]() {
           const auto on = physical_topology();
-          return !on.empty() && std::ranges::all_of(connected_lit() | std::views::join, [&](const auto &id) {
-            return std::ranges::contains(on | std::views::join, id);
+          return on && !on->empty() && std::ranges::all_of(connected_lit() | std::views::join, [&](const auto &id) {
+            return std::ranges::contains(*on | std::views::join, id);
           });
         };
         if (wait_until(3s, is_lit) || device_display.enumAvailableDevices().empty()) {
@@ -417,6 +478,10 @@ namespace remote_ultra::virtual_display {
 
       std::string selector() const override {
         return id;
+      }
+
+      void make_primary() override {
+        adapter->make_primary(id);
       }
 
     private:
@@ -481,8 +546,8 @@ namespace remote_ultra::virtual_display {
         return wait_until(5s, is_locked);
       }
 
-      bool recover() override {
-        return adapter->recover();
+      bool recover(const std::function<void()> &before_relight) override {
+        return adapter->recover(before_relight);
       }
 
     private:
@@ -494,7 +559,11 @@ namespace remote_ultra::virtual_display {
     auto dir = settings_dir();
     const auto device = dir.empty() ? std::nullopt : find_device();
     if (!device) {
-      BOOST_LOG(info) << "Virtual monitors are unavailable: the virtual display driver is not installed"sv;
+      // Asked again on every request for the app list.
+      static std::once_flag logged;
+      std::call_once(logged, []() {
+        BOOST_LOG(info) << "Virtual monitors are unavailable: the virtual display driver is not installed"sv;
+      });
       return nullptr;
     }
     return std::make_unique<windows_backend_t>(std::make_shared<adapter_t>(*device, std::move(dir)));

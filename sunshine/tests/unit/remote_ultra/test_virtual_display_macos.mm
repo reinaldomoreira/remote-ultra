@@ -206,6 +206,14 @@ TEST_F(MacVirtualMonitorTest, PrimaryRequestMakesTheMonitorPrimary) {
   EXPECT_EQ(desktop.primary, 101u);
 }
 
+TEST_F(MacVirtualMonitorTest, MonitorCanBecomePrimaryLater) {
+  const auto monitor = backend->create(REQUEST);
+  ASSERT_TRUE(monitor) << monitor.error();
+  EXPECT_EQ(desktop.primary, 0u);
+  (*monitor)->make_primary();
+  EXPECT_EQ(desktop.primary, 101u);
+}
+
 TEST_F(MacVirtualMonitorTest, DifferentIdsGetTheirOwnMonitors) {
   auto other = REQUEST;
   other.id = 8;
@@ -367,5 +375,7 @@ TEST_F(MacVirtualMonitorTest, LockFailsWhenMacOSCannotBeAsked) {
 }
 
 TEST_F(MacVirtualMonitorTest, NothingToRecover) {
-  EXPECT_FALSE(backend->recover());
+  EXPECT_FALSE(backend->recover([]() {
+    FAIL() << "nothing to lock for";
+  }));
 }

@@ -100,5 +100,11 @@ namespace stream {
      * @return Number of sessions not joined yet.
      */
     int app_session_count();
+    /**
+     * @brief Count the sessions that are streaming, without cleaning up the finished ones.
+     *
+     * @return Their number.
+     */
+    unsigned int running_count();
   }  // namespace session
 }  // namespace stream

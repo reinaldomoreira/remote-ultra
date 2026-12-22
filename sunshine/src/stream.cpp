@@ -2408,6 +2408,10 @@ namespace stream {
       return running_app_sessions;
     }
 
+    unsigned int running_count() {
+      return running_sessions;
+    }
+
     /**
      * @brief Platform handle returned from stream setup.
      */

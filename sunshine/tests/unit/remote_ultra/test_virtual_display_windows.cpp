@@ -67,4 +67,40 @@ TEST(VirtualDisplayWindowsTopology, KeepsMirroredScreensTogether) {
   const display_device::ActiveTopology topology {{"a", "b"}};
   EXPECT_EQ(without(topology, {"virtual"}), topology);
 }
+
+namespace {
+  display_device::EnumeratedDevice device(const std::string &id, const bool on, const bool ours = false) {
+    display_device::EnumeratedDevice device {};
+    device.m_device_id = id;
+    if (on) {
+      device.m_display_name = "display of " + id;
+      device.m_info.emplace();
+    }
+    if (ours) {
+      device.m_edid.emplace();
+      device.m_edid->m_manufacturer_id = "MTT";
+      device.m_edid->m_product_code = "1337";
+    }
+    return device;
+  }
+}  // namespace
+
+TEST(VirtualDisplayWindowsScreens, ListsPhysicalScreensOnly) {
+  const auto screens = physical_screens({{"panel"}, {"virtual"}}, {device("panel", true), device("off", false), device("virtual", true, true)});
+  EXPECT_EQ(screens, (display_device::ActiveTopology {{"panel"}}));
+}
+
+TEST(VirtualDisplayWindowsScreens, HostWithoutActiveScreensHasNone) {
+  const auto screens = physical_screens({}, {device("off", false)});
+  ASSERT_TRUE(screens);
+  EXPECT_TRUE(screens->empty());
+}
+
+TEST(VirtualDisplayWindowsScreens, FailedTopologyQueryIsNotAnAnswer) {
+  EXPECT_FALSE(physical_screens({}, {device("panel", true)}));
+}
+
+TEST(VirtualDisplayWindowsScreens, FailedDeviceQueryIsNotAnAnswer) {
+  EXPECT_FALSE(physical_screens({{"panel"}}, {}));
+}
 #endif
