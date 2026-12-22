@@ -61,6 +61,32 @@ TEST(VddInstallerHardwareId, AcceptsAnUnterminatedList) {
   EXPECT_TRUE(has_hardware_id(L"Other\0Root\\MttVDD"sv, L"Root\\MttVDD"));
 }
 
+TEST(VddInstallerOwnership, NothingInstalledIsNotForeign) {
+  EXPECT_FALSE(is_foreign({}, L"", L"C:\\Ours"));
+}
+
+TEST(VddInstallerOwnership, OurInstallationIsNotForeign) {
+  const std::vector<std::wstring> devices {L"ROOT\\MTTVDD\\0000"};
+  EXPECT_FALSE(is_foreign(devices, L"C:\\Ours", L"C:\\Ours"));
+  EXPECT_FALSE(is_foreign({}, L"C:\\Ours", L"C:\\Ours"));
+}
+
+TEST(VddInstallerOwnership, AnotherProgramsSettingsAreForeignWithoutADevice) {
+  EXPECT_TRUE(is_foreign({}, L"C:\\VirtualDisplayDriver", L"C:\\Ours"));
+}
+
+TEST(VddInstallerOwnership, AnotherProgramsDeviceIsForeign) {
+  const std::vector<std::wstring> devices {L"ROOT\\DISPLAY\\0000"};
+  EXPECT_TRUE(is_foreign(devices, L"", L"C:\\Ours"));
+  EXPECT_TRUE(is_foreign(devices, L"C:\\Ours", L"C:\\Ours"));
+}
+
+TEST(VddInstallerOwnership, DeviceNameMustMatchWhole) {
+  EXPECT_TRUE(is_our_device(L"ROOT\\MTTVDD\\0001"));
+  EXPECT_FALSE(is_our_device(L"ROOT\\MTTVDD2\\0000"));
+  EXPECT_FALSE(is_our_device(L"ROOT\\MTTVDD"));
+}
+
 TEST(VddInstallerExitCode, DistinguishesTrustFromOtherFailures) {
   EXPECT_EQ(to_exit_code(0xE0000242), exit_not_trusted);
   EXPECT_EQ(to_exit_code(0xE0000243), exit_not_trusted);

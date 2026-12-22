@@ -28,12 +28,17 @@ SET(CPACK_NSIS_EXTRA_INSTALL_COMMANDS
 
 # Extra uninstall commands
 # Runs the main setup script which handles all uninstallation tasks
+# A new version's installer runs this uninstaller in place, while a normal uninstall runs from a temporary copy.
+# shortcut: running it with _?= by hand looks like an upgrade too and keeps the virtual display driver.
 set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS
         "${CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS}
         ${NSIS_LOGSET_COMMAND}
+        StrCpy $0 ''
+        StrCmp $EXEDIR $INSTDIR 0 +2
+        StrCpy $0 '-KeepVirtualDisplay'
         nsExec::ExecToLog \
           'powershell -ExecutionPolicy Bypass \
-          -File \\\"$INSTDIR\\\\scripts\\\\sunshine-setup.ps1\\\" -Action uninstall'
+          -File \\\"$INSTDIR\\\\scripts\\\\sunshine-setup.ps1\\\" -Action uninstall $0'
         MessageBox MB_YESNO|MB_ICONQUESTION \
           'Do you want to remove $INSTDIR (this includes the configuration, cover images, and settings)?' \
           /SD IDNO IDNO no_delete

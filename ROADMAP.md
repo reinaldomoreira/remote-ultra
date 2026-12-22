@@ -67,7 +67,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 - **Multiple monitors use multiple connections,** one client process each, because the client protocol library supports one connection per process. This keeps stock Moonlight compatible at the cost of more GPU and bandwidth. Measure it before promising three or more monitors.
 - **No relay server.** Video goes directly between the machines. Some networks (carrier-grade NAT on both sides, corporate) will not connect without a VPN, and VPNs such as Tailscale may relay traffic themselves. Review only if the failure rate measured in 4A.1 is high.
-- **Third-party virtual display driver on Windows,** because our own would need Microsoft's signature. The host installer ships Virtual Display Driver 26.12.3 (MIT, signed by SignPath Foundation), x64 only: ARM64 Windows rejects it. Windows asks once whether to trust the publisher; without that, as in a silent install, everything else works. An upgrade reinstalls the driver, so Windows asks again unless the user chose to always trust the publisher.
+- **Third-party virtual display driver on Windows,** because our own would need Microsoft's signature. The host installer ships Virtual Display Driver 26.12.3 (MIT, signed by SignPath Foundation), x64 only: ARM64 Windows rejects it. Windows asks once whether to trust the publisher; without that, as in a silent install, everything else works. An upgrade keeps the installed driver, even when it cannot ask about a newer one.
 - **Private API on macOS** for virtual monitors, as there is no public one. A system update can break it, and the app can't ship on the App Store.
 
 ## Out of scope for now
