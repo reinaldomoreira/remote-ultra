@@ -47,6 +47,24 @@
 
 using namespace std::literals;
 
+/**
+ * @brief Give access to the TLS connection of a request.
+ * @details Simple-Web-Server keeps it private, except to this specialization.
+ */
+template<>
+class SimpleWeb::Server<nvhttp::SunshineHTTPS> {
+public:
+  /**
+   * @brief Get the TLS connection a request arrived on.
+   *
+   * @param request Request being handled, whose response keeps the connection alive.
+   * @return OpenSSL handle of the connection.
+   */
+  static SSL *tls(const SimpleWeb::ServerBase<nvhttp::SunshineHTTPS>::Request &request) {
+    return request.connection.lock()->socket->native_handle();
+  }
+};
+
 namespace nvhttp {
 
   static constexpr std::string_view EMPTY_PROPERTY_TREE_ERROR_MSG = "Property tree is empty. Probably, control flow got interrupted by an unexpected C++ exception. This is a bug in Sunshine. Moonlight-qt will report Malformed XML (missing root element)."sv;
@@ -93,7 +111,7 @@ namespace nvhttp {
     boost::asio::ssl::context context {boost::asio::ssl::context::tls_server};  ///< TLS server context configured with Sunshine's certificate and protocol policy.
 
     /**
-     * @brief Enable client-certificate verification after the listening socket is bound.
+     * @brief Enable client-certificate verification, of each connection and each request, after the listening socket is bound.
      * @details Ignore the TLS preverification result and context so failed authorization can receive an HTTP error.
      */
     void after_bind() override {
@@ -103,6 +121,15 @@ namespace nvhttp {
           // To respond with an error message, a connection must be established
           return 1;
         });
+
+        // Other clients may have connected, or this one may have been removed, since its handshake.
+        for (auto &[_, methods] : resource) {
+          for (auto &[_, handler] : methods) {
+            handler = [this, handler = std::move(handler)](auto response, auto request) {
+              (verify(SimpleWeb::Server<SunshineHTTPS>::tls(*request)) ? handler : on_verify_failed)(response, request);
+            };
+          }
+        }
       }
     }
 
@@ -213,7 +240,7 @@ namespace nvhttp {
   client_t client_root;  ///< In-memory representation of the paired-client database.
   std::atomic<uint32_t> session_id_counter;  ///< Monotonic counter used to allocate GameStream session IDs.
 
-  // Set by TLS verify callback, read by launch/resume handler (single-threaded HTTPS server)
+  // Set by TLS verify callback before each request, read by launch/resume handler (single-threaded HTTPS server)
   std::string last_verified_client_cert;  ///< Last client certificate accepted by the TLS verify callback.  // NOSONAR(cpp:S5421): intentionally mutable global
   std::string last_verified_client_name;  ///< Friendly name of last client certificate accepted by the TLS verify callback. // NOSONAR(cpp:S5421): intentionally mutable global
 
@@ -1719,31 +1746,12 @@ namespace nvhttp {
    */
   std::pair<bool, std::string> get_client_status(const std::string_view cert_pem);
 
-  void start() {
-    platf::set_thread_name("nvhttp");
-    auto shutdown_event = mail::man->event<bool>(mail::shutdown);
-
-    auto port_http = net::map_port(PORT_HTTP);
-    auto port_https = net::map_port(PORT_HTTPS);
-    auto address_family = net::af_from_enum_string(config::sunshine.address_family);
-
-    bool clean_slate = config::sunshine.flags[config::flag::FRESH_STATE];
-
-    if (!clean_slate) {
-      load_state();
-    }
-
-    auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
-    auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
-    setup(pkey, cert);
-
-    // resume doesn't always get the parameter "localAudioPlayMode"
-    // launch will store it in host_audio
-    bool host_audio {};
-
-    https_server_t https_server {config::nvhttp.cert, config::nvhttp.pkey};
-    http_server_t http_server;
-
+  /**
+   * @brief Serve only paired and enabled clients.
+   *
+   * @param https_server Server to protect.
+   */
+  void require_paired_client(https_server_t &https_server) {
     // Verify certificates after establishing connection
     https_server.verify = [](SSL *ssl) {
       crypto::x509_t x509 {
@@ -1805,6 +1813,34 @@ namespace nvhttp {
       tree.put("root.<xmlattr>.query"s, req->path);
       tree.put("root.<xmlattr>.status_message"s, "The client is not authorized. Certificate verification failed."s);
     };
+  }
+
+  void start() {
+    platf::set_thread_name("nvhttp");
+    auto shutdown_event = mail::man->event<bool>(mail::shutdown);
+
+    auto port_http = net::map_port(PORT_HTTP);
+    auto port_https = net::map_port(PORT_HTTPS);
+    auto address_family = net::af_from_enum_string(config::sunshine.address_family);
+
+    bool clean_slate = config::sunshine.flags[config::flag::FRESH_STATE];
+
+    if (!clean_slate) {
+      load_state();
+    }
+
+    auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
+    auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
+    setup(pkey, cert);
+
+    // resume doesn't always get the parameter "localAudioPlayMode"
+    // launch will store it in host_audio
+    bool host_audio {};
+
+    https_server_t https_server {config::nvhttp.cert, config::nvhttp.pkey};
+    http_server_t http_server;
+
+    require_paired_client(https_server);
 
     https_server.default_resource["GET"] = not_found<SunshineHTTPS>;
     https_server.resource["^/serverinfo$"]["GET"] = serverinfo<SunshineHTTPS>;
@@ -1933,7 +1969,8 @@ namespace nvhttp {
     std::unique_ptr<SimpleWeb::ServerBase<SunshineHTTPS>> make_https_server(
       const std::string &certificate_file,
       const std::string &private_key_file,
-      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope
+      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope,
+      const bool paired_clients_only
     ) {
       /**
        * @brief Expose the production HTTPS handler scope to lifetime regression tests.
@@ -1946,8 +1983,15 @@ namespace nvhttp {
 
       auto server = std::make_unique<test_https_server_t>(certificate_file, private_key_file);
       server->resource["^/appasset$"]["GET"] = appasset;
+      if (paired_clients_only) {
+        require_paired_client(*server);
+      }
       handler_scope = server->handler_runner;
       return server;
+    }
+
+    std::string request_client_cert() {
+      return last_verified_client_cert;
     }
 
     void pair_http(
