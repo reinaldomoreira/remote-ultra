@@ -29,12 +29,14 @@
     #include <Windows.h>
     // Windows.h must come first
     #include <ole2.h>
+  #elif !defined(__APPLE__)
+    // local includes
+    #include "linux/clipboard_wayland.h"
+    #include "src/logging.h"
   #endif
 
 namespace remote_ultra::clipboard {
   namespace {
-    constexpr auto marker = "application/x-remote-ultra";  ///< Format carried by everything we write.
-
     std::atomic<unsigned> generation;  ///< Counts the changes of the clipboard, by us or others.
 
     /**
@@ -116,7 +118,7 @@ namespace remote_ultra::clipboard {
   }  // namespace
 
   std::function<content_t()> capture(const QMimeData &mime) {
-    if (mime.hasFormat(marker) || mime.data("x-kde-passwordManagerHint") == "secret") {
+    if (mime.hasFormat(marker) || mime.data(password_hint) == "secret") {
       return nullptr;
     }
     const auto urls = mime.urls();
@@ -162,6 +164,16 @@ namespace remote_ultra::clipboard {
   }
 
   bool desktop_start(std::function<void(content_t)> on_change, std::function<bool()> is_active) {
+  #if !defined(_WIN32) && !defined(__APPLE__)
+    // First: Qt may run under Xwayland, which only sees this clipboard at times.
+    if (const auto session = wayland::start(on_change, is_active); session != wayland::session_e::none) {
+      const bool is_shared = session == wayland::session_e::shared;
+      if (!is_shared) {
+        BOOST_LOG(warning) << "The clipboard is not shared: this Wayland session (GNOME, for one) lacks the data-control protocol";
+      }
+      return is_shared;
+    }
+  #endif
     static std::shared_future<bool> started;  // Only the web server's thread gets here.
     if (!started.valid()) {
       auto *const app = QCoreApplication::instance();
@@ -175,8 +187,8 @@ namespace remote_ultra::clipboard {
         app,
         [app, result, on_change = std::move(on_change), is_active = std::move(is_active)]() {
   #if !defined(_WIN32) && !defined(__APPLE__)
-          // Wayland only shows the clipboard to the focused window.
           if (QGuiApplication::platformName() != "xcb") {
+            BOOST_LOG(warning) << "The clipboard is not shared: no X11 or Wayland session";
             result->set_value(false);
             return;
           }
@@ -209,6 +221,11 @@ namespace remote_ultra::clipboard {
   }
 
   void desktop_write(content_t content) {
+  #if !defined(_WIN32) && !defined(__APPLE__)
+    if (wayland::write(content)) {
+      return;
+    }
+  #endif
     static auto *const worker = make_worker();
     ++generation;
     worker->clear();

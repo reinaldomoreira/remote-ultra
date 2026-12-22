@@ -9,13 +9,26 @@
 
 #include <cstring>
 
-#define MARKER_FORMAT "application/x-remote-ultra"
 #define SEQ_HEADER "X-Remote-Ultra-Clipboard"
 #define TEXT_TYPE "text/plain; charset=utf-8"
 #define PNG_TYPE "image/png"
+#define PASSWORD_HINT "x-kde-passwordManagerHint"
 
 // How Qt names the Windows formats that have no MIME type
 #define WINDOWS_FORMAT(name) "application/x-qt-windows-mime;value=\"" name "\""
+
+// Reads the size from the header, before anything decodes the image
+static bool isPngWithinLimit(const QByteArray& body)
+{
+    // Signature, IHDR length and name, then width and height
+    static const char header[] = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    if (body.size() < 24 || memcmp(body.constData(), header, 16) != 0) {
+        return false;
+    }
+    const quint64 width = qFromBigEndian<quint32>(body.constData() + 16);
+    const quint64 height = qFromBigEndian<quint32>(body.constData() + 20);
+    return width * height <= quint64(ClipboardData::MAX_PIXELS);
+}
 
 bool ClipboardData::isSensitive(const QMimeData& mime)
 {
@@ -69,6 +82,42 @@ std::optional<ClipboardItem> ClipboardData::fromMime(const QMimeData& mime)
     return item;
 }
 
+std::optional<ClipboardItem> ClipboardData::fromFormats(const QStringList& formats, const std::function<QByteArray(const char*)>& fetch)
+{
+    if (formats.contains(MARKER_FORMAT)) {
+        return std::nullopt;
+    }
+    // A hint that can't be read counts as a password, whose content is never read
+    if (formats.contains(PASSWORD_HINT)) {
+        const QByteArray hint = fetch(PASSWORD_HINT);
+        if (hint.isEmpty() || hint == "secret") {
+            return std::nullopt;
+        }
+    }
+    // Copied files also offer their names as text
+    if (formats.contains("text/uri-list")) {
+        const QByteArray urls = fetch("text/uri-list");
+        if (urls.isEmpty() || urls.startsWith("file:") || urls.contains("\nfile:")) {
+            return std::nullopt;
+        }
+    }
+
+    ClipboardItem item;
+    for (const char* format : { "text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING" }) {
+        if (formats.contains(format)) {
+            item.text = QString::fromUtf8(fetch(format));
+            break;
+        }
+    }
+    if (item.text.isEmpty() && formats.contains(PNG_TYPE)) {
+        item.png = fetch(PNG_TYPE);
+    }
+    if (item.text.isEmpty() && item.png.isEmpty()) {
+        return std::nullopt;
+    }
+    return item;
+}
+
 QMimeData* ClipboardData::toMime(const ClipboardItem& item)
 {
     auto mime = new QMimeData;
@@ -94,14 +143,7 @@ std::optional<ClipboardItem> ClipboardData::decode(const QByteArray& contentType
         return item;
     }
 
-    // Signature, IHDR length and name, then width and height
-    static const char header[] = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
-    if (contentType != PNG_TYPE || body.size() < 24 || memcmp(body.constData(), header, 16) != 0) {
-        return std::nullopt;
-    }
-    const quint64 width = qFromBigEndian<quint32>(body.constData() + 16);
-    const quint64 height = qFromBigEndian<quint32>(body.constData() + 20);
-    if (width * height > quint64(MAX_PIXELS) || !item.image.loadFromData(body, "PNG")) {
+    if (contentType != PNG_TYPE || !isPngWithinLimit(body) || !item.image.loadFromData(body, "PNG")) {
         return std::nullopt;
     }
     return item;
@@ -110,8 +152,14 @@ std::optional<ClipboardItem> ClipboardData::decode(const QByteArray& contentType
 std::optional<QByteArray> ClipboardData::encode(const ClipboardItem& item)
 {
     QByteArray body;
-    if (item.image.isNull()) {
+    if (item.isText()) {
         body = item.text.toUtf8();
+    }
+    else if (!item.png.isEmpty()) {
+        body = item.png;
+        if (!isPngWithinLimit(body)) {
+            return std::nullopt;
+        }
     }
     else {
         QBuffer buffer(&body);
@@ -178,7 +226,7 @@ void ClipboardWorker::send(const ClipboardItem& item)
     if (m_Post) {
         m_Post->abort(); // only the latest item matters
     }
-    QNetworkReply* reply = request(QString(), *body, item.image.isNull() ? TEXT_TYPE : PNG_TYPE);
+    QNetworkReply* reply = request(QString(), *body, item.isText() ? TEXT_TYPE : PNG_TYPE);
     m_Post = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         const int status = finish(reply);
