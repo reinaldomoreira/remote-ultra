@@ -32,4 +32,12 @@ if(SUNSHINE_ENABLE_TRAY)
         set(CMAKE_MODULE_PATH "${_remote_ultra_module_path}")
     endif()
     list(APPEND SUNSHINE_EXTERNAL_LIBRARIES ${_remote_ultra_qt}::Widgets)
+    # Qt would define UNICODE for every host file, and upstream calls the ANSI Win32 names.
+    # Deferred: the targets are created after this file runs.
+    if(WIN32)
+        cmake_language(DEFER CALL set_property TARGET sunshine PROPERTY QT_NO_UNICODE_DEFINES TRUE)
+        if(BUILD_TESTS)
+            cmake_language(DEFER CALL set_property TARGET test_sunshine PROPERTY QT_NO_UNICODE_DEFINES TRUE)
+        endif()
+    endif()
 endif()
