@@ -1,6 +1,6 @@
 # Roadmap
 
-What we build and in which order. Approved by the owner on 2026-12-22. Each phase gets its own design before implementation. Every phase covers Windows, macOS and Linux unless it says otherwise.
+What we build and in which order. Approved by the owner on 2026-12-22. Each phase gets its own design before implementation. Every phase covers Windows, macOS and Linux unless it says otherwise, delivered in that order; on phones, Android comes before iOS.
 
 **First usable version:** phases 0, 1, 1B and 2, plus the clipboard (3.2).
 
@@ -61,7 +61,10 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 6: Own mobile app
 
-- **6.1** Forks of Moonlight for Android and iOS, with login and work gestures. Until then the stock apps work with PIN pairing and an address or VPN, without the account.
+- **6.1** Fork of Moonlight for Android, with login and work gestures.
+- **6.2** The same for iOS.
+
+Until then the stock apps work with PIN pairing and an address or VPN, without the account.
 
 ## Decisions and accepted risks
 
