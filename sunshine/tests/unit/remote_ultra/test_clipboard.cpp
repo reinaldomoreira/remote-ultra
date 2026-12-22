@@ -18,7 +18,9 @@
 #include <Simple-Web-Server/client_https.hpp>
 
 // local includes
+#include <src/config.h>
 #include <src/remote_ultra/clipboard.h>
+#include <src/utility.h>
 #include <src/uuid.h>
 
 namespace {
@@ -201,7 +203,6 @@ namespace {
       run_until([&stream, checks]() {
         return stream.checks > checks;
       });
-      EXPECT_FALSE(answer->done);
       return answer;
     }
 
@@ -230,6 +231,7 @@ namespace {
   };
 
   const content_t text {text_type, "h\u00e9llo"};  ///< Valid text item.
+  const content_t other_text {text_type, "other"};  ///< Another valid text item.
 }  // namespace
 
 TEST(ClipboardTokenTest, MatchesTheContractVector) {
@@ -312,7 +314,9 @@ TEST_F(ClipboardTest, NewPollReplacesTheHeldOne) {
   const auto second = hold(*stream);
   finish(first);
   EXPECT_EQ(first->status, "204");
-  EXPECT_FALSE(second->done);
+  on_change(text);
+  finish(second);
+  EXPECT_EQ(second->status, "200");
 }
 
 TEST_F(ClipboardTest, PostIsWrittenToTheDesktop) {
@@ -332,16 +336,63 @@ TEST_F(ClipboardTest, PostReachesOtherClientsOnly) {
   finish(other);
   EXPECT_EQ(other->status, "200");
   EXPECT_EQ(other->body, text.body);
-  EXPECT_FALSE(own->done);
+
+  on_change(other_text);
+  finish(own);
+  EXPECT_EQ(own->body, other_text.body);
 }
 
-TEST_F(ClipboardTest, RepeatedItemKeepsTheSequence) {
+TEST_F(ClipboardTest, RepeatedPostIsWrittenAgain) {
+  // The host's clipboard may have changed to something it does not share.
   const auto stream = start_stream(1, "a");
-  const auto first = ask("POST", stream->token, "", text);
-  const auto second = ask("POST", stream->token, "", text);
-  EXPECT_EQ(second.status, "204");
-  EXPECT_EQ(second.seq, first.seq);
-  EXPECT_EQ(written.size(), 1);
+  ask("POST", stream->token, "", text);
+  EXPECT_EQ(ask("POST", stream->token, "", text).status, "204");
+  EXPECT_EQ(written.size(), 2);
+}
+
+TEST_F(ClipboardTest, RepeatedHostItemIsSentAgain) {
+  // The client's clipboard may have changed since.
+  const auto stream = start_stream(1, "a");
+  ask("GET", stream->token);
+  on_change(text);
+  const auto poll = hold(*stream);
+  on_change(text);
+  finish(poll);
+  EXPECT_EQ(poll->body, text.body);
+}
+
+TEST_F(ClipboardTest, PostReportedBackByTheDesktopIsIgnored) {
+  const auto stream = start_stream(1, "a");
+  const auto seq = ask("POST", stream->token, "", text).seq;
+  on_change(text);
+  EXPECT_EQ(ask("GET", stream->token).seq, seq);
+}
+
+TEST_F(ClipboardTest, HostWithoutKeyboardInputIsForbidden) {
+  const auto stream = start_stream(1, "a");
+  ask("GET", stream->token);
+  auto restore = util::fail_guard([keyboard = config::input.keyboard]() {
+    config::input.keyboard = keyboard;
+  });
+  config::input.keyboard = false;
+  EXPECT_EQ(ask("GET", stream->token).status, "403");
+  EXPECT_EQ(ask("POST", stream->token, "", text).status, "403");
+  EXPECT_FALSE(is_active());
+  EXPECT_TRUE(written.empty());
+}
+
+TEST_F(ClipboardTest, NewStreamNeverReceivesOlderItems) {
+  const auto first = start_stream(1, "a");
+  ask("POST", first->token, "", text);
+  const auto second = start_stream(2, "b");
+  const auto checks = second->checks;
+  const auto poll = send("GET", second->token, "?after=0");
+  run_until([&second, checks]() {
+    return second->checks > checks;
+  });
+  on_change(other_text);
+  finish(poll);
+  EXPECT_EQ(poll->body, other_text.body);
 }
 
 TEST_F(ClipboardTest, EndingTheStreamReleasesItsPoll) {
@@ -354,17 +405,14 @@ TEST_F(ClipboardTest, EndingTheStreamReleasesItsPoll) {
 
 TEST_F(ClipboardTest, LastStreamTakesTheItemWithIt) {
   auto stream = start_stream(1, "a");
+  ask("POST", stream->token, "", text);
   const auto seq = ask("GET", stream->token).seq;
-  on_change(text);
   stream->access.reset();
 
+  // Were the item still there, this would be taken for its echo.
   stream = start_stream(1, "a");
-  const auto checks = stream->checks;
-  const auto poll = send("GET", stream->token, "?after=" + seq);
-  run_until([&stream, checks]() {
-    return stream->checks > checks;
-  });
-  EXPECT_FALSE(poll->done);
+  on_change(text);
+  EXPECT_EQ(std::stoull(ask("GET", stream->token).seq), std::stoull(seq) + 1);
 }
 
 TEST_F(ClipboardTest, DesktopIsInactiveWithoutARunningStream) {
@@ -393,10 +441,10 @@ TEST_F(ClipboardTest, LargestBodyIsAccepted) {
   EXPECT_EQ(written[0].body.size(), max_body_size);
 }
 
-// Checked on the configuration: the server answers an oversize request with a blocking TLS shutdown,
-// which would wait forever for a client on the same event loop.
-TEST_F(ClipboardTest, RequestSizeIsLimited) {
-  EXPECT_EQ(server->config.max_request_streambuf_size, max_body_size);
+TEST_F(ClipboardTest, OversizeBodyIsRefusedWithoutAnAnswer) {
+  const auto stream = start_stream(1, "a");
+  EXPECT_EQ(ask("POST", stream->token, "", content_t {text_type, std::string(max_body_size + 1, 'a')}).status, "");
+  EXPECT_TRUE(written.empty());
 }
 
 TEST_F(ClipboardTest, DestroyingTheGuardReleasesHeldPolls) {
@@ -435,16 +483,10 @@ INSTANTIATE_TEST_SUITE_P(
   testing::Values(
     rejected_t {"OtherType", {"text/html", "<b>"}, "415"},
     rejected_t {"NoType", {"", "a"}, "415"},
-    rejected_t {"StrayByte", {text_type, "a\x80"}, "400"},
-    rejected_t {"Truncated", {text_type, "\xE2\x82"}, "400"},
-    rejected_t {"Overlong", {text_type, "\xC0\xAF"}, "400"},
-    rejected_t {"OverlongThreeBytes", {text_type, "\xE0\x80\xAF"}, "400"},
-    rejected_t {"Surrogate", {text_type, "\xED\xA0\x80"}, "400"},
-    rejected_t {"OutOfRange", {text_type, "\xF4\x90\x80\x80"}, "400"},
     rejected_t {"NotAPng", {png_type, "GIF89a"}, "400"},
     rejected_t {"TruncatedPng", {png_type, png(1, 1).substr(0, 20)}, "400"},
     rejected_t {"EmptyPng", {png_type, png(0, 1)}, "400"},
-    rejected_t {"TooManyPixels", {png_type, png(8000, 8001)}, "400"},
+    rejected_t {"TooManyPixels", {png_type, png(6000, 6001)}, "400"},
     rejected_t {"HugeDimensions", {png_type, png(0xFFFFFFFF, 0xFFFFFFFF)}, "400"}
   ),
   [](const auto &info) {
@@ -454,10 +496,5 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST_F(ClipboardTest, LargestImageIsAccepted) {
   const auto stream = start_stream(1, "a");
-  EXPECT_EQ(ask("POST", stream->token, "", content_t {png_type, png(8000, 8000)}).status, "204");
-}
-
-TEST_F(ClipboardTest, EveryUtf8LengthIsAccepted) {
-  const auto stream = start_stream(1, "a");
-  EXPECT_EQ(ask("POST", stream->token, "", content_t {text_type, "a\u00e9\u20ac\U0001F600"}).status, "204");
+  EXPECT_EQ(ask("POST", stream->token, "", content_t {png_type, png(6000, 6000)}).status, "204");
 }

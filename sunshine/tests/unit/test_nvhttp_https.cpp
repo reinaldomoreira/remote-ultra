@@ -32,6 +32,7 @@
 #include <src/crypto.h>
 #include <src/nvhttp.h>
 #include <src/process.h>
+#include <src/remote_ultra/clipboard.h>
 #include <src/utility.h>
 #include <src/uuid.h>
 
@@ -398,10 +399,11 @@ namespace {
       /**
        * @brief Send a request on this connection and wait for its response.
        * @param path Path to request.
+       * @param headers Extra header lines, each with its line break.
        * @return Response body.
        */
-      std::string get(std::string_view path) {
-        boost::asio::write(*stream, boost::asio::buffer(std::format("GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n", path)));
+      std::string get(std::string_view path, std::string_view headers = {}) {
+        boost::asio::write(*stream, boost::asio::buffer(std::format("GET {} HTTP/1.1\r\nHost: localhost\r\n{}\r\n", path, headers)));
         std::string data;
         const auto header_size = boost::asio::read_until(*stream, boost::asio::dynamic_buffer(data), "\r\n\r\n");
         constexpr std::string_view length_name {"Content-Length: "};
@@ -445,6 +447,14 @@ namespace {
       server->resource["^/whoami$"]["GET"] = [](auto response, auto) {
         response->write(nvhttp::test_support::request_client_cert());
       };
+      clipboard = remote_ultra::clipboard::mount(*server, {
+                                                            [this](auto change, auto) {
+                                                              copy_on_host = std::move(change);
+                                                              return true;
+                                                            },
+                                                            [](auto) {
+                                                            },
+                                                          });
       server->default_resource["GET"] = [](auto response, auto) {
         response->write("missing");
       };
@@ -458,6 +468,7 @@ namespace {
         server->io_service->stop();
         server_thread.join();
       }
+      clipboard.reset();
       NvhttpHttpsTest::TearDown();
       nvhttp::test_support::reset_client_state();
       config::nvhttp.file_state = original_state_file;
@@ -469,10 +480,12 @@ namespace {
     const crypto::creds_t guest = crypto::gen_creds("Guest", 2048);  ///< Credentials of the second client.
     std::string owner_uuid;  ///< Paired record of the first client.
     std::string guest_uuid;  ///< Paired record of the second client.
+    std::function<void(remote_ultra::clipboard::content_t)> copy_on_host;  ///< Reports an item copied on the fake desktop.
 
   private:
     fs::path state_file;  ///< Private paired-client state.
     std::string original_state_file;  ///< State-file setting restored after each test.
+    std::shared_ptr<void> clipboard;  ///< Clipboard guard, destroyed before the server.
     std::jthread server_thread;  ///< Thread running the server.
   };
 
@@ -532,5 +545,27 @@ namespace {
     ASSERT_TRUE(nvhttp::set_client_enabled(guest_uuid, false));
 
     EXPECT_TRUE(guest_connection.get("/whoami").contains("status_code=\"401\""));
+  }
+
+  /**
+   * @brief Removing a client closes the clipboard to its open connection, even with its stream still running.
+   */
+  TEST_F(ClientIdentityTest, UnpairedClientLosesTheClipboardOnItsOpenConnection) {
+    const crypto::aes_t key(16, 1);
+    const auto stream = remote_ultra::clipboard::track([]() {
+      return true;
+    },
+                                                       key,
+                                                       guest.x509);
+    const auto headers = std::format("X-Remote-Ultra-Session: {}\r\n", remote_ultra::clipboard::session_token(key));
+    connection_t guest_connection {port, guest};
+    guest_connection.get("/remote-ultra/clipboard", headers);
+    copy_on_host({remote_ultra::clipboard::text_type, "first"});
+    ASSERT_EQ(guest_connection.get("/remote-ultra/clipboard?after=0", headers), "first");
+    connection_t owner_connection {port, owner};
+    ASSERT_EQ(owner_connection.get("/whoami"), owner.x509);
+
+    ASSERT_TRUE(nvhttp::unpair_client(guest_uuid));
+    EXPECT_TRUE(guest_connection.get("/remote-ultra/clipboard?after=0", headers).contains("status_code=\"401\""));
   }
 }  // namespace

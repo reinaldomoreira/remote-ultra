@@ -1997,7 +1997,7 @@ namespace nvhttp {
     }
 
     std::string request_client_cert() {
-      return last_verified_client_cert;
+      return make_launch_session(false, {{"rikey", "00000000000000000000000000000000"}, {"rikeyid", "1"}})->client_cert;
     }
 
     void pair_http(

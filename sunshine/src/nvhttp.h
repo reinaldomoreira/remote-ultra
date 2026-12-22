@@ -413,7 +413,7 @@ namespace nvhttp {
     /**
      * @brief Get the client certificate that a request handler sees.
      *
-     * @return PEM certificate that a launch would record. Call it from a handler.
+     * @return PEM certificate recorded by a launch from this handler; /cancel reads the same one.
      */
     std::string request_client_cert();
 
