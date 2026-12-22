@@ -27,7 +27,7 @@ extern "C" {
 #include "src/utility.h"
 
 namespace stream {
-  std::pair<bool, std::vector<bool>> test_app_exit(const std::vector<std::string> &output_names);
+  std::pair<bool, std::vector<bool>> test_app_exit(const std::vector<bool> &monitors);
 }  // namespace stream
 
 namespace {
@@ -261,13 +261,13 @@ TEST_F(MonitorInputTest, OnlyTheEndOfTheSessionInUseReleasesGamepadButtons) {
 }
 
 TEST(MonitorSessionLifetimeTest, AppExitEndsOnlyUnpinnedSessions) {
-  const auto [ended, running] = stream::test_app_exit({"", "left", ""});
+  const auto [ended, running] = stream::test_app_exit({false, true, false});
   EXPECT_FALSE(ended);
   EXPECT_EQ(running, (std::vector {false, true, false}));
 }
 
 TEST(MonitorSessionLifetimeTest, AppExitEndsTheServerWithoutMonitorSessions) {
-  EXPECT_TRUE(stream::test_app_exit({"", ""}).first);
+  EXPECT_TRUE(stream::test_app_exit({false, false}).first);
 }
 
 TEST(MonitorSessionLifetimeTest, ServerWaitsForTheFirstMonitorSession) {

@@ -570,6 +570,7 @@ namespace stream {
 
     std::uint32_t launch_session_id;  ///< RTSP launch-session ID associated with this stream.
     std::string client_cert;  ///< PEM certificate for the paired client owning the stream.
+    bool is_monitor {};  ///< Whether the session shows a monitor and outlives the app.
     std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive; null without one.
     std::string input_session_id;  ///< Stable client identity used to retain input devices across resume.
 
@@ -1246,7 +1247,7 @@ namespace stream {
   bool end_app_sessions(control_server_t &server) {
     auto lg = server._sessions.lock();
     const auto pinned = [](const session_t *session) {
-      return !session->config.monitor.output_name.empty();
+      return session->is_monitor;
     };
     if (std::ranges::none_of(*server._sessions, pinned)) {
       // Without an app, the first monitor session arrives after this thread starts, and the next one can
@@ -1720,15 +1721,15 @@ namespace stream {
   /**
    * @brief Apply an app exit to running sessions without a connected peer.
    *
-   * @param output_names Monitor of each session; empty for a session that depends on the app.
+   * @param monitors Whether each session shows a monitor instead of depending on the app.
    * @return Whether the control server must end, and whether each session is still running.
    */
-  std::pair<bool, std::vector<bool>> test_app_exit(const std::vector<std::string> &output_names) {
+  std::pair<bool, std::vector<bool>> test_app_exit(const std::vector<bool> &monitors) {
     control_server_t server;
     std::vector<std::unique_ptr<session_t>> sessions;
-    for (const auto &output_name : output_names) {
+    for (const bool is_monitor : monitors) {
       auto &session = sessions.emplace_back(std::make_unique<session_t>());
-      session->config.monitor.output_name = output_name;
+      session->is_monitor = is_monitor;
       session->shutdown_event = std::make_shared<safe::mail_raw_t>()->event<bool>(mail::shutdown);
       session->state = session::state_e::RUNNING;
       server._sessions->push_back(session.get());
@@ -2471,7 +2472,7 @@ namespace stream {
           input::terminate_gamepads();
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
           // No app exit resets the tray after a monitor session.
-          if (!session.config.monitor.output_name.empty()) {
+          if (session.is_monitor) {
             system_tray::update_tray_stopped("Monitor"s);
           }
 #endif
@@ -2496,7 +2497,7 @@ namespace stream {
         return -1;
       }
 
-      session.input = input::alloc(session.mail, session.input_session_id, session.config.monitor.output_name);
+      session.input = input::alloc(session.mail, session.input_session_id, session.is_monitor ? session.config.monitor.output_name : std::string {});
 
       session.control.expected_peer_address = addr_string;
       BOOST_LOG(debug) << "Expecting incoming session connections from "sv << addr_string;
@@ -2525,7 +2526,7 @@ namespace stream {
       if (++running_sessions == 1) {
         platf::streaming_will_start();
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
-        system_tray::update_tray_playing(session.config.monitor.output_name.empty() ? proc::proc.get_last_run_app_name() : "Monitor"s);
+        system_tray::update_tray_playing(session.is_monitor ? "Monitor"s : proc::proc.get_last_run_app_name());
 #endif
       }
 
@@ -2543,6 +2544,7 @@ namespace stream {
       session->shutdown_event = mail->event<bool>(mail::shutdown);
       session->launch_session_id = launch_session.id;
       session->client_cert = launch_session.client_cert;
+      session->is_monitor = launch_session.is_monitor;
       session->display_lease = launch_session.display_lease;
       session->input_session_id = launch_session.client_cert.empty() ? launch_session.unique_id : launch_session.client_cert;
 

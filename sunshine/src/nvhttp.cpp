@@ -1436,6 +1436,7 @@ namespace nvhttp {
     }
     auto launch_session = make_launch_session(host_audio, args);
     launch_session->output_name = monitor.value_or("");
+    launch_session->is_monitor = is_monitor;
 
     if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
       tree.put("root.gamesession", 0);
@@ -1563,6 +1564,7 @@ namespace nvhttp {
     const auto launch_session = make_launch_session(host_audio, args);
     const auto monitor = remote_ultra::monitors::find(launch_session->appid);
     launch_session->output_name = monitor.value_or("");
+    launch_session->is_monitor = monitor || remote_ultra::virtual_display::is_entry(launch_session->appid);
 
     if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
       tree.put("root.resume", 0);

@@ -109,6 +109,7 @@ namespace rtsp_stream {
     uint32_t rtsp_iv_counter;  ///< Counter value mixed into encrypted RTSP IVs.
     std::string client_cert;  ///< PEM certificate for the paired Moonlight client.
     std::string output_name;  ///< Monitor this session is pinned to; empty follows the configured output.
+    bool is_monitor {};  ///< Whether the client opened a monitor, not an app, so the session outlives the app.
     std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive; null without one.
   };
 
