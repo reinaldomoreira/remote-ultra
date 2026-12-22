@@ -73,13 +73,13 @@ private slots:
     void positionOffEveryScreenFallsBackToTheMonitorScreen()
     {
         State saved { QRect(-1800, 50, 800, 600), false };
-        QCOMPARE(placement(saved, 0, { PRIMARY }, SIZE)->center(), PRIMARY.center());
+        QVERIFY(isCentered(*placement(saved, 0, { PRIMARY }, SIZE), PRIMARY));
     }
 
     void unreachableTitleBarCountsAsOffScreen()
     {
         State saved { QRect(100, -400, 800, 600), false };
-        QCOMPARE(placement(saved, 0, { PRIMARY }, SIZE)->center(), PRIMARY.center());
+        QVERIFY(isCentered(*placement(saved, 0, { PRIMARY }, SIZE), PRIMARY));
     }
 
     void fullscreenRestoresOnlyTheScreen()
@@ -92,7 +92,7 @@ private slots:
     void maximizedOnAnotherScreenThanTheWindowedGeometryUsesThatScreen()
     {
         State saved { LEFT, false, true, 2, QRect(100, 100, 800, 600) };
-        QCOMPARE(placement(saved, 1, { PRIMARY, LEFT }, SIZE)->center(), LEFT.center());
+        QVERIFY(isCentered(*placement(saved, 1, { PRIMARY, LEFT }, SIZE), LEFT));
     }
 
     void firstRunFollowsTheScreensFromLeftToRight()
