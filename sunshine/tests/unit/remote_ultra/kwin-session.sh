@@ -37,18 +37,25 @@ export GCOV_PREFIX=/tmp/gcov # the build directory the coverage counters go to d
 trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
 wait_for() {
   for _ in $(seq 100); do
-    [ -S "$XDG_RUNTIME_DIR/$1" ] && return
+    "$@" > /dev/null 2>&1 && return
     sleep 0.2
   done
-  echo "$1 never appeared"
+  echo "Gave up waiting for: $*"
   cat /tmp/kwin.log
+  kwin_info || true
   exit 1
 }
+kwin_info() {
+  gdbus call --session -d org.kde.KWin -o /KWin -m org.kde.KWin.supportInformation
+}
+kwin_renders() {
+  kwin_info | grep 'Compositing is active' | grep 'OpenGL version'
+}
 pipewire > /tmp/pipewire.log 2>&1 &
-wait_for pipewire-0
+wait_for test -S "$XDG_RUNTIME_DIR/pipewire-0"
 wireplumber > /tmp/wireplumber.log 2>&1 &
 kwin_wayland --virtual --width 1280 --height 800 --socket "$WAYLAND_DISPLAY" > /tmp/kwin.log 2>&1 &
-wait_for "$WAYLAND_DISPLAY"
+wait_for kwin_renders
 
 mkdir /tmp/run
 cd /tmp/run

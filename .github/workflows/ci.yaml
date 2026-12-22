@@ -238,7 +238,9 @@ jobs:
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
       - name: Test virtual monitors in a KDE session
         timeout-minutes: 15
-        run: bash tests/unit/remote_ultra/kwin-session.sh
+        run: |
+          sudo modprobe vkms || { sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe vkms; }
+          bash tests/unit/remote_ultra/kwin-session.sh
 
   moonlight:
     needs: changes
