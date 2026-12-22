@@ -2,6 +2,7 @@
 
 #include "settings/streamingpreferences.h"
 #include "backend/computermanager.h"
+#include "remote_ultra/keymap.h"
 
 #include "SDL_compat.h"
 
@@ -87,13 +88,16 @@ struct DualSenseOutputReport{
 class SdlInputHandler
 {
 public:
-    explicit SdlInputHandler(StreamingPreferences& prefs, int streamWidth, int streamHeight);
+    explicit SdlInputHandler(StreamingPreferences& prefs, int streamWidth, int streamHeight,
+                             const QString& hostPlatform);
 
     ~SdlInputHandler();
 
     void setWindow(SDL_Window* window);
 
     void handleKeyEvent(SDL_KeyboardEvent* event);
+
+    void handleTextInputEvent(SDL_TextInputEvent* event);
 
     void handleMouseButtonEvent(SDL_MouseButtonEvent* event);
 
@@ -222,6 +226,7 @@ private:
     int m_GamepadMask;
     GamepadState m_GamepadState[MAX_GAMEPADS];
     QSet<uint32_t> m_KeysDown;
+    KeyMap m_KeyMap;
     bool m_FakeMouseCaptureActive;
     bool m_KeyboardCaptureActive;
     QString m_OldIgnoreDevices;

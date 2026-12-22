@@ -224,6 +224,7 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
     this->appVersion = NvHTTP::getXmlString(serverInfo, "appversion");
     this->gfeVersion = NvHTTP::getXmlString(serverInfo, "GfeVersion");
     this->gpuModel = NvHTTP::getXmlString(serverInfo, "gputype");
+    this->remoteUltraPlatform = NvHTTP::getXmlString(serverInfo, "RemoteUltraPlatform");
     this->activeAddress = http.address();
     this->connectionPath = ConnectionPath::probe(this->activeAddress.address(), this->activeAddress.port());
     this->state = NvComputer::CS_ONLINE;
@@ -589,6 +590,7 @@ bool NvComputer::update(const NvComputer& that)
     ASSIGN_IF_CHANGED(isNvidiaServerSoftware);
     ASSIGN_IF_CHANGED(maxLumaPixelsHEVC);
     ASSIGN_IF_CHANGED(gpuModel);
+    ASSIGN_IF_CHANGED_AND_NONEMPTY(remoteUltraPlatform); // only sent over HTTPS
     ASSIGN_IF_CHANGED_AND_NONNULL(serverCert);
     ASSIGN_IF_CHANGED_AND_NONEMPTY(displayModes);
 

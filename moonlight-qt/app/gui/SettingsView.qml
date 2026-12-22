@@ -1440,6 +1440,57 @@ Flickable {
                 }
 
                 CheckBox {
+                    id: matchHostShortcutsCheck
+                    hoverEnabled: true
+                    width: parent.width
+                    text: qsTr("Match the host's shortcuts")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.matchHostShortcuts
+                    onCheckedChanged: {
+                        StreamingPreferences.matchHostShortcuts = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 10000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to.")
+                }
+
+                Row {
+                    spacing: 5
+                    width: parent.width
+
+                    Label {
+                        text: qsTr("Keyboard:")
+                        font.pointSize: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    AutoResizingComboBox {
+                        id: keyboardModeComboBox
+                        hoverEnabled: true
+                        textRole: "text"
+                        model: ListModel {
+                            ListElement { text: qsTr("Physical keys") }
+                            ListElement { text: qsTr("Characters") }
+                        }
+                        Component.onCompleted: {
+                            currentIndex = StreamingPreferences.sendCharacters ? 1 : 0
+                            activated(currentIndex)
+                        }
+                        // ::onActivated must be used, as it only listens for when the index is changed by a human
+                        onActivated: {
+                            StreamingPreferences.sendCharacters = currentIndex === 1
+                        }
+
+                        ToolTip.delay: 1000
+                        ToolTip.timeout: 10000
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Characters types what your own keyboard layout produces, for when the host uses another layout. Games need Physical keys. Linux hosts always use Physical keys.")
+                    }
+                }
+
+                CheckBox {
                     id: absoluteTouchCheck
                     hoverEnabled: true
                     width: parent.width
