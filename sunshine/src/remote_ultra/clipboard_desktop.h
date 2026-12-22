@@ -5,10 +5,20 @@
 #pragma once
 
 // standard includes
+#include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 
+class QMimeData;
+
 namespace remote_ultra::clipboard {
+  constexpr auto text_type = "text/plain; charset=utf-8";  ///< MIME type of text items.
+  constexpr auto png_type = "image/png";  ///< MIME type of image items.
+  constexpr std::size_t max_body_size = 16 * 1024 * 1024;  ///< Largest item, in bytes.
+  constexpr std::uint64_t max_pixels = 64'000'000;  ///< Largest image, in pixels.
+
   /**
    * @brief One clipboard item.
    */
@@ -32,4 +42,38 @@ namespace remote_ultra::clipboard {
    * @param content Item to write.
    */
   void desktop_write(content_t content);
+
+#if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
+  /**
+   * @brief Take what may be shared from a clipboard snapshot.
+   *
+   * @param mime Contents of the clipboard.
+   * @return Slow encoding step, callable from any thread; empty when there is nothing to share.
+   */
+  std::function<content_t()> capture(const QMimeData &mime);
+
+  /**
+   * @brief Build the clipboard contents for an item, marked as ours so that capture() skips them.
+   *
+   * @param content Validated item.
+   * @return Clipboard contents, or null when the image cannot be decoded.
+   */
+  std::unique_ptr<QMimeData> compose(const content_t &content);
+#endif
+
+#ifdef __APPLE__
+  /**
+   * @brief Read the counter that macOS increments on each clipboard change.
+   *
+   * @return Current change count.
+   */
+  long pasteboard_change_count();
+
+  /**
+   * @brief Check whether the clipboard holds a password or other content its owner marked as private.
+   *
+   * @return True when the content must not leave this machine.
+   */
+  bool pasteboard_is_sensitive();
+#endif
 }  // namespace remote_ultra::clipboard

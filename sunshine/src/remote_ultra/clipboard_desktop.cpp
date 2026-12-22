@@ -5,6 +5,223 @@
 // local includes
 #include "clipboard_desktop.h"
 
+#if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
+  // standard includes
+  #include <algorithm>
+  #include <chrono>
+  #include <future>
+  #include <utility>
+
+  // lib includes
+  #include <QBuffer>
+  #include <QClipboard>
+  #include <QGuiApplication>
+  #include <QImage>
+  #include <QMimeData>
+  #include <QThreadPool>
+  #include <QTimer>
+  #include <QUrl>
+
+  #ifdef _WIN32
+    // platform includes
+    #include <Windows.h>
+    // Windows.h must come first
+    #include <ole2.h>
+  #endif
+
+namespace remote_ultra::clipboard {
+  namespace {
+    constexpr auto marker = "application/x-remote-ultra";  ///< Format carried by everything we write.
+
+    /**
+     * @brief Create a worker that runs one job at a time, in order.
+     *
+     * @return Pool that is never destroyed, so that a job in progress cannot block the exit of the process.
+     */
+    QThreadPool *make_worker() {
+      auto *pool = new QThreadPool;  // NOSONAR(cpp:S5025): intentionally leaked
+      pool->setMaxThreadCount(1);
+      return pool;
+    }
+
+    /**
+     * @brief Check whether the owner of the clipboard asked for its content not to be shared.
+     *
+     * @return True when the content must not leave this machine.
+     */
+    bool is_sensitive() {
+  #ifdef _WIN32
+      static const auto excluded = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
+      static const auto history = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
+      if (IsClipboardFormatAvailable(excluded)) {
+        return true;
+      }
+      if (!IsClipboardFormatAvailable(history)) {
+        return false;
+      }
+      // Sensitive unless the value can be read and allows it.
+      bool allowed = false;
+      if (OpenClipboard(nullptr)) {
+        if (const auto handle = GetClipboardData(history); handle && GlobalSize(handle) >= sizeof(DWORD)) {
+          if (const auto *value = static_cast<const DWORD *>(GlobalLock(handle))) {
+            allowed = *value != 0;
+            GlobalUnlock(handle);
+          }
+        }
+        CloseClipboard();
+      }
+      return !allowed;
+  #elif defined(__APPLE__)
+      return pasteboard_is_sensitive();
+  #else
+      return false;  // capture() checks the hint, which is an ordinary format here.
+  #endif
+    }
+
+    /**
+     * @brief Read the clipboard and hand its item over from a worker. Runs on the Qt thread.
+     *
+     * @param on_change Receives the item.
+     */
+    void read(const std::function<void(content_t)> &on_change) {
+      static auto *const worker = make_worker();
+      if (is_sensitive()) {
+        return;
+      }
+      const auto *const mime = QGuiApplication::clipboard()->mimeData();
+      auto encode = mime ? capture(*mime) : nullptr;
+      // Checked again: the clipboard may have changed while it was being read.
+      if (!encode || is_sensitive()) {
+        return;
+      }
+      worker->clear();
+      worker->start([encode = std::move(encode), on_change]() {
+        on_change(encode());
+      });
+    }
+  }  // namespace
+
+  std::function<content_t()> capture(const QMimeData &mime) {
+    if (mime.hasFormat(marker) || mime.data("x-kde-passwordManagerHint") == "secret") {
+      return nullptr;
+    }
+    const auto urls = mime.urls();
+    if (std::ranges::any_of(urls, &QUrl::isLocalFile)) {
+      return nullptr;
+    }
+
+    // Not hasText(), which is also true for links.
+    if (const auto text = mime.hasFormat("text/plain") ? mime.text() : QString {}; !text.isEmpty()) {
+      if (std::cmp_greater(text.size(), max_body_size)) {
+        return nullptr;
+      }
+      return [text]() {
+        return content_t {text_type, text.toUtf8().toStdString()};
+      };
+    }
+
+    const auto image = qvariant_cast<QImage>(mime.imageData());
+    if (image.isNull() || static_cast<std::uint64_t>(image.width()) * image.height() > max_pixels) {
+      return nullptr;
+    }
+    return [image]() {
+      QBuffer png;
+      image.save(&png, "PNG");
+      return content_t {png_type, png.data().toStdString()};
+    };
+  }
+
+  std::unique_ptr<QMimeData> compose(const content_t &content) {
+    auto mime = std::make_unique<QMimeData>();
+    if (content.type == text_type) {
+      mime->setText(QString::fromStdString(content.body));
+    } else {
+      // The format is fixed so that no other image decoder ever sees remote data.
+      const auto image = QImage::fromData(QByteArray::fromStdString(content.body), "PNG");
+      if (image.isNull()) {
+        return nullptr;
+      }
+      mime->setImageData(image);
+    }
+    mime->setData(marker, "1");
+    return mime;
+  }
+
+  bool desktop_start(std::function<void(content_t)> on_change, std::function<bool()> is_active) {
+    static std::shared_future<bool> started;  // Only the web server's thread gets here.
+    if (!started.valid()) {
+      auto *const app = QCoreApplication::instance();
+      if (!app) {
+        return false;
+      }
+
+      auto result = std::make_shared<std::promise<bool>>();
+      started = result->get_future().share();
+      QMetaObject::invokeMethod(
+        app,
+        [app, result, on_change = std::move(on_change), is_active = std::move(is_active)]() {
+  #if !defined(_WIN32) && !defined(__APPLE__)
+          // Wayland only shows the clipboard to the focused window.
+          if (QGuiApplication::platformName() != "xcb") {
+            result->set_value(false);
+            return;
+          }
+  #endif
+  #ifdef __APPLE__
+          // Qt only notices changes made by other apps when ours is activated.
+          auto *const timer = new QTimer(app);
+          QObject::connect(timer, &QTimer::timeout, app, [on_change, is_active, last = pasteboard_change_count()]() mutable {
+            const auto count = pasteboard_change_count();
+            if (std::exchange(last, count) != count && is_active()) {
+              read(on_change);
+            }
+          });
+          timer->start(500);
+  #else
+          QObject::connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, app, [on_change, is_active]() {
+            if (is_active()) {
+              read(on_change);
+            }
+          });
+  #endif
+          result->set_value(true);
+        },
+        Qt::QueuedConnection
+      );
+      // Without a tray the application exists but never runs its events: wait once, not on every request.
+      started.wait_for(std::chrono::seconds {1});
+    }
+    return started.wait_for(std::chrono::seconds {0}) == std::future_status::ready && started.get();
+  }
+
+  void desktop_write(content_t content) {
+    static auto *const worker = make_worker();
+    worker->clear();
+    worker->start([content = std::move(content)]() {
+      auto mime = compose(content);
+      if (!mime) {
+        return;
+      }
+      auto *const app = QCoreApplication::instance();
+      mime->moveToThread(app->thread());
+      // Blocking, so that at most one decoded image is waiting for the clipboard.
+      QMetaObject::invokeMethod(
+        app,
+        [mime = mime.release()]() {
+          QGuiApplication::clipboard()->setMimeData(mime);
+  #ifdef _WIN32
+          // Hand the data to the system, so that no other app calls back into this process for it.
+          OleFlushClipboard();
+  #endif
+        },
+        Qt::BlockingQueuedConnection
+      );
+    });
+  }
+}  // namespace remote_ultra::clipboard
+
+#else
+
 namespace remote_ultra::clipboard {
   bool desktop_start(std::function<void(content_t)>, std::function<bool()>) {
     return false;
@@ -13,3 +230,5 @@ namespace remote_ultra::clipboard {
   void desktop_write(content_t) {
   }
 }  // namespace remote_ultra::clipboard
+
+#endif
