@@ -83,7 +83,7 @@ export function hostProblems({ encoder, encoderFound, captured }, sentLastSecond
   return out;
 }
 
-async function until(what, seconds, check) {
+export async function until(what, seconds, check) {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
     const value = await check();
@@ -133,9 +133,10 @@ async function main() {
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
+// With `run(rig)`, this only prepares the paired host and client, and returns what `run` does.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
-  resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network,
+  resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
 }) {
   const hostExe = resolve(hostPath);
   const clientExe = resolve(clientPath);
@@ -248,6 +249,12 @@ export async function stream({
       // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
       const ini = join(settings, 'Moonlight.ini');
       writeFileSync(ini, readFileSync(ini, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
+    }
+
+    if (run) {
+      const result = await run({ dir, address, api, startClient, hostLog, gone });
+      passed = true;
+      return result;
     }
 
     const streaming = startClient('stream', [
