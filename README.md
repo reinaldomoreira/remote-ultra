@@ -20,6 +20,12 @@ They replace an installed stock Sunshine or Moonlight.
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://localhost:47990/pin` instead.
 
+## Installers
+
+Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
+`.msi` and `.exe` for Windows, `.dmg` for macOS, `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
+Releases will come from the same builds.
+
 ## More
 
 What comes next: [ROADMAP.md](ROADMAP.md). How to work in this repository: [AGENTS.md](AGENTS.md). License: GPL-3.0, as both upstreams.
