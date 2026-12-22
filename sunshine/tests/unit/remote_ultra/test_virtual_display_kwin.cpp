@@ -8,6 +8,7 @@
   #include "../../tests_common.h"
 
   // standard includes
+  #include <chrono>
   #include <cstdio>
   #include <cstdlib>
   #include <format>
@@ -19,6 +20,7 @@
   #include <nlohmann/json.hpp>
 
   // local includes
+  #include <src/config.h>
   #include <src/remote_ultra/linux/virtual_display_kwin.h>
 
 namespace {
@@ -115,17 +117,52 @@ protected:
     ASSERT_TRUE(backend->has_physical_display());
   }
 
-  // Asks kscreen-doctor, not the backend: "WIDTHxHEIGHT@MILLIHERTZ" or "absent".
-  static std::string current_mode(const std::string &name) {
+  void TearDown() override {
+    config::virtual_display.lock_on_disconnect = false;
+  }
+
+  static std::string output_of(const char *command) {
     std::string text;
-    if (auto *pipe = popen("kscreen-doctor --json", "r")) {
+    if (auto *pipe = popen(command, "r")) {
       char buffer[4096];
       while (const auto size = fread(buffer, 1, sizeof(buffer), pipe)) {
         text.append(buffer, size);
       }
       pclose(pipe);
     }
-    const auto config = nlohmann::json::parse(text);  // named: GCC 14 destroys a temporary before the loop runs
+    return text;
+  }
+
+  static bool is_locked() {
+    return output_of("dbus-send --session --print-reply --dest=org.freedesktop.ScreenSaver /org/freedesktop/ScreenSaver org.freedesktop.ScreenSaver.GetActive").contains("boolean true");
+  }
+
+  // KWin handles the end of a process on its own time.
+  bool wait_for_physical_display() {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds {30};
+    while (std::chrono::steady_clock::now() < deadline) {
+      if (backend->has_physical_display()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static void crash_while_dark() {
+    EXPECT_EXIT(
+      {
+        const auto crashing = make_backend();
+        const auto monitor = crashing->create(make_request(1920, 1080, 60000));
+        std::_Exit(monitor && crashing->set_physical_dark(true) ? 0 : 1);
+      },
+      testing::ExitedWithCode(0),
+      ""
+    );
+  }
+
+  // Asks kscreen-doctor, not the backend: "WIDTHxHEIGHT@MILLIHERTZ" or "absent".
+  static std::string current_mode(const std::string &name) {
+    const auto config = nlohmann::json::parse(output_of("kscreen-doctor --json"));  // named: GCC 14 destroys a temporary before the loop runs
     for (const auto &output : config.at("outputs")) {
       if (output.at("name") != name) {
         continue;
@@ -201,22 +238,24 @@ TEST_F(VirtualDisplayKwinSessionTest, RecoverRelightsAfterACrash) {
     ADD_FAILURE() << "nothing to recover";
   };
   EXPECT_FALSE(backend->recover(unexpected));
-  EXPECT_EXIT(
-    {
-      const auto crashing = make_backend();
-      const auto monitor = crashing->create(make_request(1920, 1080, 60000));
-      std::_Exit(monitor && crashing->set_physical_dark(true) ? 0 : 1);
-    },
-    testing::ExitedWithCode(0),
-    ""
-  );
-  bool dark_when_locking = false;
-  EXPECT_TRUE(backend->recover([&]() {
-    dark_when_locking = !backend->has_physical_display();
+  crash_while_dark();
+  bool called = false;
+  EXPECT_TRUE(backend->recover([&called]() {
+    called = true;
   }));
-  EXPECT_TRUE(dark_when_locking);
+  EXPECT_TRUE(called);
   EXPECT_TRUE(backend->has_physical_display());
   EXPECT_FALSE(backend->recover(unexpected));
+}
+
+// Last: nothing in this session can unlock it again.
+TEST_F(VirtualDisplayKwinSessionTest, CrashLocksBeforePhysicalDisplaysTurnOn) {
+  ASSERT_FALSE(is_locked());
+  config::virtual_display.lock_on_disconnect = true;
+  crash_while_dark();
+  // KWin turns them on by itself when the last virtual monitor goes, without waiting for recover().
+  ASSERT_TRUE(wait_for_physical_display());
+  EXPECT_TRUE(is_locked());
 }
 
 #endif

@@ -326,7 +326,7 @@
     "locale": "Locale",
     "locale_desc": "The locale used for Sunshine's user interface.",
     "lock_on_disconnect": "Lock on disconnect",
-    "lock_on_disconnect_desc": "Lock the host once the last session that streams a virtual monitor has ended, before its screens turn back on. Sessions that stream a physical monitor don't lock the host.",
+    "lock_on_disconnect_desc": "Lock the host once the last session that streams a virtual monitor has ended, before its screens turn back on. Sessions that stream a physical monitor don't lock the host. If Sunshine crashes, a Mac turns its screens on without locking, and so does a Linux host if the helper process that locks it was killed too.",
     "log_path": "Logfile Path",
     "log_path_desc": "The file where the current Sunshine log is stored. At startup, up to five previous logs are retained with .1 through .5 suffixes.",
     "max_bitrate": "Maximum Bitrate",
