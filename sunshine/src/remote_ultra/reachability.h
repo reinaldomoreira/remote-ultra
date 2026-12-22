@@ -5,9 +5,9 @@
 #pragma once
 
 // standard includes
+#include <functional>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -96,16 +96,19 @@ namespace remote_ultra::reachability {
 
   /**
    * @brief Tell whether a peer comes from the internet rather than from a local network or a VPN.
+   * @details Doubtful peers count as internet.
    *
    * @param peer_address Address of the peer.
    * @param local_address Address of this computer that it connected to.
    * @param addresses Addresses of this computer.
+   * @param gateways Default routers of this computer. Some replace the address of internet peers with their own.
    * @return Whether it may be a stranger.
    */
-  bool is_internet_peer(const boost::asio::ip::address &peer_address, const boost::asio::ip::address &local_address, const std::vector<interfaces::address_t> &addresses);
+  bool is_internet_peer(const boost::asio::ip::address &peer_address, const boost::asio::ip::address &local_address, const std::vector<interfaces::address_t> &addresses, const std::vector<boost::asio::ip::address> &gateways);
 
   /**
    * @brief Answer a pairing request with an error when it comes from the internet and that is not allowed.
+   * @details Applies even while the internet switch is off, because the ports can be open anyway.
    *
    * @param peer Address of the client.
    * @param local Address of this computer that it connected to.
@@ -122,6 +125,15 @@ namespace remote_ultra::reachability {
   void add_server_info(boost::property_tree::ptree &tree);
 
   /**
+   * @brief Remove what an unpaired client on the internet has no use for from a server-info response.
+   *
+   * @param peer Address of the client.
+   * @param local Address of this computer that it connected to.
+   * @param tree Response to change.
+   */
+  void redact_server_info(const boost::asio::ip::address &peer, const boost::asio::ip::address &local, boost::property_tree::ptree &tree);
+
+  /**
    * @brief Describe the network status for the web UI.
    *
    * @return JSON object.
@@ -129,12 +141,55 @@ namespace remote_ultra::reachability {
   nlohmann::json status();
 
   /**
+   * @brief A port that this process opened over UPnP.
+   */
+  struct mapping_t {
+    std::string control_url;  ///< Where the router takes commands.
+    std::string service_type;  ///< Service that opened it.
+    std::string client;  ///< Address of this computer it leads to.
+  };
+
+  /**
+   * @brief An IPv6 firewall hole that this process opened over UPnP.
+   */
+  struct pinhole_t {
+    std::string control_url;  ///< Where the router takes commands.
+    std::string service_type;  ///< Service that opened it.
+    std::string id;  ///< Identifier given by the router.
+
+    /**
+     * @brief Compare every field.
+     */
+    bool operator==(const pinhole_t &) const = default;
+  };
+
+  /**
+   * @brief UPnP commands that close ports. They return a miniupnpc result.
+   */
+  struct commands_t {
+    std::function<int(const mapping_t &, pcp::port_t)> delete_mapping;  ///< Close an IPv4 port.
+    std::function<int(const pinhole_t &)> delete_pinhole;  ///< Close an IPv6 firewall hole.
+  };
+
+  /**
+   * @brief Create the commands that talk to a real router.
+   *
+   * @return The commands.
+   */
+  commands_t router_commands();
+
+  /**
    * @brief Collects what UPnP achieved, completes it with PCP, and publishes the result.
    * @details Used from the mapping thread only.
    */
   class mapper_t {
   public:
-    mapper_t();
+    /**
+     * @brief Create a mapper.
+     *
+     * @param commands How to close ports.
+     */
+    explicit mapper_t(commands_t commands = router_commands());
 
     /**
      * @brief Start a new look at the router.
@@ -158,7 +213,7 @@ namespace remote_ultra::reachability {
     void record(const std::string &port, std::string_view proto, bool mapped);
 
     /**
-     * @brief Record that a port belongs to another device.
+     * @brief Record that a port belongs to another device, so it is not ours to close.
      *
      * @param port External port.
      * @param proto `TCP` or `UDP`.
@@ -166,13 +221,32 @@ namespace remote_ultra::reachability {
     void conflict(const std::string &port, std::string_view proto);
 
     /**
-     * @brief Tell whether a mapping is ours to delete.
+     * @brief Remember a mapping to close later.
      *
      * @param port External port.
      * @param proto `TCP` or `UDP`.
-     * @return Whether this process mapped it and no other device took it since.
+     * @param mapping The mapping.
      */
-    [[nodiscard]] bool owns(const std::string &port, std::string_view proto) const;
+    void own(const std::string &port, std::string_view proto, mapping_t mapping);
+
+    /**
+     * @brief Delete a mapping that leads to an address this computer had before.
+     *
+     * @param port External port.
+     * @param proto `TCP` or `UDP`.
+     * @param client Address the mapping leads to.
+     * @return Whether it was ours. False means that it belongs to another device.
+     */
+    bool reclaim(const std::string &port, std::string_view proto, std::string_view client);
+
+    /**
+     * @brief Remember an IPv6 firewall hole to close later, and close the one it replaces.
+     *
+     * @param port Port it was opened for.
+     * @param proto `TCP` or `UDP`.
+     * @param pinhole The hole.
+     */
+    void own_pinhole(const std::string &port, std::string_view proto, pinhole_t pinhole);
 
     /**
      * @brief Record the result of opening the IPv6 firewall for one port.
@@ -184,6 +258,7 @@ namespace remote_ultra::reachability {
 
     /**
      * @brief Reduce what was recorded since begin() to a state.
+     * @details A few silent rounds repeat the last answer: the mappings outlive a lost discovery reply.
      *
      * @param required Ports that streaming needs.
      * @return The state before PCP.
@@ -198,20 +273,32 @@ namespace remote_ultra::reachability {
     void finish(bool ipv6);
 
     /**
-     * @brief Close the ports opened over PCP and forget the state.
+     * @brief Close every port this process opened and forget the state.
      */
     void release();
 
   private:
+    /**
+     * @brief What UPnP answered in one round.
+     */
+    struct round_t {
+      std::map<pcp::port_t, port_state_e> results;  ///< State of each port.
+      std::optional<boost::asio::ip::address_v4> router_ip;  ///< Address of the router outside.
+      std::optional<boost::asio::ip::address_v6> pinhole_address;  ///< Address the firewall was opened for.
+      bool pinhole_failed = false;  ///< Whether a port is missing in the firewall.
+    };
+
     void map_ipv4(state_t &state);
     void map_ipv6(state_t &state);
+    void release_upnp();
 
+    commands_t commands;
     pcp::nonce_t nonce;
-    std::map<pcp::port_t, port_state_e> results;
-    std::set<pcp::port_t> owned;
-    std::optional<boost::asio::ip::address_v4> router_ip;
-    std::optional<boost::asio::ip::address_v6> pinhole_address;
-    bool pinhole_failed = false;
+    round_t current;
+    round_t previous;  ///< Last round with an answer.
+    int silent_rounds = 0;  ///< Rounds without an answer since `previous`, without the current one.
+    std::map<pcp::port_t, mapping_t> owned;
+    std::map<pcp::port_t, pinhole_t> owned_pinholes;
     bool pcp_ipv4 = false;  ///< Whether release() has IPv4 mappings to close.
     std::optional<boost::asio::ip::address_v6> pcp_ipv6;  ///< Address release() has to close pinholes for.
   };

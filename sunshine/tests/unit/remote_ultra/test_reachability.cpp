@@ -1,8 +1,11 @@
 /**
  * @file tests/unit/remote_ultra/test_reachability.cpp
- * @brief Test src/remote_ultra/reachability.*. Never calls finish() or release(), which talk to the router.
+ * @brief Test src/remote_ultra/reachability.*. Never calls finish(), and calls release() with fake commands only, so nothing reaches the router.
  */
 #include "../../tests_common.h"
+
+// standard includes
+#include <format>
 
 // lib includes
 #include <boost/property_tree/ptree.hpp>
@@ -27,13 +30,38 @@ namespace {
     return state;
   }
 
+  const std::vector GATEWAYS {ip::make_address("192.168.1.1"), ip::make_address("fe80::ff%3")};
+
   bool from_internet(const char *peer, const char *local, const std::vector<interfaces::address_t> &addresses = {}) {
-    return is_internet_peer(ip::make_address(peer), ip::make_address(local), addresses);
+    return is_internet_peer(ip::make_address(peer), ip::make_address(local), addresses, GATEWAYS);
   }
 
   interfaces::address_t own(const char *address, unsigned prefix, bool stable = true, unsigned interface_index = 1) {
     return {ip::make_address(address), prefix, interface_index, stable};
   }
+
+  /**
+   * @brief Records what a mapper closes.
+   */
+  struct router_t {
+    std::vector<std::string> closed;
+    int answer = 0;
+
+    commands_t commands() {
+      return {
+        [this](const mapping_t &mapping, pcp::port_t port) {
+          closed.push_back(std::format("{} {} {} {}", mapping.control_url, mapping.client, port.udp ? "UDP" : "TCP", port.number));
+          return answer;
+        },
+        [this](const pinhole_t &pinhole) {
+          closed.push_back(std::format("{} {}", pinhole.control_url, pinhole.id));
+          return answer;
+        }
+      };
+    }
+  };
+
+  using closed_t = std::vector<std::string>;
 
   /**
    * @brief Restores the settings that the pairing guard and the server info read.
@@ -151,8 +179,10 @@ TEST(RemoteUltraReachability, ChoosesTheStableGlobalAddressOfTheInterface) {
 
 TEST(RemoteUltraReachability, TreatsLocalPeersAsLocal) {
   EXPECT_FALSE(from_internet("127.0.0.1", "127.0.0.1"));
-  EXPECT_FALSE(from_internet("192.168.1.20", "192.168.1.10"));
-  EXPECT_FALSE(from_internet("::ffff:192.168.1.20", "::ffff:192.168.1.10"));
+  EXPECT_FALSE(from_internet("::1", "::1"));
+  const std::vector addresses {own("192.168.1.10", 24)};
+  EXPECT_FALSE(from_internet("192.168.1.20", "192.168.1.10", addresses));
+  EXPECT_FALSE(from_internet("::ffff:192.168.1.20", "::ffff:192.168.1.10", addresses));
   EXPECT_FALSE(from_internet("fe80::2", "fe80::1"));
   EXPECT_FALSE(from_internet("fd7a:115c:a1e0::2", "fd7a:115c:a1e0::1"));
 }
@@ -164,9 +194,30 @@ TEST(RemoteUltraReachability, TreatsPublicPeersAsInternet) {
   EXPECT_TRUE(from_internet("2001:db8:2::1", "2001:db8:1::1", addresses));
 }
 
-TEST(RemoteUltraReachability, TreatsOnLinkGlobalPeersAsLocal) {
+TEST(RemoteUltraReachability, TreatsOnLinkGlobalIpv6PeersAsLocal) {
   EXPECT_FALSE(from_internet("2001:db8:1::2", "2001:db8:1::1", {own("2001:db8:1::1", 64)}));
-  EXPECT_FALSE(from_internet("203.0.113.7", "203.0.113.1", {own("203.0.113.1", 24)}));
+}
+
+TEST(RemoteUltraReachability, TreatsThisComputerAsLocal) {
+  EXPECT_FALSE(from_internet("203.0.113.1", "203.0.113.1", {own("203.0.113.1", 24)}));
+}
+
+TEST(RemoteUltraReachability, TreatsZeroTierPeersAsLocal) {
+  EXPECT_FALSE(from_internet("10.147.17.20", "10.147.17.10", {own("192.168.1.10", 24), own("10.147.17.10", 24, true, 2)}));
+}
+
+TEST(RemoteUltraReachability, TreatsNeighborsInAPublicSubnetAsInternet) {
+  EXPECT_TRUE(from_internet("203.0.113.7", "203.0.113.1", {own("203.0.113.1", 24)}));
+}
+
+TEST(RemoteUltraReachability, TreatsPrivatePeersOfAnotherNetworkAsInternet) {
+  EXPECT_TRUE(from_internet("10.5.6.7", "192.168.1.10", {own("192.168.1.10", 24)}));
+  EXPECT_TRUE(from_internet("172.16.6.7", "192.168.1.10", {own("192.168.1.10", 24)}));
+}
+
+TEST(RemoteUltraReachability, TreatsTheRouterAsInternet) {
+  EXPECT_TRUE(from_internet("192.168.1.1", "192.168.1.10", {own("192.168.1.10", 24)}));
+  EXPECT_TRUE(from_internet("fe80::ff%4", "fe80::1", {own("fe80::1", 64)}));
 }
 
 TEST(RemoteUltraReachability, IgnoresPrefixesThatSpanTheInternet) {
@@ -175,8 +226,10 @@ TEST(RemoteUltraReachability, IgnoresPrefixesThatSpanTheInternet) {
 }
 
 TEST(RemoteUltraReachability, TellsVpnPeersFromProviderNeighbors) {
-  EXPECT_FALSE(from_internet("100.70.0.2", "100.70.0.1"));
-  EXPECT_TRUE(from_internet("100.70.0.2", "192.168.1.10"));
+  EXPECT_FALSE(from_internet("100.70.0.2", "100.70.0.1", {own("100.70.0.1", 32)}));
+  EXPECT_FALSE(from_internet("::ffff:100.70.0.2", "::ffff:100.70.0.1", {own("100.70.0.1", 32)}));
+  EXPECT_TRUE(from_internet("100.70.0.2", "192.168.1.10", {own("192.168.1.10", 24), own("100.70.0.1", 32)}));
+  EXPECT_TRUE(from_internet("100.70.0.2", "100.70.0.1", {own("100.70.0.1", 30)}));  // LTE modem
 }
 
 TEST(RemoteUltraReachability, KeepsAConflictOverTheFailureItCaused) {
@@ -193,19 +246,92 @@ TEST(RemoteUltraReachability, KeepsAConflictOverTheFailureItCaused) {
   EXPECT_EQ(state.external_ip, ip::make_address_v4("203.0.113.7"));
 }
 
-TEST(RemoteUltraReachability, OwnsOnlyWhatItMapped) {
-  mapper_t mapper;
+TEST(RemoteUltraReachability, ClosesItsPortsAfterAFailedDiscovery) {
+  router_t router;
+  mapper_t mapper {router.commands()};
+  mapper.begin();
+  mapper.own("47989", "TCP", {"http://router/ip", "WANIPConnection", "192.168.1.10"});
   mapper.record("47989", "TCP", true);
-  mapper.begin();  // a round that ends early keeps the ownership
-  EXPECT_TRUE(mapper.owns("47989", "TCP"));
-  EXPECT_FALSE(mapper.owns("47989", "UDP"));
+  mapper.own_pinhole("47998", "UDP", {"http://router/ip6", "WANIPv6FirewallControl", "7"});
+  mapper.begin();
+  mapper.release();
+  EXPECT_EQ(router.closed, (closed_t {"http://router/ip 192.168.1.10 TCP 47989", "http://router/ip6 7"}));
 
-  mapper.conflict("47989", "TCP");
-  EXPECT_FALSE(mapper.owns("47989", "TCP"));
+  mapper.release();
+  EXPECT_EQ(router.closed.size(), 2);
+}
+
+TEST(RemoteUltraReachability, LeavesPortsItDidNotOpen) {
+  router_t router;
+  mapper_t mapper {router.commands()};
+  mapper.record("47989", "TCP", true);  // forwarded by hand
+  mapper.own("47998", "UDP", {"http://router/ip", "WANIPConnection", "192.168.1.10"});
+  mapper.conflict("47998", "UDP");  // taken by another device since
+  mapper.release();
+  EXPECT_EQ(router.closed, closed_t {});
+}
+
+TEST(RemoteUltraReachability, StopsClosingWhenTheRouterIsGone) {
+  router_t router;
+  router.answer = -3;  // UPNPCOMMAND_HTTP_ERROR
+  mapper_t mapper {router.commands()};
+  mapper.own("47989", "TCP", {"http://router/ip", "WANIPConnection", "192.168.1.10"});
+  mapper.own("47998", "UDP", {"http://router/ip", "WANIPConnection", "192.168.1.10"});
+  mapper.release();
+  EXPECT_EQ(router.closed.size(), 1);
+}
+
+TEST(RemoteUltraReachability, KeepsClosingAfterARefusal) {
+  router_t router;
+  router.answer = 606;  // Unauthorized
+  mapper_t mapper {router.commands()};
+  mapper.own("47989", "TCP", {"http://router/ip", "WANIPConnection", "192.168.1.10"});
+  mapper.own("47998", "UDP", {"http://router/ip", "WANIPConnection", "192.168.1.10"});
+  mapper.release();
+  EXPECT_EQ(router.closed.size(), 2);
+}
+
+TEST(RemoteUltraReachability, ReclaimsAPortFromItsFormerAddress) {
+  router_t router;
+  mapper_t mapper {router.commands()};
+  mapper.own("47989", "TCP", {"http://router/ip", "WANIPConnection", "192.168.1.10"});
+
+  EXPECT_FALSE(mapper.reclaim("47989", "TCP", "192.168.1.30"));
+  EXPECT_FALSE(mapper.reclaim("47989", "UDP", "192.168.1.10"));
+  EXPECT_EQ(router.closed, closed_t {});
+
+  EXPECT_TRUE(mapper.reclaim("47989", "TCP", "192.168.1.10"));
+  EXPECT_EQ(router.closed, closed_t {"http://router/ip 192.168.1.10 TCP 47989"});
+}
+
+TEST(RemoteUltraReachability, ClosesAPinholeWhenAnotherReplacesIt) {
+  router_t router;
+  mapper_t mapper {router.commands()};
+  mapper.own_pinhole("47998", "UDP", {"http://router/ip6", "WANIPv6FirewallControl", "7"});
+  mapper.own_pinhole("47998", "UDP", {"http://router/ip6", "WANIPv6FirewallControl", "7"});
+  EXPECT_EQ(router.closed, closed_t {});
+  mapper.own_pinhole("47998", "UDP", {"http://router/ip6", "WANIPv6FirewallControl", "8"});
+  EXPECT_EQ(router.closed, closed_t {"http://router/ip6 7"});
+}
+
+TEST(RemoteUltraReachability, RemembersTheAnswerForAFewSilentRounds) {
+  mapper_t mapper;
+  mapper.begin();
+  for (const auto &[port, proto] : {std::pair {"47989", "TCP"}, std::pair {"47998", "UDP"}}) {
+    mapper.record(port, proto, true);
+  }
+  mapper.external_ip("203.0.113.7");
+  for (int round = 0; round < 3; ++round) {
+    mapper.begin();
+    EXPECT_EQ(summarize(mapper.collect(PORTS), true, "").v4, "mapped") << round;
+  }
+  mapper.begin();
+  EXPECT_EQ(summarize(mapper.collect(PORTS), true, "").v4, "unmapped");
 }
 
 TEST(RemoteUltraReachability, IgnoresAnExternalAddressThatIsNotOne) {
   mapper_t mapper;
+  mapper.record("47989", "TCP", true);
   mapper.external_ip("");
   mapper.external_ip("<script>");
   mapper.external_ip("0.0.0.0");
@@ -214,6 +340,7 @@ TEST(RemoteUltraReachability, IgnoresAnExternalAddressThatIsNotOne) {
 
 TEST(RemoteUltraReachability, NeedsEveryPinhole) {
   mapper_t mapper;
+  mapper.record("47989", "TCP", true);
   mapper.pinhole("2001:db8::1", true);
   EXPECT_TRUE(mapper.collect(PORTS).pinholed);
   mapper.pinhole("2001:db8::1", false);
@@ -224,8 +351,8 @@ TEST_F(RemoteUltraReachabilityConfig, RefusesToPairFromTheInternet) {
   EXPECT_TRUE(refused("203.0.113.7"));
 }
 
-TEST_F(RemoteUltraReachabilityConfig, PairsOnTheLocalNetwork) {
-  EXPECT_FALSE(refused("192.168.1.20"));
+TEST_F(RemoteUltraReachabilityConfig, PairsWithThisComputer) {
+  EXPECT_FALSE(refused("127.0.0.1"));
 }
 
 TEST_F(RemoteUltraReachabilityConfig, PairsFromTheInternetWithTheOverride) {
@@ -233,16 +360,37 @@ TEST_F(RemoteUltraReachabilityConfig, PairsFromTheInternetWithTheOverride) {
   EXPECT_FALSE(refused("203.0.113.7"));
 }
 
-TEST_F(RemoteUltraReachabilityConfig, LeavesPairingAloneWhileTheSwitchIsOff) {
+TEST_F(RemoteUltraReachabilityConfig, RefusesToPairFromTheInternetWhileTheSwitchIsOff) {
   config::sunshine.flags[config::flag::UPNP] = false;
-  EXPECT_FALSE(refused("203.0.113.7"));
+  EXPECT_TRUE(refused("203.0.113.7"));
 }
 
-TEST_F(RemoteUltraReachabilityConfig, AddsTheManualAddressToTheServerInfo) {
+TEST_F(RemoteUltraReachabilityConfig, NamesTheOptionWhenItRefuses) {
+  boost::property_tree::ptree tree;
+  refuse_pairing(ip::make_address("203.0.113.7"), ip::make_address("192.168.1.10"), tree);
+  EXPECT_NE(tree.get<std::string>("root.<xmlattr>.status_message").find("pair_from_internet"), std::string::npos);
+}
+
+TEST_F(RemoteUltraReachabilityConfig, RedactsTheServerInfoOnlyForTheInternet) {
+  for (const auto &[peer, redacted] : {std::pair {"203.0.113.7", true}, std::pair {"127.0.0.1", false}}) {
+    boost::property_tree::ptree tree;
+    tree.put("root.uniqueid", "id");
+    tree.put("root.LocalIP", "192.168.1.10");
+    tree.put("root.currentgame", 5);
+    tree.put("root.state", "SUNSHINE_SERVER_BUSY");
+    redact_server_info(ip::make_address(peer), ip::make_address("192.168.1.10"), tree);
+    EXPECT_EQ(tree.get<std::string>("root.uniqueid"), "id");
+    EXPECT_EQ(tree.get<std::string>("root.LocalIP"), redacted ? "127.0.0.1" : "192.168.1.10");
+    EXPECT_EQ(tree.get<int>("root.currentgame"), redacted ? 0 : 5);
+    EXPECT_EQ(tree.get<std::string>("root.state"), redacted ? "SUNSHINE_SERVER_FREE" : "SUNSHINE_SERVER_BUSY");
+  }
+}
+
+TEST_F(RemoteUltraReachabilityConfig, LeavesTheManualAddressToTheCaller) {
   config::nvhttp.external_ip = "198.51.100.1";
   boost::property_tree::ptree tree;
   add_server_info(tree);
-  EXPECT_EQ(tree.get<std::string>("root.ExternalIP"), "198.51.100.1");
+  EXPECT_FALSE(tree.get_child_optional("root.ExternalIP"));
   EXPECT_EQ(tree.get<std::string>("root.RuNetwork"), "1;v4=manual;v6=none");
   EXPECT_FALSE(tree.get_child_optional("root.RuIPv6"));
 }
