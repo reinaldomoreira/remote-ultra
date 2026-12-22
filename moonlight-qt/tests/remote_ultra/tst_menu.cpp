@@ -112,6 +112,27 @@ private slots:
         QVERIFY(menu.isOpen());
     }
 
+    void swallowedGamepadPressIsNeverReleased()
+    {
+        StreamMenu menu(MONITORS, "Monitor 1", 30000);
+        SDL_Event press = {}, release = {}, otherGamepad = {};
+        press.type = SDL_CONTROLLERBUTTONDOWN;
+        press.cbutton.button = SDL_CONTROLLER_BUTTON_START;
+        release = press;
+        release.type = SDL_CONTROLLERBUTTONUP;
+        otherGamepad = release;
+        otherGamepad.cbutton.which = 1;
+        menu.handleEvent(combo());
+
+        QVERIFY(menu.handleEvent(press).consumed);
+        QVERIFY(!menu.handleEvent(otherGamepad).consumed);
+        menu.handleEvent(combo()); // closes it
+        QVERIFY(menu.handleEvent(release).consumed);
+
+        QVERIFY(!menu.handleEvent(press).consumed);
+        QVERIFY(!menu.handleEvent(release).consumed);
+    }
+
     void arrowsWrapAround()
     {
         StreamMenu menu(MONITORS, "Monitor 1", 30000);
@@ -206,21 +227,21 @@ private slots:
         QTest::addColumn<int>("bitrate");
         QTest::addColumn<QStringList>("expected");
         QTest::newRow("started from the GUI")
-            << QStringList() << 0 << QStringList({ "stream", "uuid", "New" });
+            << QStringList() << 0 << QStringList({ "stream", "--", "uuid", "New" });
         QTest::newRow("started from the GUI, new bitrate")
-            << QStringList() << 10000 << QStringList({ "stream", "uuid", "New", "--bitrate", "10000" });
+            << QStringList() << 10000 << QStringList({ "stream", "--bitrate", "10000", "--", "uuid", "New" });
         QTest::newRow("options survive a monitor switch")
             << QStringList({ "stream", "host", "Old", "--absolute-mouse", "--display-mode", "borderless" }) << 0
-            << QStringList({ "stream", "uuid", "New", "--absolute-mouse", "--display-mode", "borderless" });
+            << QStringList({ "stream", "--absolute-mouse", "--display-mode", "borderless", "--", "uuid", "New" });
         QTest::newRow("options before and between the names")
             << QStringList({ "--fps", "60", "stream", "-resolution", "800x600", "host", "--fps=30", "Old" }) << 0
-            << QStringList({ "stream", "uuid", "New", "--fps", "60", "-resolution", "800x600", "--fps=30" });
+            << QStringList({ "stream", "--fps", "60", "-resolution", "800x600", "--fps=30", "--", "uuid", "New" });
         QTest::newRow("names after a double dash")
             << QStringList({ "stream", "--hdr", "--", "host", "-Old" }) << 0
-            << QStringList({ "stream", "uuid", "New", "--hdr" });
+            << QStringList({ "stream", "--hdr", "--", "uuid", "New" });
         QTest::newRow("bitrate goes last")
             << QStringList({ "stream", "host", "Old", "--bitrate", "5000", "--hdr" }) << 80000
-            << QStringList({ "stream", "uuid", "New", "--bitrate", "5000", "--hdr", "--bitrate", "80000" });
+            << QStringList({ "stream", "--bitrate", "5000", "--hdr", "--bitrate", "80000", "--", "uuid", "New" });
     }
 
     void relaunch()
@@ -230,6 +251,27 @@ private slots:
         QFETCH(QStringList, expected);
 
         QCOMPARE(StreamMenu::relaunchArguments(current, "uuid", "New", bitrate), expected);
+    }
+
+    void switchToAMonitorKeepsTheUsersOptions()
+    {
+        QCOMPARE(StreamMenu::relaunchArguments({ "stream", "host", "Desktop", "--fps", "120" }, "uuid", "42", 30000,
+                                               { "--absolute-mouse" }),
+                 QStringList({ "stream", "--fps", "120", "--absolute-mouse", "--bitrate", "30000", "--", "uuid", "42" }));
+    }
+
+    void realParserAcceptsAnAppNamedLikeAnOption()
+    {
+        const QStringList arguments = QStringList("moonlight")
+                + StreamMenu::relaunchArguments({ "--fps", "60", "stream", "host", "Old" }, "uuid", "--Game", 10000);
+
+        QCOMPARE(GlobalCommandLineParser().parse(arguments), GlobalCommandLineParser::StreamRequested);
+        StreamCommandLineParser parser;
+        parser.parse(arguments, StreamingPreferences::get());
+
+        QCOMPARE(parser.getHost(), QString("uuid"));
+        QCOMPARE(parser.getAppName(), QString("--Game"));
+        QCOMPARE(StreamingPreferences::get()->fps, 60);
     }
 
     void appendedBitrateWinsInTheRealParser_data()

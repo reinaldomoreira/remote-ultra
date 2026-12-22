@@ -5,6 +5,7 @@ import QtQuick.Controls.Material 2.2
 import AppModel 1.0
 import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
+import SystemProperties 1.0
 
 CenteredGridView {
     property int computerIndex
@@ -68,9 +69,30 @@ CenteredGridView {
         return model
     }
 
-    function openAllMonitors()
+    // Without a desktop environment the GUI keeps the display, so no other process could show a window
+    property bool monitorWindows: SystemProperties.hasDesktopEnvironment
+
+    // A held Enter key or a double click must not start several processes
+    Timer {
+        id: monitorOpening
+        property int lastIndex: -1
+        interval: 1000
+    }
+
+    // index: -1 opens all
+    function openMonitors(index)
     {
-        if (!appModel.openAllMonitors()) {
+        var last = monitorOpening.lastIndex
+        var isRepeat = monitorOpening.running && (index === last || index === -1 || last === -1)
+        monitorOpening.lastIndex = index
+        monitorOpening.restart()
+        if (isRepeat) {
+            return
+        }
+
+        var error = index === -1 ? appModel.openAllMonitors() : appModel.openMonitor(index)
+        if (error !== "") {
+            monitorErrorDialog.text = error
             monitorErrorDialog.open()
         }
     }
@@ -80,10 +102,10 @@ CenteredGridView {
     header: Button {
         // Mouse only: with a keyboard or gamepad, this is in the context menu of each monitor
         focusPolicy: Qt.NoFocus
-        visible: appModel.monitorCount > 1
+        visible: monitorWindows && appModel.monitorCount > 1
         height: visible ? implicitHeight : 0
         text: qsTr("Open All Monitors")
-        onClicked: openAllMonitors()
+        onClicked: openMonitors(-1)
     }
 
     delegate: NavigableItemDelegate {
@@ -219,24 +241,15 @@ CenteredGridView {
             }
         }
 
-        // A held Enter key or a double click must not start several processes
-        Timer {
-            id: monitorOpening
-            interval: 1000
-        }
-
         function launchOrResumeSelectedApp(quitExistingApp)
         {
-            if (model.isMonitor) {
-                if (!monitorOpening.running && !appModel.openMonitor(index)) {
-                    monitorErrorDialog.open()
-                }
-                monitorOpening.restart()
+            if (model.isMonitor && monitorWindows) {
+                openMonitors(index)
                 return
             }
 
             var runningId = appModel.getRunningAppId()
-            if (runningId !== 0 && runningId !== model.appid) {
+            if (runningId !== 0 && runningId !== model.appid && !model.isMonitor) {
                 if (quitExistingApp) {
                     quitAppDialog.appName = appModel.getRunningAppName()
                     quitAppDialog.segueToStream = true
@@ -331,8 +344,8 @@ CenteredGridView {
                 }
                 NavigableMenuItem {
                     text: qsTr("Open All Monitors")
-                    onTriggered: openAllMonitors()
-                    visible: model.isMonitor && appModel.monitorCount > 1
+                    onTriggered: openMonitors(-1)
+                    visible: monitorWindows && model.isMonitor && appModel.monitorCount > 1
                 }
                 NavigableMenuItem {
                     text: qsTr("Quit Game")
@@ -382,7 +395,6 @@ CenteredGridView {
 
     NavigableMessageDialog {
         id: monitorErrorDialog
-        text: qsTr("Unable to open the monitor in a new window.")
         standardButtons: Dialog.Ok
     }
 

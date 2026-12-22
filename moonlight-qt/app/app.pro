@@ -259,7 +259,6 @@ ffmpeg {
         streaming/video/ffmpeg-renderers/pacer/pacer.cpp
 
     HEADERS += \
-        remote_ultra/latencytrace.h \
         streaming/video/ffmpeg.h \
         streaming/video/ffmpeg-renderers/renderer.h \
         streaming/video/ffmpeg-renderers/genhwaccel.h \

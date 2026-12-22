@@ -45,10 +45,11 @@ public:
 
     Q_INVOKABLE void setAppDirectLaunch(int appIndex, bool directLaunch);
 
-    // Each monitor opens in its own process. False if one could not be started.
-    Q_INVOKABLE bool openMonitor(int appIndex);
+    // Each monitor opens in its own process. Returns the error to show, if any.
+    Q_INVOKABLE QString openMonitor(int appIndex);
 
-    Q_INVOKABLE bool openAllMonitors();
+    // Skips the monitors that are already open.
+    Q_INVOKABLE QString openAllMonitors();
 
     int monitorCount() const;
 
@@ -72,6 +73,8 @@ private:
     void updateAppList(QVector<NvApp> newList);
 
     QVector<NvApp> getVisibleApps(const QVector<NvApp>& appList);
+
+    bool isMonitorOpen(const NvApp& app);
 
     bool isAppCurrentlyVisible(const NvApp& app);
 

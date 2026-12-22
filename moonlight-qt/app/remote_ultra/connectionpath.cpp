@@ -153,19 +153,15 @@ ConnectionPath ConnectionPath::probe(const QString& host, quint16 port)
     return {};
 }
 
-QString ConnectionPath::text(bool videoReceived) const
+QString ConnectionPath::text() const
 {
-    QString direct;
     switch (kind) {
     case Kind::LocalNetwork:
-        direct = tr("Local network");
-        break;
+        return tr("Local network");
     case Kind::InternetIPv4:
-        direct = tr("Internet (IPv4)");
-        break;
+        return tr("Internet (IPv4)");
     case Kind::InternetIPv6:
-        direct = tr("Internet (IPv6)");
-        break;
+        return tr("Internet (IPv6)");
     case Kind::Vpn:
         return vpnName.isEmpty() ? tr("Through a VPN") : tr("Through a VPN (%1)").arg(vpnName);
     case Kind::NotReachable:
@@ -173,7 +169,7 @@ QString ConnectionPath::text(bool videoReceived) const
     case Kind::NotChecked:
         return tr("Not checked");
     }
-    return videoReceived ? tr("Direct: %1").arg(direct) : direct;
+    return {};
 }
 
 QString ConnectionPath::explanation(const QString& hostNetwork) const

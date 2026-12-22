@@ -189,7 +189,7 @@ private:
     void restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags);
     void saveWindow();
     bool handleMenuEvent(const SDL_Event& event);
-    void relaunch(const QString& appName, int bitrateKbps);
+    void relaunch(const NvApp& app, int bitrateKbps);
     void pushQuitEvent();
     void launchFinished();
     bool retryLaunch();
@@ -309,7 +309,8 @@ private:
 
     QVector<NvApp> m_Monitors;
     std::unique_ptr<StreamMenu> m_Menu;
-    std::atomic<bool> m_MenuOpen { false };
+    std::atomic<bool> m_MenuOpen { false }; // the menu, or its notice, uses the overlay
+    bool m_MenuNotice = false;
     std::unique_ptr<AudioTurn> m_AudioTurn; // null: always our turn
     std::unique_ptr<HostLock> m_LaunchLock;
     std::unique_ptr<HostLock> m_WindowLock;

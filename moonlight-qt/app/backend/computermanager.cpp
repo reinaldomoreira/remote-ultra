@@ -2,6 +2,7 @@
 #include "boxartmanager.h"
 #include "nvhttp.h"
 #include "nvpairingmanager.h"
+#include "remote_ultra/launcher.h"
 
 #include <Limelight.h>
 #include <QtEndian>
@@ -322,6 +323,11 @@ void DelayedFlushThread::run() {
 
 void ComputerManager::saveHosts()
 {
+    // Each process would overwrite the whole list with its own copy, which misses what the others changed
+    if (Launcher::isLaunchedProcess()) {
+        return;
+    }
+
     Q_ASSERT(m_DelayedFlushThread != nullptr && m_DelayedFlushThread->isRunning());
 
     // Punt to a worker thread because QSettings on macOS can take ages (> 500 ms)

@@ -11,8 +11,11 @@ namespace WindowState
 {
     struct State
     {
-        QRect geometry; // the whole screen if fullscreen
+        QRect geometry; // the whole screen if fullscreen or maximized
         bool fullscreen = false;
+        bool maximized = false;
+        int windowMode = -1; // the user's preference when it was saved
+        QRect windowed; // set by load(): the last geometry that was neither fullscreen nor maximized
     };
 
     std::optional<State> load(const QString& hostUuid, int appId);

@@ -1,8 +1,12 @@
 #include "hostlock.h"
 
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QStandardPaths>
+#include <QThread>
 #include <QUrl>
+
+#define RETRY_INTERVAL_MS 100
 
 static QString lockPath(const QString& hostUuid, HostLock::Purpose purpose, int appId)
 {
@@ -29,8 +33,14 @@ HostLock::~HostLock()
 
 bool HostLock::tryLock(int timeoutMs)
 {
-    if (!m_Locked) {
-        m_Locked = m_File.tryLock(timeoutMs) || m_File.error() != QLockFile::LockFailedError;
+    // QLockFile would wait up to 6 seconds between attempts
+    QDeadlineTimer deadline(qMax(-1, timeoutMs));
+    while (!m_Locked) {
+        m_Locked = m_File.tryLock(0) || m_File.error() != QLockFile::LockFailedError;
+        if (m_Locked || deadline.hasExpired()) {
+            break;
+        }
+        QThread::msleep(RETRY_INTERVAL_MS);
     }
     return m_Locked;
 }

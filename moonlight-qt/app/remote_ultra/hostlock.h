@@ -35,7 +35,7 @@ private:
 class AudioTurn
 {
 public:
-    static constexpr int PACKETS_PER_RETRY = 200; // about 1 second
+    static constexpr int PACKETS_PER_RETRY = 20; // 100 to 200 ms
 
     explicit AudioTurn(const QString& hostUuid);
 

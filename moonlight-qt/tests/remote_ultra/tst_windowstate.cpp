@@ -43,6 +43,19 @@ private slots:
         QVERIFY(state->fullscreen);
     }
 
+    void maximizingKeepsTheWindowedGeometry()
+    {
+        const QRect windowed(100, 100, 800, 600);
+        WindowState::save("max", 7, { windowed });
+        WindowState::save("max", 7, { PRIMARY, false, true, 2 });
+
+        std::optional<State> state = WindowState::load("max", 7);
+        QVERIFY(state.has_value());
+        QVERIFY(state->maximized);
+        QCOMPARE(state->windowMode, 2);
+        QCOMPARE(placement(state, 0, { LEFT, PRIMARY }, SIZE), windowed);
+    }
+
     void unknownWindowHasNoState()
     {
         WindowState::save("known", 7, { QRect(0, 0, 300, 200), false });
@@ -74,6 +87,12 @@ private slots:
         QRect geometry = *placement(State { LEFT, true }, 1, { PRIMARY, LEFT }, SIZE);
         QCOMPARE(geometry.size(), SIZE);
         QVERIFY(isCentered(geometry, LEFT));
+    }
+
+    void maximizedOnAnotherScreenThanTheWindowedGeometryUsesThatScreen()
+    {
+        State saved { LEFT, false, true, 2, QRect(100, 100, 800, 600) };
+        QCOMPARE(placement(saved, 1, { PRIMARY, LEFT }, SIZE)->center(), LEFT.center());
     }
 
     void firstRunFollowsTheScreensFromLeftToRight()
