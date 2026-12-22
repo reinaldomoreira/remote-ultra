@@ -15,6 +15,7 @@ if(APPLE)
     list(APPEND _remote_ultra_globs
             "${CMAKE_SOURCE_DIR}/src/remote_ultra/*.mm"
             "${CMAKE_SOURCE_DIR}/src/remote_ultra/macos/*.mm")
+    include(${CMAKE_MODULE_PATH}/remote_ultra/macos.cmake)
 endif()
 file(GLOB _remote_ultra_sources CONFIGURE_DEPENDS ${_remote_ultra_globs})
 list(APPEND SUNSHINE_TARGET_FILES ${_remote_ultra_sources})
