@@ -229,6 +229,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         }
     }
 
+    if (!m_KeyMap.translate(event->keysym, event->state == SDL_PRESSED, isSystemKeyCaptureActive(),
+                            shouldNotConvertToScanCodeOnServer)) {
+        return;
+    }
+
     // Set modifier flags
     modifiers = 0;
     if (event->keysym.mod & KMOD_CTRL) {
@@ -241,9 +246,7 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         modifiers |= MODIFIER_SHIFT;
     }
     if (event->keysym.mod & KMOD_GUI) {
-        if (isSystemKeyCaptureActive()) {
-            modifiers |= MODIFIER_META;
-        }
+        modifiers |= MODIFIER_META;
     }
 
     // Set keycode. We explicitly use scancode here because GFE will try to correct
@@ -403,16 +406,10 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                 modifiers |= MODIFIER_EXTENDED;
                 break;
             case SDL_SCANCODE_LGUI:
-                if (!isSystemKeyCaptureActive()) {
-                    return;
-                }
                 keyCode = 0x5B;
                 modifiers |= MODIFIER_EXTENDED;
                 break;
             case SDL_SCANCODE_RGUI:
-                if (!isSystemKeyCaptureActive()) {
-                    return;
-                }
                 keyCode = 0x5C;
                 modifiers |= MODIFIER_EXTENDED;
                 break;
@@ -522,6 +519,13 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                              KEY_ACTION_DOWN : KEY_ACTION_UP,
                          modifiers,
                          flags);
+}
+
+void SdlInputHandler::handleTextInputEvent(SDL_TextInputEvent* event)
+{
+    if (m_KeyMap.acceptsText()) {
+        LiSendUtf8TextEvent(event->text, (unsigned int)strlen(event->text));
+    }
 }
 
 void SdlInputHandler::raiseAllKeys()

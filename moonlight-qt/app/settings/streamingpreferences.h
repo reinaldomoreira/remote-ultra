@@ -155,6 +155,8 @@ public:
     Q_PROPERTY(bool swapFaceButtons MEMBER swapFaceButtons NOTIFY swapFaceButtonsChanged)
     Q_PROPERTY(bool keepAwake MEMBER keepAwake NOTIFY keepAwakeChanged)
     Q_PROPERTY(CaptureSysKeysMode captureSysKeysMode MEMBER captureSysKeysMode NOTIFY captureSysKeysModeChanged)
+    Q_PROPERTY(bool matchHostShortcuts MEMBER matchHostShortcuts NOTIFY matchHostShortcutsChanged)
+    Q_PROPERTY(bool sendCharacters MEMBER sendCharacters NOTIFY sendCharactersChanged)
     Q_PROPERTY(Language language MEMBER language NOTIFY languageChanged);
 
     Q_INVOKABLE bool retranslate();
@@ -187,6 +189,8 @@ public:
     bool reverseScrollDirection;
     bool swapFaceButtons;
     bool keepAwake;
+    bool matchHostShortcuts;
+    bool sendCharacters;
     int packetSize;
     AudioConfig audioConfig;
     VideoCodecConfig videoCodecConfig;
@@ -235,6 +239,8 @@ signals:
     void swapFaceButtonsChanged();
     void captureSysKeysModeChanged();
     void keepAwakeChanged();
+    void matchHostShortcutsChanged();
+    void sendCharactersChanged();
     void languageChanged();
     void rendererSelectionChanged();
 

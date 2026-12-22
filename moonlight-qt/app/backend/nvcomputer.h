@@ -98,6 +98,7 @@ public:
     int maxLumaPixelsHEVC;
     int serverCodecModeSupport;
     QString gpuModel;
+    QString remoteUltraPlatform; // windows, macos or linux; empty on a stock host
     bool isSupportedServerVersion;
 
     // Persisted traits
