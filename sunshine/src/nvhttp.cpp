@@ -1677,31 +1677,12 @@ namespace nvhttp {
    */
   std::pair<bool, std::string> get_client_status(const std::string_view cert_pem);
 
-  void start() {
-    platf::set_thread_name("nvhttp");
-    auto shutdown_event = mail::man->event<bool>(mail::shutdown);
-
-    auto port_http = net::map_port(PORT_HTTP);
-    auto port_https = net::map_port(PORT_HTTPS);
-    auto address_family = net::af_from_enum_string(config::sunshine.address_family);
-
-    bool clean_slate = config::sunshine.flags[config::flag::FRESH_STATE];
-
-    if (!clean_slate) {
-      load_state();
-    }
-
-    auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
-    auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
-    setup(pkey, cert);
-
-    // resume doesn't always get the parameter "localAudioPlayMode"
-    // launch will store it in host_audio
-    bool host_audio {};
-
-    https_server_t https_server {config::nvhttp.cert, config::nvhttp.pkey};
-    http_server_t http_server;
-
+  /**
+   * @brief Serve only paired and enabled clients.
+   *
+   * @param https_server Server to protect.
+   */
+  void require_paired_client(https_server_t &https_server) {
     // Verify certificates after establishing connection
     https_server.verify = [](SSL *ssl) {
       crypto::x509_t x509 {
@@ -1763,6 +1744,34 @@ namespace nvhttp {
       tree.put("root.<xmlattr>.query"s, req->path);
       tree.put("root.<xmlattr>.status_message"s, "The client is not authorized. Certificate verification failed."s);
     };
+  }
+
+  void start() {
+    platf::set_thread_name("nvhttp");
+    auto shutdown_event = mail::man->event<bool>(mail::shutdown);
+
+    auto port_http = net::map_port(PORT_HTTP);
+    auto port_https = net::map_port(PORT_HTTPS);
+    auto address_family = net::af_from_enum_string(config::sunshine.address_family);
+
+    bool clean_slate = config::sunshine.flags[config::flag::FRESH_STATE];
+
+    if (!clean_slate) {
+      load_state();
+    }
+
+    auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
+    auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
+    setup(pkey, cert);
+
+    // resume doesn't always get the parameter "localAudioPlayMode"
+    // launch will store it in host_audio
+    bool host_audio {};
+
+    https_server_t https_server {config::nvhttp.cert, config::nvhttp.pkey};
+    http_server_t http_server;
+
+    require_paired_client(https_server);
 
     https_server.default_resource["GET"] = not_found<SunshineHTTPS>;
     https_server.resource["^/serverinfo$"]["GET"] = serverinfo<SunshineHTTPS>;
@@ -1890,7 +1899,8 @@ namespace nvhttp {
     std::unique_ptr<SimpleWeb::ServerBase<SunshineHTTPS>> make_https_server(
       const std::string &certificate_file,
       const std::string &private_key_file,
-      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope
+      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope,
+      const bool paired_clients_only
     ) {
       /**
        * @brief Expose the production HTTPS handler scope to lifetime regression tests.
@@ -1903,8 +1913,15 @@ namespace nvhttp {
 
       auto server = std::make_unique<test_https_server_t>(certificate_file, private_key_file);
       server->resource["^/appasset$"]["GET"] = appasset;
+      if (paired_clients_only) {
+        require_paired_client(*server);
+      }
       handler_scope = server->handler_runner;
       return server;
+    }
+
+    std::string request_client_cert() {
+      return last_verified_client_cert;
     }
 
     void pair_http(

@@ -398,13 +398,22 @@ namespace nvhttp {
      * @param certificate_file Path to the server certificate PEM file.
      * @param private_key_file Path to the matching private key PEM file.
      * @param handler_scope Receives the scope runner that prevents destruction during callbacks.
+     * @param paired_clients_only Whether to verify client certificates as the GameStream server does.
      * @return HTTPS server ready for test endpoint configuration.
      */
     std::unique_ptr<SimpleWeb::ServerBase<SunshineHTTPS>> make_https_server(
       const std::string &certificate_file,
       const std::string &private_key_file,
-      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope
+      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope,
+      bool paired_clients_only = false
     );
+
+    /**
+     * @brief Get the client certificate that a request handler sees.
+     *
+     * @return PEM certificate that a launch would record. Call it from a handler.
+     */
+    std::string request_client_cert();
 
     /**
      * @brief Dispatch a plain-HTTP pairing request through the production handler.
