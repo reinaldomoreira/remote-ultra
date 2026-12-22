@@ -248,3 +248,5 @@ else()
     message(STATUS "Tray icon disabled")
 endif()
 list(APPEND SUNSHINE_DEFINITIONS SUNSHINE_TRAY=${SUNSHINE_TRAY})
+
+include(${CMAKE_MODULE_PATH}/remote_ultra/host.cmake)

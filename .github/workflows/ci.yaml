@@ -206,6 +206,14 @@ jobs:
         run: |
           set "PATH=%QT_PATH%;%PATH%"
           scripts\build-arch.bat Release x64
+      - name: Test (Windows x64)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_64\bin
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          tests\remote_ultra\run.bat
       - uses: actions/upload-artifact@v7
         if: runner.os == 'Windows'
         with:
@@ -215,6 +223,9 @@ jobs:
       - name: Build (macOS)
         if: runner.os == 'macOS'
         run: bash scripts/generate-dmg.sh Release
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        run: bash tests/remote_ultra/run.sh
 
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
