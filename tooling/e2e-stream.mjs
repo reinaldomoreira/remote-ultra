@@ -1,7 +1,8 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
 //   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--host <sunshine>] [--client <moonlight>]
 //   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
-//   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to.
+//   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to. It
+//   fails when the link is slower than the bitrate and the host never lowered it, so keep something moving on the screen.
 // Windows only for now. Safe on a machine in use: own ports and settings, input off, and the client runs muted on a
 // hidden desktop. It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
 import { spawn, spawnSync } from 'node:child_process';
@@ -58,6 +59,14 @@ export function hostReport(log) {
     encrypted: log.includes('Video encryption enabled'),
     bitrates: [...log.matchAll(/Adaptive bitrate: (\d+) kbps/g)].map((found) => Number(found[1])),
   };
+}
+
+// Why the host's bitrate is wrong for a link this slow, as messages. A limit counts once the host had 10 seconds for it.
+export function networkProblems({ conditions, changes }, { bitrates, bitrateKbps, seconds }) {
+  const limits = [conditions.kbps, ...changes.filter(({ after }) => after + 10_000 <= seconds * 1000).map(({ kbps }) => kbps)];
+  const slowest = Math.min(...limits.map((kbps) => kbps ?? Infinity));
+  return slowest < bitrateKbps && !bitrates.some((kbps) => kbps < bitrateKbps)
+    ? [`the host kept ${bitrateKbps} kbps on a link of ${slowest} kbps`] : [];
 }
 
 const CODECS = { 'H.264': /264/, HEVC: /hevc|265/, AV1: /av1/ };
@@ -132,6 +141,7 @@ export async function stream({
   const clientExe = resolve(clientPath);
   const port = await freePort();
   const badNetwork = network !== undefined;
+  if (badNetwork) bitrateKbps ??= 10_000; // the client's own default for this resolution, needed to judge the host
   const conditions = badNetwork && networkOptions(['--port', String(port), ...network.split(/\s+/).filter(Boolean)]);
   const address = `${badNetwork ? LISTEN : '127.0.0.1'}:${port}`;
   const password = randomBytes(12).toString('hex');
@@ -261,6 +271,7 @@ export async function stream({
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
     const found = [
       ...problems(stats, { badNetwork }),
+      ...(proxy ? networkProblems(conditions, { bitrates: after.bitrates, bitrateKbps: Number(bitrateKbps), seconds: Number(seconds) }) : []),
       ...(proxy && proxy.udpFromHost() < after.sent ? ['the stream went around the bad network'] : []),
       ...hostProblems(after, after.sent - before.sent, { codec, software: encoder === 'software' }),
     ];

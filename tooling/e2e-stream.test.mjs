@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hostProblems, hostReport, problems, videoStats } from './e2e-stream.mjs';
+import { hostProblems, hostReport, networkProblems, problems, videoStats } from './e2e-stream.mjs';
 
 const LOG = `00:00:15 - SDL Info (0):
 Global video stats
@@ -58,6 +58,25 @@ const ASKED = { codec: 'AV1', software: false };
 
 test('hostReport reads the last encoder and tells new images from repeated ones', () => {
   assert.deepEqual(hostReport(HOST_LOG), HOST);
+});
+
+const LINK = { conditions: { kbps: 25_000 }, changes: [{ after: 5000, kbps: 8000 }] };
+const RUN = { bitrates: [], bitrateKbps: 20_000, seconds: 20 };
+
+test('networkProblems rejects a host that never adapted to a slower link', () => {
+  assert.equal(networkProblems(LINK, RUN).length, 1);
+});
+
+test('networkProblems accepts a host that lowered its bitrate', () => {
+  assert.deepEqual(networkProblems(LINK, { ...RUN, bitrates: [15_000] }), []);
+});
+
+test('networkProblems expects nothing on a link that is fast enough', () => {
+  assert.deepEqual(networkProblems({ conditions: { kbps: undefined }, changes: [] }, RUN), []);
+});
+
+test('networkProblems expects nothing of a limit that came too late', () => {
+  assert.deepEqual(networkProblems(LINK, { ...RUN, seconds: 14 }), []);
 });
 
 test('hostReport lists the bitrates the host changed to', () => {
