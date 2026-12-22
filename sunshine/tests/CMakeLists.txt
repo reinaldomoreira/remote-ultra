@@ -306,7 +306,7 @@ endif()
 
 if (WIN32)
     # Compile the utility test with the SDK 13.1 implementation namespace and headers.
-    set_source_files_properties(unit/test_nvenc_utils.cpp PROPERTIES
+    set_source_files_properties(unit/test_nvenc_utils.cpp unit/remote_ultra/test_nvenc_bitrate.cpp PROPERTIES
             COMPILE_DEFINITIONS "NVENC_NAMESPACE=nvenc_1301;NVENC_SDK_VERSION=1301"
             INCLUDE_DIRECTORIES "${NV_CODEC_HEADERS_13_1_INCLUDE_DIR}")
 
