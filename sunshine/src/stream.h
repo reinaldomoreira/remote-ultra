@@ -94,5 +94,11 @@ namespace stream {
      * @return PEM certificate associated with the session's client.
      */
     const std::string &client_cert(session_t &session);
+    /**
+     * @brief Count the started sessions that depend on the app, so not those that show a monitor.
+     *
+     * @return Number of sessions not joined yet.
+     */
+    int app_session_count();
   }  // namespace session
 }  // namespace stream

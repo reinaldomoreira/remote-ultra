@@ -133,6 +133,12 @@ namespace rtsp_stream {
   int session_count();
 
   /**
+   * @brief Get the number of active sessions that depend on the app, so not those that show a monitor.
+   * @return Count of active app sessions.
+   */
+  int app_session_count();
+
+  /**
    * @brief Terminates all running streaming sessions.
    */
   void terminate_sessions();

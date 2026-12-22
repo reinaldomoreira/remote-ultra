@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -47,6 +48,9 @@
 namespace proc {
   using namespace std::literals;
   namespace pt = boost::property_tree;
+
+  // Outside proc_t to keep it movable. Recursive because execute() and running() call terminate().
+  static std::recursive_mutex app_mutex;  ///< Serializes starting, checking and ending the app.
 
   proc_t proc;  ///< Global process registry used to track and terminate child processes.
 
@@ -213,6 +217,7 @@ namespace proc {
   }
 
   int proc_t::execute(int app_id, std::shared_ptr<rtsp_stream::launch_session_t> launch_session) {
+    std::lock_guard lock {app_mutex};
     // Ensure starting from a clean slate
     terminate();
 
@@ -333,7 +338,8 @@ namespace proc {
     return 0;
   }
 
-  int proc_t::running() {
+  int proc_t::running(bool cleanup) {
+    std::lock_guard lock {app_mutex};
 #ifndef _WIN32
     // On POSIX OSes, we must periodically wait for our children to avoid
     // them becoming zombies. This must be synchronized carefully with
@@ -360,7 +366,7 @@ namespace proc {
     }
 
     // Perform cleanup actions now if needed
-    if (_process) {
+    if (_process && cleanup) {
       BOOST_LOG(info) << "App exited with code ["sv << _process.native_exit_code() << ']';
       terminate();
     }
@@ -368,7 +374,25 @@ namespace proc {
     return 0;
   }
 
+  proc_t::state_e proc_t::poll() {
+    std::unique_lock lock {app_mutex, std::try_to_lock};
+    if (!lock) {
+      return state_e::busy;
+    }
+    if (running(false)) {
+      return state_e::running;
+    }
+    return _process ? state_e::exited : state_e::stopped;
+  }
+
+#ifdef SUNSHINE_TESTS
+  std::unique_lock<std::recursive_mutex> proc_t::lock_for_testing() {
+    return std::unique_lock {app_mutex};
+  }
+#endif
+
   void proc_t::terminate() {
+    std::lock_guard lock {app_mutex};
     input::terminate_gamepads();
     std::error_code ec;
     placebo = false;
@@ -445,6 +469,7 @@ namespace proc {
   }
 
   void proc_t::update_apps_and_env(proc_t &&other) {
+    std::lock_guard lock {app_mutex};
     if (_app_id > 0 || placebo) {
       // Preserve session-specific environment variables for the running app
       for (const auto &var : _env) {

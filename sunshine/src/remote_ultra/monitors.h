@@ -46,9 +46,6 @@ namespace remote_ultra::monitors {
   struct launch_plan_t {
     bool accept;  ///< Whether the request may proceed next to what is already running.
     bool configure_display;  ///< Whether to apply (and on failure revert) the display settings.
-    bool probe_encoders;  ///< Whether to probe the encoders first.
-    bool set_host_audio;  ///< Whether to store the host audio choice shared by all sessions.
-    bool execute;  ///< Whether the id names an app to start.
   };
 
   /**
@@ -119,20 +116,12 @@ namespace remote_ultra::monitors {
   void append_to(boost::property_tree::ptree &apps, const std::vector<entry_t> &entries, bool hdr);
 
   /**
-   * @brief Decide how to handle a `/launch` request.
+   * @brief Decide how to handle a `/launch` request, or with `running_appid` 0 a `/resume` one.
    *
    * @param is_monitor Whether the requested id is a monitor's.
    * @param running_appid Id of the running app, or 0.
-   * @param sessions Number of active sessions.
+   * @param app_sessions Number of active sessions that do not show a monitor.
    * @return Steps to take.
    */
-  launch_plan_t plan_launch(bool is_monitor, int running_appid, int sessions);
-
-  /**
-   * @brief Decide whose sessions `/cancel` ends.
-   *
-   * @param running_appid Id of the running app, or 0.
-   * @return True to end all sessions, false to end only those of the calling client.
-   */
-  bool cancel_ends_every_session(int running_appid);
+  launch_plan_t plan_launch(bool is_monitor, int running_appid, int app_sessions);
 }  // namespace remote_ultra::monitors
