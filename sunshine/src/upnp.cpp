@@ -164,8 +164,11 @@ namespace upnp {
               auto mapping = *it;
               std::array<char, 8> uniqueId {};
 
+              // Unlike port mappings, a pinhole takes the IANA protocol number
+              const auto *protocol = mapping.port.proto == "TCP" ? "6" : "17";
+
               // Open a pinhole for the LAN port, since there will be no WAN->LAN port mapping on IPv6
-              err = UPNP_AddPinhole(urls->controlURL_6FC, data.IPv6FC.servicetype, "", "0", lan_addr.data(), mapping.port.lan.c_str(), mapping.port.proto.c_str(), mapping_period.c_str(), uniqueId.data());
+              err = UPNP_AddPinhole(urls->controlURL_6FC, data.IPv6FC.servicetype, "", "0", lan_addr.data(), mapping.port.lan.c_str(), protocol, mapping_period.c_str(), uniqueId.data());
               if (err == UPNPCOMMAND_SUCCESS) {
                 BOOST_LOG(debug) << "Successfully created pinhole for "sv << mapping.port.proto << ' ' << mapping.port.lan;
               } else {
