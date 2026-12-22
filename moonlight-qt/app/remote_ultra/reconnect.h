@@ -41,9 +41,13 @@ namespace Reconnect
         int bitrateKbps; // 0: unchanged
     };
 
+    // Time since the latest sign of life. Ticks of 0 stand for a sign that never came; 0 if none did.
+    quint32 silentMs(const QList<quint32>& signsOfLife, quint32 now);
+
     // Whether the host, or another device through it, closed a connection that worked. The host may just
     // disconnect, which common-c reports like a lost network.
-    // silentMs: since the last frame, or since the connection if there was none.
+    // silentMs: since the last video or audio, or since the connection if there was none. A host without a
+    // picture to send, for example with its monitor off, may still send audio.
     bool endedByHost(int errorCode, quint32 silentMs);
 
     // current: the attempt this process is, if any.

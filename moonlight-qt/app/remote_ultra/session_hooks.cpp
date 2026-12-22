@@ -291,8 +291,8 @@ bool Session::retryLaunch()
 bool Session::connectionLost(int errorCode)
 {
     // Read before the current time, or the difference could wrap
-    const Uint32 lastSign = m_LastFrameTicks != 0 ? m_LastFrameTicks : m_ConnectedTicks;
-    if (Reconnect::endedByHost(errorCode, lastSign != 0 ? SDL_GetTicks() - lastSign : 0)) {
+    const QList<quint32> signsOfLife { m_LastFrameTicks, m_LastAudioTicks, m_ConnectedTicks };
+    if (Reconnect::endedByHost(errorCode, Reconnect::silentMs(signsOfLife, SDL_GetTicks()))) {
         return false;
     }
 
