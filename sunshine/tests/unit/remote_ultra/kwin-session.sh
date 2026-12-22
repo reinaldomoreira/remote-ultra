@@ -23,6 +23,7 @@ if [ "$(id -u)" = 0 ]; then
     cat /tmp/pacman.log
     exit 1
   }
+  setcap -r /usr/bin/kwin_wayland # a container has no CAP_SYS_NICE to give, and the program would not start
   useradd -m tester # KWin refuses to run as root
   install -d -o tester -m 700 /run/user/1000
   exec runuser -u tester -- dbus-run-session bash "$0" inside
@@ -40,9 +41,9 @@ wait_for() {
   cat /tmp/kwin.log
   exit 1
 }
-pipewire &
+pipewire > /tmp/pipewire.log 2>&1 &
 wait_for pipewire-0
-wireplumber &
+wireplumber > /tmp/wireplumber.log 2>&1 &
 kwin_wayland --virtual --width 1280 --height 800 --socket "$WAYLAND_DISPLAY" > /tmp/kwin.log 2>&1 &
 wait_for "$WAYLAND_DISPLAY"
 
