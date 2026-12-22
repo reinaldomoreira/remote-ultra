@@ -200,8 +200,12 @@ async function main() {
     const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
     if (!answer.status) throw new Error('the host refused the PIN');
     await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.length);
-    // The client saves the pairing, then waits on a dialog
-    await until('the client saves the pairing', 30, () => /srvcert=.*BEGIN CERTIFICATE/.test(readFileSync(join(settings, 'Moonlight.ini'), 'utf8')));
+    // The client saves the pairing, then waits on a dialog. Until the backup is gone the save is incomplete,
+    // and the next start would restore the backup.
+    await until('the client saves the pairing', 30, () => {
+      const saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
+      return /srvcert=.*BEGIN CERTIFICATE/.test(saved) && !saved.includes('hostsbackup');
+    });
     pairing.kill();
     console.log('pairing: ok');
 
