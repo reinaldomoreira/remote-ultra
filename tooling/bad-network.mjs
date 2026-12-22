@@ -58,7 +58,7 @@ function pipe(way) {
   const pump = () => {
     timer = undefined;
     while (waiting.length && waiting[0].at <= performance.now()) waiting.shift().deliver();
-    if (waiting.length) timer = setTimeout(pump, waiting[0].at - performance.now());
+    if (waiting.length) timer = setTimeout(pump, Math.max(0, waiting[0].at - performance.now()));
   };
   return {
     send(bytes, deliver, options) {
