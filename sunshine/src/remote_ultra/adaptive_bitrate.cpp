@@ -152,9 +152,13 @@ namespace remote_ultra::adaptive_bitrate {
     return controller.update(now, {encoded_bytes.load(std::memory_order_relaxed), packets_sent.load(std::memory_order_relaxed), packets_lost, frames_lost, rtt});
   }
 
+  replacements_t::replacements_t(int ceiling):
+      ceiling {ceiling} {
+  }
+
   bool replacements_t::allow(clock::time_point now, int current, int wanted) {
     const bool down = wanted <= current * (1 - REPLACEMENT_STEP);
-    const bool up = wanted >= current * (1 + REPLACEMENT_STEP);
+    const bool up = wanted >= current * (1 + REPLACEMENT_STEP) || (wanted > current && wanted >= ceiling);
     if ((!down && !up) || (last && now - *last < (down ? REPLACEMENT_INTERVAL_DOWN : REPLACEMENT_INTERVAL_UP))) {
       return false;
     }

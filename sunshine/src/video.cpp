@@ -2823,6 +2823,7 @@ namespace video {
    * @param mail Session mail bus.
    * @param images Captured image event source.
    * @param config Video configuration; its bitrate follows the adaptive bitrate controller.
+   * @param replacements Limits on replacing the encoder to change its bitrate.
    * @param disp Display being encoded.
    * @param encode_device Platform encode device.
    * @param reinit_event Signal raised while the encoder/display is reinitializing.
@@ -2834,6 +2835,7 @@ namespace video {
     safe::mail_t mail,
     img_event_t images,
     config_t &config,
+    remote_ultra::adaptive_bitrate::replacements_t &replacements,
     std::shared_ptr<platf::display_t> disp,
     std::unique_ptr<platf::encode_device_t> encode_device,
     safe::signal_t &reinit_event,
@@ -2851,7 +2853,6 @@ namespace video {
     }
 
     int encoder_bitrate = config.bitrate;
-    remote_ultra::adaptive_bitrate::replacements_t replacements;
     // Queued packets point into the session that encoded them, so a replaced one outlives them by a second or two
     std::unique_ptr<encode_session_t> replaced_session;
     int replaced_session_end = 0;
@@ -3381,6 +3382,8 @@ namespace video {
     }
 
     int frame_nr = 1;
+    // Outside the loop because encode_run() changes config.bitrate, and a display reinit must not reset the limits
+    remote_ultra::adaptive_bitrate::replacements_t replacements {config::video.max_bitrate > 0 ? std::min(config.bitrate, config::video.max_bitrate) : config.bitrate};
 
     auto touch_port_event = mail->event<input::touch_port_t>(mail::touch_port);
     auto hdr_event = mail->event<hdr_info_t>(mail::hdr);
@@ -3429,6 +3432,7 @@ namespace video {
         mail,
         images,
         config,
+        replacements,
         display,
         std::move(encode_device),
         ref->reinit_event,

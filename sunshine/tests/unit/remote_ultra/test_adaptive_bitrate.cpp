@@ -331,21 +331,34 @@ TEST(AdaptiveBitrateStreamTests, IgnoresATruncatedReport) {
 }
 
 TEST(AdaptiveBitrateReplacementTests, IgnoresStepsBelowAQuarter) {
-  replacements_t replacements;
+  replacements_t replacements {20'000};
   EXPECT_FALSE(replacements.allow({}, 20'000, 15'001));
   EXPECT_FALSE(replacements.allow({}, 16'000, 19'999));
 }
 
 TEST(AdaptiveBitrateReplacementTests, WaitsFiveSecondsToLowerAgain) {
-  replacements_t replacements;
+  replacements_t replacements {20'000};
   EXPECT_TRUE(replacements.allow({}, 20'000, 15'000));
   EXPECT_FALSE(replacements.allow(clock::time_point {4999ms}, 15'000, 11'250));
   EXPECT_TRUE(replacements.allow(clock::time_point {5s}, 15'000, 11'250));
 }
 
 TEST(AdaptiveBitrateReplacementTests, WaitsThirtySecondsToRaise) {
-  replacements_t replacements;
+  replacements_t replacements {20'000};
   EXPECT_TRUE(replacements.allow({}, 20'000, 15'000));
   EXPECT_FALSE(replacements.allow(clock::time_point {29'999ms}, 15'000, 20'000));
   EXPECT_TRUE(replacements.allow(clock::time_point {30s}, 15'000, 20'000));
+}
+
+TEST(AdaptiveBitrateReplacementTests, TakesASmallStepToTheCeilingAtTheUsualRate) {
+  replacements_t replacements {20'000};
+  EXPECT_TRUE(replacements.allow({}, 20'000, 15'000));
+  EXPECT_TRUE(replacements.allow(clock::time_point {30s}, 15'000, 18'750));
+  EXPECT_FALSE(replacements.allow(clock::time_point {59'999ms}, 18'750, 20'000));
+  EXPECT_TRUE(replacements.allow(clock::time_point {60s}, 18'750, 20'000));
+}
+
+TEST(AdaptiveBitrateReplacementTests, IgnoresASmallStepDownFromTheCeiling) {
+  replacements_t replacements {20'000};
+  EXPECT_FALSE(replacements.allow({}, 20'000, 18'000));
 }

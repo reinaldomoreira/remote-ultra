@@ -132,6 +132,13 @@ namespace remote_ultra::adaptive_bitrate {
   class replacements_t {
   public:
     /**
+     * @brief Start without a replacement.
+     *
+     * @param ceiling Highest bitrate the controller asks for, in kbps. A step up to it may be small, so that the encoder recovers fully.
+     */
+    explicit replacements_t(int ceiling);
+
+    /**
      * @brief Decide whether to replace the encoder now. A yes counts as a replacement.
      *
      * @param now Current time.
@@ -142,6 +149,7 @@ namespace remote_ultra::adaptive_bitrate {
     bool allow(clock::time_point now, int current, int wanted);
 
   private:
+    int ceiling;
     std::optional<clock::time_point> last;
   };
 }  // namespace remote_ultra::adaptive_bitrate
