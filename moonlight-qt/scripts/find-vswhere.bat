@@ -12,4 +12,7 @@ if %ERRORLEVEL% EQU 0 (
     exit /b 1
 )
 
+rem vswhere skips Build Tools by default. Require the C++ tools so other installs (SSMS etc.) are not picked.
+set VSWHERE=%VSWHERE% -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.Tools.ARM64 -requiresAny
+
 exit /b 0
