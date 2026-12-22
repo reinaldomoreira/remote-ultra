@@ -87,6 +87,10 @@
           body: JSON.stringify(this.passwordData),
         });
         this.loading = false;
+        if (response.status === 403) {
+          this.error = (await response.json()).error;
+          return;
+        }
         if (response.status !== 200) {
           this.error = "Internal Server Error";
           return;

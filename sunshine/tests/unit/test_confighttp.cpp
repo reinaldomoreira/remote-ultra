@@ -345,6 +345,7 @@ protected:
     server->resource["^/pairing-test$"]["POST"] = confighttp::savePin;
     server->resource["^/portal-token-reset-test$"]["POST"] = confighttp::resetPortalToken;
     server->resource["^/api/apps$"]["POST"] = confighttp::saveApp;
+    server->resource["^/password-test$"]["POST"] = confighttp::savePassword;
     server->default_resource["GET"] = confighttp::getFallbackPage;
 
     // Start server
@@ -751,6 +752,50 @@ TEST_F(ConfigHttpTest, PairingRestApiReportsIncompleteHandshakeAsFailure) {
   ASSERT_EQ(response->status_code, "200 OK");
   EXPECT_FALSE(nlohmann::json::parse(response->content.string()).at("status").get<bool>());
   EXPECT_TRUE(nvhttp::get_pending_pairings().empty());
+}
+
+/**
+ * @brief Fixture for a host without web UI credentials.
+ */
+class FirstRunTest: public ConfigHttpTest {
+protected:
+  void SetUp() override {
+    ConfigHttpTest::SetUp();
+    config::sunshine.username.clear();
+    config::sunshine.credentials_file = (test_web_dir / "credentials.json").string();
+  }
+
+  void TearDown() override {
+    config::sunshine.credentials_file = saved_credentials_file_;
+    ConfigHttpTest::TearDown();
+  }
+
+  /**
+   * @brief Submit the first credentials.
+   *
+   * @param headers Extra request headers.
+   * @return Response of the host.
+   */
+  std::shared_ptr<SimpleWeb::Client<SimpleWeb::HTTPS>::Response> create_credentials(SimpleWeb::CaseInsensitiveMultimap headers) {
+    headers.emplace("Content-Type", "application/json");
+    return client->request("POST", "/password-test", R"({"newUsername":"first","newPassword":"pass","confirmNewPassword":"pass"})", headers);
+  }
+
+private:
+  std::string saved_credentials_file_ {config::sunshine.credentials_file};
+};
+
+TEST_F(FirstRunTest, RequestFromTheHostCreatesCredentials) {
+  EXPECT_EQ(create_credentials({})->status_code, "200 OK");
+  EXPECT_EQ(config::sunshine.username, "first");
+}
+
+TEST_F(FirstRunTest, ForwardedRequestIsRefusedWithInstructions) {
+  const auto response = create_credentials({{"X-Forwarded-For", "192.0.2.30"}});
+
+  EXPECT_EQ(response->status_code, "403 Forbidden");
+  assert_json_error_response(response, "--creds", "403");
+  EXPECT_TRUE(config::sunshine.username.empty());
 }
 
 TEST_F(ConfigHttpTest, PortalTokenResetHandlesSavedTokenForCurrentPlatform) {
