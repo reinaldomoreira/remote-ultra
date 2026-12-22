@@ -14,5 +14,5 @@ qmake "%~dp0remote_ultra.pro" CONFIG+=release || exit /b 1
 nmake /nologo || exit /b 1
 
 set PATH=%ROOT%\libs\windows\lib\x64;%PATH%
-tst_remote_ultra.exe %*
+.\tst_remote_ultra.exe %*
 exit /b !ERRORLEVEL!
