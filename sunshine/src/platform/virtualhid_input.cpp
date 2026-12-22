@@ -24,6 +24,7 @@
 // local includes
 #include "src/config.h"
 #include "src/logging.h"
+#include "src/remote_ultra/keys.h"
 #include "virtualhid_input.h"
 
 using namespace std::literals;
@@ -973,7 +974,7 @@ namespace platf::virtualhid {
   }
 
   void keyboard_update(input_context_t &context, std::uint16_t modcode, bool release, std::uint8_t flags, bool extended) {
-    if (context.keyboard) {
+    if (context.keyboard && !remote_ultra::keys::handle(modcode, release)) {
       log_failure("submit libvirtualhid keyboard input"sv, context.keyboard->submit(keyboard_event(modcode, release, flags, extended)));
     }
   }

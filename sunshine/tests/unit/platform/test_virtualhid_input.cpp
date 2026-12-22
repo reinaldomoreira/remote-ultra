@@ -30,6 +30,7 @@
 #include "src/config.h"
 #include "src/globals.h"
 #include "src/platform/virtualhid_input.h"
+#include "src/remote_ultra/keys.h"
 
 using namespace std::chrono_literals;
 using namespace std::literals;
@@ -914,6 +915,10 @@ TEST_F(VirtualHidDeviceTest, TranslatesMouseAndKeyboardInput) {
   keyboard_event = context()->keyboard->last_submitted_event();
   EXPECT_EQ(keyboard_event.key_code, 0x0D);
   EXPECT_TRUE(keyboard_event.extended);
+#ifndef __APPLE__  // macOS hosts would type it for real
+  platf::virtualhid::keyboard_update(*context(), 0xC2, false, 0);
+  EXPECT_EQ(context()->keyboard->last_submitted_event().key_code, remote_ultra::keys::route(remote_ultra::keys::platform, 0xC2).key_code);
+#endif
 
   const auto keyboard_submit_count = context()->keyboard->submit_count();
   const std::string text = "Sunshine \u{2600}";

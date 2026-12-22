@@ -36,6 +36,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/clipboard.h"
+#include "remote_ultra/keys.h"
 #include "remote_ultra/monitors.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
@@ -1313,6 +1314,7 @@ namespace nvhttp {
     // For HTTP requests, use a placeholder MAC address that Moonlight knows to ignore.
     if constexpr (std::is_same_v<SunshineHTTPS, T>) {
       tree.put("root.mac", platf::get_mac_address(net::addr_to_normalized_string(local_endpoint.address())));
+      tree.put("root.RemoteUltraPlatform", remote_ultra::keys::platform);
     } else {
       tree.put("root.mac", "00:00:00:00:00:00");
     }
