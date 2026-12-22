@@ -6,6 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -77,6 +78,20 @@ async function until(what, seconds, check) {
   throw new Error(`timed out after ${seconds}s: ${what}`);
 }
 
+const free = (port) => new Promise((done) => {
+  const server = createServer().on('error', () => done(false));
+  server.listen(port, '127.0.0.1', () => server.close(() => done(true)));
+});
+
+// A base port whose TCP ports nobody uses: HTTPS, HTTP, web interface and RTSP. Random, so parallel runs don't meet.
+async function freePort() {
+  for (;;) {
+    const port = 30000 + randomInt(15000);
+    const open = await Promise.all([-5, 0, 1, 21].map((offset) => free(port + offset)));
+    if (open.every(Boolean)) return port;
+  }
+}
+
 async function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const { values: opt } = parseArgs({
@@ -91,7 +106,7 @@ async function main() {
   });
   const hostExe = resolve(opt.host);
   const clientExe = resolve(opt.client);
-  const port = 30000 + randomInt(15000); // runs in parallel worktrees must not collide
+  const port = await freePort();
   const address = `127.0.0.1:${port}`;
   const password = randomBytes(12).toString('hex');
   const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
@@ -185,7 +200,8 @@ async function main() {
     const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
     if (!answer.status) throw new Error('the host refused the PIN');
     await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.length);
-    await sleep(2000); // the client saves the pairing, then waits on a dialog
+    // The client saves the pairing, then waits on a dialog
+    await until('the client saves the pairing', 30, () => /srvcert=.*BEGIN CERTIFICATE/.test(readFileSync(join(settings, 'Moonlight.ini'), 'utf8')));
     pairing.kill();
     console.log('pairing: ok');
 
