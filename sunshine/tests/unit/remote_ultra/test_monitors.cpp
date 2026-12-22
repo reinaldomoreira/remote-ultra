@@ -80,10 +80,14 @@ TEST(RemoteUltraMonitorsTest, IdSkipsTakenIds) {
   EXPECT_EQ(id("{main}", {free_id, free_id + 1}), free_id + 2);
 }
 
-TEST(RemoteUltraMonitorsTest, EntriesOfTheSameDeviceGetDifferentIds) {
-  const auto list = entries({PRIMARY, PRIMARY}, {});
+TEST(RemoteUltraMonitorsTest, MonitorReportedTwiceIsListedOnce) {
+  const monitor_t other {"{other}", "LG", 2560, 0, 1920, 1080, false};
+  EXPECT_TRUE(entries({PRIMARY, PRIMARY}, {}).empty());
+
+  const auto list = entries({PRIMARY, PRIMARY, other}, {});
   ASSERT_EQ(list.size(), 2);
-  EXPECT_NE(list[0].appid, list[1].appid);
+  EXPECT_EQ(list[0].device_id, "{main}");
+  EXPECT_EQ(list[1].device_id, "{other}");
 }
 
 TEST(RemoteUltraMonitorsTest, SingleMonitorGivesNoEntries) {
