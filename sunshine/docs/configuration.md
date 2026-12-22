@@ -1536,7 +1536,10 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
             It waits for [dd_config_revert_delay](#dd_config_revert_delay), so a client that reconnects quickly finds the host unlocked.
             @note{Sessions that stream a physical monitor don't lock the host.}
             @warning{If the host refuses to lock twice, its screens turn back on unlocked and the log says so.
-            After a crash of Sunshine, Windows and Linux hosts lock before their screens turn back on. A Mac doesn't: macOS turns them on by itself.}
+            After a crash of Sunshine, a Windows host locks before its screens turn back on, at the next start of Sunshine.
+            A Linux host locks right away, through a small helper process. If that process is killed too, KDE turns the
+            screens on unlocked at once, and the host only locks at the next start of Sunshine.
+            A Mac doesn't lock after a crash: macOS turns the screens on by itself.}
         </td>
     </tr>
     <tr>

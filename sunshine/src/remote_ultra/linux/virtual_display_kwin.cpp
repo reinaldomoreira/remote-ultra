@@ -3,7 +3,9 @@
  * @brief Virtual monitors on KDE Plasma (Wayland).
  *
  * KWin keeps a virtual output for as long as the Wayland connection that asked for it, so a crash of this
- * process removes it. Capture finds the output by name, through its own connection.
+ * process removes it. Without any output left, KWin turns the physical monitors on in the same step, long before
+ * the next start could lock the host; crash_lock_t is there for that.
+ * Capture finds the output by name, through its own connection.
  */
 // this include
 #include "virtual_display_kwin.h"
@@ -28,6 +30,8 @@
   #include <gio/gio.h>
   #include <nlohmann/json.hpp>
   #include <poll.h>
+  #include <sys/socket.h>
+  #include <unistd.h>
   #include <wayland-client.h>
 
   // generated protocol headers
@@ -213,6 +217,10 @@ namespace remote_ultra::virtual_display {
         return is_kwin_;
       }
 
+      int fd() const {
+        return wl_display_get_fd(display_);
+      }
+
       bool can_create() const {
         return screencast_ != nullptr;
       }
@@ -372,6 +380,58 @@ namespace remote_ultra::virtual_display {
     };
 
     /**
+     * @brief Locks the host if this process dies, before KWin turns the physical monitors on.
+     *
+     * A helper process shares the connection's socket, so KWin keeps the virtual monitor until the helper has
+     * locked the host and exits too. It ignores the signals that a service manager sends to what a crash leaves.
+     */
+    class crash_lock_t {
+    public:
+      explicit crash_lock_t(const int wayland_fd) {
+        // Unlike a pipe, a socket can be written to without SIGPIPE when the helper is gone.
+        int ends[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) != 0) {
+          BOOST_LOG(warning) << "A crash would leave the host unlocked: "sv << std::strerror(errno);
+          return;
+        }
+        fd_ = ends[0];
+
+        // Reads a line when the monitor is removed as usual, and the end of the file after a crash.
+        constexpr auto script = R"(trap '' HUP INT TERM
+read -r _ && exit
+call() { dbus-send --session --print-reply --reply-timeout=10000 --dest=org.freedesktop.ScreenSaver /org/freedesktop/ScreenSaver org.freedesktop.ScreenSaver."$1"; }
+for _ in 1 2; do
+  call GetActive | grep -q 'boolean true' && exit
+  call Lock
+done)";
+        const gchar *argv[] {"sh", "-c", script, nullptr};
+        const int target_fd = 3;
+        constexpr auto flags = static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL);
+        g_autofree gchar *dbus_send = g_find_program_in_path("dbus-send");
+        g_autoptr(GError) err = nullptr;
+        if (!dbus_send) {
+          BOOST_LOG(warning) << "A crash would leave the host unlocked: dbus-send is not installed"sv;
+        } else if (!g_spawn_async_with_pipes_and_fds(nullptr, argv, nullptr, flags, nullptr, nullptr, ends[1], -1, -1, &wayland_fd, &target_fd, 1, nullptr, nullptr, nullptr, nullptr, &err)) {
+          BOOST_LOG(warning) << "A crash would leave the host unlocked: "sv << err->message;
+        }
+        close(ends[1]);
+      }
+
+      crash_lock_t(const crash_lock_t &) = delete;
+      crash_lock_t &operator=(const crash_lock_t &) = delete;
+
+      ~crash_lock_t() {
+        if (fd_ >= 0) {
+          send(fd_, "\n", 1, MSG_NOSIGNAL);
+          close(fd_);
+        }
+      }
+
+    private:
+      int fd_ = -1;
+    };
+
+    /**
      * @brief What the backend and its monitors share, with a copy on disk for the next start after a crash.
      */
     class state_t {
@@ -498,6 +558,9 @@ namespace remote_ultra::virtual_display {
           connection_ {std::move(connection)},
           name_ {std::move(name)},
           state_ {std::move(state)} {
+        if (config::virtual_display.lock_on_disconnect) {
+          crash_lock_.emplace(connection_->fd());
+        }
         state_->add_monitor();
       }
 
@@ -515,6 +578,7 @@ namespace remote_ultra::virtual_display {
       }
 
     private:
+      std::optional<crash_lock_t> crash_lock_;
       std::unique_ptr<connection_t> connection_;
       std::string name_;
       std::shared_ptr<state_t> state_;
@@ -621,16 +685,26 @@ namespace remote_ultra::virtual_display {
         const auto call = [&bus, &err](const char *method, const GVariantType *reply) {
           return g_dbus_connection_call_sync(bus, "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver", method, nullptr, reply, G_DBUS_CALL_FLAGS_NONE, 10000, nullptr, &err);
         };
-        // The answer to Lock comes once the screen is locked, but also when a policy forbids locking.
-        g_autoptr(GVariant) locked = bus ? call("Lock", nullptr) : nullptr;
-        g_autoptr(GVariant) active = locked ? call("GetActive", G_VARIANT_TYPE("(b)")) : nullptr;
-        if (!active) {
-          BOOST_LOG(error) << "Couldn't lock the screen: "sv << err->message;
-          return false;
+        const auto is_locked = [&call]() -> std::optional<bool> {
+          g_autoptr(GVariant) active = call("GetActive", G_VARIANT_TYPE("(b)"));
+          if (!active) {
+            return std::nullopt;
+          }
+          gboolean locked = FALSE;
+          g_variant_get(active, "(b)", &locked);
+          return locked;
+        };
+        // Never lock twice: if its lock screen has crashed, KWin answers the second one with a SIGUSR1 to its own process group.
+        auto locked = bus ? is_locked() : std::nullopt;
+        if (locked == false) {
+          // The answer to Lock comes once the screen is locked, but also when a policy forbids locking.
+          g_autoptr(GVariant) answer = call("Lock", nullptr);
+          locked = answer ? is_locked() : std::nullopt;
         }
-        gboolean is_locked = FALSE;
-        g_variant_get(active, "(b)", &is_locked);
-        return is_locked;
+        if (!locked) {
+          BOOST_LOG(error) << "Couldn't lock the screen: "sv << err->message;
+        }
+        return locked.value_or(false);
       }
 
       bool recover(const std::function<void()> &before_relight) override {
