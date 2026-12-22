@@ -599,13 +599,14 @@ namespace nvhttp {
     std::ostringstream data;
     pt::write_xml(data, tree);
 
+    // write() omits Content-Length once close_connection_after_response is set, so set it last.
     auto &response = sess.async_insert_pin.response;
     if (response.has_left() && response.left()) {
-      response.left()->close_connection_after_response = true;
       response.left()->write(data.str());
+      response.left()->close_connection_after_response = true;
     } else if (response.has_right() && response.right()) {
-      response.right()->close_connection_after_response = true;
       response.right()->write(data.str());
+      response.right()->close_connection_after_response = true;
     } else {
       return false;
     }
