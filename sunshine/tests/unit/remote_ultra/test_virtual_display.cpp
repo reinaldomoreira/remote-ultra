@@ -1,0 +1,454 @@
+/**
+ * @file tests/unit/remote_ultra/test_virtual_display.cpp
+ * @brief Test src/remote_ultra/virtual_display.*.
+ */
+
+// test includes
+#include "../../tests_common.h"
+
+// standard includes
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+// lib includes
+#include <boost/property_tree/ptree.hpp>
+
+// local includes
+#include <src/config.h>
+#include <src/remote_ultra/virtual_display_manager.h>
+#include <src/rtsp.h>
+
+namespace {
+  using namespace std::literals;
+  using namespace remote_ultra::virtual_display;
+  using events_t = std::vector<std::string>;
+
+  constexpr int VIRTUAL_APPID = 0x52555644;
+
+  /**
+   * @brief The simulated host, which outlives the backend so tests can check it afterwards.
+   */
+  struct host_t {
+    bool supported {true};
+    bool physical {true};
+    bool leftovers {false};
+    bool can_create {true};
+    bool can_darken {true};
+    std::vector<request_t> created;
+    events_t events;
+  };
+
+  class fake_monitor_t: public monitor_t {
+  public:
+    fake_monitor_t(host_t &host, std::string name):
+        host {host},
+        name {std::move(name)} {
+    }
+
+    ~fake_monitor_t() override {
+      host.events.push_back("remove " + name);
+    }
+
+    std::string selector() const override {
+      return name;
+    }
+
+  private:
+    host_t &host;
+    std::string name;
+  };
+
+  class fake_backend_t: public backend_t {
+  public:
+    explicit fake_backend_t(host_t &host):
+        host {host} {
+    }
+
+    std::expected<std::unique_ptr<monitor_t>, std::string> create(const request_t &request) override {
+      if (!host.can_create) {
+        return std::unexpected {"broken driver"s};
+      }
+      host.created.push_back(request);
+      auto name = "v" + std::to_string(host.created.size());
+      host.events.push_back("create " + name);
+      return std::make_unique<fake_monitor_t>(host, std::move(name));
+    }
+
+    bool has_physical_display() override {
+      return host.physical;
+    }
+
+    bool set_physical_dark(bool dark) override {
+      host.events.push_back(dark ? "dark" : "relight");
+      return !dark || host.can_darken;
+    }
+
+    bool lock_host() override {
+      host.events.push_back("lock");
+      return true;
+    }
+
+    bool recover() override {
+      return host.leftovers;
+    }
+
+  private:
+    host_t &host;
+  };
+
+  class VirtualDisplayTest: public testing::Test {
+  protected:
+    static rtsp_stream::launch_session_t session(const std::string &client, const int appid = VIRTUAL_APPID) {
+      rtsp_stream::launch_session_t session {};
+      session.client_cert = client;
+      session.appid = appid;
+      session.width = 2560;
+      session.height = 1440;
+      session.fps = 120;
+      return session;
+    }
+
+    /// Let the delay of every ended session pass.
+    void expire() {
+      for (const auto &task : std::exchange(tasks, {})) {
+        task();
+      }
+    }
+
+    host_t host;
+    settings_t settings {.privacy_mode = false, .lock_on_disconnect = false, .keep = 3s, .privacy_blocker = {}};
+    std::vector<std::function<void()>> tasks;
+    std::shared_ptr<manager_t> manager {std::make_shared<manager_t>(environment_t {
+      .make_backend = [this]() -> std::unique_ptr<backend_t> {
+        return host.supported ? std::make_unique<fake_backend_t>(host) : nullptr;
+      },
+      .settings = [this]() {
+        return settings;
+      },
+      .later = [this](std::chrono::milliseconds delay, std::function<void()> task) {
+        EXPECT_EQ(delay, settings.keep);
+        tasks.push_back(std::move(task));
+      },
+    })};
+  };
+}  // namespace
+
+TEST_F(VirtualDisplayTest, PhysicalDisplayIsKeptWhenNothingAsksForAVirtualOne) {
+  auto desktop = session("a", 1);
+  desktop.output_name = "monitor 2";
+
+  EXPECT_FALSE(manager->attach(desktop, false));
+  EXPECT_EQ(desktop.output_name, "monitor 2");
+  EXPECT_FALSE(desktop.display_lease);
+  EXPECT_TRUE(host.created.empty());
+}
+
+TEST_F(VirtualDisplayTest, VirtualEntryGetsAMonitorInTheClientsMode) {
+  auto asked = session("a");
+  asked.enable_hdr = true;
+
+  EXPECT_FALSE(manager->attach(asked, false));
+  EXPECT_EQ(asked.output_name, "v1");
+  EXPECT_TRUE(asked.display_lease);
+  ASSERT_EQ(host.created.size(), 1);
+  EXPECT_EQ(host.created[0].width, 2560);
+  EXPECT_EQ(host.created[0].height, 1440);
+  EXPECT_EQ(host.created[0].refresh_mhz, 120000);
+  EXPECT_TRUE(host.created[0].hdr);
+  EXPECT_TRUE(host.created[0].primary);
+}
+
+TEST_F(VirtualDisplayTest, MissingClientModeFallsBackTo1080p60) {
+  auto asked = session("a");
+  asked.width = asked.height = asked.fps = 0;
+
+  EXPECT_FALSE(manager->attach(asked, false));
+  ASSERT_EQ(host.created.size(), 1);
+  EXPECT_EQ(host.created[0].width, 1920);
+  EXPECT_EQ(host.created[0].height, 1080);
+  EXPECT_EQ(host.created[0].refresh_mhz, 60000);
+}
+
+TEST_F(VirtualDisplayTest, HeadlessHostGetsAMonitor) {
+  host.physical = false;
+  auto desktop = session("a", 1);
+
+  EXPECT_FALSE(manager->attach(desktop, false));
+  EXPECT_EQ(desktop.output_name, "v1");
+}
+
+TEST_F(VirtualDisplayTest, HeadlessHostFallsBackToTheUsualPathWhenCreationFails) {
+  host.physical = false;
+  host.can_create = false;
+  auto desktop = session("a", 1);
+
+  EXPECT_FALSE(manager->attach(desktop, false));
+  EXPECT_FALSE(desktop.display_lease);
+}
+
+TEST_F(VirtualDisplayTest, FailedCreationRefusesTheVirtualEntry) {
+  host.can_create = false;
+  auto asked = session("a");
+
+  const auto error = manager->attach(asked, false);
+  ASSERT_TRUE(error);
+  EXPECT_NE(error->find("broken driver"), std::string::npos);
+}
+
+TEST_F(VirtualDisplayTest, UnsupportedHostLeavesOtherSessionsAlone) {
+  host.supported = false;
+  auto desktop = session("a", 1);
+
+  EXPECT_FALSE(manager->attach(desktop, false));
+  EXPECT_FALSE(desktop.display_lease);
+  EXPECT_FALSE(manager->startup(true));
+}
+
+TEST_F(VirtualDisplayTest, UnsupportedHostRefusesTheVirtualEntry) {
+  host.supported = false;
+  auto asked = session("a");
+
+  EXPECT_TRUE(manager->attach(asked, false));
+}
+
+TEST_F(VirtualDisplayTest, SessionsOfOneClientGetDifferentIds) {
+  auto first = session("a");
+  auto second = session("a");
+
+  EXPECT_FALSE(manager->attach(first, false));
+  EXPECT_FALSE(manager->attach(second, false));
+  ASSERT_EQ(host.created.size(), 2);
+  EXPECT_NE(host.created[0].id, host.created[1].id);
+}
+
+TEST_F(VirtualDisplayTest, ReturningClientGetsTheSameId) {
+  for (int i = 0; i < 2; ++i) {
+    auto asked = session("a");
+    EXPECT_FALSE(manager->attach(asked, false));
+    asked.display_lease.reset();
+    expire();
+  }
+
+  ASSERT_EQ(host.created.size(), 2);
+  EXPECT_EQ(host.created[0].id, host.created[1].id);
+}
+
+TEST_F(VirtualDisplayTest, SecondMonitorIsNotPrimary) {
+  auto first = session("a");
+  auto second = session("b");
+
+  EXPECT_FALSE(manager->attach(first, false));
+  EXPECT_FALSE(manager->attach(second, false));
+  ASSERT_EQ(host.created.size(), 2);
+  EXPECT_FALSE(host.created[1].primary);
+}
+
+TEST_F(VirtualDisplayTest, MonitorIsNotPrimaryBesideAPhysicalSession) {
+  auto asked = session("a");
+
+  EXPECT_FALSE(manager->attach(asked, true));
+  ASSERT_EQ(host.created.size(), 1);
+  EXPECT_FALSE(host.created[0].primary);
+}
+
+// A failed launch and the RTSP timeout both end by dropping the launch session.
+TEST_F(VirtualDisplayTest, DroppedLaunchSessionRemovesTheMonitorAfterTheDelay) {
+  {
+    auto asked = session("a");
+    EXPECT_FALSE(manager->attach(asked, false));
+  }
+
+  EXPECT_EQ(host.events, (events_t {"create v1"}));
+  expire();
+  EXPECT_EQ(host.events, (events_t {"create v1", "remove v1"}));
+}
+
+TEST_F(VirtualDisplayTest, StreamKeepsTheMonitorAfterItsLaunchSessionIsGone) {
+  std::shared_ptr<void> stream;
+  {
+    auto asked = session("a");
+    EXPECT_FALSE(manager->attach(asked, false));
+    stream = asked.display_lease;
+  }
+
+  EXPECT_TRUE(tasks.empty());
+  stream.reset();
+  EXPECT_EQ(tasks.size(), 1);
+}
+
+TEST_F(VirtualDisplayTest, ResumeWithinTheDelayReusesTheMonitor) {
+  auto before = session("a");
+  EXPECT_FALSE(manager->attach(before, false));
+  before.display_lease.reset();
+
+  auto after = session("a");
+  EXPECT_FALSE(manager->attach(after, false));
+  expire();
+
+  EXPECT_EQ(after.output_name, "v1");
+  EXPECT_EQ(host.events, (events_t {"create v1"}));
+}
+
+TEST_F(VirtualDisplayTest, ResumeInAnotherModeRecreatesTheMonitor) {
+  auto before = session("a");
+  EXPECT_FALSE(manager->attach(before, false));
+  before.display_lease.reset();
+
+  auto after = session("a");
+  after.width = 1280;
+  after.height = 720;
+  EXPECT_FALSE(manager->attach(after, false));
+  expire();
+
+  EXPECT_EQ(host.events, (events_t {"create v1", "remove v1", "create v2"}));
+  EXPECT_EQ(host.created[0].id, host.created[1].id);
+}
+
+TEST_F(VirtualDisplayTest, OtherClientsDoNotReuseTheMonitor) {
+  auto first = session("a");
+  EXPECT_FALSE(manager->attach(first, false));
+  first.display_lease.reset();
+
+  auto second = session("b");
+  EXPECT_FALSE(manager->attach(second, false));
+  EXPECT_EQ(second.output_name, "v2");
+}
+
+TEST_F(VirtualDisplayTest, PrivacyModeReplacesTheChosenMonitor) {
+  settings.privacy_mode = true;
+  auto desktop = session("a", 1);
+  desktop.output_name = "monitor 2";
+
+  EXPECT_FALSE(manager->attach(desktop, false));
+  EXPECT_EQ(desktop.output_name, "v1");
+  EXPECT_EQ(host.events, (events_t {"create v1", "dark"}));
+}
+
+TEST_F(VirtualDisplayTest, LastDisconnectLocksThenRemovesThenRelights) {
+  settings.privacy_mode = true;
+  settings.lock_on_disconnect = true;
+  auto first = session("a");
+  auto second = session("b");
+  EXPECT_FALSE(manager->attach(first, false));
+  EXPECT_FALSE(manager->attach(second, true));
+  host.events.clear();
+
+  first.display_lease.reset();
+  expire();
+  EXPECT_EQ(host.events, (events_t {"remove v1"}));
+
+  second.display_lease.reset();
+  expire();
+  EXPECT_EQ(host.events, (events_t {"remove v1", "lock", "remove v2", "relight"}));
+}
+
+TEST_F(VirtualDisplayTest, HostIsNotLockedWithoutTheOption) {
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  asked.display_lease.reset();
+  expire();
+
+  EXPECT_EQ(std::ranges::count(host.events, "lock"), 0);
+}
+
+TEST_F(VirtualDisplayTest, ModeChangeInPrivacyModeNeverLeavesOnlyPhysicalMonitors) {
+  settings.privacy_mode = true;
+  auto before = session("a");
+  EXPECT_FALSE(manager->attach(before, false));
+  before.display_lease.reset();
+  host.events.clear();
+
+  auto after = session("a");
+  after.fps = 60;
+  EXPECT_FALSE(manager->attach(after, false));
+  EXPECT_EQ(host.events, (events_t {"create v2", "remove v1", "dark"}));
+}
+
+TEST_F(VirtualDisplayTest, PrivacyFailureRefusesTheConnection) {
+  settings.privacy_mode = true;
+  settings.lock_on_disconnect = true;
+  host.can_darken = false;
+  auto desktop = session("a", 1);
+
+  EXPECT_TRUE(manager->attach(desktop, false));
+  EXPECT_FALSE(desktop.display_lease);
+  EXPECT_EQ(host.events, (events_t {"create v1", "dark", "remove v1", "relight"}));
+}
+
+TEST_F(VirtualDisplayTest, PrivacyFailureKeepsOtherSessionsDark) {
+  settings.privacy_mode = true;
+  auto first = session("a");
+  EXPECT_FALSE(manager->attach(first, false));
+  host.can_darken = false;
+  auto second = session("b");
+
+  EXPECT_TRUE(manager->attach(second, true));
+  EXPECT_EQ(std::ranges::count(host.events, "relight"), 0);
+}
+
+TEST_F(VirtualDisplayTest, PrivacyModeWithoutABackendRefusesTheConnection) {
+  settings.privacy_mode = true;
+  host.supported = false;
+  auto desktop = session("a", 1);
+
+  EXPECT_TRUE(manager->attach(desktop, false));
+}
+
+TEST_F(VirtualDisplayTest, BlockedPrivacyModeRefusesWithItsReasonBeforeTouchingDisplays) {
+  settings.privacy_mode = true;
+  settings.privacy_blocker = "bad driver";
+  auto desktop = session("a", 1);
+
+  EXPECT_EQ(manager->attach(desktop, false), "bad driver");
+  EXPECT_TRUE(host.events.empty());
+}
+
+TEST_F(VirtualDisplayTest, RecoveryLocksAfterACrash) {
+  settings.lock_on_disconnect = true;
+  host.leftovers = true;
+
+  EXPECT_FALSE(manager->startup(true));
+  EXPECT_EQ(host.events, (events_t {"lock"}));
+}
+
+TEST_F(VirtualDisplayTest, RecoveryDoesNotLockAfterACleanExit) {
+  settings.lock_on_disconnect = true;
+
+  EXPECT_FALSE(manager->startup(true));
+  EXPECT_TRUE(host.events.empty());
+}
+
+TEST_F(VirtualDisplayTest, HeadlessStartupKeepsAMonitorOnlyDuringTheProbe) {
+  settings.lock_on_disconnect = true;
+  host.physical = false;
+
+  auto probe = manager->startup(true);
+  EXPECT_EQ(host.events, (events_t {"create v1"}));
+  probe.reset();
+  EXPECT_EQ(host.events, (events_t {"create v1", "remove v1"}));
+}
+
+TEST_F(VirtualDisplayTest, ShutdownRemovesMonitorsStillInUse) {
+  settings.privacy_mode = true;
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+
+  manager->shutdown();
+  EXPECT_EQ(host.events, (events_t {"create v1", "dark", "remove v1", "relight"}));
+  asked.display_lease.reset();
+  EXPECT_TRUE(tasks.empty());
+}
+
+TEST(VirtualDisplayHostTest, EntryIsListedOnlyWithABackend) {
+  boost::property_tree::ptree apps;
+  append_entry(apps);
+  EXPECT_EQ(apps.count("App"), available() ? 1 : 0);
+}
+
+TEST(VirtualDisplayHostTest, OptionsAreOffByDefault) {
+  EXPECT_FALSE(config::virtual_display.privacy_mode);
+  EXPECT_FALSE(config::virtual_display.lock_on_disconnect);
+}

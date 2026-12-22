@@ -412,7 +412,16 @@ namespace config {
     std::vector<std::string> csrf_allowed_origins;  ///< Additional origins allowed by CSRF validation.
   };
 
+  /**
+   * @brief Settings of the sessions that stream a virtual monitor.
+   */
+  struct virtual_display_t {
+    bool privacy_mode;  ///< Stream a virtual monitor only, with the host's own screens turned off.
+    bool lock_on_disconnect;  ///< Lock the host when the last virtual monitor goes away.
+  };
+
   extern video_t video;
+  extern virtual_display_t virtual_display;
   extern audio_t audio;
   extern stream_t stream;
   extern nvhttp_t nvhttp;

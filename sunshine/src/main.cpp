@@ -14,6 +14,7 @@
 // platform includes
 #ifdef __APPLE__
   #include "platform/macos/misc.h"
+  #include "remote_ultra/macos/host_hooks.h"
 
   #include <mach-o/dyld.h>
 #endif
@@ -42,6 +43,7 @@
 #include "nvhttp.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/virtual_display_manager.h"
 #include "system_tray.h"
 #include "upnp.h"
 #include "video.h"
@@ -154,6 +156,13 @@ void mainThreadLoop(const std::shared_ptr<safe::event_t<bool>> &shutdown_event) 
   // Conditions that would require the main thread event loop
 #ifndef _WIN32
   run_loop = tray_is_enabled && config::sunshine.system_tray;  // On Windows, tray runs in separate thread, so no main loop needed for tray
+#endif
+
+#ifdef __APPLE__
+  if (!run_loop && remote_ultra::virtual_display::available()) {
+    remote_ultra::virtual_display::run_main_event_loop(shutdown_event);
+    return;
+  }
 #endif
 
   if (!run_loop) {
@@ -438,6 +447,11 @@ int main(int argc, char *argv[]) {
   // If any of the following fail, we log an error and continue event though sunshine will not function correctly.
   // This allows access to the UI to fix configuration problems or view the logs.
 
+  auto virtual_display_guard = util::fail_guard([]() {
+    remote_ultra::virtual_display::shutdown();
+  });
+  auto probe_display = remote_ultra::virtual_display::startup();
+
   auto platf_deinit_guard = platf::init();
   if (!platf_deinit_guard) {
     BOOST_LOG(error) << "Platform failed to initialize"sv;
@@ -465,6 +479,7 @@ int main(int argc, char *argv[]) {
   if (video::probe_encoders()) {
     BOOST_LOG(error) << "Video failed to find working encoder"sv;
   }
+  probe_display.reset();
 
   if (http::init()) {
     BOOST_LOG(fatal) << "HTTP interface failed to initialize"sv;

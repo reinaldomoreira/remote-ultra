@@ -102,6 +102,22 @@ const config = ref(props.config)
       :config="config"
     />
 
+    <!-- Privacy Mode -->
+    <Checkbox class="mb-3"
+              id="privacy_mode"
+              locale-prefix="config"
+              v-model="config.privacy_mode"
+              default="false"
+    ></Checkbox>
+
+    <!-- Lock on Disconnect -->
+    <Checkbox class="mb-3"
+              id="lock_on_disconnect"
+              locale-prefix="config"
+              v-model="config.lock_on_disconnect"
+              default="false"
+    ></Checkbox>
+
     <!-- Display Modes -->
     <DisplayModesSettings
         :platform="platform"

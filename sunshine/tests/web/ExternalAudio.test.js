@@ -42,6 +42,8 @@ describe('externally managed audio configuration', () => {
       'install_steam_audio_drivers',
       'stream_audio',
       'external_audio',
+      'privacy_mode',
+      'lock_on_disconnect',
     ])
     expect(config.external_audio).toBe('disabled')
     expect(wrapper.get('#external_audio').element.checked).toBe(false)
