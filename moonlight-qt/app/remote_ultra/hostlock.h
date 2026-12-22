@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QLockFile>
 #include <QString>
 
 // A lock shared by the client processes of one user that stream from the same host.
@@ -19,10 +20,28 @@ public:
     Q_DISABLE_COPY(HostLock)
 
     // Waits up to timeoutMs, forever if negative. True if this object now holds the lock.
+    // Where lock files don't work at all, every process holds every lock.
     bool tryLock(int timeoutMs = 0);
     void unlock();
     bool isLocked() const;
 
 private:
+    QLockFile m_File;
     bool m_Locked = false;
+};
+
+// Decides, one audio packet at a time, whether this process plays the sound of the host.
+class AudioTurn
+{
+public:
+    static constexpr int PACKETS_PER_RETRY = 200; // about 1 second
+
+    explicit AudioTurn(const QString& hostUuid);
+
+    // muted: this process plays nothing for now, so another one may.
+    bool shouldPlay(bool muted);
+
+private:
+    HostLock m_Lock;
+    int m_PacketsToRetry = 0;
 };
