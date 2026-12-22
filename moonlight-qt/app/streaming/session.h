@@ -323,6 +323,7 @@ private:
 
     std::atomic<Uint32> m_FirstFrameTicks { 0 }; // 0: none yet
     std::atomic<Uint32> m_LastFrameTicks { 0 };
+    std::atomic<Uint32> m_LastAudioTicks { 0 };
     std::atomic<Uint32> m_ConnectedTicks { 0 }; // 0: not yet
     std::atomic<bool> m_NoVideo { false }; // the status overlay says so
     std::atomic<bool> m_LoweredNotice { false }; // the status overlay tells that the bitrate was lowered

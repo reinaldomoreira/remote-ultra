@@ -37,7 +37,14 @@ Limits of this check:
 After 2 seconds without video the stream shows "No video from the host". If the network is gone, the client closes the
 window and opens the stream again by itself, also over another network or address, for about 2 minutes. If a game ended in
 the meantime, it is not started again. Closing the window stops the attempts. A stream that the host or another device
-ends stays closed: our host tells the client that it ended on purpose.
+ends stays closed, and the attempts never wake a sleeping host.
+
+Two limits:
+
+- If only what this computer sends gets lost and video still arrives, the host ends the stream after a while. That looks
+  like a stream ended on purpose, so the client shows an error instead of reconnecting.
+- A stock Sunshine host doesn't always say that it ended a stream. If it had sent neither video nor sound for 8 seconds,
+  for example with its monitor off and nothing playing, that looks like a lost network and the stream opens again.
 
 If the network is too slow for any picture to arrive, the client tries again at half the quality and says so. The next
 reconnection after 30 seconds of video, or a switch to another monitor, goes back to the quality you chose.

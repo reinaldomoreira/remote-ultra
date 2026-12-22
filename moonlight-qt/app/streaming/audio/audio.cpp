@@ -154,6 +154,11 @@ void Session::arDecodeAndPlaySample(char* sampleData, int sampleLength)
 {
     int samplesDecoded;
 
+    // Empty samples stand for lost packets
+    if (sampleLength > 0) {
+        s_ActiveSession->m_LastAudioTicks = qMax<Uint32>(1, SDL_GetTicks());
+    }
+
 #ifndef STEAM_LINK
     // Set this thread to high priority to reduce the chance of missing
     // our sample delivery time. On Steam Link, this causes starvation

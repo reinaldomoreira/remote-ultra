@@ -81,6 +81,17 @@ static bool isNetworkDown(int errorCode)
     }
 }
 
+quint32 Reconnect::silentMs(const QList<quint32>& signsOfLife, quint32 now)
+{
+    std::optional<quint32> silent;
+    for (quint32 sign : signsOfLife) {
+        if (sign != 0) {
+            silent = qMin(silent.value_or(now - sign), now - sign); // right also after the ticks wrap
+        }
+    }
+    return silent.value_or(0);
+}
+
 bool Reconnect::endedByHost(int errorCode, quint32 silentMs)
 {
     // The other positive codes don't tell: a refused packet follows the host's goodbye on Linux, and old
