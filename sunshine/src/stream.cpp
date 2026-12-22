@@ -1682,6 +1682,7 @@ namespace stream {
     auto shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
     auto packets = mail::man->queue<video::packet_t>(mail::video_packets);
     auto video_epoch = std::chrono::steady_clock::now();
+    BOOST_LOG(debug) << "Video epoch ["sv << std::chrono::duration_cast<std::chrono::microseconds>(video_epoch.time_since_epoch()).count() << ']';
 
     // Video traffic is sent on this thread
     platf::set_thread_name("stream::videoBroadcast");
