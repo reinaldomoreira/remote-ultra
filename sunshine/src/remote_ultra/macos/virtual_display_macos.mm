@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
@@ -15,6 +16,7 @@
 // platform includes
 #include <dlfcn.h>
 
+#import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 
 // local includes
@@ -33,9 +35,11 @@ namespace remote_ultra::virtual_display {
       std::optional<std::vector<std::uint32_t>> displays() override {
         auto ids = online();
         if (ids) {
-          // A Mac without any monitor can still list a display; this vendor number means nothing is connected to it.
+          // A Mac without any monitor still lists a display: one of this vendor number, or the window server's own
+          // placeholder. The vendor 'unkn' alone could be a real monitor that doesn't say who made it.
           std::erase_if(*ids, [](const CGDirectDisplayID id) {
-            return CGDisplayVendorNumber(id) == 0xFFFFFFFF;
+            const auto vendor = CGDisplayVendorNumber(id);
+            return vendor == 0xFFFFFFFF || (vendor == 'unkn' && CGDisplayModelNumber(id) == 'virt');
           });
         }
         return ids;
@@ -90,6 +94,15 @@ namespace remote_ultra::virtual_display {
 
       void pause() override {
         std::this_thread::sleep_for(100ms);
+      }
+
+      void finish(const std::function<void()> &removal) override {
+        const auto done = std::async(std::launch::async, removal);
+        while (done.wait_for(0s) != std::future_status::ready) {
+          @autoreleasepool {
+            [[NSApplication sharedApplication] nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:0.05] inMode:NSDefaultRunLoopMode dequeue:YES];
+          }
+        }
       }
 
     private:
@@ -193,7 +206,9 @@ namespace remote_ultra::virtual_display {
           });
         }
         // Outside the lock: it waits for the reports, which take it.
-        removable.clear();
+        desktop_->finish([&removable]() {
+          removable.clear();
+        });
         if (!slots_->by_id.empty()) {
           // Destroying these would remove their monitors now, which isn't safe; they go away with the process.
           static_cast<void>(slots_.release());

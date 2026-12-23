@@ -7,6 +7,7 @@
 // standard includes
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -67,6 +68,15 @@ namespace remote_ultra::virtual_display {
      * @brief Wait a moment between two checks of the same state.
      */
     virtual void pause() = 0;
+
+    /**
+     * @brief Run the removal of the last monitors when the host quits.
+     *
+     * The main event loop has ended by then, and without one macOS never tells this process that they are gone.
+     *
+     * @param removal Waits until they are.
+     */
+    virtual void finish(const std::function<void()> &removal) = 0;
   };
 
   /**

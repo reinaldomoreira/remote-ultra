@@ -7,6 +7,7 @@
 
 // standard includes
 #include <atomic>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -140,6 +141,10 @@ namespace {
       if (++state_.pauses == state_.pauses_until_locked) {
         system_.locked = true;
       }
+    }
+
+    void finish(const std::function<void()> &removal) override {
+      removal();
     }
 
   private:
