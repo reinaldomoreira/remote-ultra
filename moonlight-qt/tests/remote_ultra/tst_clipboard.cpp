@@ -94,7 +94,9 @@ class TestClipboard : public QObject
 
     static ClipboardWorker* worker(const FakeHost& host)
     {
-        return new ClipboardWorker(host.url(), QSslConfiguration(), QSslCertificate(), "token");
+        auto* client = new ClipboardWorker(host.url(), QSslConfiguration(), QSslCertificate(), "token");
+        client->m_StartDelayMs = 0;
+        return client;
     }
 
     static inline const QByteArray PATH = "/remote-ultra/clipboard";
@@ -308,6 +310,15 @@ private slots:
         QVERIFY(!ClipboardData::decode(type, body));
     }
 
+    void leavesTheStartOfTheStreamToTheVideo()
+    {
+        FakeHost host;
+        ClipboardWorker client(host.url(), QSslConfiguration(), QSslCertificate(), "token");
+        client.start();
+        QVERIFY(client.findChildren<QNetworkReply*>().isEmpty());
+        QVERIFY(client.m_StartDelayMs > 0);
+    }
+
     void stopsOnAStockHost()
     {
         FakeHost host;
@@ -355,14 +366,14 @@ private slots:
         QCOMPARE(host.requests[1].line, QByteArray("GET " + PATH));
     }
 
-    void receivesItemsNewerThanTheProbe()
+    void receivesWhatTheHostCopiedBeforeTheProbe()
     {
         FakeHost host;
         host.onRequest = [](const FakeHost::Request& request) {
             if (request.line == "GET " + PATH) {
-                return FakeHost::answer("204 No Content", SEQ_7);
+                return FakeHost::answer("204 No Content", "X-Remote-Ultra-Clipboard: 9\r\n");
             }
-            if (request.line == "GET " + PATH + "?after=7") {
+            if (request.line == "GET " + PATH + "?after=0") {
                 return FakeHost::answer("200 OK", "X-Remote-Ultra-Clipboard: 9\r\n"
                                                   "Content-Type: text/plain; charset=utf-8\r\n", "ol\xc3\xa1");
             }
@@ -391,7 +402,7 @@ private slots:
 
         client->start();
         QTRY_VERIFY(host.requests.size() >= 3);
-        QCOMPARE(host.requests[2].line, QByteArray("GET " + PATH + "?after=7"));
+        QCOMPARE(host.requests[2].line, QByteArray("GET " + PATH + "?after=0"));
     }
 
     void stopsOnABodyOverTheLimit()
@@ -471,7 +482,7 @@ private slots:
         if (request.line == "GET " + PATH) {
             return FakeHost::answer("204 No Content", SEQ_7);
         }
-        if (request.line.endsWith("after=7") || request.line.endsWith("after=8")) {
+        if (request.line.endsWith("after=0") || request.line.endsWith("after=8")) {
             return FakeHost::answer("200 OK", "X-Remote-Ultra-Clipboard: 9\r\nContent-Type: text/plain\r\n",
                                     QByteArray(int(ClipboardData::MAX_BACKGROUND_BYTES) + 1, 'a'));
         }
@@ -509,7 +520,7 @@ private slots:
         client->setFocused(true);
         client->start();
         QVERIFY(received.wait());
-        QCOMPARE(host.requests[1].line, QByteArray("GET " + PATH + "?after=7"));
+        QCOMPARE(host.requests[1].line, QByteArray("GET " + PATH + "?after=0"));
     }
 
     void endOfTheStreamDoesNotWaitForAnImageBeingEncoded()
@@ -705,7 +716,7 @@ private slots:
             if (request.line == "GET " + PATH) {
                 return FakeHost::answer("204 No Content", SEQ_7);
             }
-            return request.line.endsWith("after=7")
+            return request.line.endsWith("after=0")
                        ? FakeHost::answer("200 OK", "X-Remote-Ultra-Clipboard: 9\r\nContent-Type: image/png\r\n", body)
                        : QByteArray();
         };
