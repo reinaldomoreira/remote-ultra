@@ -14,14 +14,20 @@
 int X11Keypad::filter(void*, SDL_Event* event)
 {
     static unsigned int lastKeyCode = 0; // of the X11 event that SDL makes the next events from
+    static bool dotHeld = false; // to SDL both keys are one, so what follows a press belongs to it, whatever its key
 
     if (event->type == SDL_SYSWMEVENT) {
         const XEvent& source = event->syswm.msg->msg.x11.event;
         lastKeyCode = source.type == KeyPress || source.type == KeyRelease ? source.xkey.keycode : 0;
         return 0; // nothing else here reads these
     }
-    if ((event->type == SDL_KEYDOWN || event->type == SDL_KEYUP) &&
-            event->key.keysym.scancode == SDL_SCANCODE_KP_PERIOD && lastKeyCode == KEYPAD_DOT) {
+    if ((event->type == SDL_KEYDOWN || event->type == SDL_KEYUP) && event->key.keysym.scancode == SDL_SCANCODE_KP_PERIOD) {
+        if (event->type == SDL_KEYDOWN && !event->key.repeat) {
+            dotHeld = lastKeyCode == KEYPAD_DOT;
+        }
+        if (!dotHeld) {
+            return 1;
+        }
         // In place of this event, because sdl2-compat ignores what a filter changes in it
         SDL_Event dot = *event;
         dot.key.keysym.scancode = SDL_SCANCODE_KP_COMMA;

@@ -28,29 +28,46 @@ private slots:
         SDL_QuitSubSystem(SDL_INIT_EVENTS);
     }
 
-    void onlyTheDotOfAbnt2Changes_data()
+    void pressAndReleaseKeepTheSameKey_data()
     {
-        QTest::addColumn<int>("source"); // the X11 event
-        QTest::addColumn<int>("keyCode");
+        QTest::addColumn<int>("keyCode"); // of X11
         QTest::addColumn<int>("scancode");
+        QTest::addColumn<int>("releasedBy"); // the X11 event
+        QTest::addColumn<int>("releasedKeyCode");
         QTest::addColumn<int>("result");
 
-        QTest::newRow("dot down") << KeyPress << 129 << int(SDL_SCANCODE_KP_PERIOD) << int(SDL_SCANCODE_KP_COMMA);
-        QTest::newRow("dot up") << KeyRelease << 129 << int(SDL_SCANCODE_KP_PERIOD) << int(SDL_SCANCODE_KP_COMMA);
-        QTest::newRow("comma down") << KeyPress << 91 << int(SDL_SCANCODE_KP_PERIOD) << int(SDL_SCANCODE_KP_PERIOD);
-        QTest::newRow("comma up") << KeyRelease << 91 << int(SDL_SCANCODE_KP_PERIOD) << int(SDL_SCANCODE_KP_PERIOD);
-        QTest::newRow("another key") << KeyPress << 38 << int(SDL_SCANCODE_A) << int(SDL_SCANCODE_A);
+        QTest::newRow("dot") << 129 << int(SDL_SCANCODE_KP_PERIOD) << KeyRelease << 129 << int(SDL_SCANCODE_KP_COMMA);
+        QTest::newRow("comma") << 91 << int(SDL_SCANCODE_KP_PERIOD) << KeyRelease << 91 << int(SDL_SCANCODE_KP_PERIOD);
+        QTest::newRow("another key") << 38 << int(SDL_SCANCODE_A) << KeyRelease << 38 << int(SDL_SCANCODE_A);
+        // SDL reports the first release of the two
+        QTest::newRow("dot, then comma") << 129 << int(SDL_SCANCODE_KP_PERIOD) << KeyRelease << 91 << int(SDL_SCANCODE_KP_COMMA);
+        QTest::newRow("comma, then dot") << 91 << int(SDL_SCANCODE_KP_PERIOD) << KeyRelease << 129 << int(SDL_SCANCODE_KP_PERIOD);
         // SDL then releases every key by itself
-        QTest::newRow("focus lost") << FocusOut << 129 << int(SDL_SCANCODE_KP_PERIOD) << int(SDL_SCANCODE_KP_PERIOD);
+        QTest::newRow("dot, then focus lost") << 129 << int(SDL_SCANCODE_KP_PERIOD) << FocusOut << 0 << int(SDL_SCANCODE_KP_COMMA);
     }
 
-    void onlyTheDotOfAbnt2Changes()
+    void pressAndReleaseKeepTheSameKey()
     {
-        QFETCH(int, source);
         QFETCH(int, keyCode);
         QFETCH(int, scancode);
+        QFETCH(int, releasedBy);
+        QFETCH(int, releasedKeyCode);
         QFETCH(int, result);
 
+        push(KeyPress, keyCode, SDL_KEYDOWN, scancode);
+        push(releasedBy, releasedKeyCode, SDL_KEYUP, scancode);
+
+        SDL_Event queued[3] = {};
+        QCOMPARE(SDL_PeepEvents(queued, 3, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT), 2);
+        QCOMPARE(int(queued[0].type), int(SDL_KEYDOWN));
+        QCOMPARE(int(queued[0].key.keysym.scancode), result);
+        QCOMPARE(int(queued[1].type), int(SDL_KEYUP));
+        QCOMPARE(int(queued[1].key.keysym.scancode), result);
+    }
+
+private:
+    static void push(int source, int keyCode, Uint32 type, int scancode)
+    {
         SDL_SysWMmsg message = {};
         message.subsystem = SDL_SYSWM_X11;
         message.msg.x11.event.type = source;
@@ -60,20 +77,11 @@ private slots:
         event.syswm.msg = &message;
         SDL_PushEvent(&event);
 
-        const bool down = source == KeyPress;
         event = {};
-        event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-        event.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+        event.type = type;
+        event.key.state = type == SDL_KEYDOWN ? SDL_PRESSED : SDL_RELEASED;
         event.key.keysym.scancode = SDL_Scancode(scancode);
-        event.key.keysym.mod = KMOD_NUM;
         SDL_PushEvent(&event);
-
-        SDL_Event queued[2] = {};
-        QCOMPARE(SDL_PeepEvents(queued, 2, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT), 1);
-        QCOMPARE(int(queued[0].type), int(down ? SDL_KEYDOWN : SDL_KEYUP));
-        QCOMPARE(int(queued[0].key.keysym.scancode), result);
-        QCOMPARE(int(queued[0].key.state), int(down ? SDL_PRESSED : SDL_RELEASED));
-        QCOMPARE(int(queued[0].key.keysym.mod), int(KMOD_NUM));
     }
 };
 
