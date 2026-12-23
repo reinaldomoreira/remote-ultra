@@ -50,7 +50,8 @@ final class TextConnection extends BaseInputConnection {
     }
 
     private boolean sync() {
-        if (batches > 0) {
+        // Android closes the old connection while it restarts, which ends a batch
+        if (batches > 0 || !keyboard.isCurrent(this)) {
             return true;
         }
         final Editable text = getEditable();
@@ -105,7 +106,8 @@ final class TextConnection extends BaseInputConnection {
     @Override
     public boolean sendKeyEvent(KeyEvent event) {
         if (event.getKeyCode() != KeyEvent.KEYCODE_DEL) {
-            return super.sendKeyEvent(event);
+            // Not every keyboard sets the flag
+            return super.sendKeyEvent(KeyEvent.changeFlags(event, event.getFlags() | KeyEvent.FLAG_SOFT_KEYBOARD));
         }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             final Editable text = getEditable();

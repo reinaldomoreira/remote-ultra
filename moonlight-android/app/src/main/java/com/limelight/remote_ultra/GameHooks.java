@@ -32,12 +32,12 @@ public class GameHooks {
     /** UI thread. May run before {@link #onCreate}. */
     public void onWindowFocusChanged(boolean hasFocus) {
         clipboard.onWindowFocusChanged(hasFocus);
-        keyboard.onWindowFocusChanged(hasFocus);
+        keyboard.onWindowFocusChanged();
     }
 
     /** UI thread, while the stream may still run. */
     public void onPause() {
-        keyboard.onPause();
+        keyboard.releaseAll();
     }
 
     /** UI thread: the stream runs. */

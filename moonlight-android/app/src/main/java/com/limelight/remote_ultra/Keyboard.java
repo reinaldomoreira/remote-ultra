@@ -2,6 +2,7 @@ package com.limelight.remote_ultra;
 
 import android.content.Context;
 import android.graphics.Rect;
+import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -51,7 +52,22 @@ public class Keyboard {
     private boolean barWanted;
     private boolean barAlone; // asked for, so it stays without the on-screen keyboard
     private boolean onScreenKeyboard;
-    private boolean focused;
+
+    // The release of a key may never come, or no longer be recognized
+    private final InputManager.InputDeviceListener deviceListener = new InputManager.InputDeviceListener() {
+        @Override
+        public void onInputDeviceAdded(int deviceId) {}
+
+        @Override
+        public void onInputDeviceRemoved(int deviceId) {
+            sender.releaseHolder(KeySender.DEVICE);
+        }
+
+        @Override
+        public void onInputDeviceChanged(int deviceId) {
+            sender.releaseHolder(KeySender.DEVICE);
+        }
+    };
 
     Keyboard(GameHooks hooks) {
         this.hooks = hooks;
@@ -63,37 +79,44 @@ public class Keyboard {
         hooks.game.addContentView(bar, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            bar.setOnApplyWindowInsetsListener((view, insets) -> {
+            // In a split screen no other view is told
+            hooks.game.getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
                 onScreenKeyboardChanged(insets.isVisible(WindowInsets.Type.ime()), insets.getInsets(WindowInsets.Type.ime()).bottom);
-                return insets;
+                return view.onApplyWindowInsets(insets);
             });
         }
         else {
             bar.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
                 final Rect visible = new Rect();
                 bar.getWindowVisibleDisplayFrame(visible);
-                final int covered = bar.getRootView().getHeight() - visible.bottom;
+                final int[] window = new int[2];
+                bar.getRootView().getLocationOnScreen(window);
+                final int covered = window[1] + bar.getRootView().getHeight() - visible.bottom;
                 // Less is a navigation bar
                 onScreenKeyboardChanged(covered > bar.getRootView().getHeight() / 5, covered);
             });
         }
         // Clicks come from any thread
         hooks.conn.clickListener = () -> handler.post(this::finishText);
+        inputManager().registerInputDeviceListener(deviceListener, handler);
     }
 
-    /** UI thread, before the stream ends. */
-    void onPause() {
+    private InputManager inputManager() {
+        return (InputManager) hooks.game.getSystemService(Context.INPUT_SERVICE);
+    }
+
+    /** UI thread, while the stream still runs. */
+    public void releaseAll() {
         sender.releaseAll();
     }
 
     void onStop() {
-        sender.releaseAll();
+        inputManager().unregisterInputDeviceListener(deviceListener);
     }
 
     /** On a change upstream forgets which modifiers are down. */
-    void onWindowFocusChanged(boolean hasFocus) {
+    void onWindowFocusChanged() {
         sender.releaseAll();
-        focused = hasFocus;
         if (bar != null) {
             updateBar(); // picture-in-picture has no focus and no room for it
         }
@@ -113,9 +136,12 @@ public class Keyboard {
     }
 
     private void updateBar() {
-        final boolean show = barWanted && focused;
+        final boolean show = barWanted && hooks.game.hasWindowFocus();
         if (!show) {
             sender.releaseBar();
+        }
+        else {
+            bar.bringToFront(); // of the on-screen gamepad
         }
         bar.refresh(host());
         bar.setVisibility(show ? View.VISIBLE : View.GONE);
@@ -149,23 +175,47 @@ public class Keyboard {
             }
         }
         if (key == 0) {
+            finishText(); // upstream sends it as text
             return false;
         }
 
         final KeyMap.Os host = host();
         key = KeyMap.swapForHost(key, host);
-        if (event.getAction() != KeyEvent.ACTION_DOWN) {
+        final boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        final int meta = event.getMetaState();
+        modifiers = KeyMap.swapForHost(modifiers,
+                (meta & KeyEvent.META_CTRL_LEFT_ON) != 0, (meta & KeyEvent.META_CTRL_RIGHT_ON) != 0, host);
+        if ((event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) != 0) {
+            onSoftKey(key, down, flags, modifiers);
+        }
+        else if (!down) {
             sender.release(KeySender.DEVICE, key);
         }
         else if (event.getRepeatCount() == 0) { // the host repeats keys itself
-            if (KeyMap.modifierOf(key) == 0) {
+            if (KeyMap.modifierOf(key) != KeyboardPacket.MODIFIER_SHIFT) {
                 finishText();
             }
-            final int meta = event.getMetaState();
-            sender.press(KeySender.DEVICE, key, flags, KeyMap.swapForHost(modifiers,
-                    (meta & KeyEvent.META_CTRL_LEFT_ON) != 0, (meta & KeyEvent.META_CTRL_RIGHT_ON) != 0, host));
+            sender.press(KeySender.DEVICE, key, flags, modifiers);
         }
         return true;
+    }
+
+    /** After finishText Android drops what the on-screen keyboard still sends, so that comes last and no key waits for its release. */
+    private void onSoftKey(int key, boolean down, byte flags, byte modifiers) {
+        if (KeyMap.modifierOf(key) == 0) {
+            if (down) {
+                sender.tap(key, flags, modifiers);
+            }
+        }
+        else if (down) {
+            sender.press(KeySender.SOFT, key, flags, modifiers);
+        }
+        else {
+            sender.release(KeySender.SOFT, key);
+        }
+        if (!sender.holdsAny(KeySender.SOFT)) {
+            finishText();
+        }
     }
 
     /** What the on-screen keyboard is told about the stream. Null, as in a plain view, when there is none. */
@@ -174,15 +224,20 @@ public class Keyboard {
         if (keyboard.hooks.conn == null) {
             return null;
         }
+        keyboard.sender.releaseHolder(KeySender.SOFT); // the old connection can't any more
         keyboard.connection = new TextConnection(view, keyboard, new TextMirror(keyboard.sender), outAttrs);
         return keyboard.connection;
+    }
+
+    boolean isCurrent(TextConnection other) {
+        return connection == other;
     }
 
     /** True when nobody knows any more what the host's text is. */
     boolean typed(TextMirror mirror, String text, int cursor) {
         final boolean shortcut = sender.isShortcut();
         mirror.update(text, cursor, host());
-        return !mirror.isEmpty() && (shortcut || text.endsWith("\n")); // Enter may have sent the message
+        return !mirror.isEmpty() && (shortcut || text.contains("\n") || text.contains("\t")); // the cursor may be elsewhere now
     }
 
     void tap(int key) {

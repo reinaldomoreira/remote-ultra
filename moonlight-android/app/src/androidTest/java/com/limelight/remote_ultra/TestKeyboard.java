@@ -7,10 +7,11 @@ import android.inputmethodservice.InputMethodService;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.InputConnection;
+import android.widget.TextView;
 
 /**
  * An on-screen keyboard that types what a broadcast says, the way real ones do. The extra "do" holds steps between "|":
- * show, compose:text, commit:text, delete:count, backspace.
+ * show, compose:text, commit:text (\n is Enter), delete:count, backspace, enter.
  */
 public class TestKeyboard extends InputMethodService {
     private static TestKeyboard instance;
@@ -23,8 +24,8 @@ public class TestKeyboard extends InputMethodService {
 
     @Override
     public View onCreateInputView() {
-        final View view = new View(this);
-        view.setMinimumHeight(300);
+        final TextView view = new TextView(this); // a plain View would take the whole screen
+        view.setHeight(300);
         view.setBackgroundColor(0xFF808080);
         return view;
     }
@@ -45,13 +46,16 @@ public class TestKeyboard extends InputMethodService {
                 connection.setComposingText(parts[1], 1);
                 break;
             case "commit":
-                connection.commitText(parts[1], 1);
+                connection.commitText(parts[1].replace("\\n", "\n"), 1);
                 break;
             case "delete":
                 connection.deleteSurroundingText(Integer.parseInt(parts[1]), 0);
                 break;
             case "backspace":
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+                break;
+            case "enter":
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
                 break;
             default:
                 throw new IllegalArgumentException(step);

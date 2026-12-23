@@ -30,7 +30,7 @@ final class KeySender {
     enum State { OFF, ONCE, LOCKED }
 
     // Who holds a key. It is up on the host when nobody does.
-    static final int DEVICE = 1, BAR = 2, TYPING = 4;
+    static final int DEVICE = 1, BAR = 2, TYPING = 4, SOFT = 8;
 
     // The protocol library drops what does not fit in its queue of 150 packets, releases included
     static final int EVENTS_PER_WINDOW = 50;
@@ -128,6 +128,9 @@ final class KeySender {
     void type(String characters, KeyMap.Os host) {
         // A letter with its accent as one character, which every system types
         characters = Normalizer.normalize(characters, Normalizer.Form.NFC);
+        if (isShortcut() && characters.codePointCount(0, characters.length()) > 1) {
+            releaseBarModifiers(true); // a swiped or suggested word is no shortcut
+        }
         final StringBuilder text = new StringBuilder();
         for (int i = 0; i < characters.length(); ) {
             final int character = characters.codePointAt(i);
@@ -157,8 +160,9 @@ final class KeySender {
     void releaseAll() {
         final Map<Integer, Event> releases = new LinkedHashMap<>();
         for (Event event : waiting) {
+            // Its press may be out already; one too many does no harm. The host tells keys apart by their flags too
             if (event.key != 0 && !event.down) {
-                releases.put(event.key, event); // its press may be out already; one too many does no harm
+                releases.put(event.key << 8 | (event.flags & 0xFF), event);
             }
         }
         waiting.clear();
@@ -178,9 +182,22 @@ final class KeySender {
     /** The bar closed. */
     void releaseBar() {
         releaseBarModifiers(true);
+        releaseHolder(BAR);
+    }
+
+    void releaseHolder(int holder) {
         for (Integer key : new ArrayList<>(held.keySet())) {
-            release(BAR, key);
+            release(holder, key);
         }
+    }
+
+    boolean holdsAny(int holder) {
+        for (Held entry : held.values()) {
+            if ((entry.holders & holder) != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void onTimer() {

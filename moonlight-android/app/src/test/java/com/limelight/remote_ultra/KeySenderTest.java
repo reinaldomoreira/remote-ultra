@@ -5,6 +5,7 @@ import static com.limelight.remote_ultra.KeyMap.LEFT_SHIFT;
 import static com.limelight.remote_ultra.KeySender.BAR;
 import static com.limelight.remote_ultra.KeySender.DEVICE;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.limelight.remote_ultra.KeyMap.Os;
@@ -24,7 +25,8 @@ public class KeySenderTest {
     public void barModifier_staysForOneKey() {
         sender.cycleBarModifier(LEFT_CTRL);
         assertEquals(State.ONCE, sender.barModifier(LEFT_CTRL));
-        sender.type("cc", Os.WINDOWS);
+        sender.type("c", Os.WINDOWS);
+        sender.type("c", Os.WINDOWS);
         assertEquals("+a2/2 +43/2 -43 -a2 +43 -43", host.take());
         assertEquals(State.OFF, sender.barModifier(LEFT_CTRL));
     }
@@ -34,7 +36,8 @@ public class KeySenderTest {
         sender.cycleBarModifier(LEFT_CTRL);
         sender.cycleBarModifier(LEFT_CTRL);
         assertEquals(State.LOCKED, sender.barModifier(LEFT_CTRL));
-        sender.type("cc", Os.WINDOWS);
+        sender.type("c", Os.WINDOWS);
+        sender.type("c", Os.WINDOWS);
         assertEquals("+a2/2 +43/2 -43 +43/2 -43", host.take());
         sender.cycleBarModifier(LEFT_CTRL);
         assertEquals("-a2", host.take());
@@ -158,5 +161,25 @@ public class KeySenderTest {
         host.take();
         sender.onTimer();
         assertEquals("", host.take());
+    }
+
+    @Test
+    public void wordWithLockedCtrl_isTypedWithoutIt() {
+        sender.cycleBarModifier(LEFT_CTRL);
+        sender.cycleBarModifier(LEFT_CTRL);
+        host.take();
+        sender.type("wo", Os.LINUX);
+        assertEquals("-a2 +57 -57 +4f -4f", host.take());
+        assertEquals(State.OFF, sender.barModifier(LEFT_CTRL));
+    }
+
+    @Test
+    public void releaseHolder_leavesTheKeysOfOthers() {
+        press(DEVICE, 0x41);
+        press(KeySender.SOFT, LEFT_CTRL);
+        assertTrue(sender.holdsAny(KeySender.SOFT));
+        sender.releaseHolder(KeySender.SOFT);
+        assertFalse(sender.holdsAny(KeySender.SOFT));
+        assertEquals("[65]", host.down.toString());
     }
 }

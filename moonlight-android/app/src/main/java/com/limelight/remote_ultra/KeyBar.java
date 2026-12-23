@@ -34,7 +34,6 @@ final class KeyBar extends HorizontalScrollView {
 
         setBackgroundColor(dark);
         setHorizontalScrollBarEnabled(false);
-        setClickable(true); // or a touch between two keys would reach the picture
         setFocusable(false); // the picture keeps the focus, and with it the on-screen keyboard
         row = new LinearLayout(context);
         addView(row);
@@ -53,7 +52,6 @@ final class KeyBar extends HorizontalScrollView {
         for (int i = 0; i < 12; i++) {
             addKey(KeyMap.F1 + i, "F" + (i + 1), 0);
         }
-        refresh(KeyMap.Os.UNKNOWN);
     }
 
     void refresh(KeyMap.Os host) {
@@ -100,7 +98,12 @@ final class KeyBar extends HorizontalScrollView {
         view.setBackgroundResource(R.drawable.remote_ultra_key);
         view.setOnClickListener(v -> keyboard.tap(key));
         view.setOnLongClickListener(v -> {
-            keyboard.hold(key);
+            if (v.isPressed()) {
+                keyboard.hold(key);
+            }
+            else {
+                keyboard.tap(key); // from an accessibility service: no finger will leave
+            }
             return true;
         });
         view.setOnTouchListener((v, event) -> {

@@ -1211,6 +1211,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private final Runnable toggleGrab = new Runnable() {
         @Override
         public void run() {
+            remoteUltra.keyboard.releaseAll();
             setInputGrabState(!grabbedInput);
         }
     };

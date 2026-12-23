@@ -98,6 +98,13 @@ export async function checkKeyboard({ shell, tap, find, hostLog, packageName }) 
     const got = texts(hostLog()).slice(before);
     check('accents and emoji', got.join(' ') === 'é çã 😀', got);
     await expect('an emoji is deleted at once', 'BackSpace', () => type('backspace'));
+    await expect('Enter as text and as a key', 'a Return b Return', async () => {
+      type('commit:a', 'commit:\\n');
+      await sleep(1000); // Android starts the text anew after each, and drops what comes meanwhile
+      type('commit:b', 'enter');
+      await sleep(1000);
+    });
+    // After an Enter, which must not have left the wrong connection behind
     await expect('after a click the text before it is left alone', 'a b c BackSpace', async () => {
       type('commit:abc');
       shell('input tap 300 200');
@@ -108,7 +115,21 @@ export async function checkKeyboard({ shell, tap, find, hostLog, packageName }) 
     await expect('Ctrl for one key', 'Control_L c c', async () => {
       await key('Ctrl');
       type('commit:c');
+      await sleep(1000);
       type('commit:c');
+    });
+    await expect('a locked Ctrl', 'Control_L a c', async () => {
+      await key('Ctrl');
+      await key('Ctrl');
+      type('commit:a');
+      await sleep(1000);
+      type('commit:c');
+      await sleep(1000);
+      await key('Ctrl');
+    });
+    await expect('text, then a shortcut of the hardware keyboard', 'a b Control_L c', async () => {
+      type('commit:ab');
+      shell(`echo ${quoted(usbKeyboard([[1, 0x06]]))} | hid -`);
     });
     await expect('Esc and arrows', 'Escape Left Down', async () => {
       await key('Esc');
