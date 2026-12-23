@@ -114,7 +114,9 @@ function tools(rig, session, checks) {
     async picture(when) {
       let color = '000000';
       await until('the picture', 15, () => {
-        const { x, y, width, height } = window();
+        const shown = window();
+        if (!shown) return false; // the client opens it anew while it starts
+        const { x, y, width, height } = shown;
         color = pixel(run('xwd', ['-root', '-silent'], { encoding: 'buffer' }), x + (width >> 1), y + (height >> 3));
         return alike(color, OUR_COLOR);
       }).catch(() => {});
