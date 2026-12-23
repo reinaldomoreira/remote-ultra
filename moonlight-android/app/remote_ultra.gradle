@@ -32,6 +32,7 @@ dependencies {
     testImplementation 'com.squareup.okhttp3:mockwebserver3:5.5.1'
     testImplementation 'com.squareup.okhttp3:okhttp-tls:5.5.1'
     testImplementation 'net.sf.kxml:kxml2:2.3.0' // Android's own XML parser, which its stubs for tests leave out
+    testImplementation 'org.json:json:20250517' // the same for JSON
 }
 
 // Upstream's texts call the app Moonlight, in thirty languages, and our own have the name we started with. This overlays

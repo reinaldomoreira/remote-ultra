@@ -246,9 +246,10 @@ export async function stream({
     await until('the program quits', 12, () => gone(child)).catch(() => child.kill('SIGKILL'));
   };
   // For a test of what a dead host leaves behind: any other end of the host fails the run
-  const killHost = () => {
+  const killHost = (signal = 'SIGKILL') => {
     hostKilled = true;
-    host.kill('SIGKILL');
+    host.kill(signal);
+    return host;
   };
   const api = (method, path, body) => new Promise((done, fail) => {
     const req = request({

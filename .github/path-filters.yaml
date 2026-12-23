@@ -45,6 +45,8 @@ stream: # the unattended stream between host and client
   - 'tooling/keyboard/**'
   - 'tooling/e2e-kde.mjs'
   - 'tooling/kde-session.sh'
+  - 'tooling/e2e-virtual-macos.mjs'
+  - 'tooling/macos-screens.m'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
@@ -90,6 +92,12 @@ cross-os: # between Windows and Linux, which only the four builds together can p
   - 'tooling/e2e-cross-os.mjs'
   - 'tooling/cross-os.sh'
   - 'tooling/wsl.mjs'
+virtual-macos: # virtual monitors of a Mac, which only both macOS builds together can prove
+  - 'sunshine/cmake/remote_ultra/macos.cmake' # pins the library behind them
+  - 'sunshine/src/remote_ultra/macos/**'
+  - 'sunshine/src/remote_ultra/virtual_display*'
+  - 'tooling/e2e-virtual-macos.mjs'
+  - 'tooling/macos-screens.m'
 stream-android: # the unattended stream to a phone
   - *shared
   - 'packaging/brand.json'

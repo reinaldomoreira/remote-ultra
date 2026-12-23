@@ -9,6 +9,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 
+import com.limelight.LimeLog;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvHTTP;
 
@@ -106,8 +107,14 @@ public class ComputerDatabaseManager {
         }
 
         JSONObject address = json.getJSONObject(name);
-        return new ComputerDetails.AddressTuple(
-                address.getString(AddressFields.ADDRESS), address.getInt(AddressFields.PORT));
+        try {
+            return new ComputerDetails.AddressTuple(
+                    address.getString(AddressFields.ADDRESS), address.getInt(AddressFields.PORT));
+        } catch (JSONException | IllegalArgumentException e) {
+            // remote_ultra: older versions saved any port the host named; the computer's other addresses still work
+            LimeLog.warning("Ignoring a saved address: " + e.getMessage());
+            return null;
+        }
     }
 
     public boolean updateComputer(ComputerDetails details) {

@@ -36,6 +36,7 @@ jobs:
       android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
       stream: ${{ inputs.release || steps.filter.outputs.stream }}
       microphone: ${{ inputs.release || steps.filter.outputs.microphone }}
+      virtual-macos: ${{ inputs.release || steps.filter.outputs.virtual-macos }}
       keyboard: ${{ inputs.release || steps.filter.outputs.keyboard }}
       kde: ${{ inputs.release || steps.filter.outputs.kde }}
       cross-os: ${{ steps.filter.outputs.cross-os }}
@@ -239,7 +240,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -385,7 +386,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.virtual-macos == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1106,6 +1107,13 @@ jobs:
           for channels in 2ch 16ch; do sudo installer -pkg "$channels.pkg" -target /; done
           sudo killall coreaudiod # starts again, with the drivers
           node tooling/e2e-microphone.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
+      # Last, because nothing unlocks the Mac afterwards.
+      - name: Virtual monitors and privacy mode
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted'
+        timeout-minutes: 10
+        env:
+          VULKAN_IS_SLOW: '1' # as above
+        run: node tooling/e2e-virtual-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
       - name: Logs
         if: failure()
         run: |

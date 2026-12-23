@@ -68,8 +68,9 @@ public:
     Q_INVOKABLE void install();
     Q_INVOKABLE void cancel();
 
-    // Starts the Windows installer at path if it is the one of the update, and of the product with this upgrade code
-    static bool startInstaller(const QString& path, const Update& update, const QString& upgradeCode);
+    // Starts the Windows installer at path if it is the one of the update, and of the product with this upgrade code.
+    // If it installs nothing, client is opened again, and its check() says so once
+    static bool startInstaller(const QString& path, const Update& update, const QString& upgradeCode, const QString& client);
 
 signals:
     void found();
