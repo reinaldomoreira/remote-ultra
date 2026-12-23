@@ -5,7 +5,9 @@ s.SDL_CreateWindow.restype = ctypes.c_void_p
 s.SDL_CreateWindow.argtypes = [ctypes.c_char_p] + [ctypes.c_int]*4 + [ctypes.c_uint32]
 s.SDL_GetWindowPosition.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
 s.SDL_DestroyWindow.argtypes = [ctypes.c_void_p]
-s.SDL_Init(0x20)
+s.SDL_GetCurrentVideoDriver.restype = ctypes.c_char_p
+print('init', s.SDL_Init(0x20), s.SDL_GetCurrentVideoDriver())
+os.environ.pop('LD_LIBRARY_PATH')
 def pump(sec):
     end = time.time() + sec
     ev = ctypes.create_string_buffer(256)
