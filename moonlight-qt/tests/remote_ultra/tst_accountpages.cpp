@@ -14,6 +14,8 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QPointer>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardItemModel>
 #include <QTemporaryDir>
@@ -810,7 +812,7 @@ private slots:
         const QJsonObject list = QJsonDocument::fromJson(vectors("list")["lists"]["V6"].toString().toUtf8()).object();
         Account::Config config;
         config.mailbox = QUrl("http://127.0.0.1:1");
-        config.certificate = QByteArray::fromBase64(list["devices"][0]["certificate"].toString().toLatin1());
+        config.certificate = QByteArray::fromBase64(list["devices"].toArray()[0].toObject()["certificate"].toString().toLatin1());
         config.name = "Laptop";
         config.documents = m_Dir.path();
         Account account(config);
