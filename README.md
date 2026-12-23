@@ -62,8 +62,8 @@ never replaces another: it becomes `name (1)`. Progress and the result show over
 a lost connection the transfer goes on by itself; if you closed the stream, send or save the same file again within
 7 days and it continues where it stopped.
 
-Refused: folders, names that Windows can't have, and saving more than 1000 files at once. The receiving disk always keeps 1 GB free. Both sides need
-remote-ultra. A Linux host in a Wayland session receives files but can't offer them.
+Refused: folders, names that Windows can't have, and saving more than 1000 files at once. The receiving disk always keeps
+1 GB free. Both sides need remote-ultra. A Linux host in a Wayland session receives files but can't offer them.
 
 ## Installers
 
