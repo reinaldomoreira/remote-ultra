@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hitsKeyBug, hostProblems, hostReport, identity, networkProblems, problems, recordProblems, settingsFile, videoStats } from './e2e-stream.mjs';
+import { exitReason, hitsKeyBug, hostProblems, hostReport, identity, networkProblems, problems, recordProblems, settingsFile, stream, videoStats } from './e2e-stream.mjs';
 
 const LOG = `00:00:15 - SDL Info (0):
 Global video stats
@@ -160,4 +160,24 @@ test('hitsKeyBug rejects a pairing key without a zero byte', () => {
 
 test('hitsKeyBug judges the last pairing in the log', () => {
   assert.equal(hitsKeyBug('salt -- 2104c8cef2027dfa529b17b9bc9d8aa0\nsalt -- ddde357dc407102e9fd5e28e8207f81f', '4321'), false);
+});
+
+test('exitReason shows a Windows crash as a hexadecimal code', () => {
+  assert.equal(exitReason(3221225477, null), 'code 0xc0000005');
+});
+
+test('exitReason names the signal that ended a program', () => {
+  assert.equal(exitReason(null, 'SIGSEGV'), 'SIGSEGV');
+});
+
+test('stream reports the exit code of a host that stops before it answers', async () => {
+  const before = process.env.NODE_OPTIONS;
+  // Node in the place of the host: setting the login works, running does not
+  process.env.NODE_OPTIONS = '--import=data:text/javascript,process.exit(process.argv.includes("--creds")?0:7)'.replaceAll('"', "'");
+  try {
+    await assert.rejects(stream({ host: process.execPath, run: () => {} }), { message: 'the host stopped with code 7' });
+  } finally {
+    if (before === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = before;
+  }
 });
