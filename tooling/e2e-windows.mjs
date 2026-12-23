@@ -90,8 +90,9 @@ async function startProbe(probes, monitor) {
   probe.child.stdout.on('data', (part) => { probe.log += part; });
   await until('wev runs', 20, () => probe.log.includes('xdg_toplevel'));
   const { left } = MONITORS[monitor];
-  run('swaymsg', `[pid=${probe.child.pid}] floating enable, border none, resize set ${PROBE.width} ${PROBE.height}, `
-    + `move absolute position ${left + (1280 - PROBE.width) / 2} ${(720 - PROBE.height) / 2}`);
+  // Sway knows the window a moment after wev does
+  await until('sway places wev', 10, () => spawnSync('swaymsg', [`[pid=${probe.child.pid}] floating enable, border none, resize set ${PROBE.width} ${PROBE.height}, `
+    + `move absolute position ${left + (1280 - PROBE.width) / 2} ${(720 - PROBE.height) / 2}`]).status === 0);
 }
 
 async function useWindows({ dir, startClient, hostLog, gone }, probes) {
@@ -137,7 +138,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
     console.log(`input in the window of monitor ${monitor}:`, JSON.stringify(got));
     const { at, buttons, keys } = got[monitor];
     const other = got[3 - monitor];
-    if (!(Math.hypot(at?.x - PROBE.width / 2, at?.y - PROBE.height / 2) < 4) || !buttons.includes('+272 -272') || !keys.includes('a')) {
+    if (!(Math.hypot(at?.x - PROBE.width / 2, at?.y - PROBE.height / 2) < 4) || !/^(\+272 )+(-272 ?)+$/.test(buttons) || !keys.includes('a')) {
       throw new Error(`the click or the key did not arrive on monitor ${monitor}`);
     }
     if (other.buttons || other.keys) throw new Error(`input for monitor ${monitor} arrived on the other one`);
@@ -154,6 +155,8 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
     }).map(([monitor]) => Number(monitor));
   };
 
+  const lists = () => hostLog().split('DESTINATION :: /applist').length;
+  const listed = lists();
   const gui = startClient('gui', []);
   const app = await until('the app opens', 30, () => new RegExp(`(0x[0-9a-f]+) "${brand.name}".* 1280x600`).exec(tree())?.[1]);
   const inApp = (x, y) => {
@@ -164,7 +167,8 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   const POINTS = { host: [160, 240], all: [60, 104] }; // main.qml, PcView.qml and AppView.qml fix these
   const tile = (monitor) => [120 + 230 * monitor, 290]; // after *Desktop*
 
-  await sleep(4000); // the app finds the host online
+  await until('the app finds the host online', 60, () => lists() > listed);
+  await sleep(1000);
   inApp(...POINTS.host);
   await sleep(2000);
   inApp(...POINTS.all);
@@ -191,7 +195,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   console.log('the sound moved to the window of monitor', other);
 
   // Both to places that no default would choose, on the monitor of the other
-  const moveAndQuit = async (monitor, id, x, y, width, height) => {
+  const moveAndQuit = async (id, x, y, width, height) => {
     run('xdotool', 'windowsize', '--sync', id, width, height);
     run('xdotool', 'windowmove', '--sync', id, x, y);
     await sleep(1000);
@@ -207,7 +211,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   let id = open[other];
   for (const monitor of [other, player]) {
     id ??= await reopen(monitor);
-    const left = await moveAndQuit(monitor, id, ...targets[monitor]);
+    const left = await moveAndQuit(id, ...targets[monitor]);
     if (screenOf(left) !== 2 - monitor) throw new Error(`could not move the window: ${JSON.stringify(left)}`);
     id = await reopen(monitor);
     const back = place(id);

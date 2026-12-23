@@ -182,6 +182,8 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
 // Called once the renderer is ready, for which SDL may have replaced the window. On X11 the new one is higher by the title
 // bar and to the left by the border, so that a window would creep up each time it opens. From there Openbox takes the
 // right position, which SDL gives for the frame, for the one that the window already has: hence the step beside it.
+// shortcut: a stream that starts maximized or fullscreen is not corrected, so its window may be that much too high once
+// restored; correct it on SDL_WINDOWEVENT_RESTORED if users notice.
 void Session::windowRecreated()
 {
     const Uint32 placed = SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | m_FullScreenFlag;

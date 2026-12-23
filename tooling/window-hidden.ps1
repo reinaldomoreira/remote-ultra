@@ -62,8 +62,9 @@ public static class HiddenWindow {
         var thread = new Thread(() => {
             SetThreadDpiAwarenessContext((IntPtr) (-4)); // per monitor: real pixels
             object content = null;
-            if (name != "") {
-                IntPtr desktop = OpenDesktop(name, 0, false, 0x10000000);
+            IntPtr desktop = name == "" ? IntPtr.Zero : OpenDesktop(name, 0, false, 0x10000000);
+            // Not found: the program has not made its desktop yet
+            if (name != "" && (desktop != IntPtr.Zero || Marshal.GetLastWin32Error() != 2)) {
                 if (desktop == IntPtr.Zero || !SetThreadDesktop(desktop)) { error = Marshal.GetLastWin32Error(); return; }
                 EnumDesktopWindows(desktop, (window, data) => {
                     Rect rect;

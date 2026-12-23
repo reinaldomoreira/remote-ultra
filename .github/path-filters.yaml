@@ -52,6 +52,7 @@ microphone: # the client's microphone on the host and its windows, which only bo
   - 'moonlight-qt/app/remote_ultra/windowstate.*'
   - 'moonlight-qt/app/remote_ultra/launcher.*'
   - 'moonlight-qt/app/remote_ultra/hostlock.*'
+  - 'moonlight-qt/app/streaming/session.cpp'
   - 'moonlight-qt/app/gui/*View.qml'
   - 'moonlight-qt/app/gui/main.qml'
   - 'tooling/e2e-windows.mjs'
@@ -67,12 +68,17 @@ nat-lab: # the host's ports on a real router, which only the Linux host tests
 packaging: # the Linux package with host and client
   - 'packaging/linux/**'
   - 'packaging/brand.json'
-packaging-windows: # the Windows installer with host and client
+packaging-windows: # the Windows installer with host and client, and the place of the client's windows, which needs both too
   - 'packaging/windows/**'
   - 'sunshine/cmake/remote_ultra/windows_identity.cmake'
   - 'sunshine/src_assets/windows/misc/**'
   - 'sunshine/src_assets/windows/remote_ultra/**'
   - 'sunshine/tests/remote_ultra/stock.ps1'
+  - 'moonlight-qt/app/remote_ultra/windowstate.*'
+  - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
+  - 'tooling/e2e-windows.mjs'
+  - 'tooling/window-hidden.ps1'
+  - 'tooling/close-hidden.ps1'
 tooling:
   - 'tooling/**'
   - '.githooks/**'
