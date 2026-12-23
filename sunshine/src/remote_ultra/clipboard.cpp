@@ -6,19 +6,18 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
-#include <format>
-#include <list>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <ranges>
+#include <string>
 #include <string_view>
 #include <utility>
-
-// lib includes
-#include <openssl/crypto.h>
 
 // local includes
 #include "clipboard.h"
 #include "src/config.h"
+#include "stream_access.h"
 
 using namespace std::literals;
 
@@ -27,14 +26,12 @@ namespace remote_ultra::clipboard {
     using response_t = std::shared_ptr<server_t::Response>;
     using request_t = std::shared_ptr<server_t::Request>;
     using status_e = SimpleWeb::StatusCode;
+    using stream_access::stream_t;
 
     /**
-     * @brief Stream with access to the clipboard.
+     * @brief What the clipboard keeps for a stream.
      */
     struct session_t {
-      std::function<bool()> is_running;  ///< Whether the stream is running.
-      std::string token;  ///< Token its requests carry.
-      std::string cert;  ///< Certificate of its client.
       std::uint64_t first_seq;  ///< Latest item when the stream began; it never receives that one or older.
       response_t waiter;  ///< Held poll, if any.
     };
@@ -48,11 +45,10 @@ namespace remote_ultra::clipboard {
     };
 
     /**
-     * @brief Everything the clipboard keeps, protected by its mutex.
+     * @brief Everything the clipboard keeps, protected by the mutex of the streams.
      */
     struct state_t {
-      std::mutex mutex;  ///< Protects the other members.
-      std::list<session_t> sessions;  ///< Streams with access.
+      std::map<const stream_t *, session_t> sessions;  ///< What each stream has.
       std::optional<item_t> latest;  ///< Latest item, kept only while a stream exists.
       std::uint64_t seq = 0;  ///< Number of the latest item.
     };
@@ -126,28 +122,11 @@ namespace remote_ultra::clipboard {
     /**
      * @brief Check whether a stream may use the clipboard. The state must be locked.
      *
-     * @param session Stream to check.
-     * @return True while it is running, on a host that lets clients type: reading and pasting are no less than that.
+     * @param stream Stream to check.
+     * @return True while it may use the features beside it, on a host that lets clients type: reading and pasting are no less than that.
      */
-    bool has_access(const session_t &session) {
-      return config::input.keyboard && session.is_running();
-    }
-
-    /**
-     * @brief Find the running stream a request belongs to. The state must be locked.
-     *
-     * @param request Request to authorize.
-     * @return The stream, or null when the request has no access.
-     */
-    session_t *authorize(const request_t &request) {
-      const auto header = request->header.find("X-Remote-Ultra-Session");
-      if (header == request->header.end()) {
-        return nullptr;
-      }
-      const auto session = std::ranges::find_if(state().sessions, [&token = header->second](const session_t &candidate) {
-        return candidate.token.size() == token.size() && CRYPTO_memcmp(candidate.token.data(), token.data(), token.size()) == 0 && has_access(candidate);
-      });
-      return session == state().sessions.end() ? nullptr : &*session;
+    bool has_access(const stream_t &stream) {
+      return config::input.keyboard && stream_access::may_use(stream);
     }
 
     /**
@@ -164,10 +143,10 @@ namespace remote_ultra::clipboard {
       }
       latest = {std::move(content), std::move(origin)};
       ++state().seq;
-      for (auto &session : state().sessions) {
-        if (session.waiter && session.cert != latest->origin) {
+      for (auto &[stream, session] : state().sessions) {
+        if (session.waiter && stream->cert != latest->origin) {
           const auto waiter = std::exchange(session.waiter, nullptr);
-          if (has_access(session)) {
+          if (has_access(*stream)) {
             reply(waiter, status_e::success_ok, &latest->content);
           } else {
             reply(waiter, status_e::client_error_forbidden);
@@ -182,7 +161,27 @@ namespace remote_ultra::clipboard {
      * @return True while the clipboard is in use.
      */
     bool any_access() {
-      return std::ranges::any_of(state().sessions, has_access);
+      return std::ranges::any_of(stream_access::streams(), has_access);
+    }
+
+    /**
+     * @brief Keep a session for every stream, and the latest item no longer than the last one.
+     */
+    void follow_streams() {
+      stream_access::observe({
+        [](const stream_t &stream) {
+          state().sessions.emplace(&stream, session_t {state().seq, nullptr});
+        },
+        [](const stream_t &stream) {
+          if (const auto &waiter = state().sessions.at(&stream).waiter) {
+            reply(waiter, status_e::client_error_forbidden);
+          }
+          state().sessions.erase(&stream);
+          if (state().sessions.empty()) {
+            state().latest.reset();
+          }
+        },
+      });
     }
 
     /**
@@ -190,9 +189,9 @@ namespace remote_ultra::clipboard {
      *
      * @param response Response to fill or hold.
      * @param request Authorized request.
-     * @param session Stream the request belongs to.
+     * @param stream Stream the request belongs to.
      */
-    void get(const response_t &response, const request_t &request, session_t &session) {
+    void get(const response_t &response, const request_t &request, const stream_t &stream) {
       const auto query = request->parse_query_string();
       const auto after = query.find("after");
       if (after == query.end()) {
@@ -205,10 +204,11 @@ namespace remote_ultra::clipboard {
         return reply(response, status_e::client_error_bad_request);
       }
 
+      auto &session = state().sessions.at(&stream);
       if (const auto waiter = std::exchange(session.waiter, nullptr)) {
         reply(waiter, status_e::success_no_content);
       }
-      if (const auto &latest = state().latest; latest && state().seq > std::max(seq, session.first_seq) && latest->origin != session.cert) {
+      if (const auto &latest = state().latest; latest && state().seq > std::max(seq, session.first_seq) && latest->origin != stream.cert) {
         return reply(response, status_e::success_ok, &latest->content);
       }
       session.waiter = response;
@@ -219,47 +219,24 @@ namespace remote_ultra::clipboard {
      *
      * @param response Response to fill.
      * @param request Authorized request.
-     * @param session Stream the request belongs to.
+     * @param stream Stream the request belongs to.
      * @param write Writes the item to the desktop clipboard.
      */
-    void post(const response_t &response, const request_t &request, const session_t &session, const std::function<void(content_t)> &write) {
+    void post(const response_t &response, const request_t &request, const stream_t &stream, const std::function<void(content_t)> &write) {
       const auto type = request->header.find("Content-Type");
       content_t content {type == request->header.end() ? ""s : type->second, request->content.string()};
       const auto status = validate(content);
       if (status == status_e::success_no_content) {
-        publish(content, session.cert);
+        publish(content, stream.cert);
         write(std::move(content));
       }
       reply(response, status);
     }
   }  // namespace
 
-  std::string session_token(const crypto::aes_t &key) {
-    std::string input {"remote-ultra-clipboard-v1"};
-    input.append(key.begin(), key.end());
-    std::string token;
-    for (const auto byte : crypto::hash(input)) {
-      token += std::format("{:02x}", byte);
-    }
-    return token;
-  }
-
-  std::shared_ptr<void> track(std::function<bool()> is_running, const crypto::aes_t &key, std::string cert) {
-    const std::scoped_lock lock {state().mutex};
-    const auto session = state().sessions.insert(state().sessions.end(), {std::move(is_running), session_token(key), std::move(cert), state().seq, nullptr});
-    return {nullptr, [session](std::nullptr_t) {
-              const std::scoped_lock lock {state().mutex};
-              if (session->waiter) {
-                reply(session->waiter, status_e::client_error_forbidden);
-              }
-              state().sessions.erase(session);
-              if (state().sessions.empty()) {
-                state().latest.reset();
-              }
-            }};
-  }
-
   std::shared_ptr<void> mount(server_t &server, desktop_t desktop) {
+    [[maybe_unused]] static const auto following = (follow_streams(), true);
+
     server.config.max_request_streambuf_size = max_body_size;
 
     auto &resource = server.resource["^/remote-ultra/clipboard$"];
@@ -269,34 +246,34 @@ namespace remote_ultra::clipboard {
       if (!*started) {
         *started = desktop.start(
           [](content_t content) {
-            const std::scoped_lock lock {state().mutex};
+            const std::scoped_lock lock {stream_access::mutex()};
             if (any_access() && validate(content) == status_e::success_no_content) {
               publish(std::move(content), std::nullopt);
             }
           },
           []() {
-            const std::scoped_lock lock {state().mutex};
+            const std::scoped_lock lock {stream_access::mutex()};
             return any_access();
           }
         );
       }
 
-      const std::scoped_lock lock {state().mutex};
-      auto *const session = authorize(request);
-      if (!session) {
+      const std::scoped_lock lock {stream_access::mutex()};
+      const auto *const stream = stream_access::authorize(request->header, nvhttp::client_cert(*request));
+      if (!stream || !config::input.keyboard) {
         reply(response, status_e::client_error_forbidden);
       } else if (!*started) {
         reply(response, status_e::server_error_not_implemented);
       } else if (request->method == "GET") {
-        get(response, request, *session);
+        get(response, request, *stream);
       } else {
-        post(response, request, *session, desktop.write);
+        post(response, request, *stream, desktop.write);
       }
     };
 
     return {nullptr, [](std::nullptr_t) {
-              const std::scoped_lock lock {state().mutex};
-              for (auto &session : state().sessions) {
+              const std::scoped_lock lock {stream_access::mutex()};
+              for (auto &session : state().sessions | std::views::values) {
                 session.waiter.reset();
               }
             }};

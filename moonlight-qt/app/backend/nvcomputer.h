@@ -4,8 +4,11 @@
 #include "nvaddress.h"
 #include "remote_ultra/connectionpath.h"
 
+#include <QAtomicInt>
+#include <QMetaType>
 #include <QReadWriteLock>
 #include <QSettings>
+#include <QSharedPointer>
 #include <QVector>
 
 class CopySafeReadWriteLock : public QReadWriteLock
@@ -22,16 +25,37 @@ class NvComputer
 {
     friend class PcMonitorThread;
     friend class ComputerManager;
-    friend class PendingQuitTask;
 
 private:
     void sortAppList();
 
     bool updateAppList(QVector<NvApp> newAppList);
 
-    bool pendingQuit;
+    void markDeleted()
+    {
+        m_Deleted.storeRelease(1);
+    }
 
 public:
+    bool
+    isDeleted() const
+    {
+        return m_Deleted.loadAcquire() != 0;
+    }
+
+    static bool
+    isCaTrustedServerId(const QString& id)
+    {
+        return id.startsWith(QLatin1String(LI_SID_PREFIX_CA));
+    }
+
+    // Caller must hold lock (or be the sole owner)
+    bool
+    isCaTrustedIdentity() const
+    {
+        return isCaTrustedServerId(serverId);
+    }
+
     NvComputer() = default;
 
     // Caller is responsible for synchronizing read access to the other host
@@ -102,6 +126,9 @@ public:
     QString remoteUltraPlatform; // windows, macos or linux; empty on a stock host
     bool isSupportedServerVersion;
     ConnectionPath connectionPath;
+    QString legacyUniqueId;
+    bool pairingRefused = false; // see NvHTTP::pairingRefused()
+    QString refusalReason;
 
     // Persisted traits
     NvAddress localAddress;
@@ -112,6 +139,7 @@ public:
     QString name;
     bool hasCustomName;
     QString uuid;
+    QString serverId;
     QSslCertificate serverCert;
     QVector<NvApp> appList;
     bool isNvidiaServerSoftware;
@@ -122,5 +150,8 @@ public:
     mutable CopySafeReadWriteLock lock;
 
 private:
+    QAtomicInt m_Deleted;
     uint16_t externalPort;
 };
+
+Q_DECLARE_METATYPE(QSharedPointer<NvComputer>)

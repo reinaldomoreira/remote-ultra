@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <bitset>
+#include <cmath>
 #include <deque>
 #include <future>
 #include <list>
@@ -957,12 +958,25 @@ namespace video {
         {"rc"s, NV_ENC_PARAMS_RC_CBR},
         {"multipass"s, &config::video.nv_legacy.multipass},
         {"spatial-aq"s, &config::video.nv_legacy.spatial_aq},
+        // FFmpeg's av1_nvenc ignores AVCodecContext::slices, so the client's slice count is mapped to tiles here
+        // (power-of-two counts, biased toward rows, same as the direct NVENC encoder). Software AV1 decoders
+        // such as dav1d only parallelize a low-latency stream across tiles.
+        {"tile-rows"s, std::function<const std::string(const config_t &)>([](const config_t &cfg) {
+           return cfg.slicesPerFrame > 1 ? std::to_string((int) std::pow(2, std::ceil(std::log2(cfg.slicesPerFrame) / 2))) : "-1"s;
+         })},
+        {"tile-columns"s, std::function<const std::string(const config_t &)>([](const config_t &cfg) {
+           return cfg.slicesPerFrame > 1 ? std::to_string((int) std::pow(2, std::floor(std::log2(cfg.slicesPerFrame) / 2))) : "-1"s;
+         })},
       },
       {},  // SDR-specific options
       {},  // HDR-specific options
       {},  // YUV444 SDR-specific options
       {},  // YUV444 HDR-specific options
-      {},  // Fallback options
+      {
+        // Restore the preset tile layout if the requested layout fails.
+        {"tile-rows"s, -1},
+        {"tile-columns"s, -1},
+      },
       "av1_nvenc"s,
       {},  // capabilities
     },
@@ -2072,8 +2086,13 @@ namespace video {
 
     while (capture_ctx_queue->running()) {
       bool artificial_reinit = false;
+      std::shared_ptr<platf::img_t> latest_img;  // for sessions that join while the screen is still
 
-      auto push_captured_image_callback = [&capture_ctxs, &capture_ctx_queue, &switches, &encoder, worker, &applied_display_generation, &artificial_reinit](std::shared_ptr<platf::img_t> &&img, bool frame_captured) {
+      auto push_captured_image_callback = [&capture_ctxs, &capture_ctx_queue, &switches, &encoder, worker, &applied_display_generation, &artificial_reinit, &latest_img](std::shared_ptr<platf::img_t> &&img, bool frame_captured) {
+        if (frame_captured) {
+          latest_img = img;
+        }
+
         KITTY_WHILE_LOOP(auto capture_ctx = std::begin(capture_ctxs), capture_ctx != std::end(capture_ctxs), {
           if (!capture_ctx->images->running()) {
             capture_ctx = capture_ctxs.erase(capture_ctx);
@@ -2095,6 +2114,9 @@ namespace video {
 
         while (capture_ctx_queue->peek()) {
           capture_ctxs.emplace_back(std::move(*capture_ctx_queue->pop()));
+          if (latest_img) {
+            capture_ctxs.back().images->raise(latest_img);
+          }
         }
 
         if (switches.poll().generation != applied_display_generation) {
@@ -2119,6 +2141,7 @@ namespace video {
             reinit_event.raise(true);
 
             // Some classes of images contain references to the display --> display won't delete unless img is deleted
+            latest_img.reset();
             for (auto &img : imgs) {
               img.reset();
             }
@@ -2388,6 +2411,12 @@ namespace video {
 
   /**
    * @brief Create an AVCodec encode session.
+   *
+   * FFmpeg's `av1_nvenc` ignores `AVCodecContext::slices`. Requests for zero or one slice keep the automatic layout.
+   * Larger requests select power-of-two row and column counts with a bias toward rows, matching the direct NVENC
+   * encoder. Requests for 3, 4, and 5 slices produce 2×1, 2×2, and 4×2 tiles, respectively, in rows × columns order.
+   * If codec initialization fails, the session retries once with both tile options set to -1 to restore the
+   * encoder's automatic layout.
    *
    * @param disp Display being encoded.
    * @param encoder Selected encoder.
@@ -2707,7 +2736,10 @@ namespace video {
         share_handle_lock.lock();
       }
 
-      if (auto status = avcodec_open2(ctx.get(), codec, &options)) {
+      // avcodec_open2() leaves rejected or unused options in the dictionary; free them before a retry or return.
+      const auto status = avcodec_open2(ctx.get(), codec, &options);
+      av_dict_free(&options);
+      if (status) {
         std::array<char, AV_ERROR_MAX_STRING_SIZE> err_str {0};
 
         if (!video_format.fallback_options.empty() && retries == 0) {
@@ -2988,6 +3020,7 @@ namespace video {
       }
     }
 
+    const auto start_time = std::chrono::steady_clock::now();
     while (true) {
       bool requested_idr_frame = false;
 
@@ -3026,6 +3059,9 @@ namespace video {
       if (!requested_idr_frame || images->peek()) {
         if (auto img = images->pop(max_frametime)) {
           frame_timestamp = img->frame_timestamp;
+          if (frame_timestamp && *frame_timestamp < start_time) {
+            frame_timestamp.reset();  // The screen may have been still for long before this session joined.
+          }
           latest_img = std::move(img);
           convert_image = true;
         } else if (!images->running()) {
@@ -3223,7 +3259,9 @@ namespace video {
     }
 
     // absolute mouse coordinates require that the dimensions of the screen are known
-    ctx.touch_port_events->raise(make_port(disp, ctx.config));
+    const auto touch_port = make_port(disp, ctx.config);
+    ctx.touch_port_events->raise(touch_port);
+    input::prepare_mouse(touch_port);
 
     // Update client with our current HDR display state
     auto hdr_info = std::make_unique<hdr_info_raw_t>(false);
@@ -3553,7 +3591,9 @@ namespace video {
       }
 
       // absolute mouse coordinates require that the dimensions of the screen are known
-      touch_port_event->raise(make_port(display.get(), config));
+      const auto touch_port = make_port(display.get(), config);
+      touch_port_event->raise(touch_port);
+      input::prepare_mouse(touch_port);
 
       // Update client with our current HDR display state
       auto hdr_info = std::make_unique<hdr_info_raw_t>(false);

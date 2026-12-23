@@ -20,6 +20,8 @@ endif()
 file(GLOB _remote_ultra_sources CONFIGURE_DEPENDS ${_remote_ultra_globs})
 list(APPEND SUNSHINE_TARGET_FILES ${_remote_ultra_sources})
 
+include(${CMAKE_MODULE_PATH}/remote_ultra/identity.cmake)
+
 # Qt comes with the tray, so code that uses it goes under `#if SUNSHINE_TRAY`.
 # AUTOMOC is off: no Q_OBJECT, connect to lambdas instead.
 if(SUNSHINE_ENABLE_TRAY)
@@ -50,7 +52,7 @@ if(BUILD_TESTS)
 endif()
 # Deferred: the tests directory is added after this file runs.
 cmake_language(DEFER CALL set_source_files_properties
-        "${CMAKE_SOURCE_DIR}/src/main.cpp" "${CMAKE_SOURCE_DIR}/src/confighttp.cpp"
+        "${CMAKE_SOURCE_DIR}/src/main.cpp" "${CMAKE_SOURCE_DIR}/src/confighttp.cpp" "${CMAKE_SOURCE_DIR}/src/updates.cpp"
         DIRECTORY ${_remote_ultra_version_dirs}
         PROPERTIES COMPILE_DEFINITIONS
         "PROJECT_VERSION=\"${PROJECT_VERSION}\";PROJECT_VERSION_COMMIT=\"${GITHUB_COMMIT}\"")

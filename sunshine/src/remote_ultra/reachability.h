@@ -164,6 +164,15 @@ namespace remote_ultra::reachability {
   void redact_server_info(const boost::asio::ip::address &peer, const boost::asio::ip::address &local, boost::property_tree::ptree &tree);
 
   /**
+   * @brief Tell a program on this computer whether anybody streams from it. The state in the response leaves out monitors.
+   *
+   * @param peer Address of the client.
+   * @param count_streams Counts the streams. Only called for this computer, because it may wait for one that is ending.
+   * @param tree Response to change.
+   */
+  void add_streaming(const boost::asio::ip::address &peer, int (*count_streams)(), boost::property_tree::ptree &tree);
+
+  /**
    * @brief Describe the network status for the web UI.
    *
    * @return JSON object.

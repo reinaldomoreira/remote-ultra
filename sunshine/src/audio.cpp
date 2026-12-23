@@ -16,6 +16,7 @@
 #include "globals.h"
 #include "logging.h"
 #include "platform/common.h"
+#include "remote_ultra/audio_start.h"
 #include "thread_safe.h"
 #include "utility.h"
 
@@ -230,7 +231,17 @@ namespace audio {
     auto frame_size = config.packetDuration * stream.sampleRate / 1000;
     bool host_audio = config.flags[config_t::HOST_AUDIO];
     bool continuous_audio = config.flags[config_t::CONTINUOUS_AUDIO];
+#ifdef __APPLE__
+    // Core Audio can block without a limit here, and the end of the stream waits for this thread.
+    auto mic = remote_ultra::audio_start::open([channels = stream.channelCount, rate = stream.sampleRate, frame_size, continuous_audio, host_audio]() {
+      return platf::audio_control()->microphone(nullptr, channels, rate, frame_size, continuous_audio, host_audio);
+    },
+                                               [&shutdown_event]() {
+                                                 return shutdown_event->peek();
+                                               });
+#else
     auto mic = control->microphone(stream.mapping, stream.channelCount, stream.sampleRate, frame_size, continuous_audio, host_audio);
+#endif
     if (!mic) {
       return;
     }

@@ -41,7 +41,8 @@
           </span>
           <input v-model="name" type="text" :placeholder="`${$t('pin.device_name')}`" id="name-input" class="form-control" required />
         </div>
-        <button type="submit" class="btn btn-primary">
+        <AccessChoice v-model="access"></AccessChoice>
+        <button type="submit" class="btn btn-primary" :disabled="!access">
           <forward :size="18" class="icon"></forward>
           {{ $t('pin.send') }}
         </button>
@@ -56,6 +57,7 @@
 
 <script>
   import Navbar from './Navbar.vue'
+  import AccessChoice from './remote_ultra/AccessChoice.vue'
   import { apiFetch } from './fetch_utils'
   import {
     Forward,
@@ -67,6 +69,7 @@
 
   export default {
     components: {
+      AccessChoice,
       Navbar,
       Forward,
       Hash,
@@ -77,6 +80,7 @@
     inject: ['i18n'],
     data() {
       return {
+        access: null,
         name: '',
         pendingPairings: [],
         pin: '',
@@ -84,6 +88,12 @@
         selectedPairingId: '',
         status: null,
       };
+    },
+    watch: {
+      // The answer to whose device it is belongs to one request
+      selectedPairingId() {
+        this.access = null;
+      },
     },
     mounted() {
       this.loadPendingPairings();
@@ -128,6 +138,7 @@
           pairing_id: this.selectedPairingId,
           pin: this.pin,
           name: this.name,
+          ...this.access,
         });
         const response = await apiFetch('./api/pin', {
           method: "POST",

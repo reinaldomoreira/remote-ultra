@@ -22,7 +22,7 @@ SERVICE_STATUS service_status;
 HANDLE stop_event;
 HANDLE session_change_event;
 
-constexpr auto SERVICE_NAME = "SunshineService";
+constexpr auto SERVICE_NAME = REMOTE_ULTRA_SERVICE_NAME;
 
 /**
  * @brief Handle service control and console-session events from the Windows service manager.
@@ -131,9 +131,9 @@ HANDLE DuplicateTokenForSession(DWORD console_session_id) {
 HANDLE OpenLogFileHandle() {
   std::array<WCHAR, MAX_PATH> log_file_name;
 
-  // Create sunshine.log in the Temp folder (usually %SYSTEMROOT%\Temp)
+  // Create our log in the Temp folder, not in the one that stock Sunshine keeps open (usually %SYSTEMROOT%\Temp)
   GetTempPathW(log_file_name.size(), log_file_name.data());
-  wcscat_s(log_file_name.data(), log_file_name.size(), L"sunshine.log");
+  wcscat_s(log_file_name.data(), log_file_name.size(), L"" REMOTE_ULTRA_SERVICE_NAME ".log");
 
   // Preserve previous service output before opening the current log.
   logging::rotate_log_file(log_file_name.data());

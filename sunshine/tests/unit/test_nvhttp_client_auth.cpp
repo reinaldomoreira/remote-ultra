@@ -10,6 +10,8 @@
 // standard includes
 #include <atomic>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <thread>
 #include <type_traits>
 #include <vector>
@@ -20,7 +22,7 @@
 
 namespace fs = std::filesystem;
 
-static_assert(std::is_same_v<decltype(&nvhttp::pin), bool (*)(std::string_view, const std::string &, std::string)>);
+static_assert(std::is_same_v<decltype(&nvhttp::pin), bool (*)(std::string_view, const std::string &, std::string, std::optional<remote_ultra::access::grant_t>)>);
 
 /**
  * @brief Isolate paired-client authorization tests from the user's Sunshine state.
@@ -55,6 +57,32 @@ protected:
     config::nvhttp.file_state = original_state_file;
     config::sunshine.flags[config::flag::FRESH_STATE] = original_fresh_state;
     BaseTest::TearDown();
+  }
+
+  /**
+   * @brief Read the state file.
+   *
+   * @return Its content.
+   */
+  std::string read_state() const {
+    std::ifstream in {state_file, std::ios::binary};
+    return {std::istreambuf_iterator<char> {in}, {}};
+  }
+
+  /**
+   * @brief Change the state file and load it.
+   *
+   * @param from Text to replace.
+   * @param to Its replacement.
+   */
+  void reload_with(const std::string &from, const std::string &to) const {
+    auto content = read_state();
+    const auto position = content.find(from);
+    ASSERT_NE(position, std::string::npos) << content;
+    content.replace(position, from.size(), to);
+    std::ofstream {state_file, std::ios::binary} << content;
+    nvhttp::test_support::reset_client_state();
+    nvhttp::test_support::reload_client_state();
   }
 
 private:
@@ -175,6 +203,80 @@ TEST_F(ClientAuthorizationTest, RePairingReplacesDuplicateCertificateIdentity) {
   EXPECT_EQ(nvhttp::get_all_clients().size(), 2);
   EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(paired_credentials.x509));
   EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(other_credentials.x509));
+}
+
+TEST_F(ClientAuthorizationTest, FullAccessIsStoredAsUpstreamStoresIt) {
+  const auto credentials = crypto::gen_creds("Sunshine Owner", 2048);
+  ASSERT_FALSE(nvhttp::test_support::add_client("owner", credentials.x509, true).empty());
+  EXPECT_FALSE(read_state().contains("remote_ultra"));
+  EXPECT_EQ(nvhttp::get_all_clients().front()["access"], "full");
+}
+
+TEST_F(ClientAuthorizationTest, LimitedAccessSurvivesARestart) {
+  const auto credentials = crypto::gen_creds("Sunshine Guest", 2048);
+  const auto uuid = nvhttp::test_support::add_client("guest", credentials.x509, true);
+  ASSERT_TRUE(nvhttp::set_client_access(uuid, remote_ultra::access::level_e::gamepad, 3600));
+  const auto before = nvhttp::get_all_clients();
+
+  nvhttp::test_support::reset_client_state();
+  nvhttp::test_support::reload_client_state();
+  EXPECT_EQ(nvhttp::get_all_clients(), before);
+  EXPECT_EQ(before.front()["access"], "gamepad");
+  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
+}
+
+TEST_F(ClientAuthorizationTest, LimitedClientIsDisabledForUpstream) {
+  const auto credentials = crypto::gen_creds("Sunshine Guest", 2048);
+  const auto uuid = nvhttp::test_support::add_client("guest", credentials.x509, true);
+  ASSERT_TRUE(nvhttp::set_client_access(uuid, remote_ultra::access::level_e::view, std::nullopt));
+  const auto device = nlohmann::json::parse(read_state())["root"]["named_devices"][0];
+  EXPECT_EQ(device["enabled"], "false");
+  EXPECT_EQ(device["remote_ultra"]["enabled"], "true");
+}
+
+TEST_F(ClientAuthorizationTest, UnknownStoredLevelMeansViewOnly) {
+  const auto credentials = crypto::gen_creds("Sunshine Guest", 2048);
+  const auto uuid = nvhttp::test_support::add_client("guest", credentials.x509, true);
+  ASSERT_TRUE(nvhttp::set_client_access(uuid, remote_ultra::access::level_e::gamepad, std::nullopt));
+  reload_with("gamepad", "admin");
+  EXPECT_EQ(nvhttp::get_all_clients().front()["access"], "view");
+}
+
+TEST_F(ClientAuthorizationTest, UnreadableStoredEndMeansNoAccess) {
+  const auto credentials = crypto::gen_creds("Sunshine Guest", 2048);
+  const auto uuid = nvhttp::test_support::add_client("guest", credentials.x509, true);
+  ASSERT_TRUE(nvhttp::set_client_access(uuid, remote_ultra::access::level_e::view, 3600));
+  const auto end = std::to_string(nvhttp::get_all_clients().front()["expires_at"].get<std::int64_t>());
+  reload_with(end, "soon");
+  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
+  EXPECT_TRUE(nvhttp::get_all_clients().front()["expired"].get<bool>());
+
+  ASSERT_TRUE(nvhttp::set_client_access(uuid, std::nullopt, 3600));
+  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
+}
+
+TEST_F(ClientAuthorizationTest, ChangeThatCannotBeSavedIsReportedAndStillApplies) {
+  const auto cert = crypto::gen_creds("Guest", 2048).x509;
+  const auto uuid = nvhttp::test_support::add_client("guest", cert, true);
+  ASSERT_FALSE(uuid.empty());
+  config::nvhttp.file_state = SUNSHINE_TEST_BIN_DIR;  // a folder, so it can't be read or written
+
+  EXPECT_FALSE(nvhttp::set_client_access(uuid, remote_ultra::access::level_e::view, std::nullopt));
+  EXPECT_EQ(nvhttp::find_client(cert)->grant.level, remote_ultra::access::level_e::view);
+  EXPECT_FALSE(nvhttp::set_client_enabled(uuid, false));
+  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(cert));
+  EXPECT_FALSE(nvhttp::unpair_client(uuid));
+  EXPECT_FALSE(nvhttp::find_client(cert));
+  EXPECT_FALSE(nvhttp::erase_all_clients());
+}
+
+TEST_F(ClientAuthorizationTest, PairingAgainKeepsTheAccess) {
+  const auto credentials = crypto::gen_creds("Sunshine Guest", 2048);
+  const auto uuid = nvhttp::test_support::add_client("guest", credentials.x509, true);
+  ASSERT_TRUE(nvhttp::set_client_access(uuid, remote_ultra::access::level_e::view, std::nullopt));
+  ASSERT_FALSE(nvhttp::test_support::add_client("again", credentials.x509, true).empty());
+  ASSERT_EQ(nvhttp::get_all_clients().size(), 1);
+  EXPECT_EQ(nvhttp::get_all_clients().front()["access"], "view");
 }
 
 TEST_F(ClientAuthorizationTest, ConcurrentStateChangesRemainConsistent) {

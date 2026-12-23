@@ -3,30 +3,28 @@
  * @brief Test src/remote_ultra/clipboard.cpp over HTTPS, with a fake desktop clipboard.
  */
 // test includes
-#include "../../tests_common.h"
+#include "https_test.h"
 
 // standard includes
-#include <chrono>
-#include <filesystem>
-#include <format>
-#include <fstream>
+#include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
-
-// lib includes
-#include <Simple-Web-Server/client_https.hpp>
 
 // local includes
 #include <src/config.h>
+#include <src/remote_ultra/access.h>
 #include <src/remote_ultra/clipboard.h>
+#include <src/remote_ultra/stream_access.h>
 #include <src/utility.h>
-#include <src/uuid.h>
 
 namespace {
   using namespace std::literals;
   using namespace remote_ultra::clipboard;
-  namespace fs = std::filesystem;
+  using remote_ultra::stream_access::session_token;
+  using remote_ultra::stream_access::track;
 
   /**
    * @brief Build the start of a PNG, which is all the server looks at.
@@ -66,84 +64,39 @@ namespace {
   };
 
   /**
-   * @brief Server and client on one event loop, so that every step is under the test's control.
+   * @brief Clipboard behind an HTTPS server, with a fake desktop.
    */
-  struct ClipboardTest: BaseTest {
-    void SetUp() override {
-      BaseTest::SetUp();
-      const auto credentials = crypto::gen_creds("Clipboard test", 2048);
-      const auto prefix = "clipboard-" + uuid_util::uuid_t::generate().string();
-      certificate_file = fs::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-cert.pem");
-      private_key_file = fs::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-key.pem");
-      std::ofstream {certificate_file} << credentials.x509;
-      std::ofstream {private_key_file} << credentials.pkey;
-
-      server = nvhttp::test_support::make_https_server(certificate_file.string(), private_key_file.string(), handler_scope);
-      mounted = mount(*server, {
-                                 [this](auto change, auto active) {
-                                   on_change = std::move(change);
-                                   is_active = std::move(active);
-                                   return has_desktop;
-                                 },
-                                 [this](content_t content) {
-                                   written.push_back(std::move(content));
-                                 },
-                               });
-      server->io_service = io;
-      server->config.address = "127.0.0.1";
-      server->config.port = 0;
-      unsigned short port = 0;
-      server->start([&port](unsigned short assigned) {
-        port = assigned;
-      });
-      io->poll();
-      ASSERT_NE(port, 0);
-      client = std::make_unique<SimpleWeb::Client<SimpleWeb::HTTPS>>(std::format("127.0.0.1:{}", port), false);
-      client->io_service = io;
-    }
-
-    void TearDown() override {
-      // The server's TLS shutdown waits for its peer, so the client goes first.
-      client.reset();
-      mounted.reset();
-      if (server) {
-        server->stop();
-        io->restart();
-        io->poll();
-        server.reset();
-      }
-      std::error_code ec;
-      fs::remove(certificate_file, ec);
-      fs::remove(private_key_file, ec);
-      BaseTest::TearDown();
-    }
-
-    /**
-     * @brief Run the event loop until something happens.
-     * @param done Condition to wait for.
-     */
-    void run_until(const std::function<bool()> &done) {
-      while (!done()) {
-        ASSERT_GT(io->run_one_for(10s), 0) << "Nothing left to happen";
-      }
+  struct ClipboardTest: HttpsTest {
+    std::shared_ptr<void> mount_on(remote_ultra::clipboard::server_t &server) override {
+      return mount(server, {
+                             [this](auto change, auto active) {
+                               on_change = std::move(change);
+                               is_active = std::move(active);
+                               return has_desktop;
+                             },
+                             [this](content_t content) {
+                               written.push_back(std::move(content));
+                             },
+                           });
     }
 
     /**
      * @brief Start a stream.
      * @param key First byte of its key.
-     * @param cert Certificate of its client.
+     * @param name Its client.
      * @return The stream.
      */
-    std::unique_ptr<stream_t> start_stream(std::uint8_t key, std::string cert) {
+    std::unique_ptr<stream_t> start_stream(std::uint8_t key, const std::string &name) {
       const crypto::aes_t rikey(16, key);
       auto stream = std::make_unique<stream_t>();
       stream->token = session_token(rikey);
+      owners[stream->token] = name;
       stream->access = track([stream = stream.get()]() {
         ++stream->checks;
         return stream->running;
       },
                              rikey,
-                             std::move(cert));
+                             cert_of(name));
       return stream;
     }
 
@@ -161,7 +114,7 @@ namespace {
       if (!content.type.empty()) {
         headers.emplace("Content-Type", content.type);
       }
-      client->request(method, "/remote-ultra/clipboard" + query, content.body, headers, [answer](auto response, const auto &ec) {
+      client_for(token).request(method, "/remote-ultra/clipboard" + query, content.body, headers, [answer](auto response, const auto &ec) {
         answer->done = true;
         if (ec) {
           return;
@@ -216,14 +169,6 @@ namespace {
       });
     }
 
-    std::shared_ptr<boost::asio::io_context> io = std::make_shared<boost::asio::io_context>();  ///< Loop shared by both ends.
-    std::shared_ptr<SimpleWeb::ScopeRunner> handler_scope;  ///< Unused guard of the server.
-    std::unique_ptr<server_t> server;  ///< Server under test.
-    std::unique_ptr<SimpleWeb::Client<SimpleWeb::HTTPS>> client;  ///< Client of every stream.
-    std::shared_ptr<void> mounted;  ///< Guard returned by mount().
-    fs::path certificate_file;  ///< Generated server certificate.
-    fs::path private_key_file;  ///< Generated server private key.
-
     bool has_desktop = true;  ///< Whether the fake desktop has a clipboard.
     std::vector<content_t> written;  ///< Items written to the fake desktop.
     std::function<void(content_t)> on_change;  ///< Reports a change of the fake desktop.
@@ -234,14 +179,6 @@ namespace {
   const content_t other_text {text_type, "other"};  ///< Another valid text item.
 }  // namespace
 
-TEST(ClipboardTokenTest, MatchesTheContractVector) {
-  crypto::aes_t key;
-  for (std::uint8_t byte = 0; byte < 16; ++byte) {
-    key.push_back(byte);
-  }
-  EXPECT_EQ(session_token(key), "afb541976b50dcdeef3dc361fc06629d485322f3f4fd417fbf63481a0725ad9f");
-}
-
 TEST_F(ClipboardTest, UnknownTokenIsForbidden) {
   const auto stream = start_stream(1, "a");
   const auto answer = ask("GET", session_token(crypto::aes_t(16, 2)));
@@ -249,11 +186,32 @@ TEST_F(ClipboardTest, UnknownTokenIsForbidden) {
   EXPECT_FALSE(answer.seq.empty());
 }
 
+TEST_F(ClipboardTest, TokenOfAnotherClientIsAnsweredAsAWrongOne) {
+  const auto stream = start_stream(1, "a");
+  sender = "b";
+  const auto wrong = ask("POST", session_token(crypto::aes_t(16, 2)), "", text);
+  const auto stolen = ask("POST", stream->token, "", text);
+  EXPECT_EQ(stolen.status, "403");
+  EXPECT_EQ(std::tie(stolen.status, stolen.seq, stolen.type, stolen.body), std::tie(wrong.status, wrong.seq, wrong.type, wrong.body));
+  EXPECT_TRUE(written.empty());
+}
+
 TEST_F(ClipboardTest, StreamThatIsNotRunningIsForbidden) {
   const auto stream = start_stream(1, "a");
   stream->running = false;
   EXPECT_EQ(ask("POST", stream->token, "", text).status, "403");
   EXPECT_TRUE(written.empty());
+}
+
+TEST_F(ClipboardTest, HeldPollOfAClientWithLimitedAccessIsForbidden) {
+  const auto guest = start_stream(1, "a");
+  const auto owner = start_stream(2, "b");
+  const auto poll = hold(*guest);
+  remote_ultra::access::sync({{cert_of("a"), "", "", true, {remote_ultra::access::level_e::gamepad}}, {cert_of("b"), "", "", true, {}}});
+  on_change(text);
+  finish(poll);
+  EXPECT_EQ(poll->status, "403");
+  EXPECT_TRUE(poll->body.empty());
 }
 
 TEST_F(ClipboardTest, EndedStreamIsForbidden) {
@@ -471,7 +429,7 @@ TEST_F(ClipboardTest, DestroyingTheGuardReleasesHeldPolls) {
   const auto stream = start_stream(1, "a");
   const auto poll = hold(*stream);
   mounted.reset();
-  client.reset();
+  clients.clear();
   server->stop();
   io->restart();
   io->poll();

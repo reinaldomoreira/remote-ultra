@@ -1,0 +1,13 @@
+<RCC>
+    <qresource prefix="/remote_ultra">
+        <file alias="brand.json">../../../packaging/brand.json</file>
+        <file alias="updates.json">../../../packaging/updates.json</file>
+        <file>info.svg</file>
+    </qresource>
+    <!-- Next to the upstream files, whose types they use without an import -->
+    <qresource prefix="/gui">
+        <file>AboutButton.qml</file>
+        <file>ThisComputerButton.qml</file>
+        <file>UpdateDialog.qml</file>
+    </qresource>
+</RCC>

@@ -1,0 +1,105 @@
+# Privacy
+
+There is no account, no telemetry, no advertising and no server of ours. Picture, sound, input and files go straight from one of
+your computers to the other.
+
+## Servers they contact
+
+Any server sees your internet address and the time. This is what else each one gets, and how to avoid it.
+
+### Desktop client
+
+*Settings > Advanced Settings > Contact servers on the internet* turns all of these off, except in stream windows that are
+already open. It is on by default, so the first start asks for the gamepad list before you can choose.
+
+| Server | When | What it gets | Without it |
+|---|---|---|---|
+| `stun.moonlight-stream.org`, of the Moonlight project | A computer is found on your local network or added by a local address | Nothing else | You may have to type the address for connecting from outside |
+| `qt.conntest.moonlight-stream.org`, same project | Adding a computer or streaming fails, or you choose *Test Network* | Test packets on the ports a stream uses | The app can't say whether your network blocks streams |
+| `moonlight-stream.org`, same project | The app starts | The date of your copy of the gamepad list, and your system's language | New gamepad models may lack a button layout |
+| `github.com` and `githubusercontent.com` | Once a day while the app shows your computers, unless this one is in a stream, and when you agree to an update. Only the installed Windows version (x64), and not yet: it waits for the key that signs updates | Nothing else | You must look for new versions yourself. It also has its own switch, *Look for a newer version once a day* |
+| Discord, through its app on your computer | During a stream, if that app is running | The name of what you stream, and since when | Discord doesn't show it. It also has its own switch, *Discord Rich Presence integration* |
+
+The app keeps trying every address saved for a computer, including a public one that may have changed since.
+
+### Host
+
+The host program contacts no server by itself, except to fetch a cover you picked. The other contacts are made by the
+browser that shows its settings page. They have no switch, because each needs a click. Servers also get what a browser
+always sends, such as its version and the address of the settings page.
+
+| Server | When | What it gets |
+|---|---|---|
+| `raw.githubusercontent.com` | You search for a cover | The first two characters of the text you search, then which games match it |
+| `images.igdb.com` | The covers found are shown, and you pick one | Which covers |
+| `app.lizardbyte.dev`, and the sites that hold its pictures | You open *Featured* | Nothing else |
+| `api.github.com` | You click *Refresh Drivers* in *Troubleshooting* | Nothing else |
+
+*Allow connections from the internet*, off by default, asks your own router to open ports. The host then tells your paired
+devices your public address.
+
+### Android app
+
+In development. It contacts `stun.moonlight-stream.org` and `android.conntest.moonlight-stream.org` for the same reasons as
+the desktop client. *Settings > Advanced Settings > Contact servers on the internet* turns both off; it is on by default.
+Android's cloud backup gets neither the list of your computers nor the key that opens them.
+
+### Not covered here
+
+- The Windows client's `.exe` installer downloads Microsoft's Visual C++ runtime from Microsoft if it is missing.
+- Links open only when you click them.
+- Programs you install yourself, such as a VPN or a gamepad driver, and the operating system have their own policies. The
+  paid Virtual HID Broker checks its licence with `api.polar.sh`, which gets the licence key, the computer's name and how
+  often it is used.
+
+## What stays on your computers
+
+- **Client:** its settings, the list of your computers with their addresses, its key, box art, and its last logs in the
+  system's temporary folder. On Windows, a crash also leaves a file there with part of the program's memory.
+- **Android app:** its settings, the list of your computers with their addresses, its key, the names of their apps with
+  box art, and for each computer the time of the last copy it sent there. An image copied on the host is kept in memory, and
+  passes through a file that is deleted at once when an app pastes it. When you set up a new phone from the old one, Android
+  12 and newer can copy the list, but not the key. Logs go to Android's own log.
+- **Host:** its settings and key, a hash of the settings page's password, the devices you approved with the name you gave
+  each, its log, and a record of who connected.
+- **The single app for macOS:** what client and host keep, and once you let the Mac be controlled, a login item that
+  starts the host. [Removing the app](README.md#one-app-on-macos) leaves the settings.
+- **Files you exchange** (not with the Android app, which can't yet): they arrive in the Downloads folder of the other computer and stay until you delete them. One that
+  didn't arrive whole stays there as a hidden file, for up to 7 days, so that the transfer can go on. If a stream is cut off
+  during a transfer, the client also keeps the paths of the files still to send until the next stream of the same app or
+  monitor. No list is kept of what was exchanged.
+
+Nobody else gets the logs unless you send them. Do not publish one: it holds names, addresses and data of your connections.
+The desktop client and the Android app leave the parameters of their requests out, and with them the keys of a stream. The host writes those
+keys only when its log level is *Debug* or *Verbose*.
+
+## What anyone who reaches the host can read
+
+On the local network the host announces the computer's name, so that clients can find it. Anyone who can reach its port, on
+that network or from the internet if you opened it, can also read this without being paired:
+
+- the computer's name, and an identifier that stays the same
+- the host's ports, and the video formats it can send
+- the public address, if you typed one in the settings
+- the computer's local address, and whether something is running, with the app's number but not its name. To a request it
+  recognises as coming from the internet, the host always answers that nothing is running and leaves the address out.
+
+## What the host's owner sees about a guest
+
+- The name the owner gave the device, its network address, its access and when that changed, and when each stream began and
+  ended. *Troubleshooting* shows this for up to 90 days, also after the device is removed; the host erases older entries as
+  it adds new ones. It records the owner's own devices too.
+- What the guest does on the owner's computer, as anyone at its screen would, and what they type there.
+- With full control, the text or image on the guest's clipboard whenever they enter the stream window, even if copied
+  before the stream, unless they turn off *Share clipboard with the host PC*. The Android app does the same while the stream
+  is in front, but keeps what Android marks as sensitive, such as passwords from many password managers, and sends a photo
+  without its location.
+- With full control, the files the guest drops on the stream window or sends from its menu, with their names. Files the
+  guest only copied are not sent, nor is their folder.
+- With full control, the sound of the guest's microphone while they have it on. It is off at the start of every stream, and
+  the guest turns it on in the stream menu. Any program on the host can record it meanwhile.
+
+## What a guest can get from the host
+
+With full control, whatever the host's user can open, and through the stream menu also the files copied on the host at
+that moment. A guest with view or gamepad access can neither send files nor fetch or list them.

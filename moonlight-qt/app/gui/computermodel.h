@@ -20,7 +20,9 @@ class ComputerModel : public QAbstractListModel
         StatusUnknownRole,
         ServerSupportedRole,
         DetailsRole,
-        ConnectionRole
+        ConnectionRole,
+        UuidRole,
+        RefusalReasonRole
     };
 
 public:
@@ -35,7 +37,7 @@ public:
 
     virtual QHash<int, QByteArray> roleNames() const override;
 
-    Q_INVOKABLE void deleteComputer(int computerIndex);
+    Q_INVOKABLE void deleteComputer(QString uuid);
 
     Q_INVOKABLE QString generatePinString();
 
@@ -45,7 +47,7 @@ public:
 
     Q_INVOKABLE void wakeComputer(int computerIndex);
 
-    Q_INVOKABLE void renameComputer(int computerIndex, QString name);
+    Q_INVOKABLE void renameComputer(QString uuid, QString name);
 
     Q_INVOKABLE Session* createSessionForCurrentGame(int computerIndex);
 
@@ -54,11 +56,12 @@ signals:
     void connectionTestCompleted(int result, QString blockedPorts);
 
 private slots:
-    void handleComputerStateChanged(NvComputer* computer);
+    void handleComputerStateChanged(QSharedPointer<NvComputer> computer);
 
-    void handlePairingCompleted(NvComputer* computer, QString error);
+    void handlePairingCompleted(QSharedPointer<NvComputer> computer, QString error);
 
 private:
-    QVector<NvComputer*> m_Computers;
+    QVector<QSharedPointer<NvComputer>> m_Computers;
     ComputerManager* m_ComputerManager;
+    QString m_PairingComputerUuid;
 };

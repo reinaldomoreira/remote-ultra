@@ -17,6 +17,7 @@ public:
         Audio,  // the holder plays the sound
         Window, // one window per monitor; those of other apps hold it too, but don't exclude each other
         Opening, // for WindowOpening
+        Microphone, // the holder sends its microphone
     };
 
     // appId tells Window locks apart; the other purposes leave it at 0.
