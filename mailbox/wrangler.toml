@@ -1,0 +1,21 @@
+name = "mailbox"
+main = "worker.mjs"
+compatibility_date = "2026-04-07" # from here on the platform answers a WebSocket's close by itself
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false # its logs hold every URL, and so every topic
+
+[[durable_objects.bindings]]
+name = "TOPICS"
+class_name = "MailboxTopic"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MailboxTopic"] # the only kind of the free plan; nothing is stored in it
+
+[[ratelimits]] # all requests of one address; the limits of a topic are in the object
+name = "PER_SOURCE"
+namespace_id = "1"
+simple = { limit = 120, period = 60 }
