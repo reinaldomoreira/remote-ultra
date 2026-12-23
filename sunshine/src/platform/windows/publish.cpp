@@ -135,18 +135,18 @@ namespace platf::publish {
    * @brief Handle completion of a Windows DNS-SD registration request.
    *
    * @param status Native status code returned by the platform API.
-   * @param pQueryContext Alarm object signaled when registration completes.
+   * @param pQueryContext Shared alarm signaled when registration completes; owned by this callback.
    * @param pInstance Registered DNS-SD service instance returned by Windows.
    * @return Callback has no return value; completion is reported through the alarm.
    */
   VOID WINAPI register_cb(DWORD status, PVOID pQueryContext, PDNS_SERVICE_INSTANCE pInstance) {  // NOSONAR(cpp:S5008): DnsServiceRegister completion callbacks require PVOID user data.
-    auto alarm = (safe::alarm_t<PDNS_SERVICE_INSTANCE>::element_type *) pQueryContext;
+    const std::unique_ptr<safe::alarm_t<PDNS_SERVICE_INSTANCE>> alarm {static_cast<safe::alarm_t<PDNS_SERVICE_INSTANCE> *>(pQueryContext)};
 
     if (status) {
       print_status("register_cb()"sv, status);
     }
 
-    alarm->ring(pInstance);
+    (*alarm)->ring(pInstance);
   }
 
   static int service(bool enable, PDNS_SERVICE_INSTANCE &existing_instance) {
@@ -180,7 +180,9 @@ namespace platf::publish {
 
     DNS_SERVICE_REGISTER_REQUEST req {};
     req.Version = DNS_QUERY_REQUEST_VERSION1;
-    req.pQueryContext = alarm.get();
+    // Shared with the callback, which may still be inside ring() when this function returns
+    auto callback_alarm = std::make_unique<safe::alarm_t<PDNS_SERVICE_INSTANCE>>(alarm);
+    req.pQueryContext = callback_alarm.get();
     req.pServiceInstance = enable ? &instance : existing_instance;
     req.pRegisterCompletionCallback = register_cb;
 
@@ -200,6 +202,7 @@ namespace platf::publish {
       }
     }
 
+    std::ignore = callback_alarm.release();
     alarm->wait();
 
     auto registered_instance = alarm->status();
