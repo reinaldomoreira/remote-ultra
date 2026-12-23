@@ -318,6 +318,7 @@ jobs:
           path: |
             kde-shots
             /tmp/remote-ultra-e2e-*/*.out
+            ${{ runner.temp }}/kde/kwin.log
       - name: Logs
         if: failure()
         run: |

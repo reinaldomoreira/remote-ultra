@@ -48,7 +48,8 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1
-export QT_LOGGING_RULES='kwin_scripting.debug=true' # a script of the test tells the log where the pointer is
+# A script of the test tells the log where the pointer is; Qt would write to a journal that is not there
+export QT_LOGGING_RULES='js.debug=true;kwin_scripting.debug=true;kwin_libinput.debug=true' QT_FORCE_STDERR_LOGGING=1
 wait_for() {
   for _ in $(seq 100); do
     "$@" > /dev/null 2>&1 && return

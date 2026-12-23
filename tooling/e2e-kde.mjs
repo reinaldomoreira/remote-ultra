@@ -20,9 +20,10 @@ const OUR_COLOR = '2060c0';
 const POINTS = [[0.25, 0.25], [0.9, 0.2], [0.5, 0.75]];
 const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 
-// The monitors that are on, from `kscreen-doctor --json`: { [name]: { x, y, width, height, hz } }
+// The monitors that are on, from `kscreen-doctor --json`: { [name]: { x, y, width, height, hz } }. It says so with
+// `enabled` for a real one and with a priority for a virtual one.
 export function monitorsOn(json) {
-  return Object.fromEntries(JSON.parse(json).outputs.filter(({ priority }) => priority > 0).map((output) => {
+  return Object.fromEntries(JSON.parse(json).outputs.filter(({ enabled, priority }) => enabled || priority > 0).map((output) => {
     const mode = output.modes.find(({ id }) => id === output.currentModeId);
     return [output.name, { x: output.pos.x, y: output.pos.y, ...mode?.size, hz: mode?.refreshRate }];
   }));
@@ -53,7 +54,7 @@ function plasma(dir) {
   const connector = realpathSync(join(dir, 'connector'));
   const script = (path, method, ...args) => tool('gdbus', ['call', '--session', '-d', 'org.kde.KWin', '-o', path, '-m', method, ...args]);
   // KWin tells its log where the pointer is
-  writeFileSync(join(dir, 'pointer.js'), 'workspace.cursorPosChanged.connect(() => print("pointer", workspace.cursorPos.x, workspace.cursorPos.y));\n');
+  writeFileSync(join(dir, 'pointer.js'), 'workspace.cursorPosChanged.connect(() => console.log("pointer", workspace.cursorPos.x, workspace.cursorPos.y));\n');
   const [id] = /\d+/.exec(script('/Scripting', 'org.kde.kwin.Scripting.loadScript', join(dir, 'pointer.js'), 'pointer'));
   script(`/Scripting/Script${id}`, 'org.kde.kwin.Script.run');
   return {
@@ -119,7 +120,7 @@ function tools(rig, session, checks) {
         const { x, y, width, height } = shown;
         color = pixel(run('xwd', ['-root', '-silent'], { encoding: 'buffer' }), x + (width >> 1), y + (height >> 3));
         return alike(color, OUR_COLOR);
-      }).catch(() => {});
+      }).catch(({ message }) => console.log(message));
       spawnSync('sh', ['-c', `xwd -root -silent | convert xwd:- 'kde-shots/${when}.png'`], { stdio: 'inherit' });
       check(alike(color, OUR_COLOR), `${when}: the stream shows the virtual monitor (${color})`);
     },
@@ -166,7 +167,7 @@ async function virtualTest(rig, session, checks) {
 
   const first = await open('virtual', app);
   const during = session.on();
-  if (0) console.log(JSON.stringify(JSON.parse(session.tool('kscreen-doctor', ['--json'])).outputs.map(({ modes, ...rest }) => ({ ...rest, modes: modes.length }))));
+  console.log(JSON.stringify(JSON.parse(session.tool('kscreen-doctor', ['--json'])).outputs.map(({ modes, ...rest }) => ({ ...rest, modes: modes.length }))));
   const monitor = ours();
   console.log('monitors:', during);
   check(monitor?.width === MODE.width && monitor.height === MODE.height && Math.abs(monitor.hz - MODE.hz) < 0.5, `the virtual monitor has the mode asked for: ${JSON.stringify(monitor)}`);
@@ -279,8 +280,9 @@ async function main() {
       process.exitCode = 1;
     });
   };
-  await test('virtual monitor', {}, virtualTest);
+  // In this order: a host that crashed locks the session when it starts again, if it is asked to lock
   await test('privacy mode', { privacy_mode: 'enabled' }, privacyTest);
+  await test('virtual monitor', {}, virtualTest);
   session.plug('off');
   await until('the monitor is unplugged', 15, () => !Object.keys(session.on()).length);
   await test('no monitor', { lock_on_disconnect: 'enabled' }, headlessTest);
