@@ -107,49 +107,23 @@ function Reset-Product([string]$Msi = $source) {
     Show-State
 }
 
-Write-Host '#### As the updater left it'
-Show-State
-Copy-Item $source $again; Copy-Item $source $copy
-$code = @(Get-Entries)[0].PSChildName
-Open-Msi 'the same name, repair' "/i `"$again`"" 'Next', 'Repair', 'Repair'
-Open-Msi 'a second download, repair' "/i `"$copy`"" 'Next', 'Repair', 'Repair'
-Open-Msi 'a second download, change' "/i `"$copy`"" 'Next', 'Change', '*this computer be controlled*', 'Next', 'Next', 'Change'
-Write-Host '#### From the start'
-Reset-Product
-$code = @(Get-Entries)[0].PSChildName
-Open-Msi 'Apps, Modify, without any file' "/I$code" 'Next', 'Change', '*this computer be controlled*', 'Next', 'Next', 'Change'
-Reset-Product
-Try-Msi 'Apps, without any file' "/i$code ADDLOCAL=Host"
-Try-Msi 'the same name' "/i `"$again`""
-Try-Msi 'the same name, both' "/i `"$again`" ADDLOCAL=Client,Host"
-Try-Msi 'the same name, repair' "/fa `"$again`""
-Try-Msi 'the same name, reinstall' "/i `"$again`" REINSTALL=ALL" '/passive'
-Reset-Product
-Try-Msi 'a second download' "/i `"$copy`""
-Try-Msi 'a second download, passive' "/i `"$copy`"" '/passive'
-Try-Msi 'a second download, host' "/i `"$copy`" HOST=1"
-Try-Msi 'a second download, add' "/i `"$copy`" ADDLOCAL=Host"
-Try-Msi 'a second download, repair' "/fa `"$copy`""
-Try-Msi 'a second download, reinstall' "/i `"$copy`" REINSTALL=ALL"
-Try-Msi 'a second download, recache' "/i `"$copy`" REINSTALL=ALL REINSTALLMODE=vamus"
-Reset-Product
-Try-Msi 'a second download, recache, repair' "/fvamus `"$copy`""
-Reset-Product
-Try-Msi 'a second download, recache and add' "/i `"$copy`" ADDLOCAL=Host REINSTALL=Client REINSTALLMODE=vamus"
-Reset-Product
-Try-Msi 'a second download, remove' "/x `"$copy`""
 
-Write-Host '#### With v in the button Repair'
-$patched = "$d\patched.msi"
-Copy-Item $source $patched
-$database = (New-Object -ComObject WindowsInstaller.Installer).OpenDatabase($patched, 1)
-$view = $database.OpenView("SELECT ``Dialog_``, ``Control_``, ``Event``, ``Argument`` FROM ``ControlEvent`` WHERE ``Dialog_``='VerifyReadyDlg'")
-$view.Execute()
-while ($record = $view.Fetch()) { Write-Host "     $($record.StringData(1)) $($record.StringData(2)) $($record.StringData(3)) $($record.StringData(4))" }
-$view.Close()
-$view = $database.OpenView("UPDATE ``ControlEvent`` SET ``Argument``='vamus' WHERE ``Event``='ReinstallMode'")
-$view.Execute(); $view.Close(); $database.Commit()
-$view = $record = $database = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers()
-Reset-Product $patched
-Open-Msi 'a second download, repair' "/i `"$copy`"" 'Next', 'Repair', 'Repair'
+Write-Host '#### The same name, from another folder'
+Reset-Product
+Open-Msi 'the same name, change' "/i `"$again`"" 'Next', 'Change', '*this computer be controlled*', 'Next', 'Next', 'Change'
+Write-Host '#### A second download beside the first one, as a browser names it'
+Reset-Product
+Remove-Item $copy
+$beside = $again.Replace('.msi', ' (1).msi')
+Copy-Item $source $beside
+Open-Msi 'beside, repair' "/i `"$beside`"" 'Next', 'Repair', 'Repair'
+Open-Msi 'beside, change' "/i `"$beside`"" 'Next', 'Change', '*this computer be controlled*', 'Next', 'Next', 'Change'
+Try-Msi 'beside' "/i `"$beside`" ADDLOCAL=Client,Host"
+Try-Msi 'beside, repair' "/fa `"$beside`""
+Write-Host '#### Installed from the second download, both removed, downloaded again'
+foreach ($entry in Get-Entries) { Start-Process msiexec -Wait -ArgumentList "/x $($entry.PSChildName) /qn /norestart" }
+Start-Process msiexec -Wait -ArgumentList "/i `"$beside`" /passive /norestart"
+Remove-Item $beside
+Show-State
+Open-Msi 'the public name, repair' "/i `"$again`"" 'Next', 'Repair', 'Repair'
 exit 0
