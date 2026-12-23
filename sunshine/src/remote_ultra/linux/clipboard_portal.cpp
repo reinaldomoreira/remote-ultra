@@ -7,6 +7,12 @@
 // this include
 #include "clipboard_portal.h"
 
+// standard includes
+#include <utility>
+
+// local includes
+#include "src/logging.h"
+
 #if defined SUNSHINE_BUILD_PORTAL && defined SUNSHINE_BUILD_WAYLAND && defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
   // standard includes
   #include <algorithm>
@@ -21,7 +27,6 @@
   #include <optional>
   #include <string_view>
   #include <thread>
-  #include <utility>
   #include <vector>
 
   // lib includes
@@ -31,7 +36,6 @@
   // local includes
   #include "clipboard_wayland.h"
   #include "src/config.h"
-  #include "src/logging.h"
   #include "src/platform/common.h"
 
 using namespace std::literals;
@@ -89,7 +93,8 @@ namespace remote_ultra::clipboard::portal {
       GMainContext *const context = g_main_context_new();  ///< Events of the clipboard's thread.
       std::vector<std::shared_ptr<session_t>> lent;  ///< Sessions of the capture that have the clipboard.
       bool is_with_capture = false;  ///< Whether the capture's sessions have the clipboard: there is nothing left to ask.
-      bool is_unavailable = false;  ///< Whether this desktop has no such portal.
+      int capture_questions = 0;  ///< Questions of the capture that are open and include the clipboard.
+      bool is_unavailable = false;  ///< Whether no such portal answered to the clipboard's thread.
       bool is_running = false;  ///< Whether the clipboard's thread runs.
       bool is_wanted = false;  ///< Whether a client asked for the clipboard since that thread last looked.
       std::optional<content_t> pending;  ///< Item to write.
@@ -105,9 +110,7 @@ namespace remote_ultra::clipboard::portal {
       return *instance;
     }
 
-    std::filesystem::path answer_path() {
-      return platf::appdata() / "portal_clipboard";
-    }
+    constexpr auto ANSWER_FILE = "portal_clipboard";
 
     /**
      * @brief Read the user's answer.
@@ -116,13 +119,13 @@ namespace remote_ultra::clipboard::portal {
      */
     std::string load_answer() {
       std::string answer;
-      std::ifstream file {answer_path()};
+      std::ifstream file {platf::appdata() / ANSWER_FILE};
       std::getline(file, answer);
       return answer;
     }
 
     void save_answer(const std::string_view answer) {
-      std::ofstream file {answer_path()};
+      std::ofstream file {platf::appdata() / ANSWER_FILE};
       file << answer;
       if (!file.flush()) {
         BOOST_LOG(warning) << "Could not save the answer about the clipboard: this desktop's user will be asked again"sv;
@@ -203,6 +206,7 @@ namespace remote_ultra::clipboard::portal {
         while (is_active_()) {
           std::shared_ptr<session_t> lent;
           bool is_with_capture;
+          bool is_asking;
           {
             const std::scoped_lock lock {shared.mutex};
             // The one in use as long as it lasts: another would start by missing what is copied meanwhile.
@@ -212,6 +216,7 @@ namespace remote_ultra::clipboard::portal {
               lent = shared.lent.back();
             }
             is_with_capture = shared.is_with_capture;
+            is_asking = shared.capture_questions > 0;
           }
           if (is_with_capture) {
             if (session_ != lent) {
@@ -222,7 +227,7 @@ namespace remote_ultra::clipboard::portal {
                 skip_present();
               }
             }
-          } else if (!session_ && can_open_ && clock_t::now() >= next_try_) {
+          } else if (!session_ && can_open_ && !is_asking && clock_t::now() >= next_try_) {
             open_own();
           } else if (session_ && is_closed_) {
             // GNOME refuses new sessions while it is locked, so if one is possible it was the user who ended this one.
@@ -308,9 +313,13 @@ namespace remote_ultra::clipboard::portal {
         if (const auto fd = call_for_pipe(session_->connection, "SelectionRead", g_variant_new("(os)", session_->path.c_str(), marker)); fd >= 0) {
           close(fd);
         }
+        take_events();
+        is_changed_ = false;
+      }
+
+      static void take_events() {
         while (g_main_context_iteration(state().context, FALSE)) {
         }
-        is_changed_ = false;
       }
 
       /**
@@ -421,6 +430,10 @@ namespace remote_ultra::clipboard::portal {
         }
 
         const auto token = load_answer();
+        if (token == REFUSED) {
+          can_open_ = false;  // in the capture's question, since start() looked
+          return false;
+        }
         g_auto(GVariantDict) devices = G_VARIANT_DICT_INIT(nullptr);
         g_variant_dict_insert(&devices, "types", "u", POINTER);
         g_variant_dict_insert(&devices, "persist_mode", "u", UNTIL_REVOKED);
@@ -431,7 +444,7 @@ namespace remote_ultra::clipboard::portal {
         if (request("SelectDevices", &devices, "(o@a{sv})", path).first != SUCCESS ||
             !call(own_, CLIPBOARD, "RequestClipboard", g_variant_new("(oa{sv})", path, nullptr))) {
           // Without the token, should it be the reason.
-          can_open_ = is_closed_ || (!token.empty() && forget());
+          can_open_ = is_closed_ || (!token.empty() && forget(platf::appdata()));
           return false;
         }
 
@@ -535,8 +548,10 @@ namespace remote_ultra::clipboard::portal {
             const auto fd = call_for_pipe(session_->connection, "SelectionRead", g_variant_new("(os)", session_->path.c_str(), format.c_str()));
             return fd >= 0 ? wayland::read_pipe(fd, limit) : std::nullopt;
           });
+          // The portal reads what is there now: without this, a password copied after those formats were announced.
+          take_events();
           // A client's item that arrived meanwhile is newer.
-          if (item && !has_pending()) {
+          if (item && !is_changed_ && !has_pending()) {
             on_change_(std::move(*item));
           }
         }
@@ -604,12 +619,16 @@ namespace remote_ultra::clipboard::portal {
           sharer_t {on_change, is_active}.run();
           const std::scoped_lock lock {state().mutex};
           is_wanted = std::exchange(state().is_wanted, false);
-          state().is_running = is_wanted;
-          state().pending.reset();
+          state().is_unavailable = false;
+          if (!is_wanted) {
+            state().is_running = false;
+            state().pending.reset();
+            // Before another thread can start: only one at a time can have the context.
+            g_source_destroy(tick);
+            g_source_unref(tick);
+            g_main_context_pop_thread_default(context);
+          }
         }
-        g_source_destroy(tick);
-        g_source_unref(tick);
-        g_main_context_pop_thread_default(context);
       }}.detach();
     }
     return true;
@@ -625,9 +644,9 @@ namespace remote_ultra::clipboard::portal {
     return true;
   }
 
-  bool forget() {
+  bool forget(const std::filesystem::path &directory) {
     std::error_code error;
-    std::filesystem::remove(answer_path(), error);
+    std::filesystem::remove(directory / ANSWER_FILE, error);
     return !error;
   }
 
@@ -641,6 +660,16 @@ namespace remote_ultra::clipboard::portal {
     if (config::input.keyboard && load_answer() != REFUSED && wayland::lacks_data_control() &&
         call(connection, CLIPBOARD, "RequestClipboard", g_variant_new("(oa{sv})", session.c_str(), nullptr))) {
       session_ = std::make_shared<session_t>(connection, session);
+      is_asking_ = true;
+      const std::scoped_lock lock {state().mutex};
+      ++state().capture_questions;
+    }
+  }
+
+  void loan_t::answered() {
+    if (std::exchange(is_asking_, false)) {
+      const std::scoped_lock lock {state().mutex};
+      --state().capture_questions;
     }
   }
 
@@ -651,19 +680,24 @@ namespace remote_ultra::clipboard::portal {
     gboolean is_enabled = FALSE;
     g_variant_lookup(results, "clipboard_enabled", "b", &is_enabled);
     if (is_enabled) {
-      const std::scoped_lock lock {state().mutex};
-      state().lent.push_back(session_);
-      state().is_with_capture = true;
-      g_main_context_wakeup(state().context);
+      {
+        const std::scoped_lock lock {state().mutex};
+        state().is_with_capture = true;
+        state().lent.push_back(session_);
+        g_main_context_wakeup(state().context);
+      }
+      answered();
       return;
     }
     session_.reset();
     if (!is_restored) {
       save_answer(REFUSED);
     }
+    answered();
   }
 
   void loan_t::end() {
+    answered();
     if (session_) {
       const std::scoped_lock lock {state().mutex};
       std::erase(state().lent, session_);
@@ -677,6 +711,10 @@ namespace remote_ultra::clipboard::portal {
 
 namespace remote_ultra::clipboard::portal {
   bool start(std::function<void(content_t)>, std::function<bool()>) {
+    // Once: clients keep asking.
+    if (static bool is_logged = false; !std::exchange(is_logged, true)) {
+      BOOST_LOG(warning) << "The clipboard is not shared: this Wayland session lacks a data-control protocol, and this build has no portal support";
+    }
     return false;
   }
 
@@ -684,7 +722,7 @@ namespace remote_ultra::clipboard::portal {
     return false;
   }
 
-  bool forget() {
+  bool forget(const std::filesystem::path &) {
     return true;
   }
 

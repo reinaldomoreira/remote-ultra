@@ -1036,6 +1036,8 @@ TEST_F(ConfigHttpTest, PortalTokenResetUsesSessionResolverAndPreservesOtherDeskt
   const auto other_token = test_web_dir / "portal_token.gnome";
   std::ofstream(active_token) << "kde-token";
   std::ofstream(other_token) << "gnome-token";
+  const auto clipboard_answer = test_web_dir / "portal_clipboard";
+  std::ofstream(clipboard_answer) << "refused";
   confighttp::set_portal_token_path_provider_for_testing([this]() {
     return portal::get_saved_token_path_for_testing(test_web_dir, "KDE");
   });
@@ -1048,6 +1050,7 @@ TEST_F(ConfigHttpTest, PortalTokenResetUsesSessionResolverAndPreservesOtherDeskt
   ASSERT_EQ(response->status_code, "200 OK");
   EXPECT_TRUE(nlohmann::json::parse(response->content.string()).at("status").get<bool>());
   EXPECT_FALSE(std::filesystem::exists(active_token));
+  EXPECT_FALSE(std::filesystem::exists(clipboard_answer));
   ASSERT_TRUE(std::filesystem::exists(other_token));
   std::ifstream remaining_token(other_token);
   std::string value;

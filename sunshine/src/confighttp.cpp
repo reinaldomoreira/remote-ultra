@@ -2290,7 +2290,7 @@ namespace confighttp {
       BOOST_LOG(error) << "Failed to delete XDG Portal restore token: "sv << ec.message();
       status = false;
     }
-    status = remote_ultra::clipboard::portal::forget() && status;
+    status = remote_ultra::clipboard::portal::forget(portal_token_path_provider()().parent_path()) && status;
 #endif
 
     nlohmann::json output_tree;

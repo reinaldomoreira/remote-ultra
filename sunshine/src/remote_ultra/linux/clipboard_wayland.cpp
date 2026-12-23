@@ -474,8 +474,14 @@ namespace remote_ultra::clipboard::wayland {
         return session_e::shared;
       }
     }
+    // A session does not gain the protocol, and each client's request gets here.
+    static bool is_unsupported = false;
+    if (is_unsupported) {
+      return session_e::unsupported;
+    }
     auto connection = std::make_shared<connection_t>();
     if (const auto session = connection->connect(); session != session_e::shared) {
+      is_unsupported = session == session_e::unsupported;
       return session;
     }
     {

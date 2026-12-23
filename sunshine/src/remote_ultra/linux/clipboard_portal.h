@@ -9,6 +9,7 @@
 #pragma once
 
 // standard includes
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -43,9 +44,10 @@ namespace remote_ultra::clipboard::portal {
   /**
    * @brief Forget the user's answer, so that they are asked again.
    *
+   * @param directory Directory of the host's configuration.
    * @return False when it could not be deleted.
    */
-  bool forget();
+  bool forget(const std::filesystem::path &directory);
 
   /**
    * @brief Clipboard of a remote desktop session of the portal capture.
@@ -70,12 +72,11 @@ namespace remote_ultra::clipboard::portal {
      */
     void started(GVariant *results, bool is_restored);
 
-    /**
-     * @brief Take the session back. Call once it is closed.
-     */
+  private:
+    void answered();
     void end();
 
-  private:
     std::shared_ptr<session_t> session_;
+    bool is_asking_ = false;  ///< Whether the session waits for the user.
   };
 }  // namespace remote_ultra::clipboard::portal

@@ -53,7 +53,7 @@ protected:
     if (!std::getenv("REMOTE_ULTRA_TEST_GNOME")) {
       GTEST_SKIP() << "REMOTE_ULTRA_TEST_GNOME is not set";
     }
-    ASSERT_TRUE(clipboard_portal::forget());
+    ASSERT_TRUE(clipboard_portal::forget(platf::appdata()));
   }
 
   void TearDown() override {
@@ -250,12 +250,13 @@ TEST_F(ClipboardPortalCaptureSessionTest, SharesWithTheOneQuestionOfTheCapture) 
   auto names = std::async(std::launch::async, []() {
     return platf::portal_display_names(false);
   });
+  wait_until("the question of the capture", has_question);
+  ASSERT_TRUE(ask_for_clipboard());  // a stream with another capture meanwhile
   allow();
   ASSERT_FALSE(names.get().empty());
 
   auto display = platf::portal_display(platf::mem_type_e::system, "", {.width = 1280, .height = 800, .framerate = 60});
   ASSERT_TRUE(display);
-  ASSERT_TRUE(ask_for_clipboard());
   expect_shared();
   EXPECT_FALSE(has_question());
 
