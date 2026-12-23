@@ -6,8 +6,16 @@
 #include <QBuffer>
 #include <QImage>
 #include <QSignalSpy>
+#include <QSslKey>
+#include <QSslSocket>
 #include <QTcpServer>
 #include <QTcpSocket>
+
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/x509v3.h>
+
+#include <memory>
 
 namespace
 {
@@ -36,6 +44,79 @@ namespace
         QUrl url() const { return QUrl("http://127.0.0.1:" + QString::number(server.serverPort())); }
     };
 
+    using KeyPair = std::shared_ptr<EVP_PKEY>;
+
+    KeyPair newKeyPair()
+    {
+        return KeyPair(EVP_RSA_gen(2048), EVP_PKEY_free);
+    }
+
+    // Self-signed, for 127.0.0.1. The dates are fixed: macOS limits how long certificates newer than July 2019 last.
+    QSslCertificate certificate(const KeyPair& keys, int serial)
+    {
+        const std::unique_ptr<X509, decltype(&X509_free)> cert(X509_new(), X509_free);
+        X509_set_version(cert.get(), 2);
+        ASN1_INTEGER_set(X509_get_serialNumber(cert.get()), serial);
+        ASN1_TIME_set_string_X509(X509_getm_notBefore(cert.get()), "20190601000000Z");
+        ASN1_TIME_set_string_X509(X509_getm_notAfter(cert.get()), "20991231000000Z");
+        X509_set_pubkey(cert.get(), keys.get());
+
+        const std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> name(X509_NAME_new(), X509_NAME_free);
+        X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("host"), -1, -1, 0);
+        X509_set_subject_name(cert.get(), name.get());
+        X509_set_issuer_name(cert.get(), name.get());
+
+        for (const auto& [nid, value] : { std::pair(NID_subject_alt_name, "IP:127.0.0.1"), std::pair(NID_ext_key_usage, "serverAuth") }) {
+            X509_EXTENSION* extension = X509V3_EXT_conf_nid(nullptr, nullptr, nid, value);
+            X509_add_ext(cert.get(), extension, -1);
+            X509_EXTENSION_free(extension);
+        }
+        X509_sign(cert.get(), keys.get(), EVP_sha256());
+
+        QByteArray der(i2d_X509(cert.get(), nullptr), Qt::Uninitialized);
+        auto out = reinterpret_cast<unsigned char*>(der.data());
+        i2d_X509(cert.get(), &out);
+        return QSslCertificate(der, QSsl::Der);
+    }
+
+    QSslKey privateKey(const KeyPair& keys)
+    {
+        QByteArray der(i2d_PrivateKey(keys.get(), nullptr), Qt::Uninitialized);
+        auto out = reinterpret_cast<unsigned char*>(der.data());
+        i2d_PrivateKey(keys.get(), &out);
+        return QSslKey(der, QSsl::Rsa, QSsl::Der);
+    }
+
+    // Answers with an empty list, over TLS
+    struct TlsHost : QTcpServer
+    {
+        QSslCertificate cert;
+        QSslKey key;
+        QByteArray received; // decrypted
+        int closed = 0;
+
+        TlsHost(const QSslCertificate& cert, const KeyPair& keys) : cert(cert), key(privateKey(keys))
+        {
+            listen(QHostAddress::LocalHost);
+        }
+
+        void incomingConnection(qintptr descriptor) override
+        {
+            auto socket = new QSslSocket(this);
+            socket->setSocketDescriptor(descriptor);
+            socket->setLocalCertificate(cert);
+            socket->setPrivateKey(key);
+            connect(socket, &QSslSocket::readyRead, this, [this, socket]() {
+                received += socket->readAll();
+                if (received.endsWith("\r\n\r\n")) {
+                    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 25\r\n\r\n<root status_code=\"200\"/>");
+                }
+            });
+            connect(socket, &QSslSocket::disconnected, this, [this]() { closed++; });
+            socket->startServerSideEncryption();
+        }
+    };
+
     struct Client : NvHTTP
     {
         explicit Client(const Host& host) :
@@ -45,6 +126,8 @@ namespace
         }
     };
 }
+
+Q_DECLARE_METATYPE(KeyPair)
 
 class TestNvHttp : public QObject
 {
@@ -83,6 +166,75 @@ private slots:
         }
     }
 
+    void cleanup()
+    {
+        QSslConfiguration::setDefaultConfiguration(m_DefaultConfig);
+    }
+
+    void talksOnlyToThePairedHost_data()
+    {
+        const KeyPair pairedKeys = newKeyPair();
+        const KeyPair otherKeys = newKeyPair();
+        const QSslCertificate paired = certificate(pairedKeys, 1);
+        const QSslCertificate renewed = certificate(pairedKeys, 2);
+        const QSslCertificate other = certificate(otherKeys, 3);
+        const QSslCertificate none;
+
+        QTest::addColumn<QSslCertificate>("pinned");
+        QTest::addColumn<QSslCertificate>("served");
+        QTest::addColumn<KeyPair>("keys");
+        QTest::addColumn<bool>("trusted"); // by the system
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("the pinned certificate") << paired << paired << pairedKeys << false << true;
+        QTest::newRow("renewed with the same key") << paired << renewed << pairedKeys << false << true;
+        QTest::newRow("renewed with the same key, trusted") << paired << renewed << pairedKeys << true << true;
+        QTest::newRow("another") << paired << other << otherKeys << false << false;
+        QTest::newRow("another, trusted") << paired << other << otherKeys << true << false;
+        QTest::newRow("nothing pinned") << none << other << otherKeys << false << false;
+        QTest::newRow("nothing pinned, trusted") << none << other << otherKeys << true << true;
+    }
+
+    void talksOnlyToThePairedHost()
+    {
+        QFETCH(QSslCertificate, pinned);
+        QFETCH(QSslCertificate, served);
+        QFETCH(KeyPair, keys);
+        QFETCH(bool, accepted);
+        trustServed();
+        TlsHost host(served, keys);
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), host.serverPort()), host.serverPort(), pinned, true, nullptr, pinned.isNull());
+
+        if (accepted) {
+            QCOMPARE(http.getServerInfo(NvHTTP::NVLL_NONE), QString("<root status_code=\"200\"/>"));
+        }
+        else {
+            QVERIFY_EXCEPTION_THROWN(http.getServerInfo(NvHTTP::NVLL_NONE), QtNetworkReplyException);
+            QTRY_VERIFY(host.closed > 0);
+            QCOMPARE(host.received, QByteArray());
+        }
+    }
+
+    void sharesTheClipboardOnlyWithThePairedHost_data()
+    {
+        talksOnlyToThePairedHost_data();
+    }
+
+    void sharesTheClipboardOnlyWithThePairedHost()
+    {
+        QFETCH(QSslCertificate, pinned);
+        QFETCH(QSslCertificate, served);
+        QFETCH(KeyPair, keys);
+        QFETCH(bool, accepted);
+        trustServed();
+        TlsHost host(served, keys);
+        const QUrl url("https://127.0.0.1:" + QString::number(host.serverPort()));
+        ClipboardWorker worker(url, QSslConfiguration::defaultConfiguration(), pinned, "token");
+        worker.start();
+
+        QTRY_VERIFY(host.closed > 0);
+        QCOMPARE(!host.received.isEmpty(), accepted);
+    }
+
     void readsServerInfo()
     {
         const QByteArray info = "<root status_code=\"200\"><hostname>PC</hostname></root>";
@@ -108,6 +260,19 @@ private slots:
         Host host("200 OK", "Content-Type: image/png\r\n", png);
         QCOMPARE(Client(host).getBoxArt(1).size(), QSize(3, 4));
     }
+
+private:
+    // Makes the system trust the certificate of the host and no other
+    void trustServed()
+    {
+        QFETCH(QSslCertificate, served);
+        QFETCH(bool, trusted);
+        QSslConfiguration config = m_DefaultConfig;
+        config.setCaCertificates(trusted ? QList<QSslCertificate> { served } : QList<QSslCertificate>());
+        QSslConfiguration::setDefaultConfiguration(config);
+    }
+
+    const QSslConfiguration m_DefaultConfig = QSslConfiguration::defaultConfiguration();
 };
 
 REGISTER_TEST(TestNvHttp)

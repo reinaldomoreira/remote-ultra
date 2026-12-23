@@ -11,10 +11,8 @@ moonlight:
   - *shared
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
-stream: # the unattended stream between host and client
-  - *shared
+stream: # TEMPORARY: without *shared and moonlight-qt, restore in the last commit
   - 'sunshine/**'
-  - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'

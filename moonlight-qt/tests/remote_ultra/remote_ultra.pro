@@ -15,16 +15,16 @@ DEFINES += SDL_MAIN_HANDLED
 
 win32 {
     INCLUDEPATH += $$LIBS_DIR/windows/include $$LIBS_DIR/windows/include/x64 $$LIBS_DIR/windows/include/x64/SDL2
-    LIBS += -L$$LIBS_DIR/windows/lib/x64 -lSDL2
+    LIBS += -L$$LIBS_DIR/windows/lib/x64 -lSDL2 -llibssl -llibcrypto
 }
 macx {
     INCLUDEPATH += $$LIBS_DIR/mac/include $$LIBS_DIR/mac/include/SDL2
-    LIBS += -L$$LIBS_DIR/mac/lib -lSDL2
+    LIBS += -L$$LIBS_DIR/mac/lib -lSDL2 -lssl.3 -lcrypto.3
     QMAKE_RPATHDIR += $$LIBS_DIR/mac/lib
 }
 unix:!macx {
     CONFIG += link_pkgconfig
-    PKGCONFIG += sdl2
+    PKGCONFIG += sdl2 openssl
 }
 
 HEADERS += runner.h
