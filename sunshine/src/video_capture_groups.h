@@ -19,6 +19,7 @@
 
 // local includes
 #include "display_device.h"
+#include "globals.h"
 #include "platform/common.h"
 #include "thread_safe.h"
 #include "video.h"
@@ -132,17 +133,15 @@ namespace video {
    */
   class display_switch_listener_t {
   public:
-    using event_t = safe::mail_raw_t::event_t<int>;  ///< Event raised by input handling.
-
     /**
      * @brief Prepare to follow switches without doing it yet.
      *
      * @param state Switches shared by every worker.
-     * @param open Opens the event; called by listen(), so that a pinned worker never keeps the event alive.
+     * @param mailbox Mailbox of the event; opened by listen(), so that a pinned worker never keeps the event alive.
      */
-    display_switch_listener_t(display_switch_state_t &state, std::function<event_t()> open):
+    display_switch_listener_t(display_switch_state_t &state, safe::mail_t mailbox):
         state_ {state},
-        open_ {std::move(open)} {
+        mailbox_ {std::move(mailbox)} {
     }
 
     display_switch_listener_t(const display_switch_listener_t &) = delete;
@@ -160,7 +159,7 @@ namespace video {
     void listen() {
       if (!event_) {
         state_.start_worker();
-        event_ = open_();
+        event_ = mailbox_->event<int>(mail::switch_display);
       }
     }
 
@@ -184,8 +183,8 @@ namespace video {
 
   private:
     display_switch_state_t &state_;  ///< Switches shared by every worker.
-    std::function<event_t()> open_;  ///< Opens the event.
-    event_t event_;  ///< Event being followed; null for a pinned worker.
+    safe::mail_t mailbox_;  ///< Mailbox of the event.
+    safe::mail_raw_t::event_t<int> event_;  ///< Event being followed; null for a pinned worker.
   };
 
   /**
@@ -273,7 +272,7 @@ namespace video {
      * @param stays_on Monitor, from monitor(), for which `display_names` was refreshed.
      * @param request Latest monitor switch.
      * @param display_names Refreshed list of displays.
-     * @param display_index Selected display.
+     * @param display_index Selected display, or -1 when other workers hold every one and this worker must end.
      * @param applied_generation Last switch applied by this worker.
      * @return False when `stays_on` is outdated and the displays must be refreshed again.
      */
@@ -298,10 +297,32 @@ namespace video {
           if (const auto free = std::ranges::find_if_not(display_names, taken); free != display_names.end()) {
             display_index = static_cast<int>(free - display_names.begin());
           }
+#ifdef _WIN32
+          // Other platforms can capture the same display twice
+          else {
+            claim.display.clear();
+            claim.ended = true;
+            display_index = -1;
+            return true;
+          }
+#endif
         }
       }
       claim.display = display_names[display_index];
       return true;
+    }
+
+    /**
+     * @brief Check whether a worker ended because other workers hold every display.
+     *
+     * @param encoder Encoder of the worker.
+     * @param worker Number of the worker.
+     * @return True when its sessions must join another worker.
+     */
+    bool ended(const encoder_t *encoder, int worker) {
+      std::lock_guard lock {mutex_};
+      const auto claim = claims_.find({encoder, worker});
+      return claim != claims_.end() && claim->second.ended;
     }
 
     /**
@@ -335,6 +356,7 @@ namespace video {
     struct claim_t {
       std::string display;  ///< Display in use; empty while missing.
       std::weak_ptr<const std::string> monitor;  ///< Monitor its sessions asked for; expires when the last of them leaves.
+      bool ended = false;  ///< Takes no new session; the claim stays until the last one leaves.
 
       std::string wanted() const {
         const auto name = monitor.lock();
@@ -345,7 +367,7 @@ namespace video {
     std::optional<capture_group_t> find_unlocked(const encoder_t *encoder, const std::string &output_name) const {
       for (const auto &[key, claim] : claims_) {
         const auto monitor = claim.monitor.lock();
-        if (key.first == encoder && (monitor ? *monitor : std::string {}) == output_name) {
+        if (key.first == encoder && !claim.ended && (monitor ? *monitor : std::string {}) == output_name) {
           return capture_group_t {key.second, monitor};
         }
       }
@@ -384,7 +406,7 @@ namespace video {
    * @param worker Number of the worker.
    * @param request Latest monitor switch.
    * @param display_names List of display names to repopulate.
-   * @param display_index Selected display, or -1 if not yet known.
+   * @param display_index Selected display, or -1 if not yet known. Returns -1 when the worker must end.
    * @param applied_generation Last switch applied by this worker.
    * @param source Displays of this host.
    * @return Monitor the worker must stay on, for open_display(); empty when any display will do.

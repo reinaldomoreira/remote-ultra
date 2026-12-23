@@ -127,6 +127,8 @@ std::optional<Reconnect::Retry> Reconnect::afterTermination(const std::optional<
             return std::nullopt; // the ports are probably closed, which another try doesn't change
         }
         break;
+    case HOST_ASKS_TO_REOPEN:
+        break;
     default:
         // Below -1 are the reasons that the host gave
         if (errorCode == ML_ERROR_GRACEFUL_TERMINATION || errorCode < -1 || (!streamedMs && !current)) {

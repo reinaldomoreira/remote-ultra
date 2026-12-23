@@ -16,6 +16,7 @@
 
 // local includes
 #include <src/config.h>
+#include <src/globals.h>
 #include <src/video.h>
 #include <src/video_capture_groups.h>
 
@@ -269,13 +270,13 @@ namespace {
     /**
      * @brief Refresh and select the display of a worker, as its thread does.
      *
-     * @return Display the worker captures.
+     * @return Display the worker captures, or "none" when it must end.
      */
     std::string run_worker(int worker, std::vector<std::string> &names, int &index, std::optional<int> hotkey = {}) {
       std::uint64_t applied = 0;
       const video::display_switch_state_t::request_t request {hotkey ? 1u : 0u, hotkey};
       stays_on = video::update_display(claims, &encoder, platf::mem_type_e::system, worker, request, names, index, applied, source);
-      return names[index];
+      return index < 0 ? "none" : names[index];
     }
 
     video::encoder_t encoder {};
@@ -476,6 +477,20 @@ TEST_F(CaptureDisplaysTest, UnpinnedWorkerThatLostItsMonitorAvoidsPinnedOnes) {
   EXPECT_EQ(run_worker(desktop.worker, names, index), "D3");
 }
 
+#ifdef _WIN32
+TEST_F(CaptureDisplaysTest, UnpinnedWorkerWithoutAFreeDisplayEndsAndItsSessionsJoinTheOneLeft) {
+  std::vector<std::string> names;
+  int index = -1;
+  const auto pinned = join("id-2");
+  const auto desktop = join("");
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
+  available = {"D2"};
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "none");
+  EXPECT_TRUE(claims.ended(&encoder, desktop.worker));
+  EXPECT_EQ(join("").worker, pinned.worker);
+}
+#endif
+
 TEST_F(CaptureDisplaysTest, OtherEncodersNeverShareAWorker) {
   video::encoder_t other {};
   const auto pinned = join("id-2");
@@ -488,14 +503,11 @@ TEST_F(CaptureDisplaysTest, OtherEncodersNeverShareAWorker) {
 TEST_F(CaptureDisplaysTest, SwitchesAreFollowedOnlyWhileListening) {
   video::display_switch_state_t state;
   auto mailbox = std::make_shared<safe::mail_raw_t>();
-  const auto open = [&mailbox]() {
-    return mailbox->event<int>("monitor");
-  };
-  video::display_switch_listener_t pinned {state, open};
+  video::display_switch_listener_t pinned {state, mailbox};
   {
-    video::display_switch_listener_t desktop {state, open};
+    video::display_switch_listener_t desktop {state, mailbox};
     desktop.listen();
-    open()->raise(1);
+    mailbox->event<int>(mail::switch_display)->raise(1);
     EXPECT_FALSE(pinned.poll().index);
     EXPECT_EQ(desktop.poll().index, 1);
   }

@@ -36,6 +36,7 @@ extern "C" {
 #include "nvenc/nvenc_encoder.h"
 #include "platform/common.h"
 #include "remote_ultra/adaptive_bitrate.h"
+#include "stream.h"
 #include "sync.h"
 #include "video.h"
 #include "video_capture_groups.h"
@@ -1806,6 +1807,9 @@ namespace video {
       stays_on = claims.monitor(encoder, worker);
       refresh_displays(dev_type, display_names, display_index, stays_on, source);
     } while (!claims.select(encoder, worker, stays_on, request, display_names, display_index, applied_generation));
+    if (display_index < 0) {
+      BOOST_LOG(warning) << "Every display is captured for another stream, so the streams that lost theirs must connect again"sv;
+    }
     return stays_on;
   }
 
@@ -1921,9 +1925,7 @@ namespace video {
     const auto worker = capture_ctxs.front().worker;
 
     // A pinned worker must not consume the switches meant for the unpinned ones
-    display_switch_listener_t switches {capture_display_switches(), []() {
-                                          return mail::man->event<int>(mail::switch_display);
-                                        }};
+    display_switch_listener_t switches {capture_display_switches(), mail::man};
     if (capture_display_claims().monitor(&encoder, worker).empty()) {
       switches.listen();
     }
@@ -1934,6 +1936,9 @@ namespace video {
     int display_p = -1;
     auto display_config = capture_ctxs.front().config;
     display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
+    if (display_p < 0) {
+      return;
+    }
     auto disp = open_display(encoder.platform_formats->dev_type, display_names[display_p], display_config);
     if (!disp) {
       return;
@@ -2130,6 +2135,9 @@ namespace video {
               // Refresh display names since a display removal might have caused the reinitialization,
               // and process any pending display switch with the new list of displays
               display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
+              if (display_p < 0) {
+                return;
+              }
               listen_when_free(switches, &encoder, worker, applied_display_generation);
 
               // reset_display() will sleep between retries
@@ -3231,29 +3239,34 @@ namespace video {
     }
 
     while (encode_session_ctx_queue.running()) {
-      if (!capture_display_claims().monitor(&encoder, worker).empty()) {
-        // An unplugged monitor may never return, so let its sessions end while waiting for it
-        while (encode_session_ctx_queue.peek()) {
-          if (auto ctx = encode_session_ctx_queue.pop()) {
-            synced_session_ctxs.emplace_back(std::make_unique<sync_session_ctx_t>(std::move(*ctx)));
-          }
+      // The display may never open again, so let its sessions end while waiting for it
+      while (encode_session_ctx_queue.peek()) {
+        if (auto ctx = encode_session_ctx_queue.pop()) {
+          synced_session_ctxs.emplace_back(std::make_unique<sync_session_ctx_t>(std::move(*ctx)));
         }
-        std::erase_if(synced_session_ctxs, [](const auto &ctx) {
-          if (!ctx->shutdown_event->peek()) {
-            return false;
-          }
-          ctx->join_event->raise(true);
-          return true;
-        });
-        if (synced_session_ctxs.empty()) {
-          return encode_e::ok;
+      }
+      std::erase_if(synced_session_ctxs, [](const auto &ctx) {
+        if (!ctx->shutdown_event->peek()) {
+          return false;
         }
+        ctx->join_event->raise(true);
+        return true;
+      });
+      if (synced_session_ctxs.empty()) {
+        return encode_e::ok;
       }
 
       // Refresh display names since a display removal might have caused the reinitialization,
       // and process any pending display switch with the new list of displays
       auto display_config = synced_session_ctxs.front()->config;
       display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
+      if (display_p < 0) {
+        // Before the shutdown event, which makes other threads stop the sessions too
+        for (const auto &session_ctx : synced_session_ctxs) {
+          stream::session::reopen(*session_ctx->channel_data);
+        }
+        return encode_e::capture_error;
+      }
       listen_when_free(switches, &encoder, worker, applied_display_generation);
 
       // reset_display() will sleep between retries
@@ -3408,9 +3421,7 @@ namespace video {
     std::vector<std::string> display_names;
     int display_p = -1;
     std::uint64_t applied_display_generation = 0;
-    display_switch_listener_t switches {capture_display_switches(), []() {
-                                          return mail::man->event<int>(mail::switch_display);
-                                        }};
+    display_switch_listener_t switches {capture_display_switches(), mail::man};
     while (encode_run_sync(synced_session_ctxs, ctx, display_names, display_p, applied_display_generation, switches) == encode_e::reinit) {}
   }
 
@@ -3441,6 +3452,12 @@ namespace video {
     if (!ref) {
       return;
     }
+
+    auto reopen_guard = util::fail_guard([&encoder, channel_data, worker = group.worker]() {
+      if (capture_display_claims().ended(&encoder, worker)) {
+        stream::session::reopen(*channel_data);
+      }
+    });
 
     ref->capture_ctx_queue->raise(capture_ctx_t {images, config, &encoder, group.worker});
 
