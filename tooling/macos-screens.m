@@ -2,6 +2,7 @@
 //   state                      the displays and whether the session is locked, as JSON
 //   paint <display> <rrggbb>   covers a display with a color until it is killed
 //   color display <id> | color window <pid>   the color of a display, or of a client's stream
+//   watch <display>            prints the color of a display each time a frame changes it, until it is killed
 //   disable <display>          disconnects a display until it is killed
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -26,18 +27,11 @@ static int state(void) {
   NSMutableArray *displays = [NSMutableArray array];
   for (uint32_t i = 0; i < count; ++i) {
     CGDisplayModeRef mode = CGDisplayCopyDisplayMode(ids[i]);
-    const CGRect bounds = CGDisplayBounds(ids[i]);
     [displays addObject:@{
       @"id": @(ids[i]),
-      @"vendor": @(CGDisplayVendorNumber(ids[i])),
-      @"model": @(CGDisplayModelNumber(ids[i])),
-      @"mm": @(CGDisplayScreenSize(ids[i]).width),
       @"main": @((BOOL) CGDisplayIsMain(ids[i])),
-      @"asleep": @((BOOL) CGDisplayIsAsleep(ids[i])),
       @"mirrored": @((BOOL) CGDisplayIsInMirrorSet(ids[i])),
       @"captured": @((BOOL) CGDisplayIsCaptured(ids[i])),
-      @"x": @(bounds.origin.x),
-      @"y": @(bounds.origin.y),
       @"points": [NSString stringWithFormat:@"%zux%zu", CGDisplayModeGetWidth(mode), CGDisplayModeGetHeight(mode)],
       @"pixels": [NSString stringWithFormat:@"%zux%zu", CGDisplayModeGetPixelWidth(mode), CGDisplayModeGetPixelHeight(mode)],
       @"hz": @(CGDisplayModeGetRefreshRate(mode)),
@@ -127,6 +121,63 @@ static int color(BOOL of_window, uint32_t number) {
   return 0;
 }
 
+@interface Watcher: NSObject <SCStreamOutput, SCStreamDelegate>
+@property uint32_t last;
+@end
+
+@implementation Watcher
+- (void) stream:(SCStream *) stream didOutputSampleBuffer:(CMSampleBufferRef) sample ofType:(SCStreamOutputType) type {
+  CVPixelBufferRef frame = CMSampleBufferGetImageBuffer(sample);
+  if (!frame) {
+    return;  // nothing changed
+  }
+  CVPixelBufferLockBaseAddress(frame, kCVPixelBufferLock_ReadOnly);
+  const uint8_t *row = (const uint8_t *) CVPixelBufferGetBaseAddress(frame) + CVPixelBufferGetHeight(frame) * 4 / 5 * CVPixelBufferGetBytesPerRow(frame);
+  const uint32_t bgra = ((const uint32_t *) row)[CVPixelBufferGetWidth(frame) / 2] | 0xFF000000;
+  CVPixelBufferUnlockBaseAddress(frame, kCVPixelBufferLock_ReadOnly);
+  if (bgra != self.last) {
+    self.last = bgra;
+    print_json(@[@(bgra >> 16 & 255), @(bgra >> 8 & 255), @(bgra & 255)]);
+    fflush(stdout);
+  }
+}
+
+- (void) stream:(SCStream *) stream didStopWithError:(NSError *) error {
+  exit(fail(error.description));
+}
+@end
+
+static int watch(CGDirectDisplayID number) {
+  [NSApplication sharedApplication];
+  static Watcher *watcher;  // the stream doesn't keep it
+  static SCStream *stream;
+  watcher = [[Watcher alloc] init];
+  [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *content, NSError *error) {
+    for (SCDisplay *display in content.displays) {
+      if (display.displayID != number) {
+        continue;
+      }
+      SCStreamConfiguration *configuration = [[SCStreamConfiguration alloc] init];
+      configuration.width = 320;
+      configuration.height = 180;
+      configuration.pixelFormat = kCVPixelFormatType_32BGRA;
+      configuration.colorSpaceName = kCGColorSpaceSRGB;
+      configuration.minimumFrameInterval = CMTimeMake(1, 60);
+      stream = [[SCStream alloc] initWithFilter:[[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]] configuration:configuration delegate:watcher];
+      [stream addStreamOutput:watcher type:SCStreamOutputTypeScreen sampleHandlerQueue:dispatch_get_main_queue() error:nil];
+      [stream startCaptureWithCompletionHandler:^(NSError *start_error) {
+        if (start_error) {
+          exit(fail(start_error.description));
+        }
+      }];
+      return;
+    }
+    exit(fail(error ? error.description : @"no such display"));
+  }];
+  [NSApp run];
+  return 0;
+}
+
 static CGError set_enabled(CGDirectDisplayID display, bool enabled) {
   // Private; what the tools that "disconnect" a display use
   void *library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
@@ -162,6 +213,7 @@ int main(int argc, char *argv[]) {
     if ([command isEqual:@"state"]) return state();
     if ([command isEqual:@"paint"] && argc == 4) return paint(strtoul(argv[2], NULL, 10), strtoul(argv[3], NULL, 16));
     if ([command isEqual:@"color"] && argc == 4) return color(strcmp(argv[2], "window") == 0, strtoul(argv[3], NULL, 10));
+    if ([command isEqual:@"watch"] && argc == 3) return watch(strtoul(argv[2], NULL, 10));
     if ([command isEqual:@"disable"] && argc == 3) return disable(strtoul(argv[2], NULL, 10));
     return fail(@"unknown command");
   }

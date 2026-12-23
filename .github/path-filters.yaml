@@ -51,6 +51,11 @@ microphone: # the client's microphone on the host, which only both Linux builds 
   - 'moonlight-qt/app/remote_ultra/menu.*'
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
   - 'tooling/e2e-microphone.mjs'
+virtual-macos: # virtual monitors of a Mac, which only both macOS builds together can prove
+  - 'sunshine/src/remote_ultra/macos/**'
+  - 'sunshine/src/remote_ultra/virtual_display*'
+  - 'tooling/e2e-virtual-macos.mjs'
+  - 'tooling/macos-screens.m'
 stream-android: # the unattended stream to a phone
   - *shared
   - 'sunshine/**'
