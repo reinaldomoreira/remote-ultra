@@ -543,7 +543,10 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
       # The release build is unsigned, the signing key is the owner's; it is built to see that shrinking works.
       - name: Build, lint and test
-        run: ./gradlew assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+        # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
+        run: >-
+          ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
+          assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
       - uses: actions/upload-artifact@v7
         with:
           name: installer-android
