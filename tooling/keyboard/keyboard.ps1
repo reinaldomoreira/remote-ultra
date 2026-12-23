@@ -59,7 +59,7 @@ public static class Keyboard {
         var box = new RichTextBox { Dock = DockStyle.Fill };
         var form = new Form { TopMost = true, StartPosition = FormStartPosition.CenterScreen, Size = new Size(400, 200) };
         form.Controls.Add(box);
-        box.TextChanged += (sender, args) => Say("text", box.Text);
+        box.TextChanged += (sender, args) => Say("text", box.Text.TrimEnd('\n')); // pasting adds one
         string held = "";
         bool ready = false;
         var timer = new System.Windows.Forms.Timer { Interval = 50 };

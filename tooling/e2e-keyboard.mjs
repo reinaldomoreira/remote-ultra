@@ -272,6 +272,19 @@ async function typingTest(rig) {
   await client.expect('copy and paste', `${command}+KeyA ${command}+KeyC ArrowRight ${command}+KeyV`, 'abcabc', field.text);
   await client.expect('cut', `${command}+KeyA ${command}+KeyX`, '', field.text);
   await client.expect('undo, by the place of Z on the host', `${command}+KeyY`, 'abcabc', field.text);
+  if (OS === 'macos') {
+    const front = () => execFileSync('lsappinfo', ['front'], { encoding: 'utf8' });
+    const before = front();
+    await client.send(events('MetaLeft+Tab'));
+    await sleep(2000);
+    console.log('Cmd+Tab: in front was', before.trim(), 'and is', front().trim());
+  } else {
+    const other = await openField('de');
+    await client.send(events('AltLeft+Tab'));
+    await sleep(1000);
+    await client.expect('Alt+Tab goes to the other window', 'KeyA', 'abcabca', field.text);
+    other.close();
+  }
   await client.close();
 
   client = await open('quit');
@@ -291,14 +304,14 @@ async function typingTest(rig) {
   await client.close();
   field.close();
 
-  if (OS === 'linux') return; // its hosts type positions only
-  client = await open('characters', { characters: true });
-  await client.layout('br');
-  field = await openField(OS === 'macos' ? 'br' : 'us');
-  const before = texts(rig.hostLog()).length;
-  const written = TYPED.br.filter(([what]) => !what.includes('comma'));
-  await typeAll(client, field, 'as characters, br client', written);
-  check('sent as text', texts(rig.hostLog()).slice(before).join(''), written.map(([, , text]) => text).join(''));
+  if (OS === 'linux') return; // its hosts type text in a way that many apps ignore
+  // The client sends the clipboard as it sends what is typed in the mode *Characters*, which needs the focus
+  const text = 'ção – ñ €';
+  if (OS === 'macos') execFileSync('pbcopy', { input: text, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } });
+  else execFileSync('powershell', ['-NoProfile', '-Command', `Set-Clipboard ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(text).toString('base64')}')))`]);
+  client = await open('text');
+  field = await openField('us');
+  await client.expect('text that no key of the host has', 'ControlLeft+AltLeft+ShiftLeft+KeyV', text, field.text);
   field.close();
   await client.close();
 }
@@ -308,7 +321,7 @@ async function pressingTest(rig) {
   const other = OS === 'macos' ? 'windows' : 'macos';
   const proxy = await pretend(rig, other, identity);
   try {
-    const client = await open('other-system', { address: proxy.address });
+    let client = await open('other-system', { address: proxy.address });
     const name = (what) => `${OS} client, ${other} host: ${what}`;
     const chord = (modifier, key, bit) => `${modifier}/${bit} ${key}/${bit} -${key}/${bit} -${modifier}/0`;
     if (OS === 'macos') {
@@ -334,6 +347,16 @@ async function pressingTest(rig) {
     const sent = () => sentKeys(rig.hostLog().slice(start));
     check('a held Shift is released once the client loses the focus', await settled(sent, 'a0/1 -a0/0'), 'a0/1 -a0/0');
     await client.send([['ShiftLeft', false]]);
+    await client.close();
+
+    client = await open('characters', { address: proxy.address, characters: true });
+    await client.layout('br');
+    for (const [what, steps, wanted] of TYPED.br.filter(([, keys]) => !keys.includes('NumLock'))) {
+      const before = texts(rig.hostLog()).length;
+      await client.expect(name(`as characters, ${what}`), steps, wanted, () => texts(rig.hostLog()).slice(before).join(''));
+    }
+    await client.layout('de');
+    await client.expect(name('as characters, the shortcut of the printed Z'), OS === 'macos' ? 'MetaLeft+KeyY' : 'ControlLeft+KeyY', OS === 'macos' ? chord('a3', '5a', 2) : chord('5b', '5a', 8));
     await client.close();
   } finally {
     proxy.close();
