@@ -991,7 +991,7 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs \
             --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Virtual monitors, privacy mode and the clipboard of a KDE host
-        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        if: runner.environment == 'github-hosted' && needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
         timeout-minutes: 8
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb pipewire-bin x11-apps x11-utils xclip xdotool > /dev/null

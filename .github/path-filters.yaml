@@ -52,7 +52,10 @@ microphone: # the client's microphone on the host, which only both Linux builds 
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
   - 'tooling/e2e-microphone.mjs'
 kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove
+  - 'sunshine/src/input.cpp'
+  - 'sunshine/src/platform/virtualhid_input.cpp'
   - 'sunshine/src/platform/linux/kwingrab.cpp'
+  - 'sunshine/src/platform/linux/misc.cpp'
   - 'sunshine/src/platform/linux/pipewire.cpp'
   - 'sunshine/src/remote_ultra/virtual_display*'
   - 'sunshine/src/remote_ultra/clipboard*'

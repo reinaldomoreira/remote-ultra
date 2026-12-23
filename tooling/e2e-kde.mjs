@@ -3,7 +3,8 @@
 //   tooling/kde-session.sh <dir>
 //   DISPLAY=<X server for the client, larger than 1280x720> node tooling/e2e-kde.mjs --session <dir> --host <sunshine> --client <AppRun>
 // .github/workflows/ci.yaml prepares the rest. Needs xdotool, xwininfo, xwd and xclip. The monitor of the machine is the one of
-// vkms, whose state the kernel tells, so a dark one is really off. Not tested: a GPU, HDR, real monitors.
+// vkms, whose state the kernel tells, so a dark one is really off. Not tested: a GPU, HDR, real monitors,
+// KWin's permission to capture (kde-session.sh turns that check off).
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -31,7 +32,7 @@ export function monitorsOn(support) {
   }));
 }
 
-export const isOurs = (name) => name.startsWith('Virtual-remote-ultra-');
+const isOurs = (name) => name.startsWith('Virtual-remote-ultra-');
 
 // The color of a pixel in what `xwd` writes, as hex
 export function pixel(xwd, x, y) {
@@ -83,12 +84,11 @@ function tools(rig, session, checks) {
     if (!ok) checks.push(problem);
   };
   const window = () => {
-    const tree = run('xwininfo', ['-root', '-tree']);
-    const [, id] = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}"`).exec(tree) ?? [];
-    if (!id) return null;
-    const text = run('xwininfo', ['-id', id]);
-    const [x, y, width, height] = ['Absolute upper-left X', 'Absolute upper-left Y', 'Width', 'Height'].map((label) => Number(new RegExp(`${label}: +(-?\\d+)`).exec(text)[1]));
-    return { id, x, y, width, height };
+    // Ends in WxH, the place in its parent and the one on the screen
+    const line = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}".* (\\d+)x(\\d+)\\S+ +\\+(-?\\d+)\\+(-?\\d+)$`, 'm').exec(run('xwininfo', ['-root', '-tree']));
+    if (!line) return null;
+    const [width, height, x, y] = line.slice(2).map(Number);
+    return { id: line[1], x, y, width, height };
   };
   return {
     ours,
@@ -141,15 +141,14 @@ function tools(rig, session, checks) {
       }
     },
     // New pictures per second, with something moving on the monitor
-    async motion() {
-      const gears = spawn(join(session.dir, 'bin/eglgears_wayland'), [], { stdio: 'ignore' });
+    async motion(when) {
+      spawn(join(session.dir, 'bin/eglgears_wayland'), [], { stdio: 'ignore' });
       await sleep(3000);
       const before = hostLog().length;
       await sleep(5000);
       const frames = new Set(sentFrames(hostLog().slice(before)).filter(({ repeated }) => !repeated).map(({ seq }) => seq)).size / 5;
       run('sudo', ['pkill', '-x', 'eglgears_waylan']); // the kernel keeps 15 letters
-      gears.kill();
-      check(frames >= 30, `${frames} new pictures per second reach the stream, of ${MODE.hz}`);
+      check(frames >= 30, `${when}: ${frames} new pictures per second reach the stream, of ${MODE.hz}`);
     },
   };
 }
@@ -173,13 +172,12 @@ async function virtualTest(rig, session, checks) {
   check(session.lit() && JSON.stringify({ ...during[session.physical], x: 0 }) === JSON.stringify({ ...before[session.physical], x: 0 }), `the machine's monitor stays as it was: ${JSON.stringify(during[session.physical])}`);
   await picture('beside a monitor');
   await pointer('beside a monitor');
-  await motion();
 
   const clip = (text) => run('xclip', ['-selection', 'clipboard'], { input: text, stdio: ['pipe', 'ignore', 'ignore'] });
   clip('do cliente: ação');
   let text;
   await until('the clipboard', 15, () => {
-    text = spawnSync(join(session.dir, 'bin/wl-paste'), ['-n'], { encoding: 'utf8' }).stdout;
+    text = spawnSync(join(session.dir, 'bin/wl-paste'), ['-n'], { encoding: 'utf8', timeout: 5000 }).stdout;
     return text === 'do cliente: ação';
   }).catch(() => {});
   check(text === 'do cliente: ação', `the client's text reaches the host: ${text}`);
@@ -196,11 +194,14 @@ async function virtualTest(rig, session, checks) {
   console.log('monitors, one unplugged:', session.on());
   await pointer('after unplugging the other monitor');
   await picture('after unplugging the other monitor');
+  await motion('after unplugging the other monitor'); // a stream that froze would still show the right picture
   session.plug('detect');
   await until('the monitor returns', 15, () => session.on()[session.physical]).catch(({ message }) => check(false, message));
   await sleep(1000);
   console.log('monitors, plugged in again:', session.on());
   await pointer('after plugging the other monitor in again');
+  await picture('after plugging the other monitor in again');
+  await motion('after plugging the other monitor in again');
 
   await close(first);
   await monitorGone('the stream ends');
@@ -215,15 +216,16 @@ async function virtualTest(rig, session, checks) {
 
 async function privacyTest(rig, session, checks) {
   const { host } = rig;
-  const { ours, check, open, close, monitorGone, picture, pointer } = tools(rig, session, checks);
+  const { ours, check, open, close, monitorGone, picture, pointer, motion } = tools(rig, session, checks);
   const before = session.on();
 
   const first = await open('private', 'Desktop');
   console.log('monitors, privacy mode:', session.on());
-  check(!session.lit(), "the machine's monitor is dark");
   check(ours()?.hz > 70, 'the stream has a virtual monitor');
   await picture('in privacy mode');
   await pointer('in privacy mode');
+  await motion('in privacy mode');
+  check(!session.lit(), "the machine's monitor is dark");
   await close(first);
   await monitorGone('the private stream');
   await until('the light', 10, () => session.lit()).catch(() => {});
