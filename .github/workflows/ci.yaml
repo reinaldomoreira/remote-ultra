@@ -82,7 +82,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false && needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -201,7 +201,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: false && needs.changes.outputs.sunshine == 'true'
+    if: needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:

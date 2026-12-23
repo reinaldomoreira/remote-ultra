@@ -59,7 +59,7 @@ namespace {
 
   TEST(AccountFormatTest, TopicFollowsFromTheSecret) {
     const auto row = vectors("mailbox")["topic"];
-    EXPECT_EQ(topic(unhex(row["secret"])), row["topic"]);
+    EXPECT_EQ(row["topic"], topic(unhex(row["secret"])));
   }
 
   TEST(AccountFormatTest, SealedEnvelopeHasTheSameBytes) {
@@ -71,7 +71,7 @@ namespace {
   TEST(AccountFormatTest, OnlyRightEnvelopesOpen) {
     each(vectors("envelope")["open"], "text", [](const json &row) {
       const auto opened = open_device(unhex(row["private"]), envelope_of(row));
-      EXPECT_EQ(to_hex(opened.sender), row["sender"]);
+      EXPECT_EQ(row["sender"], to_hex(opened.sender));
       return opened.text;
     });
   }
@@ -154,7 +154,7 @@ namespace {
           EXPECT_EQ(read_list(host.list).version, row["version"]) << run["name"] << row["name"];
         }
         if (row.contains("key")) {
-          EXPECT_EQ(to_hex(host.key), row["key"]) << run["name"] << row["name"];
+          EXPECT_EQ(row["key"], to_hex(host.key)) << run["name"] << row["name"];
         }
         return verdict.code;
       });
@@ -164,12 +164,12 @@ namespace {
   TEST(AccountFormatTest, JoinKeysAndDigitsFollowFromTheCode) {
     const auto rows = vectors("join");
     const auto keys = join_keys(normalize_code(text(rows["keys"], "code")));
-    EXPECT_EQ(to_hex(keys.listen), rows["keys"]["listen"]);
-    EXPECT_EQ(to_hex(keys.request), rows["keys"]["request"]);
-    EXPECT_EQ(to_hex(keys.answer), rows["keys"]["answer"]);
-    EXPECT_EQ(topic(keys.listen), rows["keys"]["topic"]);
-    EXPECT_EQ(to_hex(join_commit(unhex(rows["commit"]["nonce"]))), rows["commit"]["commit"]);
-    EXPECT_EQ(join_check(text(rows["check"], "join"), text(rows["check"], "waiting"), unhex(rows["check"]["nonce"])), rows["check"]["check"]);
+    EXPECT_EQ(rows["keys"]["listen"], to_hex(keys.listen));
+    EXPECT_EQ(rows["keys"]["request"], to_hex(keys.request));
+    EXPECT_EQ(rows["keys"]["answer"], to_hex(keys.answer));
+    EXPECT_EQ(rows["keys"]["topic"], topic(keys.listen));
+    EXPECT_EQ(rows["commit"]["commit"], to_hex(join_commit(unhex(rows["commit"]["nonce"]))));
+    EXPECT_EQ(rows["check"]["check"], join_check(text(rows["check"], "join"), text(rows["check"], "waiting"), unhex(rows["check"]["nonce"])));
   }
 
   TEST(AccountFormatTest, NewDevicesJudgeTheAnswers) {
@@ -209,11 +209,11 @@ namespace {
 
   TEST(AccountFormatTest, RecoveryKeysFollowFromTheSeed) {
     const auto keys = vectors("recovery")["keys"];
-    EXPECT_EQ(to_hex(derive(unhex(keys["seed"]), "recovery")), keys["recovery"]);
+    EXPECT_EQ(keys["recovery"], to_hex(derive(unhex(keys["seed"]), "recovery")));
     const auto made = recovery_keys(unhex(keys["recovery"]));
-    EXPECT_EQ(to_hex(made.listen), keys["listen"]);
-    EXPECT_EQ(to_hex(made.request), keys["request"]);
-    EXPECT_EQ(topic(made.listen), keys["topic"]);
+    EXPECT_EQ(keys["listen"], to_hex(made.listen));
+    EXPECT_EQ(keys["request"], to_hex(made.request));
+    EXPECT_EQ(keys["topic"], topic(made.listen));
   }
 
   TEST(AccountFormatTest, HostsAnswerRecoveries) {
