@@ -22,10 +22,11 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Random;
 
 /**
  * Another app beside the stream. Once it has the focus it copies, if told what, or else logs what is in the clipboard.
- * Extras: text, image (a photo as JPEG), sensitive, id (starts the line in the log), stay (keeps the focus until Back).
+ * Extras: text, image (the size of a photo as JPEG: small or large), sensitive, id (starts the line in the log), stay (keeps the focus until Back).
  */
 public class ClipboardPeer extends Activity {
     private static final String TAG = "ClipboardPeer";
@@ -49,7 +50,7 @@ public class ClipboardPeer extends Activity {
             clip = ClipData.newPlainText("", intent.getStringExtra("text"));
         } else if (intent.hasExtra("image")) {
             clip = new ClipData("", new String[] {"image/jpeg"},
-                    new ClipData.Item(Uri.parse("content://com.limelight.remote_ultra.peer/photo.jpg")));
+                    new ClipData.Item(Uri.parse("content://com.limelight.remote_ultra.peer/" + intent.getStringExtra("image"))));
         } else {
             return false;
         }
@@ -101,9 +102,21 @@ public class ClipboardPeer extends Activity {
         public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
             File file = new File(getContext().getCacheDir(), "photo.jpg");
             try (FileOutputStream out = new FileOutputStream(file)) {
-                Bitmap bitmap = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888);
+                boolean large = "large".equals(uri.getLastPathSegment());
+                Bitmap bitmap = Bitmap.createBitmap(large ? 4000 : 64, large ? 3000 : 48, Bitmap.Config.ARGB_8888);
                 bitmap.eraseColor(0xffc06020);
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
+                if (large) {
+                    // Noise, which no PNG makes small
+                    Random random = new Random(1);
+                    int[] row = new int[bitmap.getWidth()];
+                    for (int y = 0; y < bitmap.getHeight(); y++) {
+                        for (int x = 0; x < row.length; x++) {
+                            row[x] = random.nextInt() | 0xff000000;
+                        }
+                        bitmap.setPixels(row, 0, row.length, 0, y, row.length, 1);
+                    }
+                }
+                bitmap.compress(Bitmap.CompressFormat.JPEG, large ? 50 : 90, out);
             } catch (IOException e) {
                 throw new FileNotFoundException(e.toString());
             }

@@ -177,6 +177,28 @@ public class ClipboardWorkerTest {
     }
 
     @Test
+    public void imageWithinTheLimit_keepsItsSize() {
+        assertArrayEquals(new int[] {4000, 3000}, ClipboardWorker.fit(4000, 3000, ClipboardWorker.MAX_PIXELS));
+    }
+
+    @Test
+    public void imageWithTooManyPixels_isDecodedAtAWholeFraction() {
+        assertArrayEquals(new int[] {4080, 3060}, ClipboardWorker.fit(8160, 6120, ClipboardWorker.MAX_PIXELS));
+        assertArrayEquals(new int[] {5440, 4080}, ClipboardWorker.fit(16320, 12240, ClipboardWorker.MAX_PIXELS));
+    }
+
+    @Test
+    public void imageMadeSmaller_keepsItsProportionsAndAtLeastOnePixel() {
+        assertArrayEquals(new int[] {2000, 1500}, ClipboardWorker.fit(4000, 3000, 3_000_000));
+        assertArrayEquals(new int[] {5000, 1}, ClipboardWorker.fit(10_000, 1, 2500));
+    }
+
+    @Test
+    public void pngTwiceTheLimit_isTriedWithLessThanHalfThePixels() {
+        assertEquals(4_000_000, ClipboardWorker.fewerPixels(10_000_000, 2L * ClipboardWorker.MAX_BODY_BYTES));
+    }
+
+    @Test
     public void newItem_isReceivedAndThePollGoesOnAfterIt() throws Exception {
         becomeReady();
         RecordedRequest poll = server.takeRequest();

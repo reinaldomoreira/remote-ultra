@@ -15,7 +15,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PersistableBundle;
 import android.preference.PreferenceManager;
-import android.util.Size;
 
 import com.limelight.Game;
 import com.limelight.LimeLog;
@@ -260,35 +259,49 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
         return out.toByteArray();
     }
 
-    /** Only the pixels, upright and in sRGB: neither a photo's location nor its color profile goes along. */
+    /**
+     * Only the pixels, upright and in sRGB: neither a photo's location nor its color profile goes along. Made smaller
+     * until it is within the limits.
+     */
     private static ClipboardWorker.Item toPng(byte[] image) throws IOException {
         try {
-            Bitmap bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image)),
-                    (decoder, info, source) -> {
-                        Size size = info.getSize();
-                        if ((long) size.getWidth() * size.getHeight() > ClipboardWorker.MAX_PIXELS) {
-                            throw new IllegalArgumentException("Too many pixels");
-                        }
-                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
-                    });
-            ByteArrayOutputStream png = new ByteArrayOutputStream() {
-                @Override
-                public void write(byte[] bytes, int offset, int length) {
-                    // Past the limit it is refused anyway, so it need not take memory
-                    if (size() <= ClipboardWorker.MAX_BODY_BYTES) {
-                        super.write(bytes, offset, length);
-                    }
+            long pixels = ClipboardWorker.MAX_PIXELS;
+            while (true) {
+                long most = pixels;
+                Bitmap bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image)),
+                        (decoder, info, source) -> {
+                            int[] size = ClipboardWorker.fit(info.getSize().getWidth(), info.getSize().getHeight(), most);
+                            decoder.setTargetSize(size[0], size[1]);
+                            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+                        });
+                LimitedOutput png = new LimitedOutput();
+                boolean encoded = bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
+                pixels = (long) bitmap.getWidth() * bitmap.getHeight();
+                bitmap.recycle();
+                if (!encoded) {
+                    throw new IOException("Image not encoded");
                 }
-            };
-            boolean encoded = bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
-            bitmap.recycle();
-            if (!encoded || png.size() > ClipboardWorker.MAX_BODY_BYTES) {
-                throw new IOException("Image over the size limit");
+                if (png.total <= ClipboardWorker.MAX_BODY_BYTES) {
+                    return new ClipboardWorker.Item(ClipboardWorker.PNG_TYPE, png.toByteArray());
+                }
+                pixels = ClipboardWorker.fewerPixels(pixels, png.total);
             }
-            return new ClipboardWorker.Item(ClipboardWorker.PNG_TYPE, png.toByteArray());
         } catch (OutOfMemoryError e) {
             throw new IOException("Not enough memory for the image");
+        }
+    }
+
+    /** Counts everything, but keeps no more than may be sent. */
+    private static class LimitedOutput extends ByteArrayOutputStream {
+        long total;
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) {
+            total += length;
+            if (total <= ClipboardWorker.MAX_BODY_BYTES) {
+                super.write(bytes, offset, length);
+            }
         }
     }
 }
