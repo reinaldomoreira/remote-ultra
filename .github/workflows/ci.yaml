@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/gamepads]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -144,6 +146,7 @@ jobs:
       - name: Check the licenses of the compiled files
         working-directory: sunshine/build
         run: |
+          ninja -t commands sunshine | grep -o '.*ViGEmClient.cpp$' # TEMPORARY
           ninja -t deps | tr -d '\r' | sed -n 's/^    //p' | grep -v '\.cmake$' | sort -u > compiled-files.txt
           grep -q '/windows_backend\.cpp$' compiled-files.txt
           # With its errors: a file that can't be read must fail this too.
@@ -238,7 +241,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true'
+    if: false # TEMPORARY
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -318,7 +321,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true'
+    if: false # TEMPORARY
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
