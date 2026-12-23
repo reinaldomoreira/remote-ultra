@@ -2122,7 +2122,7 @@ settings below have no effect.}
             Requests whose path starts with this prefix are served as the Web UI under that prefix: the prefix is
             removed before routing, pages, assets and API calls stay under it, and redirects keep it. Any other
             request is direct access and works as if no prefix were configured, so local links such as the
-            system tray's `https://localhost:47990/pin` keep working.
+            system tray's `https://127.0.0.1:47990/pin` keep working.
             <br><br>
             The proxy must forward the prefix unchanged instead of stripping it. With nginx, give `proxy_pass` no
             URI part:

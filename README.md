@@ -21,7 +21,7 @@ They replace an installed stock Sunshine or Moonlight.
    macOS may ask again after each update.
 4. **Pair:** in Moonlight, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
-   `https://localhost:47990/pin` instead.
+   `https://127.0.0.1:47990/pin` instead.
 
 ## Several monitors
 
