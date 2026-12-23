@@ -10,8 +10,6 @@
 #include <cstdint>
 #include <vector>
 
-inline std::vector<std::pair<int64_t, int64_t>> csEnqueued; // TEMPORARY: pts, enqueue time
-
 // Per-frame times for tooling/latency.mjs, off unless REMOTE_ULTRA_LATENCY_TRACE names a file.
 // Each line is "pts,decoded,render,present": the RTP timestamp, then steady_clock microseconds,
 // which the host on the same machine shares.
@@ -41,11 +39,7 @@ public:
                                    std::chrono::steady_clock::now().time_since_epoch()).count() -
                                (int64_t)LiGetMicroseconds();
         QTextStream out(&file);
-        size_t e = 0;
         for (const Row& row : m_Rows) {
-            while (e < csEnqueued.size() && csEnqueued[e].first != row.pts) e++;
-            if (e == csEnqueued.size()) break;
-            out << csEnqueued[e].second + offset << ',';
             out << row.pts << ',' << row.decoded + offset << ',' << row.render + offset << ',' << row.present + offset << '\n';
         }
     }

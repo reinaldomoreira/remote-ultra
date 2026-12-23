@@ -2,7 +2,6 @@
 #include <Limelight.h>
 #include "utils.h"
 #include "streaming/session.h"
-#include "remote_ultra/latencytrace.h"
 
 #include <QMap>
 
@@ -2057,7 +2056,6 @@ void FFmpegVideoDecoder::decoderThreadProc()
 
                         // Store the presentation time (90 kHz timebase)
                         frame->pts = (int64_t)du.rtpTimestamp;
-                        if (csEnqueued.size() < 100000) csEnqueued.emplace_back(frame->pts, (int64_t)du.enqueueTimeUs);
                     }
 
                     m_ActiveWndVideoStats.decodedFrames++;
