@@ -1,0 +1,35 @@
+name: packaging-trial # TEMPORARY
+on:
+  push:
+    branches: [wt/packaging]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: packaging-trial
+  cancel-in-progress: true
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Our programs, built by an earlier run
+        run: |
+          gh run download 51261268154 --dir artifacts -p 'installer-*'
+          gh release download v2026.914.233613 --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --output stock.deb
+          echo 'c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21 *stock.deb' | sha256sum -c
+          ls -R artifacts
+          for v in 0.0.1 0.1.0; do packaging/linux/build-deb.sh artifacts/installer-sunshine-linux/*.deb artifacts/installer-moonlight-linux/*.AppImage $v $v; done
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/aapt2 dump badging artifacts/installer-android-unsigned/*.apk | head -1
+          dpkg-deb -f artifacts/installer-sunshine-linux/*.deb Version
+      - run: packaging/linux/test-deb.sh 0.0.1/*.deb 0.1.0/*.deb stock.deb
+      - name: Stream with the installed programs
+        if: always()
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y ./0.1.0/*.deb > /dev/null
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
+            --host /usr/bin/sunshine --client /usr/bin/remote-ultra

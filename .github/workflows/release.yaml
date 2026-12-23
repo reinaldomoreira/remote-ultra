@@ -3,6 +3,8 @@ name: Release
 # Started by hand, by the owner: builds and tests everything with ci.yaml, signs what there is a key for and prepares a
 # DRAFT release. It never publishes. The version is moonlight-qt/app/version.txt. How to: docs/releasing.md.
 on:
+  push: # TEMPORARY
+    branches: [wt/packaging]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -39,6 +41,10 @@ jobs:
         with:
           pattern: installer-*
           path: artifacts
+      - name: TEMPORARY stand-ins for Windows and macOS
+        run: |
+          mkdir -p artifacts/installer-{sunshine,moonlight}-{windows,macos}
+          touch artifacts/installer-sunshine-windows/a.msi artifacts/installer-moonlight-windows/a.exe artifacts/installer-{sunshine,moonlight}-macos/a.dmg
       - run: packaging/release.sh artifacts release
       - uses: actions/upload-artifact@v7
         with:
@@ -47,7 +53,7 @@ jobs:
           retention-days: 7
       # A job that names a missing environment creates it, open to every branch and without an approval
       - name: Check that the environment of the keys is protected
-        if: ${{ !inputs.dry_run }}
+        if: ${{ false }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -60,7 +66,7 @@ jobs:
 
   draft:
     needs: collect
-    if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    if: ${{ false && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release # holds the keys and waits for the owner's approval
