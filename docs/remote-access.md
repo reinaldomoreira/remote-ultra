@@ -3,7 +3,8 @@
 The *host* is the computer you control; the *client* is the one in front of you. There is no relay server: video goes
 straight from one to the other, so the client must be able to reach the host.
 
-**Pair at home first,** on the same network. Then choose one way:
+**Pair at home first,** on the same network: the host refuses new devices from the internet, and may take a WireGuard
+connection for one ([pair_from_internet](../sunshine/docs/configuration.md#pair_from_internet)). Then choose one way:
 
 | Way | Needs | Good to know |
 |---|---|---|
@@ -51,7 +52,8 @@ reconnection after 30 seconds of video, or a switch to another monitor, goes bac
 
 ## Open ports
 
-Turn on UPnP in Sunshine's network settings and the router may open the ports by itself. Otherwise forward these to the host:
+Turn on *Allow connections from the internet* in Sunshine's network settings, then restart Sunshine: the router may open the
+ports by itself. Otherwise forward these to the host:
 
 - TCP 47984, 47989 and 48010
 - UDP 47998, 47999 and 48000
