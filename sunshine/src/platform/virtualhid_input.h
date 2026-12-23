@@ -83,7 +83,7 @@ namespace platf::virtualhid {
     std::unique_ptr<lvh::Keyboard> keyboard;  ///< Shared virtual keyboard.
     std::unique_ptr<lvh::Mouse> mouse;  ///< Shared virtual mouse.
     lvh::PointerViewport mouse_desktop;  ///< Virtual-desktop bounds used to create the shared mouse.
-    lvh::PointerViewport mouse_viewport;  ///< Streamed display bounds used to create the shared mouse.
+    lvh::PointerViewport mouse_viewport;  ///< Streamed display bounds for the shared mouse.
     std::vector<std::shared_ptr<struct gamepad_context_t>> gamepads {static_cast<std::size_t>(MAX_GAMEPADS)};  ///< Virtual gamepad slots.
 
   private:
