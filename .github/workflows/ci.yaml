@@ -41,6 +41,7 @@ jobs:
       android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
       stream: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream }}
       microphone: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.microphone }}
+      client-windows: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.client-windows }}
       virtual-macos: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.virtual-macos }}
       keyboard: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.keyboard }}
       kde: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.kde }}
@@ -89,7 +90,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }} # ViGEmBus refuses Windows Server 2022
     timeout-minutes: 90
     defaults:
@@ -331,7 +332,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -399,7 +400,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.virtual-macos == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.virtual-macos == 'true' || needs.changes.outputs.client-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -531,7 +532,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -961,7 +962,7 @@ jobs:
           path: ${{ runner.temp }}/beside-stock/failure.png
           retention-days: 7
           if-no-files-found: ignore
-      # For the two tests below, which change the desktop.
+      # For the three tests below, which change the desktop.
       - name: Install the virtual display driver
         if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
         shell: pwsh
@@ -981,6 +982,11 @@ jobs:
             Get-Content C:\Windows\INF\setupapi.dev.log -Tail 80
             throw "The virtual display driver was not installed: $code"
           }
+      # Before the next one, after which Windows gives these screens a size too small for any scaling.
+      - name: The client's windows on screens with different scaling
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        timeout-minutes: 5
+        run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Virtual monitors
         if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
         timeout-minutes: 10
@@ -1237,6 +1243,77 @@ jobs:
           client=(built/squashfs-root/AppRun)
           [ -f "${client[0]}" ] || client=(stock/squashfs-root/AppRun --stock-client)
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join --host /usr/bin/sunshine --client "${client[@]}"
+      - name: The client's windows, one per monitor
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 8
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg wev seatd xserver-xorg-core xserver-xorg-video-dummy \
+            openbox xdotool x11-apps x11-utils x11-xserver-utils pulseaudio pulseaudio-utils > /dev/null
+          # This X server would take the monitor of the KDE test below from KWin
+          trap 'sudo pkill -x "Xorg|seatd" || true; pkill -x "sway|openbox" || true' EXIT
+          # The host's screen: two monitors, each of its own color, and the mouse and keyboard that the host creates
+          cat > sway.conf <<'EOF'
+          output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
+          output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
+          EOF
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/windows"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          sudo chmod 666 /dev/uinput
+          sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
+          timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
+          LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1 WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman \
+            sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
+          export SWAYSOCK
+          # The client's screen: an X server with two monitors, which must not take the host's mouse and keyboard
+          cat > xorg.conf <<'EOF'
+          Section "ServerFlags"
+            Option "AutoAddDevices" "false"
+          EndSection
+          Section "Device"
+            Identifier "dummy"
+            Driver "dummy"
+            VideoRam 65536
+          EndSection
+          Section "Monitor"
+            Identifier "monitor"
+            HorizSync 5-1000
+            VertRefresh 5-200
+          EndSection
+          Section "Screen"
+            Identifier "screen"
+            Device "dummy"
+            Monitor "monitor"
+            DefaultDepth 24
+            SubSection "Display"
+              Depth 24
+              Modes "1920x1080"
+              Virtual 3840 1080
+            EndSubSection
+          EndSection
+          EOF
+          export DISPLAY=:90
+          sudo /usr/lib/xorg/Xorg $DISPLAY -config "$PWD/xorg.conf" -logfile "$PWD/xorg.log" -noreset -novtswitch -sharevts -ac > /dev/null 2>&1 &
+          timeout 30 sh -c 'until xrandr > /dev/null 2>&1; do sleep 0.2; done'
+          xrandr --addmode DUMMY1 1920x1080
+          xrandr --output DUMMY0 --mode 1920x1080 --pos 0x0 --output DUMMY1 --mode 1920x1080 --pos 1920x0
+          openbox > openbox.log 2>&1 &
+          # The host's apps play a tone into `speakers`, the clients into another device
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix \
+            --load='module-null-sink sink_name=client' --load='module-null-sink sink_name=speakers' --load='module-sine sink=speakers frequency=400'
+          pactl set-default-sink client
+          node tooling/e2e-windows.mjs --host /usr/bin/sunshine --client built/*.AppImage
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: stream-linux
+          path: |
+            /tmp/remote-ultra-e2e-*/*.log
+            /tmp/remote-ultra-e2e-*/screen.xwd
+            xorg.log
+          retention-days: 7
       - name: Stream with the microphone
         if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
         timeout-minutes: 6

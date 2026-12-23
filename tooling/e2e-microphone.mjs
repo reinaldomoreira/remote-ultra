@@ -60,12 +60,23 @@ function samples({ stdout, stderr }, seconds, channels = 1) {
   return Array.from({ length: channels }, (_, channel) => all.filter((_, i) => i % channels === channel).subarray(RATE / 2));
 }
 
+// The channels of `from`: a device, or an option of parec that names something else to record
+export const record = (from, seconds) => samples(spawnSync('timeout', [
+  String(seconds), 'parec', from.startsWith('--') ? from : `--device=${from}`, '--format=s16le', `--rate=${RATE}`, '--channels=1', '--latency-msec=20',
+], { maxBuffer: 2 ** 28 }), seconds);
+
+// Into the window with this id of an X server
+export async function press(window, ...keys) {
+  execFileSync('xdotool', ['windowfocus', window]);
+  for (const key of keys) {
+    await sleep(500);
+    execFileSync('xdotool', ['key', key]);
+  }
+}
+
 function linux() {
   const pactl = (...args) => execFileSync('pactl', args, { encoding: 'utf8' }).trim();
   const rows = (what) => pactl('list', 'short', what).split('\n').map((line) => line.split('\t'));
-  const record = (source, seconds) => samples(spawnSync('timeout', [
-    String(seconds), 'parec', `--device=${source}`, '--format=s16le', `--rate=${RATE}`, '--channels=1', '--latency-msec=20',
-  ], { maxBuffer: 2 ** 28 }), seconds);
   // The host's virtual microphone exists only while it is on
   const offered = () => rows('sources').some(([, name]) => name === SOURCE);
   return {
@@ -87,11 +98,7 @@ function linux() {
       const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
       const window = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}"`).exec(windows);
       if (!window) throw new Error(`the stream has no window:\n${windows}`);
-      execFileSync('xdotool', ['windowfocus', window[1]]);
-      for (const key of keys) {
-        await sleep(500);
-        execFileSync('xdotool', ['key', key === 'menu' ? 'ctrl+alt+shift+o' : key]);
-      }
+      await press(window[1], ...keys.map((key) => (key === 'menu' ? 'ctrl+alt+shift+o' : key)));
     },
   };
 }
