@@ -1,0 +1,77 @@
+name: TEMPORARY account screens
+on:
+  push:
+    branches: [wt/account-screens]
+permissions:
+  contents: read
+concurrency:
+  group: temp-account-screens
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: moonlight-qt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev libqt6svg6-dev libqt6websockets6-dev qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtquick-layouts \
+            qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick libgl1-mesa-dev libgl-dev libegl1-mesa-dev libopus-dev libssl-dev libsdl2-dev libx11-dev fonts-dejavu-core
+      - name: Test
+        env:
+          REMOTE_ULTRA_TEST_X11: '1'
+        run: xvfb-run -a bash tests/remote_ultra/run.sh
+      - name: Pictures
+        if: ${{ !cancelled() }}
+        run: REMOTE_ULTRA_TEST_PICTURES="$RUNNER_TEMP/pictures" xvfb-run -a -s "-screen 0 1600x1000x24" build/tests/tst_remote_ultra > /dev/null 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-linux
+          path: ${{ runner.temp }}/pictures
+          retention-days: 2
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: moonlight-qt
+    env:
+      QT_PATH: ${{ github.workspace }}\..\Qt\6.12.1\msvc2022_64\bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - run: powershell ./setup-deps.ps1
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          cache: true
+          set-env: false
+          add-tools-to-path: false
+          version: 6.12.1
+          modules: qtwebsockets
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
+      - name: Test
+        shell: cmd
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          tests\remote_ultra\run.bat
+      - name: Pictures
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: |
+          set "PATH=%QT_PATH%;%CD%\libs\windows\lib\x64;%PATH%"
+          set "REMOTE_ULTRA_TEST_PICTURES=%RUNNER_TEMP%\pictures"
+          build\tests\tst_remote_ultra.exe > NUL 2>&1
+          exit /b 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-windows
+          path: ${{ runner.temp }}/pictures
+          retention-days: 2
