@@ -457,7 +457,7 @@ namespace remote_ultra::microphone {
     auto &resource = server.resource["^/remote-ultra/microphone$"];
     resource["POST"] = resource["DELETE"] = [thread, open = std::move(open)](const response_t &response, const request_t &request) {
       const std::scoped_lock lock {stream_access::mutex()};
-      const auto *const stream = stream_access::authorize(request->header);
+      const auto *const stream = stream_access::authorize(request->header, nvhttp::client_cert(*request));
       if (!stream) {
         return reply(response, status_e::client_error_forbidden, NO_STREAM);
       }

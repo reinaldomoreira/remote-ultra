@@ -259,7 +259,7 @@ namespace remote_ultra::clipboard {
       }
 
       const std::scoped_lock lock {stream_access::mutex()};
-      const auto *const stream = stream_access::authorize(request->header);
+      const auto *const stream = stream_access::authorize(request->header, nvhttp::client_cert(*request));
       if (!stream || !config::input.keyboard) {
         reply(response, status_e::client_error_forbidden);
       } else if (!*started) {
