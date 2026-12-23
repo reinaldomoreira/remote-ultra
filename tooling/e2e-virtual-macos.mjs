@@ -1,15 +1,15 @@
 // Virtual monitors and privacy mode of our macOS host, in real streams on one machine, on top of e2e-stream.mjs:
 //   node tooling/e2e-virtual-macos.mjs [--host <sunshine>] [--client <moonlight>] [modes] [headless] [privacy] [lock]
-// modes: the virtual monitor has the client's size and rate, is what the client shows, and goes away when the stream
-//   ends, the client dies or the host is killed. headless: a Mac without a screen gets one. privacy: the screen is black
-//   during the stream and comes back, also when the host is killed. lock: the Mac locks before its screen comes back.
+// modes: the virtual monitor has the client's size and rate, is what the client shows, is the same one when a client that
+//   lost its stream opens it again, and goes away when the client leaves or dies and when the host is killed.
+// headless: a Mac without a screen gets one, which goes away when the host quits. privacy: the screen is black during the
+//   stream and comes back, also when the host is killed. lock: the Mac locks before its screen comes back.
 // It covers the screens with colors, disconnects them and locks the Mac: only on a machine nobody uses. `lock` comes last,
 // because nothing unlocks it. Needs the Screen Recording permission. Encodes and decodes in software.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { count } from './e2e-sessions.mjs';
@@ -64,7 +64,7 @@ async function main() {
     host: opt.host, client: opt.client, codec: 'H.264', encoder: 'software',
     // Nobody answers the prompt for the sound of a Mac, and a session waits for that before it ends
     hostSettings: { stream_audio: 'disabled', ...hostSettings },
-    run: (rigged) => run(rigged).finally(() => console.log(rigged.hostLog().split('\n').filter((line) => /irtual (display|monitor) |Terminate|Fatal|physical|lock the host|DISCONN/.test(line)).join('\n'))),
+    run,
   });
   const runs = (rigged) => {
     let streams = 0;
@@ -105,7 +105,13 @@ async function main() {
     const start = Date.now();
     const now = await until(`${what}: the virtual monitor goes away`, seconds, () => only(state()))
       .catch((error) => { problems.push(error.message); return null; });
-    console.log(`${what}:`, now ? `gone after ${(Date.now() - start) / 1000} s` : 'still there', state());
+    console.log(`${what}:`, now ? `gone after ${(Date.now() - start) / 1000} s` : state());
+  };
+
+  const paintPhysical = async () => {
+    const red = keep('paint', physical.id, PHYSICAL);
+    await until('the screen shows its color', 15, () => near(color('display', physical.id), PHYSICAL));
+    return red;
   };
 
   const tests = {
@@ -129,57 +135,41 @@ async function main() {
       await goes('the host was killed');
       session.end();
     }),
-    quit: () => rig({}, async (rigged) => {
+    headless: () => rig({}, async (rigged) => {
       const { open, hostPid } = runs(rigged);
-      const session = await open(ENTRY, '1600x900', 60);
+      const off = keep('disable', physical.id);
+      await until('the screen is disconnected', 10, () => state().displays.every(({ id }) => id !== physical.id));
+      const session = await open('Desktop', '1920x1200', 60);
       const pid = hostPid();
       const start = Date.now();
       process.kill(pid, 'SIGTERM');
       await until('the host quits', 20, () => spawnSync('kill', ['-0', pid]).status !== 0).catch((error) => problems.push(error.message));
-      console.log(`quit after ${(Date.now() - start) / 1000} s`);
-      if (Date.now() - start > 8000 || rigged.hostLog().includes('Fatal')) problems.push('the host did not quit by itself');
-      await goes('the host quit');
-      session.end();
-    }),
-    headless: () => rig({}, async (rigged) => {
-      const { open, closeApp } = runs(rigged);
-      const off = keep('disable', physical.id);
-      await sleep(3000);
-      console.log('disconnected:', state());
-      const session = await open('Desktop', '1920x1200', 60);
-      console.log('streaming:', state());
-      await closeApp();
-      await until('no virtual monitor', 40, () => state().displays.every(({ id }) => id !== session.id)).catch((error) => problems.push(error.message));
-      console.log('after:', state());
-      console.log(rigged.hostLog().split('\n').filter((line) => /^\[/.test(line)).slice(-45).join('\n')); // TEMPORARY
+      console.log(`the host quit after ${(Date.now() - start) / 1000} s`);
+      if (rigged.hostLog().includes('Forcing shutdown')) problems.push('headless: the host did not quit by itself');
+      if (state().displays.some(({ id }) => id === session.id)) problems.push('headless: the virtual monitor is still there after the host quit');
       session.end();
       drop(off);
-      await sleep(3000);
-      console.log('connected again:', state());
+      await until('the screen is connected again', 10, () => only(state()));
     }),
     privacy: () => rig({ privacy_mode: 'enabled' }, async (rigged) => {
       const { open, closeApp, hostPid } = runs(rigged);
-      const red = keep('paint', physical.id, PHYSICAL);
-      await sleep(2000);
-      console.log('screen before:', color('display', physical.id));
+      const red = await paintPhysical();
       for (const [what, stop] of [['the stream ended', closeApp], ['the host was killed', () => process.kill(hostPid(), 'SIGKILL')]]) {
         const session = await open('Desktop', '1600x900', 60);
         const dark = state().displays.find(({ id }) => id === physical.id);
         const black = color('display', physical.id);
-        console.log('privacy:', { dark, black });
         if (!dark?.captured || !near(black, '000000')) problems.push(`privacy: the screen is on: ${JSON.stringify({ dark, black })}`);
         await stop();
         await goes(what);
         session.end();
         await until(`${what}: the screen comes back`, 15, async () => !state().displays[0].captured && near(color('display', physical.id), PHYSICAL))
           .catch((error) => problems.push(error.message));
-        console.log('screen after:', state(), color('display', physical.id));
       }
       drop(red);
     }),
     lock: () => rig({ privacy_mode: 'enabled', lock_on_disconnect: 'enabled' }, async (rigged) => {
       const { open, closeApp, hostPid } = runs(rigged);
-      const red = keep('paint', physical.id, PHYSICAL);
+      const red = await paintPhysical();
       const session = await open('Desktop', '1600x900', 60);
       await closeApp();
       const order = [];
@@ -191,13 +181,11 @@ async function main() {
       }).catch((error) => problems.push(error.message));
       console.log('lock:', order.filter((step, i) => step !== order[i - 1]));
       if (order.some((step) => step.endsWith('shown'))) problems.push('the desktop was visible before the Mac locked');
-      console.log('locked screen:', color('display', physical.id));
       session.end();
-      await sleep(5000);
-      console.log('locked, later:', state());
+      // Removing a monitor from a locked Mac isn't safe, so it stays until somebody unlocks it or the host is gone
+      if (!state().displays.some(({ id }) => id === session.id)) problems.push('lock: the virtual monitor was removed while the Mac was locked');
       process.kill(hostPid(), 'SIGKILL');
-      await sleep(5000);
-      console.log('locked, host gone:', state());
+      await goes('the host of a locked Mac was killed');
       drop(red);
     }),
   };
