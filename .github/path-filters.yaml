@@ -1,22 +1,75 @@
-none: &none
-  - 'no-such-file'
+# What a PR must touch for each build to run. One list, read by ci.yaml's `changes` job.
+shared: &shared
+  - '.gitmodules'
+  - '.github/workflows/ci.yaml'
+  - '.github/actions/**'
+  - '.github/path-filters.yaml'
 sunshine:
+  - *shared
+  - 'packaging/brand.json'
+  - 'packaging/macos/**'
+  - 'packaging/linux/icon.svg'
+  - 'tooling/check-dmg.sh'
   - 'sunshine/**'
-stream:
-  - 'sunshine/**'
+  - &version 'moonlight-qt/app/version.txt'
 moonlight:
-  - *none
+  - *shared
+  - 'packaging/brand.json'
+  - 'packaging/*update*'
+  - 'packaging/macos/**'
+  - 'packaging/linux/icon.svg'
+  - 'tooling/check-dmg.sh'
+  - 'moonlight-qt/**'
 android:
-  - *none
-microphone:
-  - *none
-stream-android:
-  - *none
-nat-lab:
-  - *none
-packaging:
-  - *none
-packaging-windows:
-  - *none
+  - *shared
+  - 'moonlight-android/**'
+  - *version
+stream: # the unattended stream between host and client
+  - *shared
+  - 'packaging/brand.json'
+  - 'packaging/macos/**'
+  - 'packaging/linux/icon.svg'
+  - 'tooling/check-dmg.sh'
+  - 'sunshine/**'
+  - 'moonlight-qt/**'
+  - 'tooling/e2e-stream.mjs'
+  - 'tooling/e2e-microphone.mjs'
+  - 'tooling/e2e-sessions.mjs'
+  - 'tooling/e2e-files.mjs'
+  - 'tooling/perf.mjs'
+  - 'tooling/bad-network.mjs'
+  - 'tooling/hidden-desktop.ps1'
+  - 'tooling/drop-hidden.ps1'
+microphone: # the client's microphone on the host, which only both Linux builds together can prove
+  - 'sunshine/src/stream.cpp'
+  - 'sunshine/src/remote_ultra/**/microphone*'
+  - 'sunshine/src/remote_ultra/stream_access.*'
+  - 'sunshine/src/remote_ultra/access.*'
+  - 'moonlight-qt/app/remote_ultra/microphone*'
+  - 'moonlight-qt/app/remote_ultra/menu.*'
+  - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
+  - 'tooling/e2e-microphone.mjs'
+stream-android: # the unattended stream to a phone
+  - *shared
+  - 'sunshine/**'
+  - 'moonlight-android/**'
+  - 'tooling/e2e-android*.mjs'
+  - 'tooling/e2e-stream.mjs'
+nat-lab: # the host's ports on a real router, which only the Linux host tests
+  - 'tooling/nat-lab/**'
+packaging: # the Linux package with host and client
+  - 'packaging/linux/**'
+  - 'packaging/brand.json'
+packaging-windows: # the Windows installer with host and client
+  - 'packaging/windows/**'
+  - 'sunshine/cmake/remote_ultra/windows_identity.cmake'
+  - 'sunshine/src_assets/windows/misc/**'
+  - 'sunshine/src_assets/windows/remote_ultra/**'
+  - 'sunshine/tests/remote_ultra/stock.ps1'
 tooling:
-  - *none
+  - 'tooling/**'
+  - '.githooks/**'
+  - 'packaging/**'
+  - *version
+  - '.gitmodules'
+  - '.github/workflows/ci.yaml'
