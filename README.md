@@ -1,8 +1,9 @@
 # remote-ultra
 
 Working name. Free, open-source remote desktop for games and work, built on forks of
-[Sunshine](https://github.com/SunshineStream/Sunshine) (`sunshine/`, the host) and
-[Moonlight](https://github.com/moonlight-stream/moonlight-qt) (`moonlight-qt/`, the client).
+[Sunshine](https://github.com/SunshineStream/Sunshine) (`sunshine/`, the host),
+[Moonlight](https://github.com/moonlight-stream/moonlight-qt) (`moonlight-qt/`, the client) and
+[Moonlight for Android](https://github.com/moonlight-stream/moonlight-android) (`moonlight-android/`, in development).
 
 ## First use
 
@@ -56,7 +57,12 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
 `.msi` and `.exe` for Windows, `.dmg` for macOS, `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
 
+`installer-android` holds a test build of the Android app, *Remote Ultra*. So far it does what stock Moonlight does and
+installs beside it. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
+It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host
+when you are done, and its logs contain stream keys, so do not publish them.
+
 ## More
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
-What comes next: [ROADMAP.md](ROADMAP.md). How to work in this repository: [AGENTS.md](AGENTS.md). License: GPL-3.0, as both upstreams.
+What comes next: [ROADMAP.md](ROADMAP.md). How to work in this repository: [AGENTS.md](AGENTS.md). License: GPL-3.0, as the upstreams.
