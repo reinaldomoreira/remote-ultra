@@ -46,6 +46,11 @@ CenteredGridView {
 
     function pairingComplete(error)
     {
+        // Ignore stale pairing completions if the dialog was already cancelled
+        if (!pairDialog.pairingInProgress) {
+            return
+        }
+
         // Close the PIN dialog
         pairDialog.close()
 
@@ -64,6 +69,7 @@ CenteredGridView {
 
             if (detectedPortBlocking) {
                 errorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network.")
+                errorDialog.helpText = ""
             }
             else {
                 errorDialog.helpText = qsTr("Click the Help button for possible solutions.")
@@ -75,7 +81,7 @@ CenteredGridView {
 
     function createModel()
     {
-        var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', parent, '')
+        var model = Qt.createQmlObject('import ComputerModel 1.0; ComputerModel {}', pcGrid, '')
         model.initialize(ComputerManager)
         model.pairingCompleted.connect(pairingComplete)
         model.connectionTestCompleted.connect(testConnectionDialog.connectionTestComplete)
@@ -191,9 +197,12 @@ CenteredGridView {
                 NavigableMenuItem {
                     text: qsTr("View All Apps")
                     onTriggered: {
+                        if (pcGrid.StackView.status !== StackView.Active) {
+                            return
+                        }
+
                         var component = Qt.createComponent("AppView.qml")
-                        var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name, "showHiddenGames": true})
-                        stackView.push(appView)
+                        stackView.push(component, {"computerUuid": model.uuid, "objectName": model.name, "showHiddenGames": true})
                     }
                     visible: model.online && model.paired
                 }
@@ -213,7 +222,7 @@ CenteredGridView {
                 NavigableMenuItem {
                     text: qsTr("Rename PC")
                     onTriggered: {
-                        renamePcDialog.pcIndex = index
+                        renamePcDialog.pcUuid = model.uuid
                         renamePcDialog.originalName = model.name
                         renamePcDialog.open()
                     }
@@ -221,7 +230,7 @@ CenteredGridView {
                 NavigableMenuItem {
                     text: qsTr("Delete PC")
                     onTriggered: {
-                        deletePcDialog.pcIndex = index
+                        deletePcDialog.pcUuid = model.uuid
                         deletePcDialog.pcName = model.name
                         deletePcDialog.open()
                     }
@@ -237,6 +246,10 @@ CenteredGridView {
         }
 
         onClicked: {
+            if (pcGrid.StackView.status !== StackView.Active) {
+                return
+            }
+
             if (model.online) {
                 if (!model.serverSupported) {
                     errorDialog.text = qsTr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(model.name)
@@ -246,10 +259,9 @@ CenteredGridView {
                 else if (model.paired) {
                     // go to game view
                     var component = Qt.createComponent("AppView.qml")
-                    var appView = component.createObject(stackView, {"computerIndex": index, "objectName": model.name})
-                    stackView.push(appView)
+                    stackView.push(component, {"computerUuid": model.uuid, "objectName": model.name})
                 }
-                else {
+                else if (!pairDialog.pairingInProgress) {
                     var pin = computerModel.generatePinString()
 
                     // Kick off pairing in the background
@@ -291,7 +303,7 @@ CenteredGridView {
         }
 
         Keys.onDeletePressed: {
-            deletePcDialog.pcIndex = index
+            deletePcDialog.pcUuid = model.uuid
             deletePcDialog.pcName = model.name
             deletePcDialog.open()
         }
@@ -311,9 +323,16 @@ CenteredGridView {
 
         // don't allow edits to the rest of the window while open
         property string pin : "0000"
+        property bool pairingInProgress : false
         text:qsTr("Please enter %1 on your host PC. This dialog will close when pairing is completed.").arg(pin)+"\n\n"+
              qsTr("If your host PC is running Sunshine, click its pairing notification or choose \"Pair a Device\" in its tray menu. If you see neither, enter the PIN in the Sunshine web UI.")
         standardButtons: Dialog.Cancel
+        onAboutToShow: {
+            pairingInProgress = true
+        }
+        onAboutToHide: {
+            pairingInProgress = false
+        }
         onRejected: {
             // FIXME: We should interrupt pairing here
         }
@@ -322,13 +341,13 @@ CenteredGridView {
     NavigableMessageDialog {
         id: deletePcDialog
         // don't allow edits to the rest of the window while open
-        property int pcIndex : -1
+        property string pcUuid : ""
         property string pcName : ""
         text: qsTr("Are you sure you want to remove '%1'?").arg(pcName)
         standardButtons: Dialog.Yes | Dialog.No
 
         onAccepted: {
-            computerModel.deleteComputer(pcIndex)
+            computerModel.deleteComputer(pcUuid)
         }
     }
 
@@ -367,7 +386,7 @@ CenteredGridView {
         id: renamePcDialog
         property string label: qsTr("Enter the new name for this PC:")
         property string originalName
-        property int pcIndex : -1;
+        property string pcUuid : ""
 
         standardButtons: Dialog.Ok | Dialog.Cancel
 
@@ -382,7 +401,7 @@ CenteredGridView {
 
         onAccepted: {
             if (editText.text) {
-                computerModel.renameComputer(pcIndex, editText.text)
+                computerModel.renameComputer(pcUuid, editText.text)
             }
         }
 

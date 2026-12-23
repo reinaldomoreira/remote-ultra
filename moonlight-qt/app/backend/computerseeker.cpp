@@ -9,7 +9,7 @@ ComputerSeeker::ComputerSeeker(ComputerManager *manager, QString computerName, Q
 {
     // If we know this computer, send a WOL packet to wake it up in case it is asleep.
     // Not to bring back a lost stream: the host may have gone silent because someone put it to sleep.
-    NvComputer* matchingComputer = findMatchingComputer();
+    QSharedPointer<NvComputer> matchingComputer = findMatchingComputer();
     if (matchingComputer && !Reconnect::currentAttempt()) {
         matchingComputer->wake();
     }
@@ -37,7 +37,7 @@ void ComputerSeeker::start(int timeout)
     m_ComputerManager->startPolling();
 }
 
-void ComputerSeeker::onComputerUpdated(NvComputer *computer)
+void ComputerSeeker::onComputerUpdated(QSharedPointer<NvComputer> computer)
 {
     if (!m_TimeoutTimer->isActive()) {
         return;
@@ -49,12 +49,17 @@ void ComputerSeeker::onComputerUpdated(NvComputer *computer)
     }
 }
 
-bool ComputerSeeker::matchComputer(NvComputer *computer) const
+bool ComputerSeeker::matchComputer(QSharedPointer<NvComputer> computer) const
 {
     QString value = m_ComputerName.toLower();
 
-    if (computer->name.toLower() == value || computer->uuid.toLower() == value) {
-        return true;
+    {
+        QReadLocker lock(&computer->lock);
+        if (computer->name.toLower() == value ||
+            computer->uuid.toLower() == value ||
+            (!computer->serverId.isEmpty() && computer->serverId.toLower() == value)) {
+            return true;
+        }
     }
 
     const auto uniqueAddresses = computer->uniqueAddresses();
@@ -67,20 +72,21 @@ bool ComputerSeeker::matchComputer(NvComputer *computer) const
     return false;
 }
 
-NvComputer* ComputerSeeker::findMatchingComputer() const
+QSharedPointer<NvComputer> ComputerSeeker::findMatchingComputer() const
 {
     const auto computers = m_ComputerManager->getComputers();
-    for (NvComputer* computer : computers) {
+    for (const QSharedPointer<NvComputer>& computer : computers) {
         if (this->matchComputer(computer)) {
             return computer;
         }
     }
 
-    return nullptr;
+    return QSharedPointer<NvComputer>();
 }
 
-bool ComputerSeeker::isOnline(NvComputer *computer) const
+bool ComputerSeeker::isOnline(QSharedPointer<NvComputer> computer) const
 {
+    QReadLocker lock(&computer->lock);
     return computer->state == NvComputer::CS_ONLINE;
 }
 

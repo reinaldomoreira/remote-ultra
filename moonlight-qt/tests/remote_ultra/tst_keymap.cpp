@@ -142,6 +142,14 @@ private slots:
         }
     }
 
+    void guiKeyHeldWhenCaptureEndsIsReleased()
+    {
+        KeyMap map(Os::Windows, Os::Windows, true, false);
+        QCOMPARE(press(map, SDL_SCANCODE_LGUI, KMOD_LGUI), sent(SDL_SCANCODE_LGUI, KMOD_LGUI));
+        QCOMPARE(press(map, SDL_SCANCODE_LGUI, 0, 0, false, false), sent(SDL_SCANCODE_LGUI));
+        QCOMPARE(press(map, SDL_SCANCODE_LGUI, 0, 0, false, false), swallowed);
+    }
+
     void uncapturedCtrlStillBecomesCommand()
     {
         KeyMap map(Os::Windows, Os::MacOS, true, false);
