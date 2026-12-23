@@ -47,6 +47,9 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   each, no files. A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
+- **Microphone:** in the stream menu (Ctrl+Alt+Shift+O), *Turn microphone on* sends this computer's microphone to a
+  remote-ultra host, and the overlay says so while it is on. It is off at the start of every stream, also after a
+  reconnection, and only one window per host can use it. In the host's apps, choose the microphone that the overlay names.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.

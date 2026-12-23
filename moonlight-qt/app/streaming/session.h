@@ -14,6 +14,7 @@
 #include "video/overlaymanager.h"
 #include "remote_ultra/hostlock.h"
 #include "remote_ultra/menu.h"
+#include "remote_ultra/microphone.h"
 #include "remote_ultra/reconnect.h"
 
 #include <atomic>
@@ -202,6 +203,8 @@ private:
     bool isStatusOverlayTaken() const;
     void redrawOverlay();
     void refreshStatusOverlay();
+    void updateMicrophone();
+    void stopMicrophone();
     void finishHooks();
 
     enum class DecoderAvailability {
@@ -319,6 +322,10 @@ private:
     std::unique_ptr<AudioTurn> m_AudioTurn; // null: always our turn
     std::unique_ptr<HostLock> m_LaunchLock;
     std::unique_ptr<HostLock> m_WindowLock;
+    std::unique_ptr<Microphone> m_Microphone; // null on a stock host
+    QString m_MicrophoneText; // in the status overlay
+    std::atomic<bool> m_MicrophoneShown { false }; // that text is not empty
+    bool m_MicrophoneCutOff = false; // the stream ended with it on, and the user was not told yet
     QStringList m_RelaunchArguments; // not empty: reopen the stream when this one ends
     QString m_ReconnectAttempt; // for the process that they start, empty if the user asked for it
 

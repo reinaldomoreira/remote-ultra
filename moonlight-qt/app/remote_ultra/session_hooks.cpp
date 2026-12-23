@@ -26,6 +26,9 @@
 
 #define LOWERED_NOTICE_MS 10000
 
+// Tells a process that continues a stream that the microphone was on
+#define MICROPHONE_VARIABLE "REMOTE_ULTRA_MICROPHONE_CUT_OFF"
+
 void Session::startHooks()
 {
     {
@@ -46,6 +49,16 @@ void Session::startHooks()
                                                GlobalCommandLineParser::NormalStartRequested);
     m_Menu = std::make_unique<StreamMenu>(names, m_App.isMonitor ? m_App.name : QString(),
                                           m_Preferences->bitrateKbps, m_CanReopen);
+
+    m_MicrophoneCutOff = qEnvironmentVariableIsSet(MICROPHONE_VARIABLE);
+    qunsetenv(MICROPHONE_VARIABLE); // not for the processes that this one starts
+    if (!m_Computer->remoteUltraPlatform.isEmpty()) {
+        NvHTTP http(m_Computer);
+        m_Microphone = std::make_unique<Microphone>(new MicrophoneWorker(
+            http.m_BaseUrlHttps, IdentityManager::get()->getSslConfig(), http.serverCert(),
+            QByteArray(m_StreamConfig.remoteInputAesKey, sizeof(m_StreamConfig.remoteInputAesKey)),
+            m_Computer->uuid, MicrophoneData::systemSource()));
+    }
 
     // Other hosts have a single window, which needs no coordination
     if (m_App.isMonitor || !m_Monitors.isEmpty()) {
@@ -162,6 +175,13 @@ void Session::saveWindow()
 
 bool Session::handleMenuEvent(const SDL_Event& event)
 {
+    if (event.type == SDL_USEREVENT && event.user.code == SDL_CODE_MICROPHONE) {
+        return true; // it only had to wake the event loop
+    }
+
+    if (m_Microphone) {
+        m_Menu->setMicrophone(m_Microphone->state());
+    }
     StreamMenu::Result result = m_Menu->handleEvent(event);
     bool open = m_Menu->isOpen();
 
@@ -203,6 +223,9 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         break;
     case StreamMenu::Action::SetBitrate:
         relaunch(m_App, result.bitrateKbps);
+        break;
+    case StreamMenu::Action::ToggleMicrophone:
+        m_Microphone->toggle();
         break;
     case StreamMenu::Action::Quit:
         pushQuitEvent();
@@ -257,9 +280,13 @@ void Session::finishHooks()
         // After releasing the locks, which the new process needs. Queued to the main thread because it
         // stops running events once the user closes the app, and then nothing may open.
         QMetaObject::invokeMethod(this, [this]() {
+            if (m_MicrophoneCutOff) {
+                qputenv(MICROPHONE_VARIABLE, "1");
+            }
             if (!m_Interrupted && !Launcher::start(m_RelaunchArguments, m_ReconnectAttempt, true)) {
                 emit displayLaunchError(tr("Unable to reopen the stream."));
             }
+            qunsetenv(MICROPHONE_VARIABLE);
             emit sessionFinished(m_PortTestResults);
         }, Qt::QueuedConnection);
     }
@@ -349,6 +376,8 @@ std::optional<Reconnect::Retry> Session::planReconnect(int errorCode) const
 // Called on each pass of the event loop. True if the stream must end now, to be opened again.
 bool Session::checkConnection()
 {
+    updateMicrophone();
+
     const Uint32 lastFrame = m_LastFrameTicks; // read before the current time, or the difference could wrap
     const Uint32 now = SDL_GetTicks();
     const bool noVideo = m_Terminated || (lastFrame != 0 && now - lastFrame >= Reconnect::NO_VIDEO_AFTER_MS);
@@ -410,7 +439,37 @@ int Session::fullBitrateKbps() const
 // Whether something more important than a warning uses the status overlay
 bool Session::isStatusOverlayTaken() const
 {
-    return m_MenuOpen || m_NoVideo || m_LoweredNotice;
+    return m_MenuOpen || m_NoVideo || m_LoweredNotice || m_MicrophoneShown;
+}
+
+// Called on each pass of the event loop: keeps what the overlay says about the microphone up to date
+void Session::updateMicrophone()
+{
+    if (!m_Microphone) {
+        return;
+    }
+
+    if (m_MicrophoneCutOff && m_FirstFrameTicks != 0) {
+        m_MicrophoneCutOff = false;
+        m_Microphone->setNotice("The microphone was turned off: the stream opened again");
+    }
+
+    const QString text = m_Microphone->overlayText(SDL_GetTicks());
+    if (text != m_MicrophoneText) {
+        m_MicrophoneText = text;
+        m_MicrophoneShown = !text.isEmpty();
+        if (!m_MenuOpen) {
+            refreshStatusOverlay();
+        }
+    }
+}
+
+void Session::stopMicrophone()
+{
+    if (m_Microphone && m_Microphone->state() != MicrophoneData::State::Off) {
+        m_MicrophoneCutOff = true;
+    }
+    m_Microphone.reset();
 }
 
 // Makes a change of the overlay or the window visible while no frame does it.
@@ -426,11 +485,19 @@ void Session::redrawOverlay()
 // Shows what belongs in the status overlay while the menu is closed
 void Session::refreshStatusOverlay()
 {
-    if (m_NoVideo || m_LoweredNotice) {
+    QStringList lines;
+    if (m_NoVideo) {
         // Not "connection lost": a host whose display is off or restarting sends no video either
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
-                                           m_NoVideo ? "No video from the host" :
-                                                       "Slow network: quality lowered");
+        lines << "No video from the host";
+    }
+    else if (m_LoweredNotice) {
+        lines << "Slow network: quality lowered";
+    }
+    if (!m_MicrophoneText.isEmpty()) {
+        lines << m_MicrophoneText;
+    }
+    if (!lines.isEmpty()) {
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, lines.join('\n').toUtf8().constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         redrawOverlay();
         return;

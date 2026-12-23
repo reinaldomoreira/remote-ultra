@@ -2404,6 +2404,8 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    stopMicrophone();
+
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
 
