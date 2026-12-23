@@ -20,4 +20,7 @@ if (process.argv[2] === 'host') {
   edit('moonlight-qt/app/backend/nvhttp.cpp', [
     ['    if (serverCert.isNull()) {\n        return;\n    }\n\n    connect(reply, &QNetworkReply::sslErrors', `    if (serverCert.isNull()) {\n        return;\n    }\n    if ${fault('client-trusts-any-certificate')} { connect(reply, &QNetworkReply::sslErrors, reply, [reply](const QList<QSslError>& errors) { reply->ignoreSslErrors(errors); }); return; }\n\n    connect(reply, &QNetworkReply::sslErrors`],
   ]);
+  edit('moonlight-qt/app/remote_ultra/accounthosts.cpp', [
+    ['computer->serverCert != certificate) {\n                return false;', `computer->serverCert != certificate && !${fault('client-replaces-certificate')}) {\n                return false;`],
+  ]);
 }

@@ -102,7 +102,7 @@ jobs:
           sudo apt-get install -y --allow-downgrades ./built/*.deb > /dev/null
           install -m 755 account-client/account-client built/squashfs-root/usr/bin/
       - run: |
-          for FAULT in none host-does-not-pair host-keeps-client host-keeps-stream client-trusts-any-certificate; do
+          for FAULT in none host-does-not-pair host-keeps-client host-keeps-stream client-trusts-any-certificate client-replaces-certificate; do
             export FAULT
             code=0
             timeout 480 xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-account.mjs --host /usr/bin/sunshine \
