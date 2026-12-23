@@ -1,5 +1,5 @@
 // Several real streams on one machine, unattended, on top of e2e-stream.mjs and with its rules and limits:
-//   node tooling/e2e-sessions.mjs monitors|reconnect|join [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>]
+//   node tooling/e2e-sessions.mjs monitors|reconnect|join [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>] [--stock-client]
 // monitors: two monitors of this machine at once, each in its own client, then the desktop beside one. Needs two monitors.
 // reconnect: a stream must survive a 15 s outage, and must stay closed once the host ends it.
 // join: a view-only guest who joins while the screen is still must get its picture, and the first client must not notice.
@@ -75,14 +75,14 @@ export function sentFrames(log) {
 
 // What happened when a guest joined, from the host's log before and after. The log doesn't name the session of a frame,
 // but each counts its own from 1. The host first sends a black picture, a few packets; the screen is as large as it was
-// for the first client.
+// for the first client, and a repeat: a new one would only prove that the screen moved.
 export function joinReport(before, after) {
   const earlier = sentFrames(before);
   const lead = earlier.at(-1).seq;
   const frames = sentFrames(after);
   const guest = frames.filter(({ seq }) => seq <= lead);
   const screen = Math.max(...earlier.map(({ shards }) => shards));
-  const picture = guest.find(({ shards }) => shards >= screen / 2);
+  const picture = guest.find(({ shards, repeated }) => repeated && shards >= screen / 2);
   const first = [earlier.at(-1), ...frames.filter(({ seq }) => seq > lead)];
   return {
     screenPackets: screen,
@@ -263,6 +263,7 @@ async function main() {
   const { values: opt, positionals: [test] } = parseArgs({
     allowPositionals: true,
     options: {
+      'stock-client': { type: 'boolean', default: false },
       seconds: { type: 'string', default: '20' },
       codec: { type: 'string', default: 'H.264' },
       host: { type: 'string', default: HOST },
@@ -274,6 +275,7 @@ async function main() {
   await stream({
     host: opt.host,
     client: opt.client,
+    stockClient: opt['stock-client'],
     // The host's screen may be a Wayland session; the clients' windows belong on another one
     ...(test === 'join' && { encoder: 'software', clientEnv: { WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined } }),
     ...(test === 'reconnect' && { network: `--outage ${OUTAGE.after}:${OUTAGE.seconds}` }),

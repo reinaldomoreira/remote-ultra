@@ -83,6 +83,11 @@ test('joinProblems reports a guest that only got black', () => {
 
 test('joinProblems rejects a screen that moved before the guest had its picture', () => {
   const after = sent(9.5, 101, 5) + sent(9.6, 1, 60) + sent(9.7, 102, 5);
+  assert.match(joinProblems(joinReport(still, after)).join(), /^the screen moved 2 times/);
+});
+
+test('joinProblems rejects a new picture that the guest got before the first client', () => {
+  const after = sent(9.5, 101, 1, ' Dupe') + sent(9.6, 1, 2, ' Dupe Key') + sent(10, 2, 60) + sent(10.001, 102, 60);
   assert.match(joinProblems(joinReport(still, after)).join(), /^the screen moved 1 times/);
 });
 

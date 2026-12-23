@@ -64,7 +64,8 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
 
 - With view or gamepad access, a guest joins what is running, or opens a monitor or the desktop (unless you set global
   commands, which run with it). They can't start games or apps that run commands, use the clipboard, create virtual
-  monitors, close your app or change your screens. A monitor nobody else is watching can stay black until something moves on it.
+  monitors, close a game or change your screens, but quitting closes the plain desktop once nobody streams it. A monitor
+  nobody else is watching can stay black until something moves on it.
 - You approve a guest once; until their time ends they can connect again without asking, even while you are away.
 - *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
   even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.

@@ -34,13 +34,26 @@
 // local includes
 #include <src/config.h>
 #include <src/crypto.h>
+#include <src/globals.h>
+#include <src/input.h>
 #include <src/nvhttp.h>
+#include <src/platform/virtualhid_input.h>
 #include <src/process.h>
 #include <src/remote_ultra/access.h>
 #include <src/remote_ultra/clipboard.h>
 #include <src/remote_ultra/stream_access.h>
+#include <src/rtsp.h>
+#include <src/stream.h>
 #include <src/utility.h>
 #include <src/uuid.h>
+
+namespace rtsp_stream {
+  void test_insert_session(const std::shared_ptr<stream::session_t> &session);
+}  // namespace rtsp_stream
+
+namespace stream {
+  std::shared_ptr<session_t> test_monitor_session(const std::string &cert);
+}  // namespace stream
 
 namespace {
   using namespace std::chrono_literals;
@@ -642,6 +655,29 @@ namespace {
     const auto restore = util::fail_guard([&apps]() {
       apps.swap(proc::proc.get_apps());
     });
+    auto original_input = config::input;
+    config::input.controller = false;
+    auto platform_input = platf::input();
+    ASSERT_TRUE(platform_input);
+    platf::virtualhid::get_input_context(platform_input) = platf::virtualhid::input_context_t {lvh::BackendKind::fake};
+    input::testing::set_platform_input(std::move(platform_input));
+    const auto restore_input = util::fail_guard([&original_input]() {
+      rtsp_stream::terminate_sessions();
+      while (auto task = task_pool.pop()) {
+        (*task)->run();
+      }
+      input::testing::set_platform_input({});
+      config::input = std::move(original_input);
+    });
+    rtsp_stream::test_insert_session(stream::test_monitor_session(owner.x509));
+    EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(proc::proc.running(), 42) << "closed what the owner is watching";
+    rtsp_stream::terminate_sessions_by_cert(owner.x509);
+
+    rtsp_stream::launch_session_raise(std::make_shared<rtsp_stream::launch_session_t>());
+    EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(proc::proc.running(), 42) << "closed what the owner is opening";
+    rtsp_stream::launch_session_clear(0);
     EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
     EXPECT_EQ(proc::proc.running(), 0);
   }

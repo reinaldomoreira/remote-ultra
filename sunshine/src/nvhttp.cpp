@@ -1831,7 +1831,7 @@ namespace nvhttp {
 
     // A guest may close what they could have opened, once nobody uses it.
     const auto running_app = proc::proc.running();
-    if (running_app > 0 && (full_access || (rtsp_stream::session_count() == 0 && remote_ultra::access::may_launch(access, proc::proc.get_apps(), running_app)))) {
+    if (running_app > 0 && (full_access || (rtsp_stream::session_count() == 0 && !rtsp_stream::launch_pending() && remote_ultra::access::may_launch(access, proc::proc.get_apps(), running_app)))) {
       proc::proc.terminate();
     }
 
