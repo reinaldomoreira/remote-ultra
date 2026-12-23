@@ -111,7 +111,7 @@ function macos() {
     // The host would press the keys of the menu's shortcut again on the same desktop, in the client's window: map them to none
     hostSettings: { keybindings: '[0xA0, 0, 0xA2, 0, 0xA4, 0]' },
     offered: () => true, // the driver is always there
-    isRecorded: (client) => execFileSync(recorders, { encoding: 'utf8' }).split('\n').includes(String(client)),
+    isRecorded: (client) => { const o = execFileSync(recorders, { encoding: 'utf8' }); console.log('TRIAL', client, JSON.stringify(o)); return o.split('\n').includes(String(client)); },
     record: (seconds) => samples(spawnSync('sox', [
       '-q', '-t', 'coreaudio', 'BlackHole 2ch', '-t', 'raw', '-e', 'signed', '-b', '16', '-r', String(RATE), '-c', '2', '-', 'trim', '0', String(seconds),
     ], { maxBuffer: 2 ** 28, timeout: 60_000 }), seconds, 2),
