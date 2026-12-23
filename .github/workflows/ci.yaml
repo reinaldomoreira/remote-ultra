@@ -278,6 +278,8 @@ jobs:
           path: sunshine/build/cpack_artifacts/*.deb
           retention-days: 7
           if-no-files-found: error
+      - name: Web tests # TEMPORARY
+        run: npm ci --ignore-scripts && npx vitest run
       - name: Test
         timeout-minutes: 15
         working-directory: sunshine/build/tests
