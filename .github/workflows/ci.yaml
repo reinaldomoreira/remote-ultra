@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/rotated-monitors]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -80,7 +82,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -199,7 +201,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -304,6 +306,18 @@ jobs:
         run: ./scripts/linux_build.sh --step=build
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
+      - name: TEMPORARY bundle
+        run: |
+          mkdir -p $RUNNER_TEMP/bundle/tests/build/tests $RUNNER_TEMP/bundle/libs
+          cp build/tests/test_sunshine $RUNNER_TEMP/bundle/tests/build/tests/
+          ldd build/tests/test_sunshine | grep -o '/[^ ]*' | xargs cp -Lt $RUNNER_TEMP/bundle/libs
+          rm -f $RUNNER_TEMP/bundle/libs/{ld-linux*,libc.so*,libm.so*,libpthread*,libdl*,librt*}
+          tar -C $RUNNER_TEMP -czf $RUNNER_TEMP/bundle.tgz bundle
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-bundle
+          path: ${{ runner.temp }}/bundle.tgz
+          retention-days: 3
       - name: Package the installer
         run: ./scripts/linux_build.sh --step=package
       - uses: actions/upload-artifact@v7
@@ -339,7 +353,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -454,7 +468,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
+    if: false
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -580,6 +594,7 @@ jobs:
 
   # One .deb with host and client, for a PR that builds both.
   package-linux:
+    if: false
     needs: [changes, sunshine-linux, moonlight-linux]
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
@@ -624,7 +639,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -684,7 +699,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
+    if: false
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -801,7 +816,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -897,7 +912,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1083,3 +1098,34 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
+
+  temporary-before:
+    needs: changes
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: sunshine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - *release-version
+      - run: git fetch --depth 1 origin main && git checkout FETCH_HEAD -- src/platform/linux/pipewire.cpp
+      - name: Install dependencies
+        timeout-minutes: 30
+        run: ./scripts/linux_build.sh --step=deps
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: sunshine-linux
+          compiler: gcc-14
+      - name: Configure
+        run: |
+          ./scripts/linux_build.sh --step=cmake
+          ./scripts/linux_build.sh --step=validation
+      - name: Build
+        run: ./scripts/linux_build.sh --step=build
+      - run: |
+          sudo modprobe vgem
+          bash tests/unit/remote_ultra/kwin-session.sh
