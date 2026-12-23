@@ -257,7 +257,7 @@ private slots:
     // A letter that it lacks would be an empty box over the stream
     void overlayFontHasEveryLetter()
     {
-        const QRawFont font(":/data/bedstead.otf", 36);
+        const QRawFont font(QString(":/data/bedstead.otf"), 36);
         QVERIFY(font.isValid());
 
         for (ushort c = ' '; c <= 0xFF; c++) {
