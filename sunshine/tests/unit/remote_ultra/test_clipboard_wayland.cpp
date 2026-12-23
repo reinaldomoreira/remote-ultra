@@ -20,6 +20,7 @@
   #include <QImage>
 
   // local includes
+  #include <src/remote_ultra/clipboard_desktop.h>
   #include <src/remote_ultra/linux/clipboard_wayland.h>
 
 using namespace remote_ultra::clipboard;
@@ -108,16 +109,17 @@ TEST(ClipboardWaylandTest, HtmlAloneIsNotRead) {
   EXPECT_FALSE(read({{"text/html", "<b>text</b>"}}));
 }
 
-// Replaces the clipboard of the session it runs in, so it only runs on request: see kwin-session.sh.
+// Replaces the clipboard of the session it runs in, so it only runs on request: see kwin-session.sh and gnome-session.sh.
 class ClipboardWaylandSessionTest: public testing::Test {
 protected:
   void SetUp() override {
-    if (!std::getenv("REMOTE_ULTRA_TEST_KWIN")) {
-      GTEST_SKIP() << "REMOTE_ULTRA_TEST_KWIN is not set";
+    static const bool is_gnome = std::getenv("REMOTE_ULTRA_TEST_GNOME");
+    if (!is_gnome && !std::getenv("REMOTE_ULTRA_TEST_KWIN")) {
+      GTEST_SKIP() << "Neither REMOTE_ULTRA_TEST_KWIN nor REMOTE_ULTRA_TEST_GNOME is set";
     }
-    static const auto session = []() {
+    static const auto is_started = []() {
       run("wl-copy 'copied before'");
-      return wayland::start(
+      const bool result = desktop_start(
         [](content_t content) {
           {
             const std::scoped_lock lock {mutex};
@@ -129,8 +131,30 @@ protected:
           return true;
         }
       );
+      if (is_gnome) {
+        wait_for_portal();
+      }
+      return result;
     }();
-    ASSERT_EQ(session, wayland::session_e::shared);
+    ASSERT_TRUE(is_started);
+  }
+
+  /**
+   * @brief Copy until it arrives: the portal shares a moment after the start.
+   */
+  static void wait_for_portal() {
+    for (int attempt = 0; attempt < 30; ++attempt) {
+      const auto text = "attempt " + std::to_string(attempt);
+      run("wl-copy '" + text + "'");
+      std::unique_lock lock {mutex};
+      if (arrived.wait_for(lock, 1s, [&text]() {
+            return !items.empty() && items.back().body == text;
+          })) {
+        items.clear();
+        return;
+      }
+    }
+    ADD_FAILURE() << "The portal never shared the clipboard";
   }
 
   static std::string run(const std::string &command) {
@@ -190,8 +214,18 @@ TEST_F(ClipboardWaylandSessionTest, LargeTextArrivesWhole) {
   EXPECT_EQ(next().body, std::string(4000000, 'a'));
 }
 
+TEST_F(ClipboardWaylandSessionTest, CopiedImageArrives) {
+  QImage image {3, 1, QImage::Format_RGB32};
+  image.fill(Qt::blue);
+  ASSERT_TRUE(image.save("copied.png"));
+  run("wl-copy --type image/png < copied.png");
+  const auto item = next();
+  EXPECT_EQ(item.type, png_type);
+  EXPECT_EQ(QImage::fromData(QByteArray::fromStdString(item.body), "PNG").size(), QSize(3, 1));
+}
+
 TEST_F(ClipboardWaylandSessionTest, WrittenTextIsPastedAndDoesNotComeBack) {
-  ASSERT_TRUE(wayland::write({text_type, std::string(1000000, 'b')}));
+  ASSERT_TRUE(desktop_write({text_type, std::string(1000000, 'b')}));
   EXPECT_EQ(paste_ours("text/plain"), std::string(1000000, 'b'));
   run("wl-copy next");
   EXPECT_EQ(next().body, "next");
@@ -202,7 +236,7 @@ TEST_F(ClipboardWaylandSessionTest, WrittenImageIsPasted) {
   image.fill(Qt::red);
   QBuffer png;
   ASSERT_TRUE(image.save(&png, "PNG"));
-  ASSERT_TRUE(wayland::write({png_type, png.data().toStdString()}));
+  ASSERT_TRUE(desktop_write({png_type, png.data().toStdString()}));
   EXPECT_EQ(QImage::fromData(QByteArray::fromStdString(paste_ours(png_type)), "PNG").size(), QSize(2, 1));
 }
 #endif

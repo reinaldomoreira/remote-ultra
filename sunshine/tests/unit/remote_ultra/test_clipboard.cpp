@@ -70,6 +70,7 @@ namespace {
     std::shared_ptr<void> mount_on(remote_ultra::clipboard::server_t &server) override {
       return mount(server, {
                              [this](auto change, auto active) {
+                               ++starts;
                                on_change = std::move(change);
                                is_active = std::move(active);
                                return has_desktop;
@@ -169,6 +170,7 @@ namespace {
       });
     }
 
+    int starts = 0;  ///< Times the desktop was told that a client wants its clipboard.
     bool has_desktop = true;  ///< Whether the fake desktop has a clipboard.
     std::vector<content_t> written;  ///< Items written to the fake desktop.
     std::function<void(content_t)> on_change;  ///< Reports a change of the fake desktop.
@@ -226,6 +228,23 @@ TEST_F(ClipboardTest, HostWithoutDesktopIsNotImplemented) {
   const auto answer = ask("GET", stream->token);
   EXPECT_EQ(answer.status, "501");
   EXPECT_FALSE(answer.seq.empty());
+}
+
+TEST_F(ClipboardTest, DesktopIsStartedForEachRequest) {
+  // GNOME shares only while a stream uses the clipboard.
+  const auto stream = start_stream(1, "a");
+  ask("GET", stream->token);
+  ask("GET", stream->token);
+  EXPECT_EQ(starts, 2);
+}
+
+TEST_F(ClipboardTest, DesktopIsNotStartedForAClientThatMayNotUseIt) {
+  // It could ask the host's user a question.
+  const auto guest = start_stream(1, "a");
+  remote_ultra::access::sync({{cert_of("a"), "", "", true, {remote_ultra::access::level_e::view}}});
+  ask("GET", guest->token);
+  ask("GET", session_token(crypto::aes_t(16, 2)));
+  EXPECT_EQ(starts, 0);
 }
 
 TEST_F(ClipboardTest, ProbeReturnsTheSequenceWithoutTheItem) {

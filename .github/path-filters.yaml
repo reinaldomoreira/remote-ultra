@@ -72,7 +72,7 @@ kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which onl
   - 'sunshine/src/remote_ultra/linux/virtual_display_kwin.*'
   - 'sunshine/src/remote_ultra/linux/desktop_layout.*'
   - 'sunshine/src/remote_ultra/linux/clipboard_wayland.*'
-  - 'sunshine/tests/unit/remote_ultra/kwin-session.sh' # its image and packages
+  - 'sunshine/tests/unit/remote_ultra/arch-session.sh' # its image and packages
   - 'moonlight-qt/app/remote_ultra/clipboard*'
   - 'tooling/e2e-kde.mjs'
   - 'tooling/kde-session.sh'
