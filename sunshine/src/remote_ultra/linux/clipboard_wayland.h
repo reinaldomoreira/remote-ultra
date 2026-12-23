@@ -1,6 +1,6 @@
 /**
  * @file src/remote_ultra/linux/clipboard_wayland.h
- * @brief Clipboard of a Wayland session, through the data-control protocol (KDE Plasma, wlroots).
+ * @brief Clipboard of a Wayland session, through a data-control protocol (KDE Plasma, wlroots).
  */
 #pragma once
 

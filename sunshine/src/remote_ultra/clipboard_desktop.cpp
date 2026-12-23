@@ -118,11 +118,17 @@ namespace remote_ultra::clipboard {
   }  // namespace
 
   std::function<content_t()> capture(const QMimeData &mime) {
-    if (mime.hasFormat(marker) || mime.data(password_hint) == "secret") {
+    if (mime.hasFormat(marker)) {
       return nullptr;
     }
+    // What cannot be read here could be a password or a file.
+    if (mime.hasFormat(password_hint)) {
+      if (const auto hint = mime.data(password_hint); hint.isEmpty() || hint == "secret") {
+        return nullptr;
+      }
+    }
     const auto urls = mime.urls();
-    if (std::ranges::any_of(urls, &QUrl::isLocalFile)) {
+    if ((urls.isEmpty() && mime.hasFormat("text/uri-list")) || std::ranges::any_of(urls, &QUrl::isLocalFile)) {
       return nullptr;
     }
 
@@ -169,7 +175,7 @@ namespace remote_ultra::clipboard {
     if (const auto session = wayland::start(on_change, is_active); session != wayland::session_e::none) {
       const bool is_shared = session == wayland::session_e::shared;
       if (!is_shared) {
-        BOOST_LOG(warning) << "The clipboard is not shared: this Wayland session (GNOME, for one) lacks the data-control protocol";
+        BOOST_LOG(warning) << "The clipboard is not shared: this Wayland session (GNOME, for one) lacks a data-control protocol";
       }
       return is_shared;
     }

@@ -1,6 +1,6 @@
 /**
  * @file src/remote_ultra/linux/clipboard_wayland.cpp
- * @brief Clipboard of a Wayland session, through the data-control protocol (KDE Plasma, wlroots).
+ * @brief Clipboard of a Wayland session, through a data-control protocol (KDE Plasma, wlroots).
  *
  * Wayland shows the clipboard only to the focused window, so Qt cannot watch it from the background.
  */
@@ -45,6 +45,7 @@ namespace remote_ultra::clipboard::wayland {
     constexpr auto COMPOSITOR_TIMEOUT = 1s;
     constexpr auto TRANSFER_TIMEOUT = 5s;  ///< For all of a read, and for each pause of a write.
     constexpr std::size_t MAX_FORMATS = 256;
+    constexpr auto EXT_MANAGER = "ext_data_control_manager_v1";
 
     constexpr std::array TEXT_FORMATS {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"};
 
@@ -323,9 +324,22 @@ namespace remote_ultra::clipboard::wayland {
     const wl_registry_listener connection_t::registry_listener {
       .global = [](void *data, wl_registry *registry, const std::uint32_t name, const char *interface, std::uint32_t) {
         auto *const self = static_cast<connection_t *>(data);
-        // Version 1: later ones add the selection of the middle mouse button.
-        if (!self->manager_ && !std::strcmp(interface, zwlr_data_control_manager_v1_interface.name)) {
-          self->manager_ = static_cast<zwlr_data_control_manager_v1 *>(wl_registry_bind(registry, name, &zwlr_data_control_manager_v1_interface, 1));
+        if (!self->manager_ && (!std::strcmp(interface, zwlr_data_control_manager_v1_interface.name) || !std::strcmp(interface, EXT_MANAGER))) {
+          // The standard protocol that replaced the wlroots one, and the only one in newer Plasma versions, has the same
+          // messages: all that is ever sent is the name of the manager.
+          self->manager_ = reinterpret_cast<zwlr_data_control_manager_v1 *>(
+            wl_proxy_marshal_flags(
+              reinterpret_cast<wl_proxy *>(registry),
+              WL_REGISTRY_BIND,
+              &zwlr_data_control_manager_v1_interface,
+              1,
+              0,
+              name,
+              interface,
+              1,
+              nullptr
+            )
+          );
         } else if (!self->seat_ && !std::strcmp(interface, wl_seat_interface.name)) {
           self->seat_ = static_cast<wl_seat *>(wl_registry_bind(registry, name, &wl_seat_interface, 1));
         }
@@ -336,7 +350,8 @@ namespace remote_ultra::clipboard::wayland {
 
     const zwlr_data_control_offer_v1_listener connection_t::offer_listener {
       .offer = [](void *data, zwlr_data_control_offer_v1 *, const char *format) {
-        if (auto &formats = static_cast<offer_t *>(data)->formats; formats.size() < MAX_FORMATS) {
+        // One more than the limit is kept, for read_offer() to refuse it.
+        if (auto &formats = static_cast<offer_t *>(data)->formats; formats.size() <= MAX_FORMATS) {
           formats.emplace_back(format);
         }
       },
@@ -356,7 +371,8 @@ namespace remote_ultra::clipboard::wayland {
       .finished = [](void *data, zwlr_data_control_device_v1 *) {
         static_cast<connection_t *>(data)->finished_ = true;
       },
-      .primary_selection = [](void *, zwlr_data_control_device_v1 *, zwlr_data_control_offer_v1 *) {
+      .primary_selection = [](void *data, zwlr_data_control_device_v1 *, zwlr_data_control_offer_v1 *) {
+        static_cast<connection_t *>(data)->announced_.reset();  // the middle mouse button's
       },
     };
 
@@ -386,7 +402,8 @@ namespace remote_ultra::clipboard::wayland {
       return std::ranges::contains(formats, format);
     };
 
-    if (offers(marker)) {
+    // Past the limit, the marker or the hint may be among the missing ones.
+    if (formats.size() > MAX_FORMATS || offers(marker)) {
       return std::nullopt;
     }
     // Whatever cannot be read here could be a password or a file.
@@ -397,7 +414,7 @@ namespace remote_ultra::clipboard::wayland {
     }
     if (offers("text/uri-list")) {
       const auto urls = fetch("text/uri-list", max_body_size);
-      if (!urls || urls->starts_with("file:") || urls->contains("\nfile:")) {
+      if (!urls || urls->empty() || urls->starts_with("file:") || urls->contains("\nfile:")) {
         return std::nullopt;
       }
     }
@@ -437,6 +454,10 @@ namespace remote_ultra::clipboard::wayland {
       pthread_sigmask(SIG_BLOCK, &blocked, nullptr);
 
       connection->run(on_change, is_active);
+      {
+        const std::scoped_lock lock {active_mutex};
+        active.reset();
+      }
       // shortcut: not reconnected, add it if a compositor turns out to restart under a running host
       BOOST_LOG(warning) << "Lost the Wayland session: the clipboard is no longer shared"sv;
     }}.detach();

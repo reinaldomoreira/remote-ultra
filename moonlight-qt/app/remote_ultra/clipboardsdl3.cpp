@@ -129,6 +129,17 @@ qint64 Sdl3Clipboard::changeCount()
         return bytes;
     });
 
+    // On X11 the content can already be another app's while the formats are still those of the one before: a password
+    // without its hint. One more request makes sure that the formats asked for earlier have arrived.
+    if (item) {
+        sdl3().free(sdl3().GetClipboardData("TARGETS", &count));
+        if (m_Dirty) {
+            m_Hash.clear();
+            m_Item.reset();
+            return ++m_ChangeCount; // the event of that change brings us back here
+        }
+    }
+
     // shortcut: two passwords in a row look the same, so a host item waiting for focus may replace the second.
     // Hash them too if that matters.
     QCryptographicHash hash(QCryptographicHash::Sha256);

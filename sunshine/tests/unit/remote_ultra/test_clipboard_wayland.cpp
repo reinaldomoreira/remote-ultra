@@ -82,6 +82,18 @@ TEST(ClipboardWaylandTest, FilesAreNotRead) {
   EXPECT_FALSE(read({{"text/uri-list", "https://example.com\r\nfile:///tmp/file\r\n"}, {"text/plain", "/tmp/file"}}));
 }
 
+TEST(ClipboardWaylandTest, UnreadableUrlsCountAsFiles) {
+  EXPECT_FALSE(read({{"text/uri-list", ""}, {"text/plain", "/tmp/file"}}));
+}
+
+TEST(ClipboardWaylandTest, OfferWithTooManyFormatsIsNotRead) {
+  std::map<std::string, std::optional<std::string>> offer {{"text/plain", "text"}};
+  for (int i = 0; i < 256; ++i) {
+    offer.emplace("format/" + std::to_string(i), "");
+  }
+  EXPECT_FALSE(read(offer));
+}
+
 TEST(ClipboardWaylandTest, LinkIsReadAsText) {
   const auto item = read({{"text/uri-list", "https://example.com"}, {"text/plain", "https://example.com"}});
   ASSERT_TRUE(item);

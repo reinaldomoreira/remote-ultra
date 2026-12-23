@@ -37,7 +37,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 ## Phase 3: Work and sharing
 
 - **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase.
-- **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with the wlroots data-control protocol (KDE Plasma, Sway, Hyprland), so GNOME on Wayland waits for a portal version; the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks.
+- **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland), so GNOME on Wayland waits for a portal version; the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks.
 - **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected.
 - **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2.
 - **3.5** File transfer.
