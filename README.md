@@ -9,7 +9,8 @@ Working name. Free, open-source remote desktop for games and work, built on fork
 
 There are no releases yet: use the [installers](#installers) of a `CI` run. They have no paid certificate, so the system
 warns about them. Download them only from this repository and never turn the protection off for the whole system.
-They replace an installed stock Sunshine or Moonlight.
+They replace an installed stock Sunshine or Moonlight. Only the Windows client can't: its version number is lower, so
+uninstall Moonlight, or an earlier test build, first. That also forgets its paired hosts.
 
 1. **Install** Sunshine on the computer you want to control (the host) and Moonlight on the one you will use (the client).
 2. **Allow the warning**, for these files only:
@@ -59,7 +60,7 @@ Every pull request that touches a fork builds its installers, kept for 7 days as
 
 A run that builds both also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client. It adds one entry,
 *Remote Ultra*, to the menu; its right-click menu starts the host. It replaces an installed Sunshine and keeps its
-settings and paired devices.
+settings and paired devices. After an update, the host that is running stays the old one until you log in again.
 
 `installer-android` holds a test build of the Android app, *Remote Ultra*. So far it does what stock Moonlight does and
 installs beside it. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.

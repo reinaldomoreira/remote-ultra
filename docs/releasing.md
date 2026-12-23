@@ -26,7 +26,9 @@ Windows and macOS installers are not signed yet: the certificates are still to b
 ## Linux users
 
 `remote-ultra_<version>_amd64.deb` holds host and client for Ubuntu 24.04. It replaces an installed Sunshine and keeps its
-settings and paired devices. With `APT_GPG_KEY`, the release is also an apt repository, so updates arrive with the system's:
+settings and paired devices. A host that is running stays the old one until the user logs in again, and after a removal it
+keeps running until they log out. With `APT_GPG_KEY`, the release is also an apt repository, so updates arrive with the system's
+(not tried yet against a real release, only against a local copy):
 
 ```bash
 base=https://github.com/reinaldomoreira/remote-ultra/releases/latest/download

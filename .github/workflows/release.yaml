@@ -54,8 +54,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/environments/release" \
-            --jq '.protection_rules[] | select(.type == "required_reviewers") | .type' | grep . || {
+          # Not a pipe: for a missing environment gh fails, but still prints the answer
+          rules=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '.protection_rules[].type') || rules=
+          grep -qx required_reviewers <<< "$rules" || {
             echo "Create the environment 'release' with a required reviewer first: docs/releasing.md"
             exit 1
           }
@@ -77,6 +78,7 @@ jobs:
         with:
           pattern: installer-*
           path: artifacts
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils # makes the apt repository
       - name: Sign
         env:
           APT_GPG_KEY: ${{ secrets.APT_GPG_KEY }}

@@ -30,7 +30,7 @@ apt() {
   }
 }
 apt update
-apt install apt-utils curl desktop-file-utils gnupg jq openssl procps xvfb
+apt install apt-utils curl desktop-file-utils gnupg jq openssl procps
 slug=$(jq -r .slug /packaging/brand.json)
 id=$(jq -r .id /packaging/brand.json)
 useradd -m tester
@@ -112,6 +112,7 @@ check_host
 step 'the client has every library it needs'
 missing=$(find "/opt/$slug" -type f \( -name '*.so*' -o -perm -100 \) -exec ldd {} + 2> /dev/null | grep 'not found' | sort -u || true)
 [ -z "$missing" ] || fail "$missing"
+apt install xvfb # only now: it brings libraries the check above must miss if ours are forgotten
 as_tester xvfb-run -a "$slug" --version
 desktop-file-validate "/usr/share/applications/$id.desktop"
 

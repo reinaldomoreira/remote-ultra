@@ -531,7 +531,7 @@ jobs:
   # One .deb with host and client, for a PR that builds both.
   package-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
