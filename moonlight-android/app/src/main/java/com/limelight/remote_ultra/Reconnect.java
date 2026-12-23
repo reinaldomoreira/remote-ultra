@@ -81,6 +81,11 @@ public class Reconnect {
         }
     }
 
+    /** Another stream takes over: this one must not wait for the user's return, even if it was paused already. */
+    void onReplaced() {
+        leaving = false;
+    }
+
     void onStop() {
         stopped = true;
         if (leaving && !over && prefs != null) {

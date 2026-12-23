@@ -134,7 +134,6 @@ public class ReopenActivity extends Activity {
         failed = true;
         stopSearch();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        // Not upstream's Dialog: the lost stream's screen closes all of those when it goes away, maybe only now
         new AlertDialog.Builder(this)
                 .setTitle(R.string.conn_error_title)
                 .setMessage(message)

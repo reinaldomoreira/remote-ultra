@@ -81,7 +81,7 @@ public class Keyboard {
         hooks.menu.add(() -> new StreamMenu.Entry(hooks.game.getString(barWanted ? R.string.remote_ultra_hide_keys : R.string.remote_ultra_show_keys), this::toggleBar));
         bar = new KeyBar(hooks.game, this, sender);
         bar.setVisibility(View.GONE);
-        bar.setElevation(1); // over the on-screen gamepad
+        bar.setElevation(2 * hooks.game.getResources().getDisplayMetrics().density); // over the on-screen gamepad and the menu's handle
         hooks.game.addContentView(bar, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

@@ -84,6 +84,7 @@ export async function checkClipboard({ shell, packageName }) {
 
   copyOnPhone('--es text hunter2 --ez sensitive true');
   await pcKeeps('a sensitive text', first);
+  if ((await readPhone()).content !== 'hunter2') throw new Error('the phone did not copy the sensitive text');
 
   openPeer('--es text unfocused --ez stay true');
   await until('the other app has the focus', 20, () => focus().includes(PEER));
@@ -107,7 +108,7 @@ export async function checkClipboard({ shell, packageName }) {
   copyOnPc('do PC: ação 你好');
   await phoneShows('text', 'do PC: ação 你好');
 
-  // Android lets us write while another app has the focus
+  // Android would let us write while another app has the focus, where the user may be about to paste something
   openPeer('--es id hold --ez stay true');
   await until('the other app has the focus', 20, () => focus().includes(PEER));
   copyOnPc('from the PC, unfocused');
@@ -116,7 +117,7 @@ export async function checkClipboard({ shell, packageName }) {
   shell('input keyevent BACK');
   await streamHasFocus();
   const { at } = await phoneShows('text that came without the focus', 'from the PC, unfocused');
-  if (at >= returned) throw new Error('Android took it only once the focus was back');
+  if (at < returned) throw new Error('the clipboard changed while another app had the focus');
 
   copyOnPc(png(40, 30, [0x20, 0x60, 0xc0]), '--type', 'image/png');
   await phoneShows('an image', 'image 40x30 ff2060c0');

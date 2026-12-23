@@ -49,7 +49,6 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
     private boolean focused;
     private long lastSeen; // when what we last looked at was copied
     private Arrival arrived; // not yet known to be in the clipboard
-    private long triedAt; // when it was last written, whether Android took it or not
 
     /** From the host: a text or else a PNG. at: when it was announced. */
     private record Arrival(String text, byte[] png, long at) {}
@@ -131,7 +130,6 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
         hooks.game.runOnUiThread(() -> {
             if (worker != null) {
                 arrived = arrival;
-                triedAt = Long.MAX_VALUE;
                 write();
             }
         });
@@ -146,15 +144,15 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
         return hooks.game.getSharedPreferences(SENT, Context.MODE_PRIVATE);
     }
 
-    /** Puts what arrived into the clipboard. Without the focus Android may ignore that, so it runs again with it. */
+    /** Puts what arrived into the clipboard, once we have the focus: nothing may change under an app the user is in. */
     private void write() {
-        if (arrived == null) {
+        if (arrived == null || !focused) {
             return;
         }
 
-        // Null without the focus. Nothing to do when the item got there already, or the user copied something since.
+        // Nothing to do when the user copied something since
         ClipDescription current = manager.getPrimaryClipDescription();
-        if (current == null || current.getTimestamp() < (current.hasMimeType(MARKER) ? triedAt : arrived.at)) {
+        if (current == null || current.hasMimeType(MARKER) || current.getTimestamp() < arrived.at) {
             ClipData.Item content;
             if (arrived.text != null) {
                 ClipboardImageProvider.clear();
@@ -163,18 +161,14 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
                 content = new ClipData.Item(ClipboardImageProvider.publish(hooks.game, arrived.png));
             }
             String type = arrived.text != null ? ClipDescription.MIMETYPE_TEXT_PLAIN : ClipboardWorker.PNG_TYPE;
-            triedAt = System.currentTimeMillis();
             try {
                 manager.setPrimaryClip(new ClipData(new ClipDescription("", new String[] {type, MARKER}), content));
             } catch (RuntimeException e) {
                 // Android's limit depends on the characters, from half a million up to MAX_TEXT_LENGTH
                 LimeLog.warning("Clipboard item from the host not written: " + e.getClass().getSimpleName());
-                arrived = null;
             }
         }
-        if (focused) {
-            arrived = null;
-        }
+        arrived = null;
     }
 
     /** Sends what the user copied, if it is new and may leave. */
@@ -269,6 +263,9 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
                             decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
                         });
+                if ((long) bitmap.getWidth() * bitmap.getHeight() > most) {
+                    throw new IOException("Image too narrow to make smaller");
+                }
                 LimitedOutput png = new LimitedOutput();
                 boolean encoded = bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
                 pixels = (long) bitmap.getWidth() * bitmap.getHeight();

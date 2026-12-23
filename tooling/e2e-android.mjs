@@ -149,7 +149,9 @@ async function main() {
     console.log('phone: monitors in their own section');
 
     shell('input keyevent DPAD_UP ENTER'); // on a heading, where nothing may happen
+    await sleep(3000);
     await screen('the monitors', 20, is('Monitors'));
+    if (streaming()) throw new Error('a heading opened a stream');
     const sentBefore = hostReport(hostLog()).sent;
     await tap('Desktop', 20, is('Desktop'));
     await until('the host sends the desktop', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
@@ -432,7 +434,7 @@ async function main() {
             await tap('Reset zoom', 20, is('Reset zoom'));
           },
         });
-        await checkKeyboard({ shell, tap, find, openMenu, isHandle, hostLog, packageName: opt.package });
+        await checkKeyboard({ shell, dump, tap, find, openMenu, isHandle, hostLog, packageName: opt.package });
         // Last: Android shows what is copied over the picture for a while
         checkAgain = await checkClipboard({ shell, packageName: opt.package });
       }
@@ -444,6 +446,9 @@ async function main() {
         launcher();
         await reopening(hostLog, api, Number(address.split(':')[1]), checkAgain);
       }
+      // Android shows the screen below a crashed one, which looks like a stream that ended
+      const crashes = shell('logcat -d -b crash');
+      if (crashes.includes(`Process: ${opt.package},`)) throw new Error(`the app crashed:\n${crashes}`);
       return measured;
     },
   });

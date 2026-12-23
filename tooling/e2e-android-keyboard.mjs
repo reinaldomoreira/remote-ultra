@@ -45,7 +45,7 @@ export function usbKeyboard(keys) {
 
 const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`; // for the phone's shell
 
-export async function checkKeyboard({ shell, tap, find, openMenu, isHandle, hostLog, packageName }) {
+export async function checkKeyboard({ shell, dump, tap, find, openMenu, isHandle, hostLog, packageName }) {
   const input = `${packageName}.test/com.limelight.remote_ultra.TestKeyboard`;
   let log = '';
   const wev = spawn('stdbuf', ['-oL', 'wev'], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -184,7 +184,10 @@ export async function checkKeyboard({ shell, tap, find, openMenu, isHandle, host
     await tap('the handle', 30, isHandle);
     check('a locked modifier is up when the menu opens', await released('Ctrl comes up') && releasedByClient(hostLog(), '80a2'));
     await tap('Hide extra keys', 20, is('Hide extra keys'));
-    await until('the bar goes', 20, async () => !await find('the bar', 1, is('Ctrl')).catch(() => null));
+    await until('the bar goes', 20, () => {
+      const all = dump(); // empty when it failed
+      return all.length > 0 && !all.some(is('Ctrl'));
+    });
     const logcat = shell('logcat -d');
     check('no typed text in the phone\'s log', !/ção|teh/.test(logcat));
   } finally {

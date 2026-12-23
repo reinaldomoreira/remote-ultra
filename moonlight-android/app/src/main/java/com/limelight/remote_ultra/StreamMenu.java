@@ -178,6 +178,7 @@ public class StreamMenu {
     }
 
     private void restart(Intent intent) {
+        hooks.reconnect.onReplaced();
         // Finished first: there is one Game at a time, and a running one would only be brought to the front
         hooks.game.finish();
         hooks.game.startActivity(new Intent(intent).setFlags(0));
@@ -192,7 +193,7 @@ public class StreamMenu {
                         found.add(app);
                     }
                 }
-            } catch (IOException | XmlPullParserException e) {
+            } catch (IOException | XmlPullParserException | RuntimeException e) { // the last for a malformed list
                 LimeLog.warning("Could not read the host's monitors: " + e.getMessage());
                 return;
             }
