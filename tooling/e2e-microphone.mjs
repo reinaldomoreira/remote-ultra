@@ -48,12 +48,13 @@ export function toneProblems({ amplitude, share, missingPercent }) {
   return out;
 }
 
-function record(source, seconds) {
+// `from` is a device, or an option of parec that names something else to record
+export function record(from, seconds) {
   const { stdout, stderr } = spawnSync('timeout', [
-    String(seconds), 'parec', `--device=${source}`, '--format=s16le', `--rate=${RATE}`, '--channels=1', '--latency-msec=20',
+    String(seconds), 'parec', from.startsWith('--') ? from : `--device=${from}`, '--format=s16le', `--rate=${RATE}`, '--channels=1', '--latency-msec=20',
   ], { maxBuffer: 2 ** 28 });
   const samples = new Int16Array(stdout.buffer.slice(stdout.byteOffset, stdout.byteOffset + (stdout.length & ~1)));
-  if (samples.length < (RATE * seconds) / 2) throw new Error(`recorded only ${samples.length} samples of ${source}: ${stderr}`);
+  if (samples.length < (RATE * seconds) / 2) throw new Error(`recorded only ${samples.length} samples of ${from}: ${stderr}`);
   return samples.subarray(RATE / 2); // without the start of the recording
 }
 
@@ -69,16 +70,21 @@ function isRecorded() {
   return rows('source-outputs').some(([, source]) => source === index);
 }
 
+// Into the window with this id of an X server
+export async function press(window, ...keys) {
+  execFileSync('xdotool', ['windowfocus', window]);
+  for (const key of keys) {
+    await sleep(500);
+    execFileSync('xdotool', ['key', key]);
+  }
+}
+
 // The menu item above the two for files and *Quit*, as a user would choose it
 async function toggle() {
   const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
   const window = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}"`).exec(windows);
   if (!window) throw new Error(`the stream has no window:\n${windows}`);
-  execFileSync('xdotool', ['windowfocus', window[1]]);
-  for (const key of ['ctrl+alt+shift+o', 'Up', 'Up', 'Up', 'Up', 'Return']) {
-    await sleep(500);
-    execFileSync('xdotool', ['key', key]);
-  }
+  await press(window[1], 'ctrl+alt+shift+o', 'Up', 'Up', 'Up', 'Up', 'Return');
 }
 
 async function useMicrophone() {

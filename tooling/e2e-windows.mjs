@@ -1,0 +1,251 @@
+// What a person does with the client's windows, one per monitor of the host, unattended, on one Linux machine:
+//   DISPLAY=:9 WAYLAND_DISPLAY=wayland-1 node tooling/e2e-windows.mjs --host /usr/bin/sunshine --client <AppImage>
+// Opens both monitors with one click in the app, moves mouse and keyboard between their windows, listens to which one
+// plays, moves, closes and reopens them, unplugs the client's second monitor, and uses the menu over the stream.
+// The host's screen is a sway session with two 1280x720 monitors, each of its own color (MONITORS). The client's is an X
+// server of its own, with openbox and two 1920x1080 monitors side by side, DUMMY0 and DUMMY1. PulseAudio plays a tone of
+// 400 Hz into `speakers`, and has another sink as the default. .github/workflows/ci.yaml sets all that up.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { received as pointer } from './e2e-android-gestures.mjs';
+import { received as keyboard } from './e2e-android-keyboard.mjs';
+import { press, record, toneReport } from './e2e-microphone.mjs';
+import { pinnedSessions } from './e2e-sessions.mjs';
+import { settingsFile, stream, until } from './e2e-stream.mjs';
+
+const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
+const MONITORS = { 1: { left: 0, color: 'c06020' }, 2: { left: 1280, color: '2060c0' } }; // of the host
+const SCREEN = { width: 1920, height: 1080 }; // of the client, twice
+const PROBE = { width: 320, height: 180 }; // of the window in the middle of each monitor that shows what arrives there
+const MENU = 'ctrl+alt+shift+o';
+
+const SETTINGS = {
+  width: 1280, height: 720, fps: 30, bitrate: 20000, hostaudio: true, videocfg: 1 /* H.264 */, videodec: 2 /* software */,
+  windowmode: 2 /* windowed */, confwarnings: false, contactinternet: false, checkforupdates: false,
+};
+
+const run = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' });
+
+// The client's settings with others, in the text of its file.
+export function withSettings(ini, settings) {
+  const rest = ini.split('\n').filter((line) => !Object.keys(settings).includes(line.split('=')[0]));
+  rest.splice(rest.indexOf('[General]') + 1, 0, ...Object.entries(settings).map(([key, value]) => `${key}=${value}`));
+  return rest.join('\n');
+}
+
+// The windows of streams in what `xwininfo -root -tree` prints: [{ id, monitor }].
+export const streamWindows = (tree) => [...tree.matchAll(/(0x[0-9a-f]+) "Monitor (\d+)\b.* - (.+?)"/g)]
+  .filter(([, , , name]) => name === brand.name)
+  .map(([, id, monitor]) => ({ id, monitor: Number(monitor) }));
+
+// The place of a window's content on the screen, from what `xwininfo -id` prints.
+export function geometry(info) {
+  const number = (label) => Number(new RegExp(`${label}: +(-?\\d+)`).exec(info)?.[1]);
+  return { x: number('Absolute upper-left X'), y: number('Absolute upper-left Y'), width: number('Width'), height: number('Height') };
+}
+
+// Which of the client's monitors shows the whole window, or null
+export function screenOf({ x, y, width, height }) {
+  const screen = Math.floor(x / SCREEN.width);
+  return x >= 0 && y >= 0 && y + height <= SCREEN.height && x + width <= (screen + 1) * SCREEN.width ? screen : null;
+}
+
+// The color of a point in a picture that `xwd` took, as red, green and blue.
+export function colorAt(xwd, x, y) {
+  const field = (index) => xwd.readUInt32BE(index * 4);
+  const [headerSize, bitsPerPixel, bytesPerLine, colors] = [0, 11, 12, 19].map(field);
+  const start = headerSize + colors * 12 + y * bytesPerLine + (x * bitsPerPixel) / 8;
+  return [...xwd.subarray(start, start + 3)].reverse();
+}
+
+const isColor = (found, wanted) => found.every((value, i) => Math.abs(value - parseInt(wanted.slice(i * 2, i * 2 + 2), 16)) < 24);
+
+const windows = () => streamWindows(run('xwininfo', '-root', '-tree'));
+const place = (id) => geometry(run('xwininfo', '-id', id));
+
+function click(x, y) {
+  run('xdotool', 'mousemove', x, y);
+  run('xdotool', 'click', '1');
+}
+
+// A window in the middle of a monitor of the host, which tells the input that arrives there
+async function startProbe(probes, monitor) {
+  const probe = probes[monitor] = { log: '' };
+  probe.child = spawn('stdbuf', ['-oL', 'wev'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  probe.child.on('error', (error) => { probe.log = `wev: ${error.message}`; });
+  probe.child.stdout.on('data', (part) => { probe.log += part; });
+  await until('wev runs', 20, () => probe.log.includes('xdg_toplevel'));
+  const { left } = MONITORS[monitor];
+  run('swaymsg', `[pid=${probe.child.pid}] floating enable, border none, resize set ${PROBE.width} ${PROBE.height}, `
+    + `move absolute position ${left + (1280 - PROBE.width) / 2} ${(720 - PROBE.height) / 2}`);
+}
+
+async function useWindows({ dir, startClient, hostLog, gone }, probes) {
+  const settings = join(dir, settingsFile(brand, process.platform));
+  writeFileSync(settings, withSettings(readFileSync(settings, 'utf8'), SETTINGS));
+  for (const monitor of [1, 2]) await startProbe(probes, monitor);
+
+  const opened = async (what, monitors) => {
+    const found = await until(what, 40, () => {
+      const all = windows();
+      return isDeepStrictEqual(all.map(({ monitor }) => monitor).sort(), monitors) && all;
+    });
+    // The window shows its monitor: the picture, not only the title
+    return Object.fromEntries(await Promise.all(found.map(async ({ id, monitor }) => {
+      let color;
+      await until('the picture', 20, () => {
+        color = colorAt(execFileSync('xwd', ['-silent', '-id', id], { maxBuffer: 2 ** 26 }), 100, 100);
+        return isColor(color, MONITORS[monitor].color);
+      }).catch((error) => { throw new Error(`${error.message} of monitor ${monitor}: its window shows ${color}`); });
+      return [monitor, id];
+    })));
+  };
+  const closed = (id) => until('the window closes', 20, () => !windows().some((window) => window.id === id));
+  const quit = async (id) => {
+    await press(id, MENU, 'Up', 'Return'); // the last item
+    await closed(id);
+  };
+
+  // What arrives on each monitor of the host after a click in the middle of a window and a key
+  const use = async (monitor, id) => {
+    for (const probe of Object.values(probes)) probe.log = '';
+    const { x, y, width, height } = place(id);
+    click(x + width / 2, y + height / 2);
+    await sleep(500);
+    run('xdotool', 'key', 'a');
+    await sleep(1000);
+    const got = Object.fromEntries(Object.entries(probes).map(([name, { log }]) => [name, { ...pointer(log), keys: keyboard(log).pressed }]));
+    console.log(`input in the window of monitor ${monitor}:`, JSON.stringify(got));
+    const { at, buttons, keys } = got[monitor];
+    const other = got[3 - monitor];
+    if (!(Math.hypot(at?.x - PROBE.width / 2, at?.y - PROBE.height / 2) < 4) || !buttons.includes('+272 -272') || !keys.includes('a')) {
+      throw new Error(`the click or the key did not arrive on monitor ${monitor}`);
+    }
+    if (other.buttons || other.keys) throw new Error(`input for monitor ${monitor} arrived on the other one`);
+  };
+
+  // The windows that play the host's sound
+  const playing = (open) => {
+    const streams = JSON.parse(run('pactl', '--format=json', 'list', 'sink-inputs'));
+    return Object.entries(open).filter(([, id]) => {
+      const pid = run('xdotool', 'getwindowpid', id).trim();
+      const own = streams.filter(({ properties }) => properties['application.process.id'] === pid);
+      if (own.length !== 1) throw new Error(`a window has ${own.length} audio streams`);
+      return toneReport(record(`--monitor-stream=${own[0].index}`, 2)).amplitude > 0.05;
+    }).map(([monitor]) => Number(monitor));
+  };
+
+  const gui = startClient('gui', []);
+  const app = await until('the app opens', 30, () => new RegExp(`(0x[0-9a-f]+) "${brand.name}".* 1280x600`).exec(run('xwininfo', '-root', '-tree'))?.[1]);
+  const inApp = (x, y) => {
+    run('xdotool', 'windowactivate', '--sync', app);
+    const origin = place(app);
+    click(origin.x + x, origin.y + y);
+  };
+  const POINTS = { host: [160, 240], all: [60, 104] }; // main.qml, PcView.qml and AppView.qml fix these
+  const tile = (monitor) => [120 + 230 * monitor, 290]; // after *Desktop*
+
+  await sleep(4000); // the app finds the host online
+  inApp(...POINTS.host);
+  await sleep(2000);
+  inApp(...POINTS.all);
+  let open = await opened('one click opens both monitors', [1, 2]);
+  const first = { 1: place(open[1]), 2: place(open[2]) };
+  console.log('opened with one click:', first);
+  if (screenOf(first[1]) !== 0 || screenOf(first[2]) !== 1) throw new Error('the windows are not on the monitor of their number');
+  const devices = new Set(pinnedSessions(hostLog()).map(({ device }) => device));
+  if (devices.size !== 2) throw new Error(`the host pinned these monitors: ${[...devices]}`);
+
+  await use(1, open[1]);
+  await use(2, open[2]);
+  await use(1, open[1]);
+
+  const [player, ...others] = playing(open);
+  console.log('plays the sound:', player, others);
+  if (!player || others.length) throw new Error('the sound does not play exactly once');
+  const other = 3 - player;
+  await quit(open[player]);
+  await until('the other window takes over the sound', 10, () => playing({ [other]: open[other] }).length);
+  console.log('the sound moved to the window of monitor', other);
+
+  // Both to places that no default would choose, on the monitor of the other
+  const moveAndQuit = async (monitor, id, x, y, width, height) => {
+    run('xdotool', 'windowsize', '--sync', id, width, height);
+    run('xdotool', 'windowmove', '--sync', id, x, y);
+    await sleep(1000);
+    const left = place(id);
+    await quit(id);
+    return left;
+  };
+  const reopen = async (monitor) => {
+    inApp(...tile(monitor));
+    return (await opened(`a click opens monitor ${monitor}`, [monitor]))[monitor];
+  };
+  const targets = { 1: [2300, 200, 960, 540], 2: [150, 120, 1100, 620] };
+  let id = open[other];
+  for (const monitor of [other, player]) {
+    id ??= await reopen(monitor);
+    const left = await moveAndQuit(monitor, id, ...targets[monitor]);
+    if (screenOf(left) !== 2 - monitor) throw new Error(`could not move the window: ${JSON.stringify(left)}`);
+    id = await reopen(monitor);
+    const back = place(id);
+    console.log(`monitor ${monitor}, closed at`, left, 'reopened at', back);
+    if (!isDeepStrictEqual(back, left)) throw new Error(`the window of monitor ${monitor} came back elsewhere`);
+    await quit(id);
+    id = null;
+  }
+
+  run('xrandr', '--output', 'DUMMY1', '--off');
+  id = await reopen(1);
+  console.log('its monitor gone, reopened at', place(id));
+  if (screenOf(place(id)) !== 0) throw new Error('the window opened where no monitor is');
+  run('xrandr', '--output', 'DUMMY1', '--mode', '1920x1080', '--right-of', 'DUMMY0');
+
+  await press(id, MENU, 'Return', 'Down', 'Return');
+  open = await opened('the menu switches to monitor 2', [2]);
+  const bitrates = () => [...hostLog().matchAll(/Client configured bitrate is (\d+)/g)].map(([, kbps]) => Number(kbps));
+  const before = bitrates();
+  await press(open[2], MENU, 'Down', 'Return', 'Return'); // *Quality*, and its first item
+  await closed(open[2]);
+  await until('the menu changes the quality', 30, () => bitrates().length > before.length);
+  open = await opened('the stream comes back', [2]);
+  console.log('quality:', before.at(-1), 'to', bitrates().at(-1));
+  if (!(bitrates().at(-1) < before.at(-1))) throw new Error('the quality is not lower');
+  await use(2, open[2]);
+  await quit(open[2]);
+  await until('the host ends the last stream', 20, () => hostLog().split('CLIENT CONNECTED').length === hostLog().split('CLIENT DISCONNECTED').length);
+  if (gone(gui)) throw new Error('the app closed');
+}
+
+async function main() {
+  const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' } } });
+  await stream({
+    ...values,
+    encoder: 'software',
+    hostSettings: { keyboard: 'enabled', mouse: 'enabled', audio_sink: 'speakers' },
+    clientEnv: { SDL_AUDIODRIVER: 'pulseaudio', WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined },
+    run: async (rig) => {
+      const probes = {};
+      try {
+        await useWindows(rig, probes);
+      } catch (error) {
+        spawnSync('xwd', ['-silent', '-root', '-out', join(rig.dir, 'screen.xwd')]);
+        throw error;
+      } finally {
+        for (const { child } of Object.values(probes)) child.kill();
+      }
+    },
+  });
+  console.log('PASS');
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`FAIL: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
