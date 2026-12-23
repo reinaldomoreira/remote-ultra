@@ -28,6 +28,9 @@ accepts only the keys it was built with, and without any it never looks for upda
 one, release that signed with the old key, and change the secret afterwards; who skipped that release must install by hand. Whoever has this key can install programs on every
 user's computer. macOS will need an updater of its own; whether Sparkle can use the same key is not checked.
 
+**A new Fedora** comes out twice a year, and the `.rpm` is for one version: change the image in `packaging/linux/image.sh` and
+the stock package beside `fedora` in `ci.yaml`, and the number in the README and the roadmap. `sunshine/scripts/linux_build.sh` must know that version; an upstream sync brings it.
+
 Windows and macOS installers are not signed yet: the certificates are still to be chosen.
 
 ## Google Play
@@ -92,3 +95,23 @@ sudo curl -fLo /etc/apt/keyrings/remote-ultra.asc $base/remote-ultra.asc
 echo "deb [signed-by=/etc/apt/keyrings/remote-ultra.asc] $base/ ./" | sudo tee /etc/apt/sources.list.d/remote-ultra.list
 sudo apt update && sudo apt install remote-ultra
 ```
+
+Fedora and Arch get a package too, `remote-ultra-<version>-1.fc<number>.x86_64.rpm` and `remote-ultra-<version>-1-x86_64.pkg.tar.zst`
+([how to install them](../README.md#installers)), but no updates: a user installs each new version by hand.
+
+### Publishing to AUR and COPR
+
+Not set up. Both need an account and a key of yours, so only you can do it; neither was tried.
+
+- **AUR** (Arch):
+  1. Create an account on `aur.archlinux.org` and add your SSH key to it.
+  2. After you publish a release, unpack its `remote-ultra-<version>-PKGBUILD.tar.gz` into a clone of
+     `ssh://aur@aur.archlinux.org/remote-ultra.git`, commit and push. The first push creates the package.
+  3. Repeat for each release. When Arch updates a library the host uses, raise `pkgrel`, run `makepkg --printsrcinfo > .SRCINFO`
+     and push, so that users build it again.
+- **COPR** (Fedora):
+  1. Create a Fedora account and a project on `copr.fedorainfracloud.org`, with the Fedora version of the package.
+  2. COPR builds from a source package, and ours is packed from programs that CI built. It needs a `.spec` that builds the
+     host there first (upstream's is `sunshine/packaging/linux/copr/Sunshine.spec`), and internet access for the build turned on
+     in the project. Ask for that work once the account exists.
+  3. COPR signs the packages, and users get updates after `sudo dnf copr enable <you>/remote-ultra`.
