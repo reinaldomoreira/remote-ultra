@@ -39,6 +39,7 @@ namespace remote_ultra::virtual_display {
 
   void serve_events_during(const std::function<void()> &task) {
     const auto done = std::async(std::launch::async, task);
+    // Usually there is nothing to remove, and a Mac without a session at its screen has no NSApplication to offer.
     if (done.wait_for(std::chrono::milliseconds {100}) == std::future_status::ready) {
       return;
     }
