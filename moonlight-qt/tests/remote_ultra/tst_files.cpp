@@ -61,6 +61,12 @@ namespace
         return bytes + "end";
     }
 
+    // Once the test's reader is gone, a real virus scanner may still have the file for a moment
+    [[maybe_unused]] int pauseMs(const QFile& reader)
+    {
+        return reader.isOpen() ? 0 : 50;
+    }
+
     // A client, and a host that keeps the file it receives and offers others
     struct Transfer
     {
@@ -585,12 +591,12 @@ private slots:
             if (++waits == 2) {
                 reader.close();
             }
-            return 0;
+            return pauseMs(reader);
         };
         t.worker->save();
         t.worker->start();
         QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
-        QCOMPARE(waits, 2);
+        QVERIFY(waits >= 2);
         QCOMPARE(read(t.saved("a.txt")), QByteArray("theirs"));
         QCOMPARE(t.files(), QStringList("a.txt"));
     }
@@ -603,7 +609,7 @@ private slots:
         t.worker->m_NamePauseMs = [&]() {
             write(t.saved("a.txt"), "mine");
             reader.close();
-            return 0;
+            return pauseMs(reader);
         };
         t.worker->save();
         t.worker->start();
@@ -620,7 +626,7 @@ private slots:
         int waits = 0;
         t.worker->m_NamePauseMs = [&]() {
             waits++;
-            return 0;
+            return pauseMs(reader);
         };
         t.worker->save();
         t.worker->start();

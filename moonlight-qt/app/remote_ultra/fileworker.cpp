@@ -304,6 +304,7 @@ void FileWorker::cancel()
     const QString part = m_PartLock ? m_File.fileName() : QString();
     reset();
     if (!part.isEmpty()) {
+        // shortcut: Windows keeps a part that another program has open, until removeOldParts(); try again if that is too long
         QFile::remove(part);
     }
     emit status("File transfer cancelled", false);
