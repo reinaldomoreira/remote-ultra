@@ -44,6 +44,7 @@
 #include "platform/permissions.h"
 #include "process.h"
 #include "remote_ultra/virtual_display_manager.h"
+#include "remote_ultra/windows/stock.h"
 #include "system_tray.h"
 #include "updates.h"
 #include "upnp.h"
@@ -295,6 +296,10 @@ int main(int argc, char *argv[]) {
   }
 
 #ifdef _WIN32
+  if (remote_ultra::stock::blocks_start()) {
+    return ERROR_SHUTDOWN_IN_PROGRESS;  // sunshinesvc stops instead of trying again
+  }
+
   config::select_all_gamepad_drivers_if_licensed(lvh::get_license_status().license.licensed());
 #endif
 

@@ -167,6 +167,23 @@ jobs:
           path: sunshine/build/cpack_artifacts/Sunshine.msi
           retention-days: 7
           if-no-files-found: error
+      - name: Test the copy of stock's settings
+        shell: powershell
+        timeout-minutes: 5
+        run: tests/remote_ultra/import-stock-config.test.ps1
+      # Last: it installs both hosts.
+      - name: Test our host beside stock Sunshine
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf
+        run: |
+          gh release download $env:SUNSHINE --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output "$env:RUNNER_TEMP/stock.msi"
+          if ($LASTEXITCODE -or (Get-FileHash "$env:RUNNER_TEMP/stock.msi").Hash -ne $env:SUNSHINE_SHA256) { throw 'Not the stock installer we expect' }
+          tests/remote_ultra/beside-stock.ps1 -Stock "$env:RUNNER_TEMP/stock.msi" -Ours build/cpack_artifacts/Sunshine.msi
 
   sunshine-macos:
     needs: changes

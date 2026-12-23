@@ -6,6 +6,7 @@ shared: &shared
   - '.github/path-filters.yaml'
 sunshine:
   - *shared
+  - 'packaging/brand.json'
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
 moonlight:

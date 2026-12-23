@@ -8,9 +8,10 @@ Working name. Free, open-source remote desktop for games and work, built on fork
 
 There are no releases yet: use the [installers](#installers) of a `CI` run. They have no paid certificate, so the system
 warns about them. Download them only from this repository and never turn the protection off for the whole system.
-They replace an installed stock Sunshine or Moonlight.
+They replace an installed stock Sunshine or Moonlight, except the Windows host, which installs next to Sunshine
+(as *Remote Ultra*, a working name) and [takes over its settings](#coming-from-sunshine-on-windows).
 
-1. **Install** Sunshine on the computer you want to control (the host) and Moonlight on the one you will use (the client).
+1. **Install** Sunshine (on Windows, *Remote Ultra*) on the computer you want to control (the host) and Moonlight on the one you will use (the client).
 2. **Allow the warning**, for these files only:
    - Windows: *More info*, then *Run anyway*.
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
@@ -50,6 +51,18 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.
+
+## Coming from Sunshine on Windows
+
+The first installation copies the settings, apps and pairings of an installed Sunshine, so paired devices keep working.
+Sunshine's own files are never changed. An older build of ours counts as Sunshine too.
+
+Only one of the two can run. While Sunshine runs, our host doesn't start and says so in its log, or in a window when
+opened from the Start menu. To switch, open *Services*, stop *Sunshine Service* and set its startup type to *Disabled*, then
+open *Remote Ultra*. To go back, do the opposite. Uninstalling either one leaves the other working.
+
+If the copy failed, for example because a file was in use: stop our service, delete `config` in our installation folder and run
+`scripts\import-stock-config.ps1` there as administrator.
 
 ## Installers
 

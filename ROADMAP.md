@@ -59,7 +59,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 ## Phase 5: Product
 
 - **5.1** One installer and one app, with host and client together. *[Open]*
-- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Open]*
+- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the Windows host has its own name, service and installer]*
 
 ## Phase 6: Own mobile app
 
