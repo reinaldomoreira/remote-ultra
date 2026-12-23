@@ -1199,7 +1199,7 @@ private slots:
                                  { "list", QString::fromLatin1(forged.list.toBase64()) }, { "signature", hex(forged.signature) } };
         };
         refresh(*both.laptop);
-        QTRY_COMPARE(deviceNamed(*both.laptop, "attic")["code"].toString(), QString("swapped"));
+        QTRY_COMPARE(deviceNamed(*both.laptop, "attic")["code"].toString(), QString("unknown_key"));
         both.laptop->confirmWords(true);
 
         QVERIFY(finished.wait(30000));

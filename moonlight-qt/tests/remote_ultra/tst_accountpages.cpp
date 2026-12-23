@@ -296,7 +296,7 @@ class TestAccountPages : public QObject
             { "add-compare", [](App& app) { member(app); join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" }, { "replaces", "Old attic" } }); app.openPage(); } },
             { "add-adding", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "approved" }, { "name", "Attic" }, { "kind", "host" }, { "adding", true } }); } },
             { "add-approved", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "approved" }, { "name", "Attic" }, { "kind", "host" } }); } },
-            { "add-failed", [](App& app) { member(app); join(app, { { "state", "failed" }, { "reason", "check_device" }, { "name", "Attic" } }); app.openPage(); } },
+            { "add-failed", [](App& app) { member(app); join(app, { { "state", "failed" }, { "reason", "interrupted" } }); app.openPage(); } },
             { "join-code", [](App& app) { app.openPage(); app.press("join"); } },
             { "join-looking", [](App& app) { join(app, { { "state", "looking" } }); app.openPage(); } },
             { "join-compare", [](App& app) { join(app, { { "state", "compare" }, { "digits", "042917" } }); app.openPage(); } },
