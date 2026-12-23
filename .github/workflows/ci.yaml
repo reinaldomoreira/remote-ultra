@@ -92,17 +92,14 @@ jobs:
           $setup = "$env:RUNNER_TEMP\ViGEmBus.exe"
           Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile $setup
           if ((Get-FileHash $setup).Hash -ne '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A') { throw 'Not the pinned ViGEmBus' }
-          $x = "$env:RUNNER_TEMP\x"
-          $p = Start-Process $setup -Wait -PassThru -ArgumentList "/extract:`"$x`""; "extract $($p.ExitCode)"
-          Get-ChildItem $x -Recurse -File | ForEach-Object { "$($_.FullName) $($_.Length)" }
-          $msi = Get-ChildItem $x -Recurse -Filter *.msi | Where-Object Name -match x64 | Select-Object -First 1
-          if (-not $msi) { $msi = Get-ChildItem $x -Recurse -Filter *.msi | Select-Object -First 1 }
-          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart /l*v `"$env:RUNNER_TEMP\i.log`""; "msi $($p.ExitCode)"
-          Get-Content "$env:RUNNER_TEMP\i.log" | Select-String -Pattern 'value 3' -Context 40,5
-          "--- setupapi"; Get-Content C:\Windows\INF\setupapi.dev.log -Tail 60
-          $a = "$env:RUNNER_TEMP\a"; Start-Process msiexec -Wait -ArgumentList "/a `"$($msi.FullName)`" /qn TARGETDIR=`"$a`""
-          Get-ChildItem $a -Recurse -File | ForEach-Object { $g = Get-AuthenticodeSignature $_.FullName; "$($_.FullName) $($g.Status) $($g.SignerCertificate.Subject)" }
-          Get-PnpDevice | Where-Object FriendlyName -match 'virtual gamepad' | Format-List *
+          $l = "$env:RUNNER_TEMP\i.log"
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList "/exenoui /qn /norestart /L*v `"$l`""; "setup $($p.ExitCode)"
+          "log: $(Test-Path $l)"
+          Get-Content $l -ErrorAction SilentlyContinue | Select-String -Pattern 'value 3|error|fail|condition' | Select-Object -First 60
+          "--- msi"; $m = Get-ChildItem $env:TEMP, $env:APPDATA, $env:LOCALAPPDATA, $env:ProgramData, $env:RUNNER_TEMP -Recurse -Filter *.msi -ErrorAction SilentlyContinue | Where-Object FullName -match 'gem|nefarius'; $m.FullName
+          "--- tail"; Get-Content $l -Tail 60 -ErrorAction SilentlyContinue
+          Get-PnpDevice | Where-Object FriendlyName -match 'gamepad' | Format-List *
+          exit 0
   sunshine-windows:
     needs: changes
     if: false && (needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true') # TEMPORARY
