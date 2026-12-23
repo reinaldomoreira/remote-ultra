@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push: # TEMPORARY
-    branches: [wt/android-wave]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -29,10 +27,10 @@ jobs:
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: 'false'
-      moonlight: 'false'
+      sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
       android: ${{ github.event_name == 'schedule' || steps.filter.outputs.android }}
-      stream: 'false'
+      stream: ${{ steps.filter.outputs.stream }}
       stream-android: ${{ steps.filter.outputs.stream-android }}
     steps:
       - uses: actions/checkout@v7
@@ -251,7 +249,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -792,17 +790,13 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: ${{ !cancelled() && needs.android.result == 'success' }}
-    permissions:
-      contents: read
-      actions: read
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         api: [30, 35]
-        try: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -811,8 +805,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: installer-sunshine-linux
-          run-id: 51269980668
-          github-token: ${{ github.token }}
           path: host
       - uses: actions/download-artifact@v8
         with:
