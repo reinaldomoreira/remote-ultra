@@ -50,6 +50,7 @@ namespace remote_ultra::access {
     std::string name;  ///< Name given by the owner.
     bool enabled;  ///< Whether the owner lets it connect.
     grant_t grant;  ///< Its access.
+    std::optional<bool> before_leaving;  ///< Set when the host left the account that paired it: whether it is to be enabled again on joining.
   };
 
   /**
