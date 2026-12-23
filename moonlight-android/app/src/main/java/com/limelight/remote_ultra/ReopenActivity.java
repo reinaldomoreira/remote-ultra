@@ -1,6 +1,7 @@
 package com.limelight.remote_ultra;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.ProgressDialog;
 import android.app.Service;
 import android.content.ComponentName;
@@ -21,7 +22,6 @@ import com.limelight.computers.ComputerManagerService;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.PairingManager;
-import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.UiHelper;
 
@@ -125,7 +125,14 @@ public class ReopenActivity extends Activity {
     private void fail(String message) {
         failed = true;
         stopSearch();
-        Dialog.displayDialog(this, getString(R.string.conn_error_title), message, true);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Not upstream's Dialog: the lost stream's screen closes all of those when it goes away, maybe only now
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.conn_error_title)
+                .setMessage(message)
+                .setCancelable(false)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> finish())
+                .show();
     }
 
     private void onHostFound(ComputerDetails host, ComputerManagerService.ComputerManagerBinder manager) {
@@ -141,7 +148,8 @@ public class ReopenActivity extends Activity {
         boolean isMonitor = Monitors.opensBesideRunningApp(app);
 
         if (host.runningGameId == 0 && !Attempt.mayStart(app.getAppName(), isMonitor)) {
-            fail(getString(R.string.remote_ultra_app_ended, app.getAppName(), host.name));
+            String name = app.getAppName() != null ? app.getAppName() : getString(R.string.remote_ultra_unnamed_app);
+            fail(getString(R.string.remote_ultra_app_ended, name, host.name));
         }
         else if (host.runningGameId != 0 && host.runningGameId != app.getAppId() && !isMonitor) {
             fail(getString(R.string.remote_ultra_other_app, host.name)); // opening ours would end it

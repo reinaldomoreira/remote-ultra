@@ -13,6 +13,8 @@ public class Reconnect {
     // Signs of life of the only stream there can be, 0 for none yet. Written by the threads of common-c.
     private static volatile long firstVideo, lastVideo, lastAudio;
 
+    private static volatile boolean reopening;
+
     private final GameHooks hooks;
     private Attempt current;
     private PreferenceConfiguration prefs;
@@ -44,11 +46,17 @@ public class Reconnect {
         lastAudio = SystemClock.elapsedRealtime();
     }
 
+    /** Whether a stream may end another app on the host: only if its user was asked, which one that opens by itself did not. */
+    public static boolean mayQuitOtherApp() {
+        return !reopening;
+    }
+
     /** Before the connection is set up. Changes to prefs hold for this stream only. */
     public void readExtras(Intent intent, PreferenceConfiguration prefs) {
         this.prefs = prefs;
         ReturnToApp.forget(hooks.game);
         current = ReopenActivity.readAttempt(intent);
+        reopening = current != null;
         if (current != null && current.bitrateKbps > 0) {
             prefs.bitrate = current.bitrateKbps;
         }
@@ -62,14 +70,14 @@ public class Reconnect {
     }
 
     /** Android finishes this screen when another app covers it, so only here a close by the user can be told apart. */
-    void onPause(boolean inPictureInPicture) {
+    void onPause() {
         leaving = !hooks.game.isFinishing() && !inPictureInPicture;
     }
 
     void onPictureInPicture(boolean isPip) {
         inPictureInPicture = isPip;
         if (isPip) {
-            leaving = false; // the small window goes away only when the user closes it
+            leaving = false; // closing the small window is a close, and turning the screen off looks the same
         }
     }
 
@@ -116,9 +124,12 @@ public class Reconnect {
                 return;
             }
             if (inPictureInPicture) {
-                ReturnToApp.remember(hooks.game); // the user looks at another app, which ours must not cover
+                // The user looks at another app, which ours must not cover.
+                // shortcut: if that app is ours, the stream waits for the next return to a list, check which screen is in front if that bothers people
+                ReturnToApp.remember(hooks.game);
             }
             else {
+                leaving = false; // or Cancel would only bring the search back
                 hooks.game.startActivity(ReopenActivity.intent(hooks.game, hooks.game.getIntent(), next));
             }
             hooks.game.finish();

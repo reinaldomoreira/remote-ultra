@@ -787,7 +787,7 @@ jobs:
         with:
           name: installer-sunshine-linux
           run-id: 51252423404 # TEMPORARY
-          github-token: ${{ github.token }}
+          github-token: ${{ github.token }} # TEMPORARY
           path: host
       - uses: actions/download-artifact@v8
         with:

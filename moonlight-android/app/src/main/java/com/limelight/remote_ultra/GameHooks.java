@@ -42,8 +42,8 @@ public class GameHooks {
     }
 
     /** UI thread. */
-    public void onPause(boolean inPictureInPicture) {
-        reconnect.onPause(inPictureInPicture);
+    public void onPause() {
+        reconnect.onPause();
     }
 
     /** UI thread: the stream runs. */

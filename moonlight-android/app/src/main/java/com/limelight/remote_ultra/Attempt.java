@@ -45,18 +45,10 @@ final class Attempt {
         return Math.max(MIN_SEEK_MS, deadline - Math.max(now, notBefore));
     }
 
-    private static boolean isNetworkDown(int errorCode) {
-        switch (errorCode) { // errno on Linux
-            case 99: // EADDRNOTAVAIL
-            case 100: // ENETDOWN
-            case 101: // ENETUNREACH
-            case 102: // ENETRESET
-            case 112: // EHOSTDOWN
-            case 113: // EHOSTUNREACH
-                return true;
-            default:
-                return false;
-        }
+    /** Phones refuse to send for more reasons than a desktop does, such as a VPN or a Wi-Fi address that is gone. */
+    private static boolean failedOnThisPhone(int errorCode) {
+        // The errno values of Linux; only ECONNRESET and ECONNREFUSED can come from the host
+        return errorCode > 0 && errorCode <= 133 && errorCode != 104 && errorCode != 111;
     }
 
     /**
@@ -65,8 +57,9 @@ final class Attempt {
      * @param silentMs since the last video or audio, or since the connection if there was none
      */
     static boolean endedByHost(int errorCode, long silentMs) {
-        // The other positive codes don't tell: a refused packet follows the host's goodbye
-        return errorCode >= -1 && silentMs < OUTAGE_MS && !isNetworkDown(errorCode);
+        // The other positive codes don't tell: a refused packet follows the host's goodbye, and old versions of GFE
+        // give their own reasons as positive numbers
+        return errorCode >= -1 && silentMs < OUTAGE_MS && !failedOnThisPhone(errorCode);
     }
 
     /**

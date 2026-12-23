@@ -1099,7 +1099,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onPause() {
-        remoteUltra.onPause(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode());
+        remoteUltra.onPause();
 
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)

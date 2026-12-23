@@ -7,6 +7,7 @@
     <string name="remote_ultra_reopening_title">Reconnecting</string>
     <string name="remote_ultra_reopening">Looking for %1$s…</string>
     <string name="remote_ultra_app_ended">%1$s is no longer running on %2$s.</string>
+    <string name="remote_ultra_unnamed_app">The app</string>
     <string name="remote_ultra_other_app">Another app is running on %1$s.</string>
     <string name="remote_ultra_quality_lowered">Quality lowered: slow network</string>
 </resources>

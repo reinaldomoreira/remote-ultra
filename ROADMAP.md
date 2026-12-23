@@ -63,7 +63,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 6: Own mobile app
 
-- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon, without new features; design approved]*
+- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon, and brings a lost stream back, also on return to the app (tested on an emulator); the rest of the design is approved]*
 - **6.2** The same for iOS. *[Open]*
 
 Until then the stock apps work with PIN pairing and an address or VPN, without the account.

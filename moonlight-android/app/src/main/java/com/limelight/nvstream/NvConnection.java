@@ -40,6 +40,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.remote_ultra.Monitors;
+import com.limelight.remote_ultra.Reconnect;
 
 public class NvConnection {
     // Context parameters
@@ -326,6 +327,8 @@ public class NvConnection {
                         context.connListener.displayMessage("Failed to resume existing session");
                         return false;
                     }
+                } else if (!Reconnect.mayQuitOtherApp()) {
+                    return false;
                 } else {
                     return quitAndLaunch(h, context);
                 }

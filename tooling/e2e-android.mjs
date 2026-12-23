@@ -108,6 +108,11 @@ async function main() {
       await act();
       await until(`the stream comes back ${what}`, 90, () => started() > before);
       await sends(`the stream runs ${what}`, 30);
+      await until(`the phone shows the stream ${what}`, 30, async () => {
+        shell('dumpsys SurfaceFlinger --timestats -clear -enable');
+        await sleep(3000);
+        return framesShown(shell('dumpsys SurfaceFlinger --timestats -dump')) >= 30;
+      });
       console.log('phone: came back', what);
     };
     const staysClosed = async (what, act) => {
@@ -121,19 +126,25 @@ async function main() {
     const home = () => shell('input keyevent HOME');
     const back = () => shell('input keyevent BACK');
     const launcher = () => shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
-    const network = (flag) => {
-      for (const rule of ['OUTPUT -d 10.0.2.2 -p udp', 'INPUT -s 10.0.2.2 -p udp', ...[port - 5, port, port + 21].map((p) => `OUTPUT -d 10.0.2.2 -p tcp --dport ${p}`)]) shell(`iptables ${flag} ${rule} -j DROP`);
+    // Without `silent`, the phone also refuses to send, which the app notices at once instead of after 10 s
+    const network = (flag, { silent: quiet = false } = {}) => {
+      const rules = ['INPUT -s 10.0.2.2 -p udp', ...[port - 5, port, port + 21].map((p) => `OUTPUT -d 10.0.2.2 -p tcp --dport ${p}`)];
+      if (!quiet) rules.push('OUTPUT -d 10.0.2.2 -p udp');
+      for (const rule of rules) shell(`iptables ${flag} ${rule} -j DROP`);
     };
+    const search = () => find('the search for the host', 40, ({ text }) => text === `Looking for ${HOST_NAME}…`);
 
     back();
     await silent('the first stream ends');
     await open();
     await sends('Desktop streams', 30);
-    await comesBack('after an outage', async () => {
-      network('-A');
-      await find('the search for the host', 40, ({ text }) => text === `Looking for ${HOST_NAME}…`);
-      network('-D');
-    });
+    for (const [what, kind] of [['after the phone could not send', {}], ['after the host fell silent', { silent: true }]]) {
+      await comesBack(what, async () => {
+        network('-A', kind);
+        await search();
+        network('-D', kind);
+      });
+    }
     await comesBack('on return to the app', async () => {
       home();
       await silent('the stream ends in the background');
@@ -146,9 +157,19 @@ async function main() {
       await sleep(2000);
       launcher();
     });
-    await comesBack('after its user left while it connected', async () => {
-      await tap('the entry Desktop', 30, ({ text }) => text === 'Desktop');
-      home();
+    await open();
+    await sends('Desktop streams', 30);
+    await staysClosed('after its user cancelled the search', async () => {
+      network('-A');
+      await search();
+      await tap('Cancel', 10, ({ text }) => /^cancel$/i.test(text));
+      network('-D');
+    });
+    await comesBack('after its user left early', async () => {
+      const { x, y } = await find('the entry Desktop', 30, ({ text }) => text === 'Desktop');
+      const { sent } = hostReport(hostLog());
+      shell(`input tap ${x} ${y}; sleep 0.3; input keyevent HOME`);
+      console.log('phone: left', hostReport(hostLog()).sent === sent ? 'while it connected' : 'after the first picture');
       await silent('nothing streams in the background');
       launcher();
     });

@@ -71,6 +71,13 @@ public class AttemptTest {
     }
 
     @Test
+    public void sendRefusedByThePhone_isAnOutage() {
+        for (int errno : new int[] { 1, 13, 22, 103 }) { // EPERM, EACCES, EINVAL, ECONNABORTED
+            assertFalse("errno " + errno, Attempt.endedByHost(errno, 50));
+        }
+    }
+
+    @Test
     public void codesWithAMeaning_areLeftToAfterTermination() {
         assertFalse(Attempt.endedByHost(Attempt.HOST_ASKS_TO_REOPEN, 50));
         assertFalse(Attempt.endedByHost(MoonBridge.ML_ERROR_NO_VIDEO_FRAME, 50));
