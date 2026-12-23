@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push:
-    branches: [wt/android-release]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -280,7 +278,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -1021,17 +1019,14 @@ jobs:
           done
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
-    needs: [changes, android]
-    permissions:
-      contents: read
-      actions: read
+    needs: [changes, sunshine-linux, android]
     if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        api: [35]
+        api: [30, 35]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -1040,14 +1035,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: installer-sunshine-linux
-          run-id: 51338100350
-          github-token: ${{ github.token }}
           path: host
       - uses: actions/download-artifact@v8
         with:
           name: installer-android
           path: app
       - uses: actions/download-artifact@v8
+        if: matrix.api == 35
         with:
           name: installer-android-unsigned
           path: app-release
@@ -1092,21 +1086,17 @@ jobs:
             node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
               --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
           }
+          phone moonlight.apk
+          adb uninstall com.limelight
           id=$(jq -r .id packaging/brand.json)
-          adb install app/*.apk # TEMPORARY
+          phone app/*.apk --package "$id.debug" --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
           if [ -d app-release ]; then # what users get: shrinking may have removed code that is still needed
             keytool -genkeypair -keystore throwaway.jks -storepass throwaway -alias test -keyalg RSA -dname CN=test
             apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
             "$apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway --out release.apk app-release/*.apk
             adb uninstall "$id.debug"
-            adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; sleep 5
-            SPLIT=1 phone release.apk --package "$id"
+            phone release.apk --package "$id"
           fi
-      - uses: actions/upload-artifact@v7
-        if: always() && matrix.api == 35
-        with:
-          name: split
-          path: split.png
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

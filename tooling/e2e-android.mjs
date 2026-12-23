@@ -526,37 +526,6 @@ async function main() {
       if (problems.length) throw new Error(problems.join('; '));
       const ours = opt.package !== 'com.limelight';
       if (ours) await changeDisplay(hostLog);
-      else { // TEMPORARY: stock lacks the fix
-        const before = sessions(hostLog());
-        shell('wm density 320');
-        await sleep(8000);
-        const { sent } = hostReport(hostLog());
-        await sleep(3000);
-        console.log('TEMPORARY stock after density: sent', hostReport(hostLog()).sent - sent, 'sessions', sessions(hostLog()) - before, 'in front', streaming());
-        shell('wm density reset');
-      }
-      if (process.env.SPLIT) { // TEMPORARY
-        shell('wm density 160; settings put system accelerometer_rotation 0; settings put system user_rotation 1'); // as on a tablet, whose navigation bar is at the bottom
-        await sleep(5000);
-        try {
-          shell(`am force-stop ${opt.package}`);
-          await sleep(3000);
-          console.log('TEMPORARY', shell(`am start -W --windowingMode 6 -n ${opt.package}/com.limelight.PcView`));
-          await tap('the host', 60, isHost);
-          await tap(opt.entry, 60, starts(opt.entry));
-          await sleep(15000);
-          console.log('TEMPORARY tasks', shell('dumpsys activity activities | grep -E "Task\\{|ResumedActivity|mBounds" | cut -c1-250 | head -12'));
-          const where = (what) => console.log('TEMPORARY', what, JSON.stringify(dump().find(is('Ctrl'))), shell('dumpsys window | grep -E "mCurrentFocus|InsetsSource id.*type=navigationBars" | sort -u'), shell('wm size'));
-          await openMenu();
-          await tap('Show extra keys', 20, is('Show extra keys'));
-          await sleep(2000);
-          where('multi-window');
-          console.log('TEMPORARY keys', JSON.stringify(nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString()).filter(({ text }) => text).map(({ text, y }) => [text, y])));
-        } catch (error) {
-          console.log('TEMPORARY split failed', error.message);
-        }
-        writeFileSync('split.png', adb('exec-out', 'screencap', '-p'));
-      }
       let checkAgain;
       if (opt['test-app']) {
         await checkGestures({
