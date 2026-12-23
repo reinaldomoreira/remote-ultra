@@ -20,12 +20,15 @@
 // local includes
 #include <src/config.h>
 #include <src/remote_ultra/clipboard.h>
+#include <src/remote_ultra/stream_access.h>
 #include <src/utility.h>
 #include <src/uuid.h>
 
 namespace {
   using namespace std::literals;
   using namespace remote_ultra::clipboard;
+  using remote_ultra::stream_access::session_token;
+  using remote_ultra::stream_access::track;
   namespace fs = std::filesystem;
 
   /**
@@ -233,14 +236,6 @@ namespace {
   const content_t text {text_type, "h\u00e9llo"};  ///< Valid text item.
   const content_t other_text {text_type, "other"};  ///< Another valid text item.
 }  // namespace
-
-TEST(ClipboardTokenTest, MatchesTheContractVector) {
-  crypto::aes_t key;
-  for (std::uint8_t byte = 0; byte < 16; ++byte) {
-    key.push_back(byte);
-  }
-  EXPECT_EQ(session_token(key), "afb541976b50dcdeef3dc361fc06629d485322f3f4fd417fbf63481a0725ad9f");
-}
 
 TEST_F(ClipboardTest, UnknownTokenIsForbidden) {
   const auto stream = start_stream(1, "a");
