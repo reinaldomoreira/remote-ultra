@@ -399,7 +399,7 @@ int main(int argc, char *argv[]) {
 
   // Create signal handler after logging has been initialized
   auto shutdown_event = mail::man->event<bool>(mail::shutdown);
-  on_signal(SIGINT, [&force_shutdown, shutdown_event]() {
+  on_signal(SIGINT, [&force_shutdown, &display_device_deinit_guard, shutdown_event]() {
     BOOST_LOG(info) << "Interrupt handler called"sv;
 
     auto task = []() {
@@ -409,6 +409,15 @@ int main(int argc, char *argv[]) {
     };
     force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
 
+    if (std::getenv("EXIT_LOOP_OLD")) {  // TEMPORARY: the order before the fix
+      shutdown_event->raise(true);
+      if (tray_is_enabled && config::sunshine.system_tray) {
+        system_tray::end_tray();
+      }
+      display_device_deinit_guard = nullptr;
+      return;
+    }
+
     if (tray_is_enabled && config::sunshine.system_tray) {
       system_tray::end_tray();
     }
@@ -417,7 +426,7 @@ int main(int argc, char *argv[]) {
     shutdown_event->raise(true);
   });
 
-  on_signal(SIGTERM, [&force_shutdown, shutdown_event]() {
+  on_signal(SIGTERM, [&force_shutdown, &display_device_deinit_guard, shutdown_event]() {
     BOOST_LOG(info) << "Terminate handler called"sv;
 
     auto task = []() {
@@ -426,6 +435,15 @@ int main(int argc, char *argv[]) {
       lifetime::debug_trap();
     };
     force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
+
+    if (std::getenv("EXIT_LOOP_OLD")) {  // TEMPORARY: the order before the fix
+      shutdown_event->raise(true);
+      if (tray_is_enabled && config::sunshine.system_tray) {
+        system_tray::end_tray();
+      }
+      display_device_deinit_guard = nullptr;
+      return;
+    }
 
     if (tray_is_enabled && config::sunshine.system_tray) {
       system_tray::end_tray();
@@ -562,7 +580,7 @@ int main(int argc, char *argv[]) {
   mainThreadLoop(shutdown_event);
 
   // First, so that the displays are restored even if a later step runs into the forced shutdown
-  display_device_deinit_guard = nullptr;
+  if (!std::getenv("EXIT_LOOP_OLD")) display_device_deinit_guard = nullptr;
 
   update_worker.request_stop();
 

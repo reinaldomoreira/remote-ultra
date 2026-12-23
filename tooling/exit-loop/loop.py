@@ -27,7 +27,7 @@ def hold_pairing():
     try: print('pairing answered at once:', s.recv(300))
     except socket.timeout: pass
     return s
-ends, times, bad = collections.Counter(), [], 0
+ends, times, bad, restored = collections.Counter(), [], 0, 0
 want = {'tray-nowindow': 1115}.get(how, 0)
 for i in range(count):
     if os.path.exists(log): os.remove(log)
@@ -54,7 +54,8 @@ for i in range(count):
     if isinstance(code, int) and WIN: code &= 0xffffffff
     ends[hex(code) if isinstance(code, int) and code >= 0 else code] += 1
     if held: held.close()
+    restored += 'EXIT LOOP: displays restored' in text()
     if code != want or i == 0:
         bad += code != want
-        print(f'--- {i}: ended with {code if isinstance(code, str) else hex(code)} after {took:.1f} s\n' + '\n'.join(text().splitlines()[-14:]), flush=True)
-print(f'== {how}: {dict(ends)}, close to end: median {sorted(times)[len(times)//2] if times else 0:.2f} s, longest {max(times, default=0):.2f} s', flush=True)
+        print(f'--- {i}: ended with {code if isinstance(code, str) else hex(code)} after {took:.1f} s\n' + '\n'.join([l for l in text().splitlines() if 'still restoring' not in l][-14:]), flush=True)
+print(f'== {how} old={os.environ.get("EXIT_LOOP_OLD")} slow={os.environ.get("EXIT_LOOP_SLOW_MS")}: restored the displays {restored} of {len(times)}, {dict(ends)}, close to end: median {sorted(times)[len(times)//2] if times else 0:.2f} s, longest {max(times, default=0):.2f} s', flush=True)
