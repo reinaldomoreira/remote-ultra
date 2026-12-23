@@ -51,8 +51,8 @@ namespace
         return KeyPair(EVP_RSA_gen(2048), EVP_PKEY_free);
     }
 
-    // Self-signed, for 127.0.0.1. The dates are fixed: macOS limits how long certificates newer than July 2019 last.
-    QSslCertificate certificate(const KeyPair& keys, int serial)
+    // Self-signed. The dates are fixed: macOS limits how long certificates newer than July 2019 last.
+    QSslCertificate certificate(const KeyPair& keys, int serial, const char* name = "IP:127.0.0.1")
     {
         const std::unique_ptr<X509, decltype(&X509_free)> cert(X509_new(), X509_free);
         X509_set_version(cert.get(), 2);
@@ -61,12 +61,12 @@ namespace
         ASN1_TIME_set_string_X509(X509_getm_notAfter(cert.get()), "20991231000000Z");
         X509_set_pubkey(cert.get(), keys.get());
 
-        const std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> name(X509_NAME_new(), X509_NAME_free);
-        X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("host"), -1, -1, 0);
-        X509_set_subject_name(cert.get(), name.get());
-        X509_set_issuer_name(cert.get(), name.get());
+        const std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> subject(X509_NAME_new(), X509_NAME_free);
+        X509_NAME_add_entry_by_txt(subject.get(), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("host"), -1, -1, 0);
+        X509_set_subject_name(cert.get(), subject.get());
+        X509_set_issuer_name(cert.get(), subject.get());
 
-        for (const auto& [nid, value] : { std::pair(NID_subject_alt_name, "IP:127.0.0.1"), std::pair(NID_ext_key_usage, "serverAuth") }) {
+        for (const auto& [nid, value] : { std::pair(NID_subject_alt_name, name), std::pair(NID_ext_key_usage, "serverAuth") }) {
             X509_EXTENSION* extension = X509V3_EXT_conf_nid(nullptr, nullptr, nid, value);
             X509_add_ext(cert.get(), extension, -1);
             X509_EXTENSION_free(extension);
@@ -187,6 +187,10 @@ private slots:
         QTest::addColumn<bool>("accepted");
         QTest::newRow("the pinned certificate") << paired << paired << pairedKeys << false << true;
         QTest::newRow("renewed with the same key") << paired << renewed << pairedKeys << false << true;
+        // Sunshine's own certificate names no address
+        const QSslCertificate nameless = certificate(pairedKeys, 4, "DNS:pc");
+        QTest::newRow("the pinned certificate, for another name") << nameless << nameless << pairedKeys << false << true;
+        QTest::newRow("renewed with the same key, for another name") << paired << nameless << pairedKeys << false << true;
         QTest::newRow("renewed with the same key, trusted") << paired << renewed << pairedKeys << true << true;
         QTest::newRow("another") << paired << other << otherKeys << false << false;
         QTest::newRow("another, trusted") << paired << other << otherKeys << true << false;
@@ -212,6 +216,33 @@ private slots:
             QTRY_VERIFY(host.closed > 0);
             QCOMPARE(host.received, QByteArray());
         }
+    }
+
+    void trustsNoOtherAuthorityForAPairedHost()
+    {
+        const KeyPair otherKeys = newKeyPair();
+        const QSslCertificate other = certificate(otherKeys, 3);
+        trust({ other });
+        TlsHost host(other, otherKeys);
+        QNetworkRequest request(QUrl("https://127.0.0.1:" + QString::number(host.serverPort())));
+        request.setSslConfiguration(NvHTTP::getSslConfig(certificate(newKeyPair(), 1)));
+
+        QNetworkAccessManager nam;
+        const std::unique_ptr<QNetworkReply> reply(nam.get(request));
+        QTRY_VERIFY(host.closed > 0);
+        QCOMPARE(host.received, QByteArray());
+    }
+
+    void asksNothingOverHttpsBeforePairing()
+    {
+        const KeyPair keys = newKeyPair();
+        const QSslCertificate served = certificate(keys, 1);
+        trust({ served });
+        TlsHost host(served, keys);
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), host.serverPort()), host.serverPort(), QSslCertificate(), true);
+
+        QVERIFY_EXCEPTION_THROWN(http.getAppList(), QtNetworkReplyException);
+        QCOMPARE(host.received, QByteArray());
     }
 
     void sharesTheClipboardOnlyWithThePairedHost_data()
@@ -262,14 +293,19 @@ private slots:
     }
 
 private:
-    // Makes the system trust the certificate of the host and no other
+    // Makes the system trust these certificates and no others
+    void trust(const QList<QSslCertificate>& certificates)
+    {
+        QSslConfiguration config = m_DefaultConfig;
+        config.setCaCertificates(certificates);
+        QSslConfiguration::setDefaultConfiguration(config);
+    }
+
     void trustServed()
     {
         QFETCH(QSslCertificate, served);
         QFETCH(bool, trusted);
-        QSslConfiguration config = m_DefaultConfig;
-        config.setCaCertificates(trusted ? QList<QSslCertificate> { served } : QList<QSslCertificate>());
-        QSslConfiguration::setDefaultConfiguration(config);
+        trust(trusted ? QList<QSslCertificate> { served } : QList<QSslCertificate>());
     }
 
     const QSslConfiguration m_DefaultConfig = QSslConfiguration::defaultConfiguration();

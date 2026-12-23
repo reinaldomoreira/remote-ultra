@@ -202,11 +202,17 @@ public:
     QVector<NvDisplayMode>
     getDisplayModeList(QString serverInfo);
 
-    // Accepts only the server certificate pinned when pairing, or one renewed with the same key. onMismatch must
-    // abort the request, which has not been sent yet. With no pinned certificate, the system's rules apply.
+    // For requests to a host with this pinned certificate: no other authority counts, also on a connection that
+    // pinServerCert() doesn't see because the request that opened it is gone.
+    static
+    QSslConfiguration
+    getSslConfig(const QSslCertificate& serverCert);
+
+    // Accepts only the server certificate pinned when pairing, or one renewed with the same key, and otherwise aborts
+    // the request before it is sent. With no pinned certificate, the system's rules apply.
     static
     void
-    pinServerCert(QNetworkReply* reply, const QSslCertificate& serverCert, std::function<void()> onMismatch);
+    pinServerCert(QNetworkReply* reply, const QSslCertificate& serverCert, std::function<void()> onMismatch = {});
 
     QUrl m_BaseUrlHttp;
     QUrl m_BaseUrlHttps;

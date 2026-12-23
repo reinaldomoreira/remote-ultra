@@ -3,8 +3,6 @@
 
 #include <Limelight.h>
 
-#include <QCryptographicHash>
-
 IdentityManager* IdentityManager::get() { return nullptr; }
 QString IdentityManager::getUniqueId() { return {}; }
 QSslConfiguration IdentityManager::getSslConfig() { return QSslConfiguration::defaultConfiguration(); }
@@ -15,7 +13,7 @@ const char* LiGetLaunchUrlQueryParameters() { return ""; }
 int LiComputeServerIdentityFromCert(const char* pem, const char*, uint16_t, PSERVER_IDENTITY* identity)
 {
     const QByteArray key = QSslCertificate(QByteArray(pem)).publicKey().toDer();
-    *identity = new SERVER_IDENTITY { qstrdup(QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex().constData()), nullptr };
+    *identity = new SERVER_IDENTITY { qstrdup(key.toHex().constData()), nullptr };
     return LI_SID_OK;
 }
 

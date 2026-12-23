@@ -593,6 +593,16 @@ void NvHTTP::handleSslErrors(QNetworkReply* reply, const QList<QSslError>& error
     }
 }
 
+QSslConfiguration NvHTTP::getSslConfig(const QSslCertificate& serverCert)
+{
+    QSslConfiguration config = IdentityManager::get()->getSslConfig();
+    // Not for a certificate from a CA: the errors could then be about the CA's, which handleSslErrors() refuses
+    if (!serverCert.isNull() && serverCert.isSelfSigned()) {
+        config.setCaCertificates({ serverCert });
+    }
+    return config;
+}
+
 void NvHTTP::pinServerCert(QNetworkReply* reply, const QSslCertificate& serverCert, std::function<void()> onMismatch)
 {
     if (serverCert.isNull()) {
@@ -603,12 +613,15 @@ void NvHTTP::pinServerCert(QNetworkReply* reply, const QSslCertificate& serverCe
         handleSslErrors(reply, errors, serverCert);
     });
 
-    // A certificate that the system trusts raises no error above
+    // Checked also when the system trusts the certificate
     connect(reply, &QNetworkReply::encrypted, reply, [reply, serverCert, onMismatch = std::move(onMismatch)]() {
         const QList<QSslCertificate> peerChain = reply->sslConfiguration().peerCertificateChain();
         const QSslCertificate peerCert = reply->sslConfiguration().peerCertificate();
         if (peerCert != serverCert && (peerChain.size() != 1 || !isSameSelfSignedSpki(serverCert, peerCert))) {
-            onMismatch();
+            if (onMismatch) {
+                onMismatch();
+            }
+            reply->abort();
         }
     });
 }
@@ -680,12 +693,17 @@ NvHTTP::openConnection(QUrl url,
     // Port must be set
     Q_ASSERT(url.port(0) != 0);
 
+    // Only a host with a CA identity has no pinned certificate once it is paired
+    if (url.scheme() == "https" && m_ServerCert.isNull() && !m_PreferHttps) {
+        throw QtNetworkReplyException(QNetworkReply::SslHandshakeFailedError, "The host is not paired");
+    }
+
     QNetworkRequest request(url);
 
     // Add our client certificate
-    request.setSslConfiguration(IdentityManager::get()->getSslConfig());
+    request.setSslConfiguration(getSslConfig(m_ServerCert));
 
-    // Never sign in to a host with the credentials of the system's user, which Qt does by default
+    // Never sign in to a host with the credentials of the system's user
     request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -713,7 +731,7 @@ NvHTTP::openConnection(QUrl url,
     else {
         reply = m_Nam->get(request);
     }
-    pinServerCert(reply, m_ServerCert, [reply]() { reply->abort(); });
+    pinServerCert(reply, m_ServerCert);
     QEventLoop loop;
 
     // Connect the quit signals
