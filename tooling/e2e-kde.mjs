@@ -5,8 +5,8 @@
 // .github/workflows/ci.yaml prepares the rest. Needs xdotool, xwininfo, xwd and xclip. The monitor of the machine is the one of
 // vkms, whose state the kernel tells, so a dark one is really off. Not tested: a GPU, HDR, real monitors.
 import { spawn, spawnSync } from 'node:child_process';
-import { globSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -15,9 +15,8 @@ import { stream, until } from './e2e-stream.mjs';
 
 // Unlike the machine's monitor (1024x768 at 60 Hz) and KWin's start value (60 Hz)
 const MODE = { width: 1280, height: 720, hz: 75 };
-const PHYSICAL = 'Virtual-1'; // how vkms names its monitor
-// The backgrounds that kwin-session.sh gives the two
-const COLORS = { [PHYSICAL]: 'c06020', ours: '2060c0' };
+// The background that kwin-session.sh gives every monitor but the machine's
+const OUR_COLOR = '2060c0';
 const POINTS = [[0.25, 0.25], [0.9, 0.2], [0.5, 0.75]];
 const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 
@@ -51,7 +50,7 @@ function run(program, args, options) {
 // The Plasma session: `tool` runs a command inside it
 function plasma(dir) {
   const tool = (name, args, options) => run(join(dir, 'bin', name), args, options);
-  const [connector] = globSync(`/sys/class/drm/card*-${PHYSICAL}`);
+  const connector = realpathSync(join(dir, 'connector'));
   const script = (path, method, ...args) => tool('gdbus', ['call', '--session', '-d', 'org.kde.KWin', '-o', path, '-m', method, ...args]);
   // KWin tells its log where the pointer is
   writeFileSync(join(dir, 'pointer.js'), 'workspace.cursorPosChanged.connect(() => print("pointer", workspace.cursorPos.x, workspace.cursorPos.y));\n');
@@ -60,6 +59,7 @@ function plasma(dir) {
   return {
     dir,
     tool,
+    physical: basename(connector).replace(/^card\d+-/, ''),
     on: () => monitorsOn(tool('kscreen-doctor', ['--json'])),
     lit: () => readFileSync(join(connector, 'enabled'), 'utf8').trim() === 'enabled',
     plug: (status) => run('sudo', ['tee', join(connector, 'status')], { input: status }),
@@ -111,9 +111,9 @@ function tools(rig, session, checks) {
       await until('the picture', 15, () => {
         const { x, y, width, height } = window();
         color = pixel(run('xwd', ['-root', '-silent'], { encoding: 'buffer' }), x + (width >> 1), y + (height >> 3));
-        return alike(color, COLORS.ours);
+        return alike(color, OUR_COLOR);
       }).catch(() => {});
-      check(alike(color, COLORS.ours), `${when}: the stream shows the virtual monitor (${color})`);
+      check(alike(color, OUR_COLOR), `${when}: the stream shows the virtual monitor (${color})`);
     },
     // The client's pointer lands on the same spot of our monitor
     async pointer(when) {
@@ -149,7 +149,7 @@ async function virtualTest(rig, session, checks) {
   const { hostLog, gone, address, startClient } = rig;
   const { ours, check, output, open, close, monitorGone, picture, pointer, motion } = tools(rig, session, checks);
   const before = session.on();
-  check(before[PHYSICAL] && Object.keys(before).length === 1, `only the machine's monitor at the start: ${JSON.stringify(before)}`);
+  check(before[session.physical] && Object.keys(before).length === 1, `only the machine's monitor at the start: ${JSON.stringify(before)}`);
 
   const listing = startClient('list', ['list', address, '--csv']);
   await until('the client lists the apps', 60, () => gone(listing));
@@ -161,7 +161,7 @@ async function virtualTest(rig, session, checks) {
   const monitor = ours();
   console.log('monitors:', during);
   check(monitor?.width === MODE.width && monitor.height === MODE.height && Math.abs(monitor.hz - MODE.hz) < 0.5, `the virtual monitor has the mode asked for: ${JSON.stringify(monitor)}`);
-  check(session.lit() && JSON.stringify({ ...during[PHYSICAL], x: 0 }) === JSON.stringify({ ...before[PHYSICAL], x: 0 }), `the machine's monitor stays as it was: ${JSON.stringify(during[PHYSICAL])}`);
+  check(session.lit() && JSON.stringify({ ...during[session.physical], x: 0 }) === JSON.stringify({ ...before[session.physical], x: 0 }), `the machine's monitor stays as it was: ${JSON.stringify(during[session.physical])}`);
   await picture('beside a monitor');
   await pointer('beside a monitor');
   await motion();
@@ -182,13 +182,13 @@ async function virtualTest(rig, session, checks) {
   check(text === 'do host: coração', `the host's text reaches the client: ${text}`);
 
   session.plug('off');
-  await until('the unplugged monitor goes', 15, () => !session.on()[PHYSICAL]).catch(({ message }) => check(false, message));
+  await until('the unplugged monitor goes', 15, () => !session.on()[session.physical]).catch(({ message }) => check(false, message));
   await sleep(1000);
   console.log('monitors, one unplugged:', session.on());
   await pointer('after unplugging the other monitor');
   await picture('after unplugging the other monitor');
   session.plug('detect');
-  await until('the monitor returns', 15, () => session.on()[PHYSICAL]).catch(({ message }) => check(false, message));
+  await until('the monitor returns', 15, () => session.on()[session.physical]).catch(({ message }) => check(false, message));
   await sleep(1000);
   console.log('monitors, plugged in again:', session.on());
   await pointer('after plugging the other monitor in again');

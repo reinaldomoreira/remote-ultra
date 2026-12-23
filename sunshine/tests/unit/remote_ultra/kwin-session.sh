@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # A throwaway Plasma session in a container (Docker needed):
 #   kwin-session.sh              runs the tests that change its monitors and clipboard
-#   kwin-session.sh serve <dir>  keeps it for programs outside, as tooling/e2e-kde.mjs needs: with its sockets, its log and
-#     commands that run inside it (bin/) in the new folder <dir>, until `docker rm -f remote-ultra-kde`
+#   kwin-session.sh serve <dir>  keeps it for programs outside, as tooling/e2e-kde.mjs needs: with its sockets, its log,
+#     its monitor (connector) and commands that run inside it (bin/) in the new folder <dir>, until `docker rm -f remote-ultra-kde`
 # Custom modes on virtual monitors need Plasma 6.7, newer than what the supported Ubuntu releases ship, so the
 # test binary built there runs in Arch with its own loader and libraries. Image and packages are of one fixed day.
 # KWin only makes virtual monitors with OpenGL, which needs a DRM device. Without a GPU, `modprobe vgem` gives one for the
@@ -88,12 +88,15 @@ wait_for test -S "$XDG_RUNTIME_DIR/pipewire-0"
 wireplumber > /tmp/wireplumber.log 2>&1 &
 
 if [ "${2:-}" = serve ]; then
-  card=$(basename "$(echo /sys/class/drm/card*-Virtual-1)")
+  # The machine may have another card, as GitHub's do
+  connector=$(echo /sys/devices/*/vkms/drm/card*/card*-Virtual-*)
+  ln -s "$connector" "$XDG_RUNTIME_DIR/connector"
+  card=$(basename "$(dirname "$connector")")
   # The scripts of the test tell it where the pointer is
-  KWIN_DRM_DEVICES=/dev/dri/${card%%-*} QT_LOGGING_RULES='kwin_scripting.debug=true' kwin_wayland --drm --socket "$WAYLAND_DISPLAY" > "$log" 2>&1 &
+  KWIN_DRM_DEVICES=/dev/dri/$card QT_LOGGING_RULES='kwin_scripting.debug=true' kwin_wayland --drm --socket "$WAYLAND_DISPLAY" > "$log" 2>&1 &
   wait_for kwin_renders
   # One color for the monitor of the machine and another for those that come later
-  swaybg -o Virtual-1 -m solid_color -c c06020 -o '*' -m solid_color -c 2060c0 > /tmp/swaybg.log 2>&1 &
+  swaybg -o "${connector##*/"$card"-}" -m solid_color -c c06020 -o '*' -m solid_color -c 2060c0 > /tmp/swaybg.log 2>&1 &
   touch "$XDG_RUNTIME_DIR/ready"
   wait
 fi
