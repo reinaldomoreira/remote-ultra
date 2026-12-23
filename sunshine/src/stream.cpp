@@ -2532,6 +2532,34 @@ namespace stream {
       return running_sessions > 0;
     }
 
+#ifdef SUNSHINE_TESTS
+    static bool pretend_virtual_monitor;
+
+    void pretend_virtual_monitor_for_testing(bool exists) {
+      pretend_virtual_monitor = exists;
+    }
+#endif
+
+    bool virtual_monitor_streamed() {
+#ifdef SUNSHINE_TESTS
+      if (pretend_virtual_monitor) {
+        return any_running();
+      }
+#endif
+      return any_running() && remote_ultra::virtual_display::in_use();
+    }
+
+    /**
+     * @brief Check whether a client's disconnect restores the display configuration, once its session is not counted.
+     *
+     * @param is_monitor Whether the ended session showed a monitor. Such a session only restores what the last app
+     *                   session had to leave applied, so only when nobody is left.
+     * @return Whether to restore it.
+     */
+    bool disconnect_reverts_display(bool is_monitor) {
+      return config::video.dd.config_revert_on_disconnect && running_app_sessions == 0 && (!is_monitor || !any_running()) && !virtual_monitor_streamed();
+    }
+
     /**
      * @brief Platform handle returned from stream setup.
      */
@@ -2597,10 +2625,13 @@ namespace stream {
       input::reset(session.input);
 
       // Monitor sessions neither apply the display configuration nor keep it applied
-      bool revert_display_config {!session.is_monitor && --running_app_sessions == 0 && config::video.dd.config_revert_on_disconnect};
+      if (!session.is_monitor) {
+        --running_app_sessions;
+      }
 
       // If this is the last session, invoke the platform callbacks
       const bool last_session {--running_sessions == 0};
+      bool revert_display_config {disconnect_reverts_display(session.is_monitor)};
       if (last_session) {
         // Waiting here for an app that starts or ends could trip the hang detection above
         const auto app = proc::proc.poll();
@@ -2621,8 +2652,7 @@ namespace stream {
         }
       }
 
-      // Restoring it would drop the virtual monitors of the remaining sessions
-      if (revert_display_config && (last_session || !remote_ultra::virtual_display::in_use())) {
+      if (revert_display_config) {
         display_device::revert_configuration();
       }
 

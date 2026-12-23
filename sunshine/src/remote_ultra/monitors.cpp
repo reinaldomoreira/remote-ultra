@@ -188,11 +188,4 @@ namespace remote_ultra::monitors {
       apps.push_back({"App", app});
     }
   }
-
-  launch_plan_t plan_launch(bool is_monitor, int running_appid, int app_sessions) {
-    return {
-      .accept = is_monitor || running_appid <= 0,
-      .configure_display = !is_monitor && app_sessions == 0,
-    };
-  }
 }  // namespace remote_ultra::monitors

@@ -127,25 +127,3 @@ TEST(RemoteUltraMonitorsTest, AppListMarksMonitors) {
     "<ID>42</ID><RemoteUltraMonitor>1</RemoteUltraMonitor></App></root>"
   )) << xml.str();
 }
-
-TEST(RemoteUltraLaunchPlanTest, AppIsRejectedWhileAnotherRuns) {
-  EXPECT_FALSE(plan_launch(false, 7, 1).accept);
-}
-
-TEST(RemoteUltraLaunchPlanTest, FirstAppConfiguresTheDisplay) {
-  const auto plan = plan_launch(false, 0, 0);
-  EXPECT_TRUE(plan.accept);
-  EXPECT_TRUE(plan.configure_display);
-}
-
-TEST(RemoteUltraLaunchPlanTest, JoiningAnAppKeepsTheDisplay) {
-  EXPECT_FALSE(plan_launch(false, 0, 1).configure_display);
-}
-
-TEST(RemoteUltraLaunchPlanTest, MonitorJoinsARunningAppWithoutConfiguringTheDisplay) {
-  for (const int app_sessions : {0, 1}) {
-    const auto plan = plan_launch(true, 7, app_sessions);
-    EXPECT_TRUE(plan.accept);
-    EXPECT_FALSE(plan.configure_display);
-  }
-}

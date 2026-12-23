@@ -114,7 +114,7 @@ namespace proc {
     int execute(int app_id, std::shared_ptr<rtsp_stream::launch_session_t> launch_session);
 
     /**
-     * @param cleanup Whether to run the exit cleanup, which can take seconds, when the app has exited.
+     * @param cleanup Whether to collect zombies and, when the app has exited, run the exit cleanup, which can take seconds.
      * @return `_app_id` if a process is running, otherwise returns `0`
      */
     int running(bool cleanup = true);

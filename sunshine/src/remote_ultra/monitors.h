@@ -41,14 +41,6 @@ namespace remote_ultra::monitors {
   };
 
   /**
-   * @brief What `/launch` does for a request.
-   */
-  struct launch_plan_t {
-    bool accept;  ///< Whether the request may proceed next to what is already running.
-    bool configure_display;  ///< Whether to apply (and on failure revert) the display settings.
-  };
-
-  /**
    * @brief Keep the active devices.
    *
    * @param devices Devices as enumerated by display_device.
@@ -114,14 +106,4 @@ namespace remote_ultra::monitors {
    * @param hdr Whether HDR streaming is available.
    */
   void append_to(boost::property_tree::ptree &apps, const std::vector<entry_t> &entries, bool hdr);
-
-  /**
-   * @brief Decide how to handle a `/launch` request, or with `running_appid` 0 a `/resume` one.
-   *
-   * @param is_monitor Whether the requested id is a monitor's.
-   * @param running_appid Id of the running app, or 0.
-   * @param app_sessions Number of active sessions that do not show a monitor.
-   * @return Steps to take.
-   */
-  launch_plan_t plan_launch(bool is_monitor, int running_appid, int app_sessions);
 }  // namespace remote_ultra::monitors

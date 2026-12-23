@@ -24,6 +24,10 @@ extern "C" {
 #include <boost/process/v1.hpp>
 #ifdef _WIN32
   #include <boost/process/v1/windows.hpp>
+#else
+  #include <cerrno>
+  #include <sys/wait.h>
+  #include <unistd.h>
 #endif
 
 // local includes
@@ -359,6 +363,27 @@ TEST(AppPollTest, ReportsAnExitedAppWithoutCleaningUp) {
   EXPECT_EQ(process.running(), 0);
   EXPECT_EQ(process.poll(), stopped);
 }
+
+#ifndef _WIN32
+TEST(AppPollTest, LeavesOtherChildrenToTheirWaiterUntilTheRegularCheck) {
+  const auto child = fork();
+  if (child == 0) {
+    _exit(0);
+  }
+  ASSERT_GT(child, 0);
+  siginfo_t info {};
+  ASSERT_EQ(waitid(P_PID, child, &info, WEXITED | WNOWAIT), 0);
+  boost::process::v1::environment env = boost::this_process::environment();
+  proc::proc_t process(std::move(env), {});
+
+  process.poll();
+  EXPECT_EQ(waitid(P_PID, child, &info, WEXITED | WNOWAIT), 0);
+
+  process.running();
+  EXPECT_EQ(waitid(P_PID, child, &info, WEXITED | WNOWAIT | WNOHANG), -1);
+  EXPECT_EQ(errno, ECHILD);
+}
+#endif
 
 TEST(AppPollTest, DoesNotWaitWhileAnotherThreadStartsOrEndsAnApp) {
   const auto lock = proc::proc_t::lock_for_testing();
