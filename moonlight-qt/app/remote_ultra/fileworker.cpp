@@ -15,6 +15,8 @@
 #include <QRegularExpression>
 #include <QStorageInfo>
 
+#include <cmath>
+
 #if defined(Q_OS_WIN32)
 #include <windows.h>
 #else
@@ -39,7 +41,9 @@
 #define MIN_BITS_PER_SECOND (2 * 1000 * 1000)
 #define MAX_BITS_PER_SECOND (1000 * 1000 * 1000)
 #define MAX_RTT_GROWTH_MS 5
-#define CHUNKS_PER_SECOND 20
+#define CHUNKS_PER_SECOND 40
+#define SETTLE_MS 1000 // the round trip is an average, which takes this long to follow a change
+#define STREAM_WAIT_MS 2 // that chunks may add to a packet of the stream, on average: well below MAX_RTT_GROWTH_MS
 
 std::optional<QString> FileRules::cleanName(const QString& name)
 {
@@ -150,22 +154,38 @@ void FilePacing::prepare(quint32 rttMs)
     }
 }
 
-int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs)
+int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 burstMs)
 {
     prepare(rttMs);
+    m_SettleMs -= elapsedMs + m_PauseMs;
 
     if (rttMs > m_BaselineMs + MAX_RTT_GROWTH_MS) {
-        m_Rate = qMax<qint64>(MIN_BITS_PER_SECOND, m_Rate / 2);
+        // Only once until the round trip can show the effect, or one growth would take the speed down to the minimum
+        if (m_SettleMs <= 0) {
+            if (bytes >= FileRules::MIN_CHUNK_BYTES) {
+                m_Rate = qMin(m_Rate, bytes * 8 * 1000 / qMax<qint64>(1, elapsedMs)); // what it reached, not what was allowed
+            }
+            m_Rate = qMax<qint64>(MIN_BITS_PER_SECOND, m_Rate / 2);
+            m_SettleMs = SETTLE_MS;
+        }
     }
     else if (rttMs != 0) {
         m_Rate = qMin<qint64>(MAX_BITS_PER_SECOND, m_Rate + m_Rate / 10);
     }
-    return int(qMax<qint64>(0, bytes * 8 * 1000 / m_Rate - elapsedMs));
+    m_PauseMs = qMax<qint64>(0, bytes * 8 * 1000 / m_Rate - elapsedMs);
+
+    if (rttMs != 0) {
+        // A packet that comes during a burst waits for half of it: on average burst^2 / (2 * time from chunk to chunk)
+        const qint64 fitting = burstMs > 0 ? qint64(bytes * std::sqrt(2.0 * STREAM_WAIT_MS * (elapsedMs + m_PauseMs)) / burstMs) :
+                                             m_MaxChunk + m_MaxChunk / 10;
+        m_MaxChunk = qMax(FileRules::MIN_CHUNK_BYTES, (3 * m_MaxChunk + qMin(fitting, FileRules::CHUNK_BYTES) + 3) / 4);
+    }
+    return int(m_PauseMs);
 }
 
 qint64 FilePacing::chunkBytes() const
 {
-    return qMin(FileRules::CHUNK_BYTES, m_Rate / 8 / CHUNKS_PER_SECOND);
+    return qMin(m_MaxChunk, m_Rate / 8 / CHUNKS_PER_SECOND);
 }
 
 static bool isId(const QByteArray& id)
@@ -657,7 +677,11 @@ void FileWorker::downloaded(int status, const QByteArray& body)
         return;
     }
     m_Offset += body.size();
-    later(m_Pacing.pauseMs(body.size(), m_RequestTime.elapsed(), m_RttMs()), &FileWorker::download);
+
+    // How long the network was busy with the body, from the speed of all but its first piece
+    const qint64 rest = body.size() - m_FirstBytes;
+    const qint64 burstMs = rest > 0 ? (m_AnsweredMs - m_FirstMs) * body.size() / rest : 0;
+    later(m_Pacing.pauseMs(body.size(), m_RequestTime.elapsed(), m_RttMs(), burstMs), &FileWorker::download);
 }
 
 void FileWorker::finishDownload()
@@ -802,11 +826,18 @@ void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(i
 {
     m_Reply = reply;
     m_RequestTime.start();
+    m_FirstBytes = 0;
     NvHTTP::pinServerCert(reply, m_ServerCert, [this]() { stop(); });
     connect(reply, &QNetworkReply::downloadProgress, this, [this, reply, maxBytes](qint64 received, qint64 total) {
         if (qMax(received, total) > maxBytes && reply == m_Reply) {
             reply->setProperty("tooLarge", true);
             reply->abort();
+        }
+    });
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+        if (reply == m_Reply && m_FirstBytes == 0) {
+            m_FirstBytes = reply->bytesAvailable();
+            m_FirstMs = m_RequestTime.elapsed();
         }
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply, finished = std::move(finished)]() {
@@ -815,6 +846,7 @@ void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(i
             return;
         }
         m_Reply = nullptr;
+        m_AnsweredMs = m_RequestTime.elapsed();
 
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status != 0 && !reply->hasRawHeader(FILES_HEADER)) {

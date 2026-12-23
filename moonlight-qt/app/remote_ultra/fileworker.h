@@ -17,6 +17,7 @@
 namespace FileRules
 {
     constexpr qint64 CHUNK_BYTES = 256 * 1024; // at most, of one request
+    constexpr qint64 MIN_CHUNK_BYTES = 16 * 1024; // smaller ones tell nothing about the network's speed
     constexpr qint64 RESERVED_BYTES = 1024 * 1024 * 1024; // left free on the disk
 
     // The name to use for a file from the host, or nothing if it is refused.
@@ -46,7 +47,8 @@ public:
     void prepare(quint32 rttMs);
 
     // How long to wait before the next chunk. rttMs: 0 if unknown, here and above.
-    int pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs);
+    // burstMs: how long the chunk kept the network busy, 0 if unknown.
+    int pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 burstMs = 0);
 
     // A chunk leaves as one burst, which must stay short next to the stream.
     qint64 chunkBytes() const;
@@ -56,6 +58,9 @@ public:
 private:
     qint64 m_Rate = 20 * 1000 * 1000;
     quint32 m_BaselineMs = 0;
+    qint64 m_SettleMs = 0; // left until the round trip shows the last slowdown
+    qint64 m_PauseMs = 0; // the last one
+    qint64 m_MaxChunk = FileRules::CHUNK_BYTES; // what the stream can wait for
 };
 
 // Exchanges files with the host over its paired HTTPS server, one request at a time. Lives on its own thread.
@@ -137,6 +142,9 @@ private:
     QTimer* m_Timer = nullptr; // for the next step
     void (FileWorker::*m_Step)() = nullptr;
     QElapsedTimer m_RequestTime;
+    qint64 m_FirstBytes = 0; // of the answer, that came in one piece at m_FirstMs
+    qint64 m_FirstMs = 0;
+    qint64 m_AnsweredMs = 0;
     FilePacing m_Pacing;
     bool m_Ready = false;
     bool m_Stopped = false;

@@ -271,7 +271,7 @@ private slots:
     void chunksFollowTheSpeed()
     {
         FilePacing pacing;
-        QCOMPARE(pacing.chunkBytes(), qint64(125000)); // 50 ms at 20 Mbit/s
+        QCOMPARE(pacing.chunkBytes(), qint64(62500)); // 25 ms at 20 Mbit/s
         for (int i = 0; i < 20; i++) {
             pacing.pauseMs(0, 0, 10);
         }
@@ -291,9 +291,55 @@ private slots:
         FilePacing pacing;
         pacing.prepare(10);
         for (int i = 0; i < 20; i++) {
-            pacing.pauseMs(0, 0, 50);
+            pacing.pauseMs(0, 1000, 50);
         }
         QCOMPARE(pacing.bitsPerSecond(), qint64(2000000));
+    }
+
+    void pacingSlowsDownOnceUntilTheRoundTripShowsIt()
+    {
+        FilePacing pacing;
+        pacing.prepare(10);
+        for (int i = 0; i < 10; i++) {
+            pacing.pauseMs(0, 100, 50);
+        }
+        QCOMPARE(pacing.bitsPerSecond(), qint64(10000000));
+        pacing.pauseMs(0, 100, 50);
+        QCOMPARE(pacing.bitsPerSecond(), qint64(5000000));
+    }
+
+    void pacingSlowsDownFromTheSpeedItReached()
+    {
+        FilePacing pacing;
+        pacing.prepare(10);
+        pacing.pauseMs(100000, 100, 50); // 8 Mbit/s, of the 20 allowed
+        QCOMPARE(pacing.bitsPerSecond(), qint64(4000000));
+    }
+
+    void chunksShrinkUntilTheStreamHardlyWaits()
+    {
+        FilePacing pacing;
+        // A network of 100 Mbit/s that takes 10 ms more for each request
+        for (int i = 0; i < 100; i++) {
+            const qint64 burst = pacing.chunkBytes() / 12500;
+            pacing.pauseMs(pacing.chunkBytes(), burst + 10, 10, burst);
+        }
+        const double burst = pacing.chunkBytes() / 12500.0;
+        const double wait = burst * burst / (2 * (burst + 10));
+        QVERIFY2(wait > 1.5 && wait < 2.5, qPrintable(QString::number(wait)));
+    }
+
+    void chunksGrowBackOnAFastNetwork()
+    {
+        FilePacing pacing;
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(250000, 30, 10, 20);
+        }
+        QVERIFY(pacing.chunkBytes() < FileRules::CHUNK_BYTES);
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(250000, 5, 10); // too fast to tell how long the network was busy
+        }
+        QCOMPARE(pacing.chunkBytes(), FileRules::CHUNK_BYTES);
     }
 
     void stockHostRefusesFilesThatWereDropped_data()
