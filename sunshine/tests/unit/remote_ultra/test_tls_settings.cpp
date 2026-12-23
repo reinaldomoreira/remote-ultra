@@ -14,6 +14,9 @@
   // lib includes
   #include <openssl/evp.h>
 
+  // local includes
+  #include "src/remote_ultra/tls_settings.h"
+
 namespace {
   constexpr auto variable = "OPENSSL_CONF";
 
@@ -23,6 +26,10 @@ namespace {
   #else
     ASSERT_EQ(value.empty() ? unsetenv(variable) : setenv(variable, value.c_str(), 1), 0);
   #endif
+  }
+
+  int exit_code_of_first_use() {
+    return EVP_CIPHER_fetch(nullptr, "AES-128-GCM", nullptr) ? 0 : 1;
   }
 
   class TlsSettingsTest: public testing::Test {
@@ -48,7 +55,18 @@ namespace {
   };
 }  // namespace
 
-TEST_F(TlsSettingsTest, SettingsFileNamedByTheEnvironmentHasNoEffect) {
-  EXPECT_EXIT(std::_Exit(EVP_CIPHER_fetch(nullptr, "AES-128-GCM", nullptr) ? 0 : 1), testing::ExitedWithCode(0), "");
+TEST_F(TlsSettingsTest, SettingsFileHasAnEffectByDefault) {
+  EXPECT_EXIT(std::_Exit(exit_code_of_first_use()), testing::ExitedWithCode(1), "");
+}
+
+TEST_F(TlsSettingsTest, SettingsFileHasNoEffectWithBuiltinSettings) {
+  EXPECT_EXIT(
+    {
+      remote_ultra::tls_settings::use_builtin();
+      std::_Exit(exit_code_of_first_use());
+    },
+    testing::ExitedWithCode(0),
+    ""
+  );
 }
 #endif
