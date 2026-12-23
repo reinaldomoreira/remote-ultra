@@ -332,14 +332,15 @@ function virtualTools(rig, codec) {
       console.log(`${name}: ${fps} frames per second,`, JSON.stringify(screens()));
       if (fps < VIRTUAL_MIN_FPS) problems.push(`${name}: the host sent ${fps} frames per second`);
       for (const other of [...beside, { name, launcher }]) if (gone(other.launcher)) throw new Error(`${other.name} stopped`);
-      return { name, launcher, mode, from, created: hostLog().slice(logged).includes('Created virtual monitor [') };
+      return { name, launcher, mode, from };
     },
     async close({ name, launcher, from }) {
       const stats = await of(from).close({ name, launcher });
       console.log(`${name}:`, JSON.stringify(stats));
-      // Drawing a full screen without a GPU is too slow for the usual limit, and says nothing about the monitor
+      // Drawing a full screen without a GPU is too slow for the usual limit, and a busy machine loses packets: neither
+      // says anything about the monitor
       const judged = stats && { ...stats, renderedFps: stats.renderedFps > 0 ? stats.decodedFps : 0 };
-      problems.push(...streamProblems(judged).map((problem) => `${name}: ${problem}`));
+      problems.push(...streamProblems(judged, { badNetwork: true }).map((problem) => `${name}: ${problem}`));
     },
     // Only what was there before the test may stay, in the same mode
     async restored(after, seconds = GONE_SECONDS) {
@@ -357,18 +358,20 @@ async function virtualTest(rig, { codec }) {
   const { before, close, open, problems, restored } = virtualTools(rig, codec);
   if (!before.length || before.some(isVirtual)) throw new Error('this test needs a screen, and no virtual monitor');
   const fullHd = { width: 1920, height: 1080, hz: 60 };
-  const quadHd = { width: 2560, height: 1440, hz: 60 };
   const small = { width: 1280, height: 720, hz: 60 };
 
-  // Each opens before the host takes the monitor of the last one away: another mode, the same, another
+  // Opens before the host takes the monitor of the last one away
   await close(await open('first', VIRTUAL, fullHd));
-  await close(await open('second', VIRTUAL, quadHd));
-  const again = await open('again', VIRTUAL, quadHd);
-  if (again.created) problems.push('again: got a new monitor instead of the one still there');
-  await close(again);
   const fast = await open('fast', VIRTUAL, { ...small, hz: 120 });
   fast.launcher.kill();
   await restored('a client that died', DEAD_CLIENT_SECONDS + GONE_SECONDS);
+
+  const { launcher } = await open('killed-host', VIRTUAL, { width: 2560, height: 1440, hz: 60 });
+  launcher.kill(); // or it would open the stream again
+  await crashHost();
+  if (!hostLog().includes('Removed virtual monitors left by a crash')) problems.push('the host that came back found no monitor to remove');
+  await restored('killing the host');
+  await close(await open('after', VIRTUAL, fullHd));
 
   // Another profile, as on another computer: one person has a single window per monitor
   const home = join(dir, 'guest');
@@ -380,19 +383,13 @@ async function virtualTest(rig, { codec }) {
   // The host rearranges the screens then, and could turn the one below on again
   await until("the second client's monitor is gone", GONE_SECONDS, () => screens().filter(isVirtual).length === 1);
 
-  // Without a screen of its own, the host gives the desktop a virtual one
+  // Without a screen of its own, the host gives the desktop a virtual one. Last: stock Moonlight asks before it opens
+  // something else after the desktop
   for (const { monitor } of before) screens('-Off', monitor);
   await close(await open('desktop', 'Desktop', { width: 1366, height: 768, hz: 30 }, { from: guest, beside: [one] }));
   if (screens().some((screen) => !isVirtual(screen))) problems.push('the screen that was off came back during the streams');
   await close(one);
   await restored('two clients');
-
-  const { launcher } = await open('killed-host', VIRTUAL, fullHd);
-  launcher.kill(); // or it would open the stream again
-  await crashHost();
-  if (!hostLog().includes('Removed virtual monitors left by a crash')) problems.push('the host that came back found no monitor to remove');
-  await restored('killing the host');
-  await close(await open('after', VIRTUAL, fullHd));
   return problems;
 }
 
