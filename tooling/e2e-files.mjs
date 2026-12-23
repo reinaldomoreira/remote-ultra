@@ -157,6 +157,14 @@ async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
     await until('the client ends', 40, () => gone(launcher));
     await sleep(3000); // a client that reopened its stream is no longer our child
     console.log(`stream ${streams}, as the client saw it:`, videoStats(clientLog()));
+    const pace = clientLog().split('\n').filter((line) => line.includes('PACE '));
+    for (const way of ['PACE down', 'PACE up']) {
+      const lines = pace.filter((line) => line.includes(way) && Number(/PACE \w+ (\d+)/.exec(line)[1]) > 8192);
+      const get = (key) => lines.map((line) => Number(new RegExp(`${key} ([\\d.]+)`).exec(line)?.[1])).filter(Number.isFinite).sort((a, b) => a - b);
+      const q = (key) => { const v = get(key); return `${key} ${[0.1, 0.5, 0.9].map((p) => v[Math.floor(p * (v.length - 1))]).join('/')}`; };
+      if (lines.length > 50) console.log(way, lines.length, [way, 'first', 'at', 'answered', 'burst', 'rtt', 'pause', 'rate'].map(q).join(', '));
+      if (lines.length > 50) console.log(lines.slice(200, 260).map((line) => line.slice(line.indexOf('PACE'))).join('\n'));
+    }
   };
   // `pending`: what the stream continues, see FileWorker::resume()
   const open = async (pending) => {
