@@ -53,4 +53,18 @@ namespace remote_ultra::desktop_layout {
    * @return `false` while the layout or the monitor is unknown.
    */
   bool turned(std::string_view output_name, int transform);
+
+  /**
+   * @brief Set the current layout and count it, unless it is empty.
+   *
+   * @param layout The new layout; an empty one while no compositor runs.
+   */
+  void publish(layout_t layout);
+
+  /**
+   * @brief Count the layouts seen so far.
+   *
+   * @return A number that only a compositor can change, so a capture that waits for it does not restart without one.
+   */
+  unsigned revision();
 }  // namespace remote_ultra::desktop_layout

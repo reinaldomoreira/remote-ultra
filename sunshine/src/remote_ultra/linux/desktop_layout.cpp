@@ -37,6 +37,7 @@ namespace remote_ultra::desktop_layout {
 #ifdef SUNSHINE_BUILD_WAYLAND
   // standard includes
   #include <algorithm>
+  #include <atomic>
   #include <chrono>
   #include <cstdint>
   #include <cstring>
@@ -61,11 +62,7 @@ namespace remote_ultra::desktop_layout {
   namespace {
     std::mutex mutex;
     auto &current = *new layout_t;  ///< Guarded by `mutex`. Never destroyed.
-
-    void publish(layout_t layout) {
-      const std::scoped_lock lock {mutex};
-      current = std::move(layout);
-    }
+    std::atomic_uint revisions;
 
     /**
      * @brief The outputs of the session. Only the thread in watch() uses it.
@@ -242,6 +239,18 @@ namespace remote_ultra::desktop_layout {
     const auto monitor = current.monitors.find(output_name);
     return monitor != current.monitors.end() && monitor->second.transform != transform;
   }
+
+  void publish(layout_t layout) {
+    const std::scoped_lock lock {mutex};
+    current = std::move(layout);
+    if (!current.monitors.empty()) {
+      ++revisions;
+    }
+  }
+
+  unsigned revision() {
+    return revisions;
+  }
 }  // namespace remote_ultra::desktop_layout
 
 #else
@@ -255,6 +264,13 @@ namespace remote_ultra::desktop_layout {
 
   bool turned(std::string_view, int) {
     return false;
+  }
+
+  void publish(layout_t) {
+  }
+
+  unsigned revision() {
+    return 0;
   }
 }  // namespace remote_ultra::desktop_layout
 #endif

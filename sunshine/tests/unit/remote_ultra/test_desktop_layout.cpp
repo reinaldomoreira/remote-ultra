@@ -124,6 +124,21 @@ TEST(DesktopLayoutTests, KeepsThePortOfACaptureWithoutTheLogicalDesktop) {
   EXPECT_EQ(port.offset_x, 1920);
 }
 
+  #ifdef SUNSHINE_BUILD_WAYLAND
+TEST(DesktopLayoutTests, OnlyALayoutOfACompositorIsANewRevision) {
+  const auto start = revision();
+  publish({});
+  EXPECT_EQ(revision(), start);
+
+  publish({area(0, 0, 1920, 1080, 1920, 1080), {{"DP-1", area(0, 0, 1920, 1080, 1920, 1080)}}});
+  const auto known = revision();
+  EXPECT_NE(known, start);
+
+  publish({});
+  EXPECT_EQ(revision(), known);
+}
+  #endif
+
   #if defined(SUNSHINE_BUILD_DRM) && defined(SUNSHINE_BUILD_WAYLAND)
 TEST(DesktopLayoutTests, KmsLearnsFromTheCompositorHowItsMonitorIsTurned) {
   std::vector<platf::kms::card_descriptor_t> cards(1);
@@ -283,11 +298,13 @@ TEST_F(DesktopLayoutKwinSessionTest, FollowsACompositorThatRestarts) {
     follow(stale);
     return stale.env_logical_width == right_monitor().env_logical_width;
   }));
+  const auto without_compositor = revision();
 
   port = right_monitor();
   EXPECT_TRUE(follow_until(port, [&port]() {
     return port.env_logical_width == 1280;
   }));
+  EXPECT_NE(revision(), without_compositor);
 }
   #endif
 
