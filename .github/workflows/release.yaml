@@ -5,6 +5,7 @@ name: Release
 on:
   push: # TEMPORARY
     branches: [wt/packaging]
+    paths: ['packaging/release.sh']
   workflow_dispatch:
     inputs:
       dry_run:
