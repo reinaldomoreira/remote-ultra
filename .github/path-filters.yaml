@@ -36,6 +36,8 @@ stream: # the unattended stream between host and client
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/e2e-sessions.mjs'
   - 'tooling/e2e-files.mjs'
+  - 'tooling/e2e-kde.mjs'
+  - 'tooling/kde-session.sh'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
@@ -49,6 +51,18 @@ microphone: # the client's microphone on the host, which only both Linux builds 
   - 'moonlight-qt/app/remote_ultra/menu.*'
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
   - 'tooling/e2e-microphone.mjs'
+kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove
+  - 'sunshine/src/platform/linux/kwingrab.cpp'
+  - 'sunshine/src/platform/linux/pipewire.cpp'
+  - 'sunshine/src/remote_ultra/virtual_display*'
+  - 'sunshine/src/remote_ultra/clipboard*'
+  - 'sunshine/src/remote_ultra/linux/virtual_display_kwin.*'
+  - 'sunshine/src/remote_ultra/linux/desktop_layout.*'
+  - 'sunshine/src/remote_ultra/linux/clipboard_wayland.*'
+  - 'sunshine/tests/unit/remote_ultra/kwin-session.sh' # its image and packages
+  - 'moonlight-qt/app/remote_ultra/clipboard*'
+  - 'tooling/e2e-kde.mjs'
+  - 'tooling/kde-session.sh'
 stream-android: # the unattended stream to a phone
   - *shared
   - 'sunshine/**'

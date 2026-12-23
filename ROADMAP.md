@@ -31,10 +31,10 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 - **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection. *[Built]*
 - **2.2** macOS: `CGVirtualDisplay`. *[Built]*
-- **2.3** Linux: one desktop environment first. *[Built: KDE Plasma]*
-- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Built]*
-- **2.5** A host without a monitor gets a virtual one automatically. *[Built]*
-- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version]*
+- **2.3** Linux: one desktop environment first. *[Tested: KDE Plasma 6.7, 720p at 75 fps, in CI and in software; only with the host's capture method set to KWin]*
+- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Built: tested on KDE Plasma 6.7, 720p at 75 Hz]*
+- **2.5** A host without a monitor gets a virtual one automatically. *[Built: tested on KDE Plasma 6.7, as 2.3]*
+- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version. Tested on KDE Plasma 6.7, as 2.3]*
 
 ## Phase 3: Work and sharing
 
