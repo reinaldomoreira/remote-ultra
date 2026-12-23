@@ -146,6 +146,9 @@ async function main() {
   console.log('PASS');
 }
 
+// How a program ended. Windows shows and records no crash of a program that Node started, only a code like 0xc0000005.
+export const exitReason = (code, signal) => signal ?? (code > 255 ? `code 0x${code.toString(16)}` : `code ${code}`);
+
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
@@ -241,6 +244,10 @@ export async function stream({
     const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
     host = start('host', hostExe, [conf], inBuild);
+    const hostStopped = new Promise((_, fail) => {
+      host.once('exit', (code, signal) => fail(new Error(`the host stopped with ${exitReason(code, signal)}`)));
+    });
+    hostStopped.catch(() => {}); // it also stops at the end of every run
     await until('the host answers', 60, async () => {
       if (gone(host)) throw new Error('the host stopped at startup');
       return api('GET', 'clients/list').catch(() => null);
@@ -323,13 +330,14 @@ export async function stream({
       if (gone(streaming)) throw new Error('the client stopped before the first frame');
       return /Received first video packet/.test(clientLogs());
     });
-    await Promise.all([
+    await Promise.race([hostStopped, Promise.all([
       sleep(Number(seconds) * 1000),
       onStreaming?.({ hostPid: host.pid, launcherPid: streaming.pid }),
-    ]);
+    ])]);
     const before = report();
     await sleep(1000);
     const after = report();
+    if (gone(host)) await hostStopped;
     if (gone(streaming)) throw new Error('the client stopped during the stream');
     await api('POST', 'apps/close', {});
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
