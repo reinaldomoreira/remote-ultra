@@ -770,7 +770,7 @@ jobs:
         with:
           name: installer-sunshine-windows
           path: host-only
-      # Last: it installs ours and stock.
+      # Near the end: it installs ours and stock.
       - name: Install, change, upgrade and remove
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
         shell: pwsh
@@ -789,7 +789,7 @@ jobs:
           }
           packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
             -StockHost stock-host.msi -StockClient stock-client.exe
-      # Last: it installs the virtual display driver and changes the desktop.
+      # Near the end: it installs the virtual display driver and changes the desktop.
       - name: Virtual monitors
         if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
         shell: pwsh

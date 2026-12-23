@@ -140,7 +140,7 @@ async function freePort() {
   }
 }
 
-function serviceCommand(command, service) {
+export function serviceCommand(command, service) {
   const done = spawnSync('powershell', ['-NoProfile', '-Command', command, service], { encoding: 'utf8', timeout: 60_000 });
   if (done.status !== 0) throw new Error(`${command} ${service}: ${done.error ?? done.stderr}`);
 }
@@ -183,6 +183,7 @@ export async function stream({
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
   stockHost = false, stockClient = false, pairWith, service,
 }) {
+  if (service && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('only a throwaway machine may lose the settings of its installed host');
   const hostExe = resolve(hostPath);
   const clientExe = clientPath && resolve(clientPath);
   const port = await freePort();
@@ -426,7 +427,11 @@ export async function stream({
       await sleep(2000);
       await stop(host);
     }
-    if (service) serviceCommand('Stop-Service', service);
+    try {
+      if (service) serviceCommand('Stop-Service', service);
+    } catch (error) {
+      console.error(error.message); // not thrown: it would hide why the test failed
+    }
     proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
