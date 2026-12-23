@@ -861,12 +861,19 @@ TEST_F(VirtualHidDeviceTest, TranslatesMouseAndKeyboardInput) {
   platf::virtualhid::abs_mouse(*context(), viewport, 10.6F, 20.4F);
   mouse_event = context()->mouse->last_submitted_event();
   EXPECT_EQ(mouse_event.kind, lvh::MouseEventKind::absolute_motion);
+#ifdef __linux__  // positions are on the whole desktop
+  EXPECT_NEAR(mouse_event.absolute_x, 10.6F, 0.01F);
+  EXPECT_NEAR(mouse_event.absolute_y, 20.4F, 0.01F);
+  EXPECT_EQ(mouse_event.width, 3840);
+  EXPECT_EQ(mouse_event.height, 2160);
+#else
   EXPECT_EQ(mouse_event.x, 1);
   EXPECT_EQ(mouse_event.y, 0);
   EXPECT_NEAR(mouse_event.absolute_x, 0.6F, 0.0001F);
   EXPECT_NEAR(mouse_event.absolute_y, 0.4F, 0.0001F);
   EXPECT_EQ(mouse_event.width, 1920);
   EXPECT_EQ(mouse_event.height, 1080);
+#endif
 
   constexpr std::array button_cases {
     std::pair {BUTTON_LEFT, lvh::MouseButton::left},
@@ -967,9 +974,14 @@ TEST_F(VirtualHidDeviceTest, RetargetsAbsoluteMouseWhenStreamedViewportChanges) 
   const auto left_mouse_id = context()->mouse->device_id();
   EXPECT_NE(left_mouse_id, initial_mouse_id);
   auto mouse_event = context()->mouse->last_submitted_event();
+#ifdef __linux__
+  EXPECT_NEAR(mouse_event.absolute_x, 959.5F, 0.01F);
+  EXPECT_EQ(mouse_event.width, 3840);
+#else
   EXPECT_FLOAT_EQ(mouse_event.absolute_x, 959.75F);
-  EXPECT_FLOAT_EQ(mouse_event.absolute_y, 540.5F);
   EXPECT_EQ(mouse_event.width, 1920);
+#endif
+  EXPECT_FLOAT_EQ(mouse_event.absolute_y, 540.5F);
   EXPECT_EQ(mouse_event.height, 1080);
 
   platf::virtualhid::abs_mouse(*context(), left_viewport, -480.0F, 270.0F);
@@ -978,9 +990,14 @@ TEST_F(VirtualHidDeviceTest, RetargetsAbsoluteMouseWhenStreamedViewportChanges) 
   auto right_viewport = left_viewport;
   right_viewport.offset_x = 0;
   platf::virtualhid::abs_mouse(*context(), right_viewport, 960.0F, 540.0F);
-  EXPECT_NE(context()->mouse->device_id(), left_mouse_id);
   mouse_event = context()->mouse->last_submitted_event();
+#ifdef __linux__  // one mouse serves every monitor
+  EXPECT_EQ(context()->mouse->device_id(), left_mouse_id);
+  EXPECT_NEAR(mouse_event.absolute_x, 2880.25F, 0.01F);
+#else
+  EXPECT_NE(context()->mouse->device_id(), left_mouse_id);
   EXPECT_FLOAT_EQ(mouse_event.absolute_x, 960.0F);
+#endif
   EXPECT_FLOAT_EQ(mouse_event.absolute_y, 540.0F);
 }
 
@@ -1011,7 +1028,11 @@ TEST_F(VirtualHidDeviceTest, RetargetsRelativeMouseWhenStreamedViewportChanges) 
   auto right_viewport = left_viewport;
   right_viewport.offset_x = 0;
   platf::virtualhid::move_mouse(*context(), right_viewport, -5, 9);
+#ifdef __linux__  // one mouse serves every monitor
+  EXPECT_EQ(context()->mouse->device_id(), left_mouse_id);
+#else
   EXPECT_NE(context()->mouse->device_id(), left_mouse_id);
+#endif
   mouse_event = context()->mouse->last_submitted_event();
   EXPECT_EQ(mouse_event.kind, lvh::MouseEventKind::relative_motion);
   EXPECT_EQ(mouse_event.x, -5);
