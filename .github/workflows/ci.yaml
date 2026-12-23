@@ -654,14 +654,6 @@ jobs:
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
           assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease bundleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
-      - name: TEMPORARY the new tests fail without the fix
-        run: |
-          f=app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
-          cp $f "$RUNNER_TEMP/f"
-          sed -i 's/catch (IllegalArgumentException e)/catch (ArithmeticException e)/' $f
-          ./gradlew testNonRootDebugUnitTest --tests '*ServerInfoTest' > out.txt 2>&1 && exit 1
-          grep -E "ServerInfoTest|Exception|tests completed" out.txt
-          cp "$RUNNER_TEMP/f" $f
       - name: Native libraries fit memory pages of 16 KB # or Google Play refuses the app, and newer phones can't start it
         run: |
           apk=$(echo app/build/outputs/apk/nonRoot/release/*.apk)
@@ -1039,7 +1031,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35]
+        api: [30, 35]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -1056,7 +1048,6 @@ jobs:
           name: installer-android
           path: app
       - uses: actions/download-artifact@v8
-        if: matrix.api == 35
         with:
           name: installer-android-unsigned
           path: app-release

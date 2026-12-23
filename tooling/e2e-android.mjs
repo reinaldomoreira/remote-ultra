@@ -536,29 +536,32 @@ async function main() {
         shell('wm density reset');
       }
       if (process.env.SPLIT) { // TEMPORARY
+        for (let i = 0; i < 5; i++) {
+          shell('cmd statusbar expand-notifications');
+          shell('cmd statusbar collapse');
+          await sleep(4000);
+          console.log('TEMPORARY collapse at once:', shell('dumpsys window | grep mCurrentFocus').trim());
+          shell('cmd statusbar collapse');
+          await sleep(3000);
+        }
         try {
+          shell(`am force-stop ${opt.package}`);
+          await sleep(3000);
+          console.log('TEMPORARY', shell(`am start -W --windowingMode 6 -n ${opt.package}/com.limelight.PcView`));
+          await tap('the host', 60, isHost);
+          await tap(opt.entry, 60, starts(opt.entry));
+          await sleep(15000);
+          console.log('TEMPORARY tasks', shell('dumpsys activity activities | grep -E "Task\\{|ResumedActivity|mBounds" | cut -c1-250 | head -12'));
+          const where = (what) => console.log('TEMPORARY', what, JSON.stringify(dump().find(is('Ctrl'))), shell('dumpsys window | grep -E "mCurrentFocus|InsetsSource id.*type=navigationBars" | sort -u'), shell('wm size'));
           await openMenu();
           await tap('Show extra keys', 20, is('Show extra keys'));
-          const where = (what) => {
-            const all = dump();
-            console.log('TEMPORARY', what, 'Ctrl', JSON.stringify(all.find(is('Ctrl'))), shell('dumpsys window | grep -iE "mCurrentFocus|type=navigationBars" | sort -u | head -8'));
-          };
-          where('full screen');
-          const task = /taskId=(\d+)[^]*?com\.limelight\.Game/.exec(shell('am stack list'))?.[1] ?? /Task\{\S+ #(\d+)[^\n]*\n[^]*?com\.limelight\.Game/.exec(shell('dumpsys activity activities'))?.[1];
-          console.log('TEMPORARY tasks', shell('am stack list'));
-          console.log('TEMPORARY help', shell('dumpsys activity service SystemUIService WMShell help 2>&1 | grep -iA12 split || true'));
-          const ids = [...shell('am stack list').matchAll(/taskId=(\d+): (\S+)/g)];
-          const game = ids.find(([, , name]) => name.includes('limelight.Game'))?.[1] ?? task;
-          console.log('TEMPORARY game task', game, shell(`dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage ${game} 1 2>&1; settings put system accelerometer_rotation 0; settings put system user_rotation 0`));
-          await sleep(6000);
-          console.log('TEMPORARY split', shell('am stack list'), shell('dumpsys activity activities | grep -iE "Resumed|windowingMode=multi|mode=multi" | head'));
-          shell('input tap 360 1000');
           await sleep(2000);
-          where('split');
-          writeFileSync('split.png', adb('exec-out', 'screencap', '-p'));
+          where('multi-window');
+          console.log('TEMPORARY keys', JSON.stringify(nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString()).filter(({ text }) => text).map(({ text, y }) => [text, y])));
         } catch (error) {
           console.log('TEMPORARY split failed', error.message);
         }
+        writeFileSync('split.png', adb('exec-out', 'screencap', '-p'));
       }
       let checkAgain;
       if (opt['test-app']) {
