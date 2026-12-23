@@ -1,4 +1,5 @@
 #include "microphone.h"
+#include "audiosubsystem.h"
 #include "backend/nvhttp.h"
 #include "clipboardworker.h"
 #include "hostrequest.h"
@@ -110,14 +111,14 @@ MicrophoneSource MicrophoneData::systemSource()
     MicrophoneSource source;
     source.close = [capture]() {
         SDL_CloseAudioDevice(capture->device); // no callback runs after this
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        AudioSubsystem::quit();
     };
     source.open = [capture](std::function<void(const QByteArray&)> deliver) -> QString {
         const QString problem = microphoneProblem();
         if (!problem.isEmpty()) {
             return problem;
         }
-        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+        if (AudioSubsystem::init() != 0) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_InitSubSystem(SDL_INIT_AUDIO) failed: %s", SDL_GetError());
             return "The sound of this computer does not work.";
         }
@@ -135,7 +136,7 @@ MicrophoneSource MicrophoneData::systemSource()
         capture->device = SDL_OpenAudioDevice(nullptr, 1, &spec, nullptr, 0);
         if (capture->device == 0) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Failed to open the microphone: %s", SDL_GetError());
-            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            AudioSubsystem::quit();
             return "This computer has no microphone, or blocks it in its privacy settings.";
         }
         SDL_PauseAudioDevice(capture->device, 0);
