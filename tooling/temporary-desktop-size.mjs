@@ -62,7 +62,7 @@ const check = async (step, scale = [1, 1]) => {
     shown += 1;
   }
 };
-const change = async (...args) => { sway(...args); await sleep(1000); };
+const change = async (...args) => { sway('--', ...args); await sleep(1000); };
 let drags = 0;
 const before = await frames();
 const started = Date.now();
