@@ -640,6 +640,10 @@ namespace rtsp_stream {
      * @param cert Certificate data or object used by the operation.
      */
     void clear_by_cert(std::string_view cert) {
+      if (const auto pending = launch_event.view(0s); pending && pending->client_cert == cert) {
+        launch_event.try_pop();
+      }
+
       auto lg = _session_slots.lock();
       for (auto i = _session_slots->begin(); i != _session_slots->end();) {
         auto &slot = *(*i);
@@ -653,23 +657,37 @@ namespace rtsp_stream {
       }
     }
 
+#ifdef SUNSHINE_TESTS
     /**
-     * @brief Removes the provided session from the set of sessions.
-     * @param session The session to remove.
-     */
-    void remove(const std::shared_ptr<stream::session_t> &session) {
-      auto lg = _session_slots.lock();
-      _session_slots->erase(session);
-    }
-
-    /**
-     * @brief Inserts the provided session into the set of sessions.
-     * @param session The session to insert.
+     * @brief Add a session that is already running.
+     * @param session The session to add.
      */
     void insert(const std::shared_ptr<stream::session_t> &session) {
       auto lg = _session_slots.lock();
       _session_slots->emplace(session);
+    }
+#endif
+
+    /**
+     * @brief Start a session, unless its client was unpaired or disabled since it launched it.
+     * @details The sessions stay locked until it runs. A client removed meanwhile is either refused here or has this
+     * session ended by clear_by_cert(), which can only join a session that has started.
+     *
+     * @param session The session to start.
+     * @param address Address of the client.
+     * @return RTSP status code: 200, 403 when the client is not allowed, or 500 when the session failed to start.
+     */
+    int start_session(const std::shared_ptr<stream::session_t> &session, const std::string &address) {
+      auto lg = _session_slots.lock();
+      if (!nvhttp::is_client_allowed(stream::session::client_cert(*session))) {
+        return 403;
+      }
+      if (stream::session::start(*session, address)) {
+        return 500;
+      }
+      _session_slots->emplace(session);
       BOOST_LOG(info) << "New streaming session started [active sessions: "sv << _session_slots->size() << ']';
+      return 200;
     }
 
     /**
@@ -707,6 +725,12 @@ namespace rtsp_stream {
   };
 
   rtsp_server_t server {};  ///< Singleton RTSP server used by GameStream launch sessions.
+
+#ifdef SUNSHINE_TESTS
+  void test_insert_session(const std::shared_ptr<stream::session_t> &session) {
+    server.insert(session);
+  }
+#endif
 
   /**
    * @brief Queue a launch session until the RTSP client connects.
@@ -907,7 +931,7 @@ namespace rtsp_stream {
     uint32_t encryption_flags_requested = SS_ENC_CONTROL_V2;
 
     // Determine the encryption desired for this remote endpoint
-    if (auto encryption_mode = net::encryption_mode_for_address(sock.remote_endpoint().address()); encryption_mode != config::ENCRYPTION_MODE_NEVER) {
+    if (auto encryption_mode = net::encryption_mode_for_address(sock.remote_endpoint().address(), sock.local_endpoint().address()); encryption_mode != config::ENCRYPTION_MODE_NEVER) {
       // Advertise support for video encryption if it's not disabled
       encryption_flags_supported |= SS_ENC_VIDEO;
 
@@ -1287,7 +1311,7 @@ namespace rtsp_stream {
     }
 
     // Check that any required encryption is enabled
-    auto encryption_mode = net::encryption_mode_for_address(sock.remote_endpoint().address());
+    auto encryption_mode = net::encryption_mode_for_address(sock.remote_endpoint().address(), sock.local_endpoint().address());
     if (encryption_mode == config::ENCRYPTION_MODE_MANDATORY && (config.encryptionFlagsEnabled & (SS_ENC_VIDEO | SS_ENC_AUDIO)) != (SS_ENC_VIDEO | SS_ENC_AUDIO)) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 
@@ -1296,12 +1320,16 @@ namespace rtsp_stream {
     }
 
     auto stream_session = stream::session::alloc(config, session);
-    rtsp_server->insert(stream_session);
+    const auto status = rtsp_server->start_session(stream_session, sock.remote_endpoint().address().to_string());
+    if (status == 403) {
+      BOOST_LOG(warning) << "Rejecting a client that is no longer paired and enabled"sv;
 
-    if (stream::session::start(*stream_session, sock.remote_endpoint().address().to_string())) {
+      respond(sock, session, &option, 403, "Forbidden", req->sequenceNumber, {});
+      return;
+    }
+    if (status != 200) {
       BOOST_LOG(error) << "Failed to start a streaming session"sv;
 
-      rtsp_server->remove(stream_session);
       respond(sock, session, &option, 500, "Internal Server Error", req->sequenceNumber, {});
       return;
     }

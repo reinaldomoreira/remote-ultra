@@ -1,6 +1,7 @@
 #include "appmodel.h"
 #include "remote_ultra/hostlock.h"
 #include "remote_ultra/launcher.h"
+#include "remote_ultra/menu.h"
 
 #include <utility>
 
@@ -56,6 +57,15 @@ bool AppModel::isMonitorOpen(const NvApp& app)
     return !HostLock(m_Computer->uuid, HostLock::Purpose::Window, app.id).tryLock();
 }
 
+QString AppModel::startMonitor(const NvApp& app)
+{
+    const auto options = Launcher::monitorOptions(StreamingPreferences::get()->windowMode == StreamingPreferences::WM_FULLSCREEN);
+    if (!Launcher::start(StreamMenu::relaunchArguments({}, m_Computer->uuid, QString::number(app.id), 0, options))) {
+        return tr("Unable to open the monitor in a new window.");
+    }
+    return QString();
+}
+
 QString AppModel::openMonitor(int appIndex)
 {
     Q_ASSERT(appIndex >= 0 && appIndex < m_VisibleApps.count());
@@ -64,11 +74,7 @@ QString AppModel::openMonitor(int appIndex)
     if (isMonitorOpen(app)) {
         return tr("This monitor is already open in another window.");
     }
-    if (!Launcher::start(Launcher::arguments(m_Computer->uuid, QString::number(app.id),
-                                             StreamingPreferences::get()->windowMode == StreamingPreferences::WM_FULLSCREEN))) {
-        return tr("Unable to open the monitor in a new window.");
-    }
-    return QString();
+    return startMonitor(app);
 }
 
 QString AppModel::openAllMonitors()
@@ -77,8 +83,8 @@ QString AppModel::openAllMonitors()
 
     for (int i = 0; i < m_VisibleApps.count(); i++) {
         const NvApp& app = m_VisibleApps.at(i);
-        if (app.isMonitor && !app.hidden && !isMonitorOpen(app)) {
-            const QString monitorError = openMonitor(i);
+        if (app.isMonitor && !app.isVirtualMonitor && !app.hidden && !isMonitorOpen(app)) {
+            const QString monitorError = startMonitor(app);
             if (!monitorError.isEmpty()) {
                 error = monitorError;
             }
@@ -93,7 +99,7 @@ int AppModel::monitorCount() const
     int count = 0;
 
     for (const NvApp& app : m_VisibleApps) {
-        if (app.isMonitor && !app.hidden) {
+        if (app.isMonitor && !app.isVirtualMonitor && !app.hidden) {
             count++;
         }
     }

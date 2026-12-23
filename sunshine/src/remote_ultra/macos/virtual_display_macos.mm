@@ -235,7 +235,8 @@ namespace remote_ultra::virtual_display {
 
       bool has_physical_display() override {
         const auto ids = physical_displays();
-        return ids && !ids->empty();
+        // Unknown counts as present: nobody asked for a virtual monitor in its place.
+        return !ids || !ids->empty();
       }
 
       bool set_physical_dark(const bool dark) override {

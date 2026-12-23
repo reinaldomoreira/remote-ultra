@@ -8,6 +8,7 @@
 // standard includes
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -92,7 +93,7 @@ namespace {
    * @brief What the fake desktop shows and was asked to do; outlives the backend that owns the desktop.
    */
   struct desktop_state_t {
-    std::vector<std::uint32_t> displays;
+    std::optional<std::vector<std::uint32_t>> displays {std::in_place};
     std::vector<std::uint32_t> captures;
     std::set<std::uint32_t> captured;
     std::uint32_t uncapturable = 0;
@@ -320,6 +321,11 @@ TEST_F(MacVirtualMonitorTest, OwnMonitorsAreNotPhysical) {
   EXPECT_FALSE(backend->has_physical_display());
 
   desktop.displays = {101, 1};
+  EXPECT_TRUE(backend->has_physical_display());
+}
+
+TEST_F(MacVirtualMonitorTest, UnknownDisplaysCountAsPhysical) {
+  desktop.displays = std::nullopt;
   EXPECT_TRUE(backend->has_physical_display());
 }
 

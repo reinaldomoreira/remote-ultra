@@ -7,6 +7,7 @@
 #define SER_HIDDEN "hidden"
 #define SER_DIRECTLAUNCH "directlaunch"
 #define SER_MONITOR "monitor"
+#define SER_VIRTUALMONITOR "virtualmonitor"
 
 NvApp::NvApp(QSettings& settings)
 {
@@ -17,6 +18,7 @@ NvApp::NvApp(QSettings& settings)
     hidden = settings.value(SER_HIDDEN).toBool();
     directLaunch = settings.value(SER_DIRECTLAUNCH).toBool();
     isMonitor = settings.value(SER_MONITOR).toBool();
+    isVirtualMonitor = settings.value(SER_VIRTUALMONITOR).toBool();
 }
 
 void NvApp::serialize(QSettings& settings) const
@@ -28,4 +30,5 @@ void NvApp::serialize(QSettings& settings) const
     settings.setValue(SER_HIDDEN, hidden);
     settings.setValue(SER_DIRECTLAUNCH, directLaunch);
     settings.setValue(SER_MONITOR, isMonitor);
+    settings.setValue(SER_VIRTUALMONITOR, isVirtualMonitor);
 }

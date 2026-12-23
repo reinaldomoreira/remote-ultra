@@ -243,6 +243,7 @@ if(WAYLAND_FOUND)
     GEN_WAYLAND("${WAYLAND_PROTOCOLS_DIR}" "unstable/linux-dmabuf" linux-dmabuf-unstable-v1)
     CPMAddPackage(NAME wlr_protocols DOWNLOAD_ONLY YES)
     GEN_WAYLAND("${wlr_protocols_SOURCE_DIR}" "unstable" wlr-screencopy-unstable-v1)
+    GEN_WAYLAND("${wlr_protocols_SOURCE_DIR}" "unstable" wlr-data-control-unstable-v1)
 
     include_directories(
             SYSTEM

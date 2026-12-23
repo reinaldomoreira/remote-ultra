@@ -359,7 +359,9 @@ NvHTTP::parseAppList(QString appxml)
                     apps.last().isAppCollectorGame = xmlReader.readElementText() == "1";
                 }
                 else if (XML_NAME_EQUALS(name, "RemoteUltraMonitor")) {
-                    apps.last().isMonitor = xmlReader.readElementText() == "1";
+                    const QString kind = xmlReader.readElementText();
+                    apps.last().isVirtualMonitor = kind == "2";
+                    apps.last().isMonitor = kind == "1" || kind == "2";
                 }
             }
         }

@@ -272,7 +272,7 @@ jobs:
         timeout-minutes: 15
         working-directory: sunshine/build/tests
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
-      - name: Test virtual monitors in a KDE session
+      - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
           sudo modprobe vgem # KWin's OpenGL needs a DRM device
@@ -488,7 +488,9 @@ jobs:
           if-no-files-found: error
       - name: Test
         timeout-minutes: 15
-        run: bash tests/remote_ultra/run.sh
+        env:
+          REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
+        run: xvfb-run -a bash tests/remote_ultra/run.sh
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 

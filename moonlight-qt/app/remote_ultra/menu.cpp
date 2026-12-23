@@ -29,10 +29,12 @@ namespace
     }
 }
 
-StreamMenu::StreamMenu(const QStringList& monitors, const QString& currentMonitor, int bitrateKbps)
+StreamMenu::StreamMenu(const QStringList& monitors, const QString& currentMonitor, int bitrateKbps,
+                       bool canReopen)
     : m_Monitors(monitors),
       m_CurrentMonitor(currentMonitor),
-      m_BitrateKbps(bitrateKbps)
+      m_BitrateKbps(bitrateKbps),
+      m_CanReopen(canReopen)
 {
 }
 
@@ -165,10 +167,13 @@ QStringList StreamMenu::items() const
     case Page::Closed:
         break;
     case Page::Main:
-        if (!m_Monitors.isEmpty()) {
+        if (m_CanReopen && !m_Monitors.isEmpty()) {
             items << "Monitor";
         }
-        items << "Quality" << "Quit";
+        if (m_CanReopen) {
+            items << "Quality";
+        }
+        items << "Quit";
         break;
     case Page::Monitor:
         items = m_Monitors;
@@ -203,7 +208,7 @@ StreamMenu::Result StreamMenu::choose()
     Result result;
 
     if (m_Page == Page::Main) {
-        switch (m_Selected + (m_Monitors.isEmpty() ? 1 : 0)) {
+        switch (m_Selected + 3 - items().count()) { // only the first ones can be missing
         case 0:
             open(Page::Monitor);
             return result;

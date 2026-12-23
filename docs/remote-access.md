@@ -3,7 +3,8 @@
 The *host* is the computer you control; the *client* is the one in front of you. There is no relay server: video goes
 straight from one to the other, so the client must be able to reach the host.
 
-**Pair at home first,** on the same network. Then choose one way:
+**Pair at home first,** on the same network: the host refuses new devices from the internet, and may take a WireGuard
+connection for one ([pair_from_internet](../sunshine/docs/configuration.md#pair_from_internet)). Then choose one way:
 
 | Way | Needs | Good to know |
 |---|---|---|
@@ -39,8 +40,10 @@ window and opens the stream again by itself, also over another network or addres
 the meantime, it is not started again. Closing the window stops the attempts. A stream that the host or another device
 ends stays closed, and the attempts never wake a sleeping host.
 
-Two limits:
+Limits:
 
+- On Linux without a desktop environment, a stream opened from the client's own screens is not opened again; you see the
+  error instead. The client still holds the display, which a new stream would need.
 - If only what this computer sends gets lost and video still arrives, the host ends the stream after a while. That looks
   like a stream ended on purpose, so the client shows an error instead of reconnecting.
 - A stock Sunshine host doesn't always say that it ended a stream. If it had sent neither video nor sound for 8 seconds,
@@ -51,7 +54,8 @@ reconnection after 30 seconds of video, or a switch to another monitor, goes bac
 
 ## Open ports
 
-Turn on UPnP in Sunshine's network settings and the router may open the ports by itself. Otherwise forward these to the host:
+Turn on *Allow connections from the internet* in Sunshine's network settings, then restart Sunshine: the router may open the
+ports by itself. Otherwise forward these to the host:
 
 - TCP 47984, 47989 and 48010
 - UDP 47998, 47999 and 48000
@@ -59,6 +63,9 @@ Turn on UPnP in Sunshine's network settings and the router may open the ports by
 These are for the default base port, 47989; another one moves them all by the same amount. **Do not forward 47990:** it is
 the host's settings page.
 
+- **After a crash:** the host closes its UPnP ports when it exits. After a crash the router closes them within an hour,
+  except a router that only makes permanent entries. There, start the host again and quit it normally before you turn the
+  switch off, or delete the entries that start with "Sunshine" in the router's settings.
 - **CGNAT:** if the router's own internet address starts with 100.64 to 100.127, or is a private one (10., 172.16 to 172.31,
   192.168.), the provider shares the public address and forwarding cannot work over IPv4. Use a VPN.
 - **Changing address:** most home addresses change from time to time. Use a dynamic DNS name, or a VPN.

@@ -42,6 +42,7 @@
 #include "remote_ultra/reachability.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
+#include "stream.h"
 #include "string_hash.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -1142,6 +1143,13 @@ namespace nvhttp {
       response->close_connection_after_response = true;
     });
 
+    // Only a web page sends an origin.
+    if (request->header.contains("origin")) {
+      tree.put("root.paired", 0);
+      tree.put("root.<xmlattr>.status_code", 403);
+      tree.put("root.<xmlattr>.status_message", "Web pages cannot pair with this computer");
+      return;
+    }
     if (remote_ultra::reachability::refuse_pairing(request->remote_endpoint().address(), request->local_endpoint().address(), tree)) {
       return;
     }
@@ -1425,8 +1433,18 @@ namespace nvhttp {
       apps.push_back(std::make_pair("App", app));
     }
 
-    remote_ultra::monitors::append_to(apps, remote_ultra::monitors::list(), video::active_hevc_mode >= 3);
+    remote_ultra::monitors::append_to(apps, remote_ultra::monitors::list(last_verified_client_cert), video::active_hevc_mode >= 3);
     remote_ultra::virtual_display::append_entry(apps);
+  }
+
+  /**
+   * @brief Check whether a new session may apply the display settings.
+   *
+   * @param session Session about to start.
+   * @return False beside other app sessions, or when the settings could turn off a virtual monitor in use.
+   */
+  bool may_configure_display(const rtsp_stream::launch_session_t &session) {
+    return !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed();
   }
 
   /**
@@ -1475,8 +1493,7 @@ namespace nvhttp {
 
     const auto monitor = remote_ultra::monitors::find((int) appid);
     const bool is_monitor = monitor || remote_ultra::virtual_display::is_entry((int) appid);
-    const auto plan = remote_ultra::monitors::plan_launch(is_monitor, proc::proc.running(), rtsp_stream::app_session_count());
-    if (!plan.accept) {
+    if (proc::proc.running() > 0 && !is_monitor) {
       tree.put("root.resume", 0);
       tree.put("root.<xmlattr>.status_code", 400);
       tree.put("root.<xmlattr>.status_message", "An app is already running on this host");
@@ -1490,6 +1507,9 @@ namespace nvhttp {
     }
     auto launch_session = make_launch_session(host_audio, args);
     launch_session->output_name = monitor.value_or("");
+    if (monitor) {
+      launch_session->display_lease = remote_ultra::monitors::hold(launch_session->client_cert, *monitor);
+    }
     launch_session->is_monitor = is_monitor;
 
     if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
@@ -1500,7 +1520,7 @@ namespace nvhttp {
       return;
     }
 
-    if (plan.configure_display && !launch_session->display_lease) {
+    if (may_configure_display(*launch_session)) {
       // The display should be restored in case something fails as there are no other app sessions.
       revert_display_configuration = true;
 
@@ -1524,7 +1544,7 @@ namespace nvhttp {
       }
     }
 
-    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address());
+    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address(), request->local_endpoint().address());
     if (!launch_session->rtsp_cipher && encryption_mode == config::ENCRYPTION_MODE_MANDATORY) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 
@@ -1618,6 +1638,9 @@ namespace nvhttp {
     const auto launch_session = make_launch_session(host_audio, args);
     const auto monitor = remote_ultra::monitors::find(launch_session->appid);
     launch_session->output_name = monitor.value_or("");
+    if (monitor) {
+      launch_session->display_lease = remote_ultra::monitors::hold(launch_session->client_cert, *monitor);
+    }
     launch_session->is_monitor = monitor || remote_ultra::virtual_display::is_entry(launch_session->appid);
 
     if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
@@ -1631,8 +1654,7 @@ namespace nvhttp {
     // We want to prepare display only if there are no active app sessions at
     // the moment. This should be done before probing encoders as it could
     // change the active displays.
-    const auto plan = remote_ultra::monitors::plan_launch(launch_session->is_monitor, 0, rtsp_stream::app_session_count());
-    if (plan.configure_display && !launch_session->display_lease) {
+    if (may_configure_display(*launch_session)) {
       display_device::configure_display(config::video, *launch_session);
     }
 
@@ -1650,7 +1672,7 @@ namespace nvhttp {
       }
     }
 
-    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address());
+    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address(), request->local_endpoint().address());
     if (!launch_session->rtsp_cipher && encryption_mode == config::ENCRYPTION_MODE_MANDATORY) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 
@@ -1979,6 +2001,16 @@ namespace nvhttp {
     return {};
   }
 
+  bool is_client_allowed(const std::string_view cert) {
+    auto certificate = crypto::x509(cert);
+    if (!certificate) {
+      return false;
+    }
+
+    std::lock_guard lock {client_auth_mutex()};
+    return verify_client_certificate(certificate.get()) == nullptr;
+  }
+
   /**
    * @brief Check whether a paired client certificate is allowed to connect and return its friendly name.
    */
@@ -2059,13 +2091,7 @@ namespace nvhttp {
     }
 
     bool authorize_client_certificate(const std::string_view cert) {
-      auto certificate = crypto::x509(cert);
-      if (!certificate) {
-        return false;
-      }
-
-      std::lock_guard lock {client_auth_mutex()};
-      return verify_client_certificate(certificate.get()) == nullptr;
+      return is_client_allowed(cert);
     }
 
     bool complete_pairing(const std::string_view pairing_id, const bool success) {

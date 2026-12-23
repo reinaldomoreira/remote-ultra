@@ -16,6 +16,8 @@ class QMimeData;
 namespace remote_ultra::clipboard {
   constexpr auto text_type = "text/plain; charset=utf-8";  ///< MIME type of text items.
   constexpr auto png_type = "image/png";  ///< MIME type of image items.
+  constexpr auto marker = "application/x-remote-ultra";  ///< Format carried by everything we write.
+  constexpr auto password_hint = "x-kde-passwordManagerHint";  ///< Format that marks a password as "secret" on Linux.
   constexpr std::size_t max_body_size = 16 * 1024 * 1024;  ///< Largest item, in bytes.
   constexpr std::uint64_t max_pixels = 36'000'000;  ///< Largest image, in pixels: above 8K, and 144 MB once decoded.
 

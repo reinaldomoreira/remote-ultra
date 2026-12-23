@@ -2,6 +2,7 @@
 
 #include "cli/commandlineparser.h"
 #include "remote_ultra/launcher.h"
+#include "remote_ultra/menu.h"
 
 #include <QTemporaryDir>
 
@@ -17,14 +18,12 @@ private slots:
 
     void monitorOpensWithAbsoluteMouse()
     {
-        QCOMPARE(Launcher::arguments("uuid", "42", false),
-                 QStringList({ "stream", "--absolute-mouse", "--", "uuid", "42" }));
+        QCOMPARE(Launcher::monitorOptions(false), QStringList({ "--absolute-mouse" }));
     }
 
     void exclusiveFullscreenBecomesBorderless()
     {
-        QCOMPARE(Launcher::arguments("uuid", "42", true),
-                 QStringList({ "stream", "--absolute-mouse", "--display-mode", "borderless", "--", "uuid", "42" }));
+        QCOMPARE(Launcher::monitorOptions(true), QStringList({ "--absolute-mouse", "--display-mode", "borderless" }));
     }
 
     void streamCommandAcceptsTheArguments()
@@ -33,7 +32,7 @@ private slots:
         preferences->windowMode = StreamingPreferences::WM_FULLSCREEN;
         preferences->absoluteMouseMode = false;
         const QStringList arguments = QStringList("moonlight")
-                + Launcher::arguments("uuid", "42", true);
+                + StreamMenu::relaunchArguments({}, "uuid", "42", 0, Launcher::monitorOptions(true));
 
         QCOMPARE(GlobalCommandLineParser().parse(arguments), GlobalCommandLineParser::StreamRequested);
         StreamCommandLineParser parser;

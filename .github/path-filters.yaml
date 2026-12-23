@@ -17,6 +17,7 @@ stream: # the unattended stream between host and client
   - 'sunshine/**'
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
+  - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
 tooling:
   - 'tooling/**'

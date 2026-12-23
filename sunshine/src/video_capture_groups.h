@@ -140,26 +140,45 @@ namespace video {
      * @param encoder Encoder of the session; workers are never shared between encoders.
      * @param output_name Monitor the session is pinned to; empty when unpinned.
      * @param display_name Display the session wants; empty while it is missing or unknown.
-     * @param default_display_name Display on which an unpinned worker starts.
      * @return Monitor identifying the group, or empty for the unpinned group.
      */
-    std::string route(const encoder_t *encoder, const std::string &output_name, const std::string &display_name, const std::string &default_display_name) {
+    std::string route(const encoder_t *encoder, const std::string &output_name, const std::string &display_name) {
       std::lock_guard lock {mutex_};
       if (claims_.contains({encoder, output_name})) {
         return output_name;
       }
+      if (const auto unpinned = claims_.find({encoder, {}}); unpinned != claims_.end() && unpinned->second.monitor == output_name) {
+        return {};
+      }
       if (!display_name.empty()) {
-        for (const auto &[group, display] : claims_) {
-          if (group.first == encoder && display == display_name) {
+        for (auto &[group, claim] : claims_) {
+          if (group.first == encoder && claim.display == display_name) {
+            // The worker must not leave a monitor that one of its sessions asked for
+            if (group.second.empty() && claim.monitor.empty()) {
+              claim.monitor = output_name;
+            }
             return group.second;
           }
         }
       }
-      // Unpinned sessions that come later can then share this worker and still switch monitors
-      const bool joins_default = !display_name.empty() && display_name == default_display_name && !claims_.contains({encoder, {}});
-      const auto group = joins_default ? std::string {} : output_name;
-      claims_[{encoder, group}] = display_name;
-      return group;
+      claims_[{encoder, output_name}] = {display_name, output_name};
+      return output_name;
+    }
+
+    /**
+     * @brief Get the monitor that a worker must stay on.
+     *
+     * @param encoder Encoder of the worker.
+     * @param output_name Monitor the worker is pinned to; empty for the unpinned worker.
+     * @return `output_name`, or the monitor that a session sharing the unpinned worker asked for.
+     */
+    std::string monitor(const encoder_t *encoder, const std::string &output_name) {
+      if (!output_name.empty()) {
+        return output_name;
+      }
+      std::lock_guard lock {mutex_};
+      const auto claim = claims_.find({encoder, output_name});
+      return claim == claims_.end() ? std::string {} : claim->second.monitor;
     }
 
     /**
@@ -167,16 +186,22 @@ namespace video {
      *
      * @param encoder Encoder of the worker.
      * @param output_name Monitor the worker is pinned to; empty when unpinned.
+     * @param stays_on Monitor, from monitor(), for which `display_names` was refreshed.
      * @param request Latest monitor switch.
      * @param display_names Refreshed list of displays.
      * @param display_index Selected display.
      * @param applied_generation Last switch applied by this worker.
+     * @return False when `stays_on` is outdated and the displays must be refreshed again.
      */
-    void select(const encoder_t *encoder, const std::string &output_name, const display_switch_state_t::request_t &request, const std::vector<std::string> &display_names, int &display_index, std::uint64_t &applied_generation) {
+    bool select(const encoder_t *encoder, const std::string &output_name, const std::string &stays_on, const display_switch_state_t::request_t &request, const std::vector<std::string> &display_names, int &display_index, std::uint64_t &applied_generation) {
+      std::lock_guard lock {mutex_};
+      auto &claim = claims_[{encoder, output_name}];
+      if (output_name.empty() && claim.monitor != stays_on) {
+        return false;
+      }
       const auto previous = display_index;
       request.apply(display_index, display_names.size(), applied_generation);
-      std::lock_guard lock {mutex_};
-      if (output_name.empty() && pinned(display_names[display_index])) {
+      if (stays_on.empty() && pinned(display_names[display_index])) {
         display_index = previous;
         if (pinned(display_names[display_index])) {
           const auto free = std::ranges::find_if_not(display_names, [this](const auto &name) {
@@ -187,7 +212,8 @@ namespace video {
           }
         }
       }
-      claims_[{encoder, output_name}] = display_names[display_index];
+      claim = {display_names[display_index], stays_on};
+      return true;
     }
 
     /**
@@ -237,14 +263,22 @@ namespace video {
     }
 
   private:
+    /**
+     * @brief Display of one worker.
+     */
+    struct claim_t {
+      std::string display;  ///< Display in use; empty while missing.
+      std::string monitor;  ///< Monitor the worker must stay on; empty when free to switch.
+    };
+
     bool pinned(const std::string &display_name) const {
       return !display_name.empty() && std::ranges::any_of(claims_, [&display_name](const auto &claim) {
-        return !claim.first.second.empty() && claim.second == display_name;
+        return !claim.first.second.empty() && claim.second.display == display_name;
       });
     }
 
     std::mutex mutex_;  ///< Protects the claims.
-    std::map<std::pair<const encoder_t *, std::string>, std::string> claims_;  ///< Display of each encoder and pinned monitor.
+    std::map<std::pair<const encoder_t *, std::string>, claim_t> claims_;  ///< Display of each encoder and pinned monitor.
   };
 
   /**
@@ -265,6 +299,22 @@ namespace video {
    * @return Monitor identifying the group, or empty for the unpinned group.
    */
   std::string capture_group_output(display_claims_t &claims, const encoder_t *encoder, platf::mem_type_e dev_type, const std::string &output_name, const display_source_t &source = {});
+
+  /**
+   * @brief Refresh the displays of a worker, then select and claim the one to capture.
+   *
+   * @param claims Displays in use.
+   * @param encoder Encoder of the worker.
+   * @param dev_type Encoder device type used for display lookup.
+   * @param output_name Monitor the worker is pinned to; empty when unpinned.
+   * @param request Latest monitor switch.
+   * @param display_names List of display names to repopulate.
+   * @param display_index Selected display, or -1 if not yet known.
+   * @param applied_generation Last switch applied by this worker.
+   * @param source Displays of this host.
+   * @return Monitor the worker must stay on, for open_display(); empty when any display will do.
+   */
+  std::string update_display(display_claims_t &claims, const encoder_t *encoder, platf::mem_type_e dev_type, const std::string &output_name, const display_switch_state_t::request_t &request, std::vector<std::string> &display_names, int &display_index, std::uint64_t &applied_generation, const display_source_t &source = {});
 
   /**
    * @brief Maintain independent capture worker lifetimes for encoder backends and monitors.

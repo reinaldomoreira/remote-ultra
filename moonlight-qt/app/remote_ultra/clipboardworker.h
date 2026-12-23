@@ -16,10 +16,14 @@ struct ClipboardItem
 {
     QString text;
     QImage image; // null for a text item
+    QByteArray png {}; // the image as PNG, where the clipboard works with it (Linux)
+
+    bool isText() const { return image.isNull() && png.isEmpty(); }
 };
 
 namespace ClipboardData
 {
+    constexpr auto MARKER_FORMAT = "application/x-remote-ultra"; // carried by everything we write
     constexpr qint64 MAX_BODY_BYTES = 16 * 1024 * 1024;
     constexpr qint64 MAX_PIXELS = 36 * 1000 * 1000; // above 8K
 
@@ -31,6 +35,9 @@ namespace ClipboardData
 
     // Empty when there is nothing to share, or it must stay here: written by us, marked as sensitive, files.
     std::optional<ClipboardItem> fromMime(const QMimeData& mime);
+
+    // The same for Linux, which reads the clipboard format by format. fetch returns nothing if it fails.
+    std::optional<ClipboardItem> fromFormats(const QStringList& formats, const std::function<QByteArray(const char*)>& fetch);
 
     // Marked, so that fromMime() never returns it to its origin.
     QMimeData* toMime(const ClipboardItem& item);

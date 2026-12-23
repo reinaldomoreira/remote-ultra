@@ -1786,7 +1786,8 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     </tr>
     <tr>
         <td>lan</td>
-        <td>Only LAN devices may access the web ui</td>
+        <td>Only LAN devices may access the web ui. Other private networks and VPNs count as LAN; other customers of
+            an internet provider that shares addresses (100.64.0.0/10) do not</td>
     </tr>
     <tr>
         <td>wan</td>
@@ -1916,6 +1917,8 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
         <td>Description</td>
         <td colspan="2">
             This determines when encryption will be used when streaming over the Internet.
+            Devices that may be on the internet get the stricter of this and lan_encryption_mode: another
+            subnet or VLAN, a VPN that gives this computer a single private address (WireGuard), and the default router. Tailscale peers count as local.
             @warning{Encryption can reduce streaming performance, particularly on less powerful hosts and clients.}
         </td>
     </tr>

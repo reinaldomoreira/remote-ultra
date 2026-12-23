@@ -85,6 +85,13 @@ TEST(ClipboardDesktopTest, PasswordManagerHintIsNotCaptured) {
   EXPECT_FALSE(capture(mime));
 }
 
+TEST(ClipboardDesktopTest, UnreadableHintCountsAsPassword) {
+  QMimeData mime;
+  mime.setText("password");
+  mime.setData(password_hint, "");
+  EXPECT_FALSE(capture(mime));
+}
+
 TEST(ClipboardDesktopTest, ComposedTextIsMarkedAsOurs) {
   const auto mime = compose({text_type, "h\u00e9llo"});
   ASSERT_TRUE(mime);
