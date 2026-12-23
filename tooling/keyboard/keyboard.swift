@@ -86,14 +86,14 @@ func front(_ app: NSRunningApplication?) {
   }
 }
 
-// In the middle of the program's window, which makes the client capture the system's keys
+// In the program's window, which makes the client capture the system's keys. Low in it: the prompts of macOS, such as the
+// one for the host's sound, lie over its middle
 func click(_ pid: pid_t) {
   let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
-  print("windows: \(windows.map { "\($0[kCGWindowOwnerName as String] ?? "") \($0[kCGWindowName as String] ?? "") \($0[kCGWindowLayer as String]!) \(($0[kCGWindowBounds as String] as! [String: Any]).values.map { "\($0)" })" })")
   guard let window = windows.first(where: { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }),
     let area = CGRect(dictionaryRepresentation: window[kCGWindowBounds as String] as! CFDictionary) else { fatalError("the program has no window") }
   for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-    CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: CGPoint(x: area.midX, y: area.midY), mouseButton: .left)!.post(tap: .cghidEventTap)
+    CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: CGPoint(x: area.midX, y: area.maxY - 40), mouseButton: .left)!.post(tap: .cghidEventTap)
     Thread.sleep(forTimeInterval: 0.2)
   }
 }
