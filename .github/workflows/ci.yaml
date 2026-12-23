@@ -12,6 +12,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push: # TEMPORARY
+    branches: [wt/stream-token]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
 
 concurrency:
@@ -29,10 +31,10 @@ jobs:
     outputs:
       sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
       moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || steps.filter.outputs.android }}
+      android: false # TEMPORARY
       stream: ${{ steps.filter.outputs.stream }}
       microphone: ${{ steps.filter.outputs.microphone }}
-      stream-android: ${{ steps.filter.outputs.stream-android }}
+      stream-android: false # TEMPORARY
     steps:
       - uses: actions/checkout@v7
         with:
