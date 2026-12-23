@@ -53,7 +53,8 @@ function Copy-OutsideFiles([string]$Text, [string]$StockConfig, [string]$Staging
         if ($file.StartsWith("$StockConfig\", 'OrdinalIgnoreCase')) { continue }
         $ours = "credentials/$key-$([IO.Path]::GetFileName($file))"
         if ($key -eq 'log_path') { $ours = 'sunshine.log' }
-        else {
+        # Sunshine creates these two when it needs them. The others hold pairings: without them the copy fails.
+        elseif ($key -notin 'credentials_file', 'file_apps' -or [IO.File]::Exists($file)) {
             if (Test-Link $file) { throw "$file is a link" }
             Copy-File $file (Join-Path $Staging $ours)
         }

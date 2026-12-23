@@ -57,8 +57,8 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 The first installation copies the settings, apps and pairings of an installed Sunshine, so paired devices keep working.
 Sunshine's own files are never changed. An older build of ours counts as Sunshine too.
 
-Only one of the two can run. While Sunshine runs, our host doesn't start and says so in its log, or in a window when
-opened from the Start menu. To switch, open *Services*, stop *Sunshine Service* and set its startup type to *Disabled*, then
+Only one of the two can run. While Sunshine runs, our host doesn't start and says so in its log, and in a window when
+opened from the Start menu if Sunshine runs as a service. To switch, open *Services*, stop *Sunshine Service* and set its startup type to *Disabled*, then
 open *Remote Ultra*. To go back, do the opposite. Nothing stops you from starting Sunshine while ours runs: connections
 then fail at random. Uninstalling either one leaves the other working, but an older build of ours takes the virtual display
 driver with it: run `tools\remote_ultra_vdd.exe install` in our installation folder as administrator to get it back.

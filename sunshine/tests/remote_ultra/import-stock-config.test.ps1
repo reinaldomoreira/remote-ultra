@@ -88,10 +88,11 @@ try {
 
     Write-Host 'does not follow links'
     $linked = "$root\linked"
-    Write-File "$linked\config\sunshine.conf" ''
+    Write-File "$linked\config\sunshine.conf" "credentials_file = $root\not-created-yet.json"
     New-Item -ItemType Junction -Path "$linked\config\link" -Target "$root\elsewhere" | Out-Null
     Assert ((Import "$root\from-linked" $linked) -eq 0) 'exit code'
     Assert (-not (Test-Path "$root\from-linked\config\link")) 'no copy of what the link leads to'
+    Assert ([IO.File]::ReadAllText("$root\from-linked\config\sunshine.conf") -eq 'credentials_file = credentials/credentials_file-not-created-yet.json') 'a file that stock has yet to create'
     [IO.Directory]::Delete("$linked\config\link")
 
     Write-Host 'has nothing to do without stock Sunshine'
