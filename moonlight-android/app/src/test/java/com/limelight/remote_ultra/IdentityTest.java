@@ -7,6 +7,7 @@ import com.limelight.BuildConfig;
 import org.junit.Test;
 
 public class IdentityTest {
+    // Written out, as it can never change once the app is published.
     // Under Moonlight's ID our crashes would count as Moonlight's, and it could not be installed beside it
     @Test
     public void applicationId_isOurs() {

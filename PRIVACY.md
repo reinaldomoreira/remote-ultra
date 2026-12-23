@@ -90,7 +90,8 @@ What the programs keep stays until you delete it, except where a time is given a
 - **Android app:** *Delete PC*, after a long press on a computer, removes it from the list. *Clear storage* in Android's
   settings of the app removes everything, and so does uninstalling it.
 - **Host:** removing a device on its settings page ends its access. The record of who connected goes back up to 90 days.
-- **Client and host on a computer:** uninstalling leaves their settings; delete their folders to remove the rest.
+- **Client and host on a computer:** uninstalling leaves their settings and keys. [The README says](README.md#coming-from-moonlight)
+  where the client has them; the host's are in its own configuration folder.
 
 Nobody else gets the logs unless you send them. Do not publish one: it holds names, addresses and data of your connections.
 The desktop client and the Android app leave the parameters of their requests out, and with them the keys of a stream. The host writes those
