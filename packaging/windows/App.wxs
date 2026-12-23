@@ -73,8 +73,10 @@
       <Files Directory="InstallFolder" Include="$(HostDir)\**">
         <Exclude Files="$(HostDir)\sunshine.exe" />
         <Exclude Files="$(HostDir)\tools\sunshinesvc.exe" />
-        <!-- A host that has run there leaves its keys. -->
+        <!-- A host that has run there leaves its keys. Excluding a folder that doesn't exist would drop all the files. -->
+        <?if $(HostHasRun) = True ?>
         <Exclude Files="$(HostDir)\config\**" />
+        <?endif?>
         <Exclude Files="$(HostDir)\scripts\*-service.bat" />
         <Exclude Files="$(HostDir)\scripts\*-firewall-rule.bat" />
         <Exclude Files="$(HostDir)\scripts\update-path.bat" />

@@ -48,7 +48,13 @@ jobs:
           Get-Content $bat -TotalCount 12 | Out-Host
           $dirs = @{ HostDir = $hostDir; ClientDir = 'built/client-windows' }
           packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
+          mkdir "$($dirs.HostDir)/config" | Out-Null
+          Set-Content "$($dirs.HostDir)/config/secret-marker.txt" x
           packaging/windows/build.ps1 @dirs -Out installer/app.msi
+          $db = (New-Object -ComObject WindowsInstaller.Installer).OpenDatabase("$PWD\installer\app.msi", 0)
+          $v = $db.OpenView('SELECT FileName FROM File'); $v.Execute(); $n = 0
+          while ($f = $v.Fetch()) { $n++; if ($f.StringData(1) -match 'secret-marker') { throw 'config is in the package' } }
+          Write-Host "files in the package: $n"
       - name: Test the copy of stock's settings
         shell: powershell
         run: sunshine/tests/remote_ultra/import-stock-config.test.ps1
