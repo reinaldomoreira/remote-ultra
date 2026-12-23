@@ -105,6 +105,8 @@ namespace nvhttp {
     virtual ~SunshineHTTPS() {
       // Gracefully shutdown the TLS connection
       SimpleWeb::error_code ec;
+      // Waiting for the peer's answer would block every other client of the server's only thread.
+      lowest_layer().non_blocking(true, ec);
       shutdown(ec);
     }
   };
@@ -180,7 +182,7 @@ namespace nvhttp {
   enum class pair_session_insert_e {
     ADDED,  ///< The session was inserted successfully.
     ALREADY_EXISTS,  ///< A session with the same client unique ID is already active.
-    FULL  ///< The bounded session store has reached its limit.
+    FULL  ///< The bounded session store, or the share of one source, has reached its limit.
   };
 
   /**
@@ -229,9 +231,10 @@ namespace nvhttp {
    * consumed when PIN approval advances the session past the certificate phase.
    *
    * @param unique_id Client-provided pairing-session identifier.
+   * @param address Normalized address of the client. Another one cannot evict the session.
    * @return `true` when an in-progress session was evicted.
    */
-  bool evict_abandoned_pair_session(const std::string &unique_id);
+  bool evict_abandoned_pair_session(const std::string &unique_id, const std::string &address);
 
   /**
    * @brief Remove pairing sessions whose completion deadline has passed.
@@ -364,6 +367,14 @@ namespace nvhttp {
   std::string get_cert_by_uuid(std::string_view uuid);
 
   /**
+   * @brief Check whether a certificate belongs to a client that is paired and enabled right now.
+   *
+   * @param cert PEM certificate of the client.
+   * @return `true` only for one enabled paired client. Unknown certificates are refused.
+   */
+  bool is_client_allowed(std::string_view cert);
+
+  /**
    * @brief Get all paired clients.
    * @return The list of all paired clients.
    * @examples
@@ -398,13 +409,22 @@ namespace nvhttp {
      * @param certificate_file Path to the server certificate PEM file.
      * @param private_key_file Path to the matching private key PEM file.
      * @param handler_scope Receives the scope runner that prevents destruction during callbacks.
+     * @param paired_clients_only Whether to verify client certificates as the GameStream server does.
      * @return HTTPS server ready for test endpoint configuration.
      */
     std::unique_ptr<SimpleWeb::ServerBase<SunshineHTTPS>> make_https_server(
       const std::string &certificate_file,
       const std::string &private_key_file,
-      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope
+      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope,
+      bool paired_clients_only = false
     );
+
+    /**
+     * @brief Get the client certificate that a request handler sees.
+     *
+     * @return PEM certificate recorded by a launch from this handler; /cancel reads the same one.
+     */
+    std::string request_client_cert();
 
     /**
      * @brief Dispatch a plain-HTTP pairing request through the production handler.

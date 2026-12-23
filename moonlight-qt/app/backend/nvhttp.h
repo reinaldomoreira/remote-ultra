@@ -183,10 +183,15 @@ public:
              bool localAudio,
              int gamepadMask,
              bool persistGameControllersOnDisconnect,
-             QString& rtspSessionUrl);
+             QString& rtspSessionUrl,
+             int timeLimitMs);
 
     QVector<NvApp>
     getAppList();
+
+    static
+    QVector<NvApp>
+    parseAppList(QString appxml);
 
     QImage
     getBoxArt(int appId);

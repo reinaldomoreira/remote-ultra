@@ -229,6 +229,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         }
     }
 
+    if (!m_KeyMap.translate(event->keysym, event->state == SDL_PRESSED, isSystemKeyCaptureActive(),
+                            shouldNotConvertToScanCodeOnServer)) {
+        return;
+    }
+
     // Set modifier flags
     modifiers = 0;
     if (event->keysym.mod & KMOD_CTRL) {
@@ -241,9 +246,7 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         modifiers |= MODIFIER_SHIFT;
     }
     if (event->keysym.mod & KMOD_GUI) {
-        if (isSystemKeyCaptureActive()) {
-            modifiers |= MODIFIER_META;
-        }
+        modifiers |= MODIFIER_META;
     }
 
     // Set keycode. We explicitly use scancode here because GFE will try to correct
@@ -363,7 +366,8 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                 keyCode = 0x6B;
                 break;
             case SDL_SCANCODE_KP_COMMA:
-                keyCode = 0x6C;
+            case SDL_SCANCODE_INTERNATIONAL6: // Reported by macOS for the same key
+                keyCode = 0xC2; // VK_ABNT_C2: VK_SEPARATOR has no scan code on Windows
                 break;
             case SDL_SCANCODE_KP_MINUS:
                 keyCode = 0x6D;
@@ -402,9 +406,6 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                 modifiers |= MODIFIER_EXTENDED;
                 break;
             case SDL_SCANCODE_LGUI:
-                if (!isSystemKeyCaptureActive()) {
-                    return;
-                }
                 keyCode = 0x5B;
                 modifiers |= MODIFIER_EXTENDED;
                 break;
@@ -484,8 +485,10 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                 keyCode = 0xDE;
                 break;
             case SDL_SCANCODE_INTERNATIONAL1:
-                shouldNotConvertToScanCodeOnServer = true;
-                Q_FALLTHROUGH();
+                // VK_ABNT_C1 maps to scan code 0x73, the "/ ?" key on ABNT2 and "\ _" on JIS.
+                // VK_OEM_102 would be the "\ |" key on an ABNT2 host.
+                keyCode = 0xC1;
+                break;
             case SDL_SCANCODE_NONUSBACKSLASH:
                 keyCode = 0xE2;
                 break;
@@ -519,6 +522,13 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                              KEY_ACTION_DOWN : KEY_ACTION_UP,
                          modifiers,
                          flags);
+}
+
+void SdlInputHandler::handleTextInputEvent(SDL_TextInputEvent* event)
+{
+    if (m_KeyMap.acceptsText()) {
+        LiSendUtf8TextEvent(event->text, (unsigned int)strlen(event->text));
+    }
 }
 
 void SdlInputHandler::raiseAllKeys()

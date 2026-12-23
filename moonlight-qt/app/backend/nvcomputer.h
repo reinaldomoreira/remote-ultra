@@ -2,6 +2,7 @@
 
 #include "nvhttp.h"
 #include "nvaddress.h"
+#include "remote_ultra/connectionpath.h"
 
 #include <QReadWriteLock>
 #include <QSettings>
@@ -98,7 +99,9 @@ public:
     int maxLumaPixelsHEVC;
     int serverCodecModeSupport;
     QString gpuModel;
+    QString remoteUltraPlatform; // windows, macos or linux; empty on a stock host
     bool isSupportedServerVersion;
+    ConnectionPath connectionPath;
 
     // Persisted traits
     NvAddress localAddress;
@@ -112,6 +115,7 @@ public:
     QSslCertificate serverCert;
     QVector<NvApp> appList;
     bool isNvidiaServerSoftware;
+    QString hostNetwork; // RuNetwork, see ConnectionPath::explanation()
     // Remember to update isEqualSerialized() when adding fields here!
 
     // Synchronization

@@ -1,15 +1,13 @@
 // Is our host or client slower than the stock release? Streams with each on this machine, in turns, and compares them.
 //   node tooling/perf.mjs --stock-host <sunshine> --stock-client <moonlight> [--host <sunshine>] [--client <moonlight>]
 // Each of ours streams with the stock other side: without a GPU both share the processor, and there our client's smoother
-// scaling of the picture adds up to a third to the host's times. Same platforms and cautions as e2e-stream.mjs, which it runs.
+// scaling of the picture adds up to a third to the host's times. Same platforms and cautions as e2e-stream.mjs.
 // Against a pinned release, not the previous build, so that small losses add up until they show. Against it on the same
 // machine, not a stored number: the same build takes 6 ms on one CI machine and 19 ms on another.
-import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { stream } from './e2e-stream.mjs';
 
 const ROUNDS = 8;
 const SECONDS = 10;
@@ -51,7 +49,7 @@ export function table(results) {
   ].join('\n');
 }
 
-function main() {
+async function main() {
   const { values: opt } = parseArgs({
     options: { 'stock-host': { type: 'string' }, 'stock-client': { type: 'string' }, host: { type: 'string' }, client: { type: 'string' } },
   });
@@ -59,18 +57,7 @@ function main() {
   if (!stockHost || !stockClient || !(opt.host || opt.client)) throw new Error('needs --stock-host, --stock-client, and --host or --client');
   // Sunshine v2026.914 doesn't time its frames on macOS and sends them even of a still screen: no reference for ours
   if (opt.host && process.platform === 'darwin') throw new Error('on macOS only the client can be compared');
-  const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-perf-'));
-  const stream = (host, client) => {
-    const json = join(dir, 'stream.json');
-    const { status, error, stdout, stderr } = spawnSync(process.execPath, [
-      join(dirname(fileURLToPath(import.meta.url)), 'e2e-stream.mjs'), '--host', host, '--client', client, '--json', json,
-      '--seconds', String(SECONDS), '--fps', String(FPS), '--encoder', 'software', '--decoder', 'software',
-      ...(host === stockHost ? ['--stock-host'] : []), ...(client === stockClient ? ['--stock-client'] : []),
-    ], { encoding: 'utf8' }); // no timeout: it has its own, and killing it would leave the host and client running
-    if (status !== 0) throw new Error(`a stream failed: ${error ?? ''}\n${stdout}${stderr}`);
-    return JSON.parse(readFileSync(json, 'utf8'), (_, value) => value ?? NaN); // JSON has no NaN, and null counts as 0
-  };
-  const run = { stock: () => stream(stockHost, stockClient), host: () => stream(opt.host, stockClient), client: () => stream(stockHost, opt.client) };
+  const programs = { stock: [stockHost, stockClient], host: [opt.host, stockClient], client: [stockHost, opt.client] };
   const ours = ['host', 'client'].filter((side) => opt[side]);
   const sides = ['stock', ...ours];
   const rounds = [];
@@ -80,13 +67,17 @@ function main() {
     const round = {};
     // The order alternates, so that a machine getting slower or faster weighs on all alike
     for (const side of i % 2 ? sides.toReversed() : sides) {
-      round[side] = run[side]();
-      console.log(`round ${i}, ${side}: ${JSON.stringify(round[side])}`);
+      const [host, client] = programs[side];
+      const { hostLog, ...stats } = await stream({
+        host, client, seconds: SECONDS, fps: FPS, codec: 'H.264', encoder: 'software', decoder: 'software',
+        stockHost: host === stockHost, stockClient: client === stockClient,
+      });
+      round[side] = stats;
+      console.log(`round ${i}, ${side}: ${JSON.stringify(stats)}`);
     }
     if (i > 0) rounds.push(round);
     if (i === ROUNDS || i === 2 * ROUNDS) results = ours.flatMap((side) => compare(rounds, side));
   }
-  rmSync(dir, { recursive: true, force: true });
 
   const report = table(results);
   console.log(report);
@@ -96,10 +87,8 @@ function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  try {
-    main();
-  } catch (error) {
+  main().catch((error) => {
     console.error(`FAIL: ${error.message}`);
     process.exitCode = 1;
-  }
+  });
 }

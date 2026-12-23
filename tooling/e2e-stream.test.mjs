@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hitsKeyBug, hostProblems, hostReport, problems, videoStats } from './e2e-stream.mjs';
+import { hitsKeyBug, hostProblems, hostReport, networkProblems, problems, videoStats } from './e2e-stream.mjs';
 
 const LOG = `00:00:15 - SDL Info (0):
 Global video stats
@@ -42,6 +42,10 @@ test('problems rejects a stream that loses frames', () => {
   assert.equal(problems({ ...GOOD, networkDropPercent: 12 }).length, 1);
 });
 
+test('problems accepts lost frames on a bad network', () => {
+  assert.deepEqual(problems({ ...GOOD, networkDropPercent: 12 }, { badNetwork: true }), []);
+});
+
 test('problems rejects a loss it could not read', () => {
   assert.equal(problems(videoStats(LOG.replace('0.50%', 'nan%'))).length, 1);
 });
@@ -51,11 +55,39 @@ Info: Creating encoder [av1_amf]
 Verbose: Sent Frame seq [1] pts [10] shards [4/20%] Dupe Key
 Verbose: Sent Frame seq [2] pts [20] shards [4/20%]
 `;
-const HOST = { encoderFound: true, encoder: 'av1_amf', sent: 2, captured: 1 };
+const HOST = { encoderFound: true, encoder: 'av1_amf', sent: 2, captured: 1, encrypted: false, bitrates: [] };
 const ASKED = { codec: 'AV1', software: false };
 
 test('hostReport reads the last encoder and tells new images from repeated ones', () => {
   assert.deepEqual(hostReport(HOST_LOG), HOST);
+});
+
+const LINK = { conditions: { kbps: 25_000 }, changes: [{ after: 5000, kbps: 8000 }] };
+const RUN = { bitrates: [], bitrateKbps: 20_000, seconds: 20 };
+
+test('networkProblems rejects a host that never adapted to a slower link', () => {
+  assert.equal(networkProblems(LINK, RUN).length, 1);
+});
+
+test('networkProblems accepts a host that lowered its bitrate', () => {
+  assert.deepEqual(networkProblems(LINK, { ...RUN, bitrates: [15_000] }), []);
+});
+
+test('networkProblems expects nothing on a link that is fast enough', () => {
+  assert.deepEqual(networkProblems({ conditions: { kbps: undefined }, changes: [] }, RUN), []);
+});
+
+test('networkProblems expects nothing of a limit that came too late', () => {
+  assert.deepEqual(networkProblems(LINK, { ...RUN, seconds: 14 }), []);
+});
+
+test('hostReport lists the bitrates the host changed to', () => {
+  const log = 'Debug: Adaptive bitrate: 15000 kbps, round trip 3 ms\nDebug: Adaptive bitrate: 7200 kbps, round trip 150 ms\n';
+  assert.deepEqual(hostReport(log).bitrates, [15000, 7200]);
+});
+
+test('hostReport tells an encrypted stream', () => {
+  assert.equal(hostReport(`Info: Video encryption enabled\n${HOST_LOG}`).encrypted, true);
 });
 
 test('hostProblems accepts the encoder that was asked for', () => {

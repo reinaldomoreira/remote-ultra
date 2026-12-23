@@ -13,6 +13,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -524,6 +525,9 @@ namespace {
       // Honor the host-side bitrate ceiling, matching the avcodec path
       const int bitrate_kbps = config::video.max_bitrate > 0 ? std::min(config.bitrate, config::video.max_bitrate) : config.bitrate;
       const auto rate = platf::vt::rate_control(codec, arm64, low_latency, config.width, config.height, config.framerate, bitrate_kbps);
+      rate_for_bitrate = [=, framerate = config.framerate, width = width, height = height](int bitrate_kbps) {
+        return platf::vt::rate_control(codec, arm64, low_latency, width, height, framerate, bitrate_kbps);
+      };
       timescale = rate.timescale;
       tracker = std::make_unique<platf::vt::frame_tracker_t>(rate.max_frames_in_flight);
       if (timescale != config.framerate) {
@@ -610,6 +614,23 @@ namespace {
         BOOST_LOG(error) << "VideoToolbox dropped a frame during submission"sv;
       }
       return tracker->submitted(frame, encode_status == noErr && !(info_flags & kVTEncodeInfo_FrameDropped), 1s);
+    }
+
+    /**
+     * @brief Change the bitrate of the running session.
+     *
+     * @param bitrate_kbps New bitrate in kilobits per second.
+     * @return False when VideoToolbox rejected it.
+     */
+    bool set_bitrate(int bitrate_kbps) {
+      const auto rate = rate_for_bitrate(bitrate_kbps);
+      if (!set_int64_property(kVTCompressionPropertyKey_AverageBitRate, rate.average_bit_rate, "AverageBitRate"sv)) {
+        return false;
+      }
+      if (rate.data_rate_limit > 0) {
+        set_data_rate_limit(rate.data_rate_limit);
+      }
+      return true;
     }
 
   private:
@@ -765,6 +786,7 @@ namespace {
     VTCompressionSessionRef session = nullptr;
     int width = 0;
     int height = 0;
+    std::function<platf::vt::rate_control_t(int bitrate_kbps)> rate_for_bitrate;  ///< Rate settings of this session at another bitrate.
     int timescale = 60;  ///< Session frames per second; frame indices are stamped on this timeline.
     platf::vt::hdr_sei_fallback_t applied_hdr_sei {};  ///< HDR10 SEI payloads accepted by the session for IDR fallback.
 
@@ -869,6 +891,10 @@ namespace {
         return false;
       }
       return session->encode(sample_buffer, pixel_buffer, converted_pixel_buffer, frame_index, force_idr, std::move(sink));
+    }
+
+    bool set_bitrate(int bitrate_kbps) override {
+      return session && session->set_bitrate(bitrate_kbps);
     }
 
   private:

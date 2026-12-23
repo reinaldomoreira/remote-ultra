@@ -75,11 +75,43 @@ namespace stream {
      */
     void stop(session_t &session);
     /**
+     * @brief Stop a streaming session on purpose, which its client is told so that it doesn't reconnect.
+     *
+     * @param session Active streaming session.
+     */
+    void end(session_t &session);
+    /**
+     * @brief Have the client of a session that is about to stop told to connect again.
+     *
+     * @param session Active streaming session.
+     */
+    void reopen(session_t &session);
+    /**
      * @brief Wait for worker threads owned by the session to exit.
      *
      * @param session Active streaming or pairing session for the request.
      */
     void join(session_t &session);
+    /**
+     * @brief Check whether any session can still inject input, without waiting for a lock.
+     *
+     * @return `true` from the start of the first session until the last one has ended.
+     */
+    bool any_running();
+    /**
+     * @brief Check whether changing the display configuration could drop a virtual monitor of a running session.
+     *
+     * @return Whether it could. Never waits.
+     */
+    bool virtual_monitor_streamed();
+#ifdef SUNSHINE_TESTS
+    /**
+     * @brief Make virtual_monitor_streamed() see a virtual monitor without creating one.
+     *
+     * @param exists Whether to pretend; false restores the real answer.
+     */
+    void pretend_virtual_monitor_for_testing(bool exists);
+#endif
     /**
      * @brief Platform handle returned from stream setup.
      *
@@ -94,5 +126,11 @@ namespace stream {
      * @return PEM certificate associated with the session's client.
      */
     const std::string &client_cert(session_t &session);
+    /**
+     * @brief Count the started sessions that depend on the app, so not those that show a monitor.
+     *
+     * @return Number of sessions not joined yet.
+     */
+    int app_session_count();
   }  // namespace session
 }  // namespace stream

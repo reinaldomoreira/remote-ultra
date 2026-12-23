@@ -1,0 +1,40 @@
+name: Restore the compiler cache
+description: Sets up ccache for CMake and qmake; pair it with ccache-save after the build. Run it once the compiler is installed.
+# A pull request can't poison main's cache: GitHub keeps what a run saves for its own ref, and other refs read only main's.
+inputs:
+  name:
+    description: Prefix of the cache key, one per job
+    required: true
+  compiler:
+    description: The compiler the job uses; its version is part of the key
+    required: true
+  shell:
+    description: Shell that finds the compiler
+    default: bash
+runs:
+  using: composite
+  steps:
+    - shell: ${{ inputs.shell }}
+      env:
+        NAME: ${{ inputs.name }}
+        COMPILER: ${{ inputs.compiler }}
+      run: |
+        case "$RUNNER_OS" in # on Windows it comes with the other MSYS2 packages
+          Linux) sudo apt-get update && sudo apt-get install -y ccache ;;
+          macOS) brew install ccache ;;
+        esac
+        version=$("$COMPILER" --version | head -n 1 | tr -cs 'A-Za-z0-9.\n' '-')
+        {
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache"
+          echo "CCACHE_MAXSIZE=500M"
+          echo "CCACHE_COMPILERCHECK=content"
+          echo "CCACHE_KEY=ccache-$NAME-$version-"
+          for language in C CXX OBJC OBJCXX; do echo "CMAKE_${language}_COMPILER_LAUNCHER=ccache"; done
+        } >> "$GITHUB_ENV"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.CCACHE_DIR }}
+        key: ${{ env.CCACHE_KEY }}${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ${{ env.CCACHE_KEY }}
+    - shell: ${{ inputs.shell }}
+      run: ccache --zero-stats

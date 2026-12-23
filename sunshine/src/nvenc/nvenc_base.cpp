@@ -676,8 +676,32 @@ namespace NVENC_NAMESPACE {
                      << frame_size_format % (client_config.bitrate / 8. / client_config.framerate) << " kB";
     log_created_encoder(init_params, enc_config, config, client_config, buffer_format);
 
+    this->init_params = init_params;
+    this->enc_config = enc_config;
     encoder_state = {};
     fail_guard.disable();
+    return true;
+  }
+
+  bool nvenc_base::set_bitrate(int bitrate_kbps) {
+    if (!encoder || !get_encoder_cap(init_params.encodeGUID, NV_ENC_CAPS_SUPPORT_DYN_BITRATE_CHANGE)) {
+      return false;
+    }
+
+    auto new_config = enc_config;
+    const auto bitrate = static_cast<std::uint64_t>(bitrate_kbps) * 1000;
+    new_config.rcParams.averageBitRate = static_cast<std::uint32_t>(bitrate);
+    new_config.rcParams.vbvBufferSize = static_cast<std::uint32_t>(enc_config.rcParams.vbvBufferSize * bitrate / enc_config.rcParams.averageBitRate);
+
+    // resetEncoder and forceIDR stay off: they would cost an IDR frame
+    NV_ENC_RECONFIGURE_PARAMS params = {.version = NV_ENC_RECONFIGURE_PARAMS_VER};
+    params.reInitEncodeParams = init_params;
+    params.reInitEncodeParams.encodeConfig = &new_config;
+    if (nvenc_failed(nvenc->nvEncReconfigureEncoder(encoder, &params))) {
+      BOOST_LOG(warning) << "NvEnc: NvEncReconfigureEncoder() failed: " << last_nvenc_error_string;
+      return false;
+    }
+    enc_config = new_config;
     return true;
   }
 

@@ -123,6 +123,16 @@ describe.each([
   })
 })
 
+it('tells a refused first-run user what the host answered', async () => {
+  const ctx = Welcome.data()
+  apiFetch.mockResolvedValue({ status: 403, json: async () => ({ status: false, error: 'Create it on the host' }) })
+
+  await Welcome.methods.save.call(ctx)
+
+  expect(ctx.error).toBe('Create it on the host')
+  expect(ctx.success).toBe(false)
+})
+
 it('clears the welcome loading state when the HTTP response arrives', async () => {
   const ctx = Welcome.data()
   const response = Promise.withResolvers()

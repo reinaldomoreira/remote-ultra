@@ -11,6 +11,8 @@ class AppModel : public QAbstractListModel
 {
     Q_OBJECT
 
+    Q_PROPERTY(int monitorCount READ monitorCount NOTIFY monitorCountChanged)
+
     enum Roles
     {
         NameRole = Qt::UserRole,
@@ -20,6 +22,7 @@ class AppModel : public QAbstractListModel
         AppIdRole,
         DirectLaunchRole,
         AppCollectorGameRole,
+        IsMonitorRole,
     };
 
 public:
@@ -42,6 +45,14 @@ public:
 
     Q_INVOKABLE void setAppDirectLaunch(int appIndex, bool directLaunch);
 
+    // Each monitor opens in its own process. Returns the error to show, if any.
+    Q_INVOKABLE QString openMonitor(int appIndex);
+
+    // Skips the monitors that are already open.
+    Q_INVOKABLE QString openAllMonitors();
+
+    int monitorCount() const;
+
     QVariant data(const QModelIndex &index, int role) const override;
 
     int rowCount(const QModelIndex &parent) const override;
@@ -56,10 +67,16 @@ private slots:
 signals:
     void computerLost();
 
+    void monitorCountChanged();
+
 private:
     void updateAppList(QVector<NvApp> newList);
 
     QVector<NvApp> getVisibleApps(const QVector<NvApp>& appList);
+
+    bool isMonitorOpen(const NvApp& app);
+
+    QString startMonitor(const NvApp& app);
 
     bool isAppCurrentlyVisible(const NvApp& app);
 

@@ -153,10 +153,21 @@ CenteredGridView {
 
             width: parent.width
             anchors.top: pcIcon.bottom
-            anchors.bottom: parent.bottom
+            anchors.bottom: connectionText.top
             font.pointSize: 30
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
+            elide: Text.ElideRight
+        }
+
+        Label {
+            id: connectionText
+            text: model.connection
+
+            width: parent.width
+            anchors.bottom: parent.bottom
+            font.pointSize: 12
+            horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
         }
 
@@ -301,7 +312,7 @@ CenteredGridView {
         // don't allow edits to the rest of the window while open
         property string pin : "0000"
         text:qsTr("Please enter %1 on your host PC. This dialog will close when pairing is completed.").arg(pin)+"\n\n"+
-             qsTr("If your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.")
+             qsTr("If your host PC is running Sunshine, click its pairing notification or choose \"Pair a Device\" in its tray menu. If you see neither, enter the PIN in the Sunshine web UI.")
         standardButtons: Dialog.Cancel
         onRejected: {
             // FIXME: We should interrupt pairing here

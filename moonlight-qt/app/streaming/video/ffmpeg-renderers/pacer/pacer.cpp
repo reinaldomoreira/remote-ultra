@@ -99,6 +99,7 @@ void Pacer::renderOnMainThread()
     }
 
     m_FrameQueueLock.lock();
+    bool redraw = std::exchange(m_RedrawPending, false);
 
     if (!m_RenderQueue.isEmpty()) {
         AVFrame* frame = m_RenderQueue.dequeue();
@@ -108,6 +109,30 @@ void Pacer::renderOnMainThread()
     }
     else {
         m_FrameQueueLock.unlock();
+        if (redraw) {
+            redrawLastFrame();
+        }
+    }
+}
+
+void Pacer::redraw()
+{
+    {
+        QMutexLocker locker(&m_FrameQueueLock);
+        m_RedrawPending = true;
+        m_RenderQueueNotEmpty.wakeOne();
+    }
+
+    renderOnMainThread();
+}
+
+// Called on the same thread as renderFrame()
+void Pacer::redrawLastFrame()
+{
+    if (m_DeferredFreeFrame != nullptr) {
+        m_VsyncRenderer->acquireRenderLock();
+        m_VsyncRenderer->renderFrame(m_DeferredFreeFrame);
+        m_VsyncRenderer->releaseRenderLock();
     }
 }
 
@@ -185,8 +210,10 @@ int Pacer::renderThread(void* context)
             // the not empty condition
             QMutexLocker locker(&me->m_FrameQueueLock);
 
-            // Wait for a frame to be ready to render
-            while (!me->m_Stopping && me->m_RenderQueue.isEmpty()) {
+            // Wait for a frame to be ready to render. Something must be drawn after each waitToRender(),
+            // so a redraw waits for the first frame.
+            while (!me->m_Stopping && me->m_RenderQueue.isEmpty() &&
+                   !(me->m_RedrawPending && me->m_DeferredFreeFrame != nullptr)) {
                 me->m_RenderQueueNotEmpty.wait(&me->m_FrameQueueLock);
             }
 
@@ -195,9 +222,14 @@ int Pacer::renderThread(void* context)
                 break;
             }
 
-            frame = me->m_RenderQueue.dequeue();
+            me->m_RedrawPending = false;
+            frame = me->m_RenderQueue.isEmpty() ? nullptr : me->m_RenderQueue.dequeue();
         }
 
+        if (frame == nullptr) {
+            me->redrawLastFrame();
+            continue;
+        }
         me->renderFrame(frame);
     }
 
@@ -389,6 +421,7 @@ void Pacer::renderFrame(AVFrame* frame)
 
     m_VideoStats->totalRenderTimeUs += (afterRender - beforeRender);
     m_VideoStats->renderedFrames++;
+    m_LatencyTrace.add(frame->pts, frame->pkt_dts, beforeRender, afterRender);
 
     // Wait until after next frame to free this one to ensure the GPU
     // doesn't stall or read garbage if the backing buffer gets returned

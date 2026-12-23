@@ -2,6 +2,7 @@
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
 #include "backend/richpresencemanager.h"
+#include "remote_ultra/clipboardsync.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -81,6 +82,10 @@ void Session::clStageStarting(int stage)
 
 void Session::clStageFailed(int stage, int errorCode)
 {
+    if (s_ActiveSession->retryLaunch()) {
+        return;
+    }
+
     // Perform the port test now, while we're on the async connection thread and not blocking the UI.
     unsigned int portFlags = LiGetPortFlagsFromStage(stage);
     s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
@@ -92,6 +97,10 @@ void Session::clStageFailed(int stage, int errorCode)
 
 void Session::clConnectionTerminated(int errorCode)
 {
+    if (s_ActiveSession->connectionLost(errorCode)) {
+        return;
+    }
+
     unsigned int portFlags = LiGetPortFlagsFromTerminationErrorCode(errorCode);
     s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
 
@@ -115,8 +124,14 @@ void Session::clConnectionTerminated(int errorCode)
         emit s_ActiveSession->displayLaunchError(tr("Your network connection isn't performing well. Reduce your video bitrate setting or try a faster connection."));
         break;
 
-    case ML_ERROR_PROTECTED_CONTENT:
     case ML_ERROR_UNEXPECTED_EARLY_TERMINATION:
+        // Also what a deliberate stop looks like if the host had no video to send yet
+        s_ActiveSession->m_UnexpectedTermination = true;
+        emit s_ActiveSession->displayLaunchError(tr("The host PC ended the stream before sending any video.") + "\n\n" +
+                                                 tr("If nobody stopped it, close any DRM-protected content on your host PC or try restarting it."));
+        break;
+
+    case ML_ERROR_PROTECTED_CONTENT:
         s_ActiveSession->m_UnexpectedTermination = true;
         emit s_ActiveSession->displayLaunchError(tr("Something went wrong on your host PC when starting the stream.") + "\n\n" +
                                                  tr("Make sure you don't have any DRM-protected content open on your host PC. You can also try restarting your host PC."));
@@ -172,8 +187,8 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
         return;
     }
 
-    if (s_ActiveSession->m_MouseEmulationRefCount > 0) {
-        // Don't display the overlay if mouse emulation is already using it
+    if (s_ActiveSession->m_MouseEmulationRefCount > 0 || s_ActiveSession->isStatusOverlayTaken()) {
+        // Don't display the overlay if something else is already using it
         return;
     }
 
@@ -1265,13 +1280,15 @@ private:
         // Only quit the running app if our session terminated gracefully
         bool shouldQuit =
                 !m_Session->m_UnexpectedTermination &&
-                m_Session->m_Preferences->quitAppAfter;
+                m_Session->m_Preferences->quitAppAfter &&
+                !m_Session->m_App.isMonitor &&
+                m_Session->m_RelaunchArguments.isEmpty();
 
         // Notify the UI
         if (shouldQuit) {
             emit m_Session->quitStarting();
         }
-        else {
+        else if (m_Session->m_RelaunchArguments.isEmpty()) {
             emit m_Session->sessionFinished(m_Session->m_PortTestResults);
         }
 
@@ -1282,6 +1299,8 @@ private:
 
         // Finish cleanup of the connection state
         LiStopConnection();
+
+        m_Session->finishHooks();
 
         // Perform a best-effort app quit
         if (shouldQuit) {
@@ -1579,6 +1598,10 @@ void Session::notifyMouseEmulationMode(bool enabled)
     m_MouseEmulationRefCount += enabled ? 1 : -1;
     SDL_assert(m_MouseEmulationRefCount >= 0);
 
+    if (isStatusOverlayTaken()) {
+        return;
+    }
+
     // We re-use the status update overlay for mouse mode notification
     if (m_MouseEmulationRefCount > 0) {
         m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Gamepad mouse mode active\nLong press Start to deactivate");
@@ -1602,6 +1625,7 @@ public:
     void run() override
     {
         m_Session->m_AsyncConnectionSuccess = m_Session->startConnectionAsync();
+        m_Session->launchFinished();
     }
 
     Session* m_Session;
@@ -1613,7 +1637,12 @@ bool Session::startConnectionAsync()
     // The UI should have ensured the old game was already quit
     // if we decide to stream a different game.
     Q_ASSERT(m_Computer->currentGameId == 0 ||
-             m_Computer->currentGameId == m_App.id);
+             m_Computer->currentGameId == m_App.id ||
+             m_App.isMonitor);
+
+    if (!acquireLaunchLocks()) {
+        return false;
+    }
 
     bool enableGameOptimizations;
     if (m_Computer->isNvidiaServerSoftware) {
@@ -1642,19 +1671,25 @@ bool Session::startConnectionAsync()
 
     try {
         NvHTTP http(m_Computer);
-        http.startApp(m_Computer->currentGameId != 0 ? "resume" : "launch",
+        http.startApp(m_Computer->currentGameId != 0 && !m_App.isMonitor ? "resume" : "launch",
                       m_Computer->isNvidiaServerSoftware,
                       m_App.id, &m_StreamConfig,
                       enableGameOptimizations,
                       m_Preferences->playAudioOnHost,
                       m_InputHandler->getAttachedGamepadMask(),
                       !m_Preferences->multiController,
-                      rtspSessionUrl);
+                      rtspSessionUrl,
+                      launchTimeLimit());
     } catch (const GfeHttpResponseException& e) {
-        emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));
+        // The 5xx ones pass, such as a display that is still waking up
+        if (e.getStatusCode() < 500 || !retryLaunch()) {
+            emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));
+        }
         return false;
     } catch (const QtNetworkReplyException& e) {
-        emit displayLaunchError(e.toQString());
+        if (!retryLaunch()) {
+            emit displayLaunchError(e.toQString());
+        }
         return false;
     }
 
@@ -1787,7 +1822,10 @@ void Session::start()
 
     // Initialize the gamepad code with our preferences
     // NB: m_InputHandler must be initialize before starting the connection.
-    m_InputHandler = new SdlInputHandler(*m_Preferences, m_StreamConfig.width, m_StreamConfig.height);
+    m_InputHandler = new SdlInputHandler(*m_Preferences, m_StreamConfig.width, m_StreamConfig.height,
+                                         m_Computer->remoteUltraPlatform);
+
+    startHooks();
 
     // Kick off the async connection thread then return to the caller to pump the event loop
     auto thread = new AsyncConnectionStartThread(this);
@@ -1798,6 +1836,8 @@ void Session::start()
 
 void Session::interrupt()
 {
+    m_Interrupted = true;
+
     // Stop any connection in progress
     LiInterruptConnection();
 
@@ -1877,6 +1917,11 @@ void Session::exec()
 #else
     std::string windowName = QString(m_Computer->name + " - Moonlight").toStdString();
 #endif
+    if (m_App.isMonitor) {
+        windowName = m_App.name.toStdString() + " - " + windowName;
+    }
+
+    restoreWindow(x, y, width, height, defaultWindowFlags);
 
     m_Window = SDL_CreateWindow(windowName.c_str(),
                                 x,
@@ -1986,6 +2031,8 @@ void Session::exec()
     // Start rich presence to indicate we're in game
     RichPresenceManager presence(*m_Preferences, m_App.name);
 
+    ClipboardSync clipboard(m_Computer, m_StreamConfig.remoteInputAesKey, m_Preferences->shareClipboard);
+
     // Toggle the stats overlay if requested by the user
     m_OverlayManager.setOverlayState(Overlay::OverlayDebug, m_Preferences->showPerformanceOverlay);
 
@@ -1996,6 +2043,10 @@ void Session::exec()
     // because we want to suspend all Qt processing until the stream is over.
     SDL_Event event;
     for (;;) {
+        if (checkConnection()) {
+            break;
+        }
+
 #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
         // SDL 2.0.18 has a proper wait event implementation that uses platform
         // support to block on events rather than polling on Windows, macOS, X11,
@@ -2027,6 +2078,10 @@ void Session::exec()
             continue;
         }
 #endif
+        if (handleMenuEvent(event)) {
+            continue;
+        }
+
         switch (event.type) {
         case SDL_QUIT:
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
@@ -2068,6 +2123,9 @@ void Session::exec()
                 m_InputHandler->setAdaptiveTriggers((uint16_t)(uintptr_t)event.user.data1,
                                                     (DualSenseOutputReport *)event.user.data2);
                 break;
+            case SDL_CODE_CLIPBOARD:
+                clipboard.handleEvent();
+                break;
             default:
                 SDL_assert(false);
             }
@@ -2081,12 +2139,14 @@ void Session::exec()
                     m_AudioMuted = true;
                 }
                 m_InputHandler->notifyFocusLost();
+                clipboard.onFocusLost();
                 break;
             case SDL_WINDOWEVENT_FOCUS_GAINED:
                 if (m_Preferences->muteOnFocusLoss) {
                     m_AudioMuted = false;
                 }
                 m_InputHandler->notifyFocusGained();
+                clipboard.onFocusGained();
                 break;
             case SDL_WINDOWEVENT_LEAVE:
                 m_InputHandler->notifyMouseLeave();
@@ -2183,6 +2243,7 @@ void Session::exec()
                         updateOptimalWindowDisplayMode();
                     }
 
+                    redrawOverlay();
                     break;
                 }
             }
@@ -2281,6 +2342,9 @@ void Session::exec()
         case SDL_KEYDOWN:
             presence.runCallbacks();
             m_InputHandler->handleKeyEvent(&event.key);
+            break;
+        case SDL_TEXTINPUT:
+            m_InputHandler->handleTextInputEvent(&event.text);
             break;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
@@ -2396,6 +2460,7 @@ DispatchDeferredCleanup:
 
     // This must be called after the decoder is deleted, because
     // the renderer may want to interact with the window
+    saveWindow();
     SDL_DestroyWindow(m_Window);
 
     if (iconSurface != nullptr) {

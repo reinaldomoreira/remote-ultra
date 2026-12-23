@@ -215,7 +215,8 @@ NvHTTP::startApp(QString verb,
                  bool localAudio,
                  int gamepadMask,
                  bool persistGameControllersOnDisconnect,
-                 QString& rtspSessionUrl)
+                 QString& rtspSessionUrl,
+                 int timeLimitMs)
 {
     int riKeyId;
 
@@ -245,7 +246,7 @@ NvHTTP::startApp(QString verb,
                                    "&gcmap="+QString::number(gamepadMask)+
                                    "&gcpersist="+QString::number(persistGameControllersOnDisconnect ? 1 : 0)+
                                    LiGetLaunchUrlQueryParameters(),
-                                   LAUNCH_TIMEOUT_MS);
+                                   qMin(LAUNCH_TIMEOUT_MS, timeLimitMs));
 
     qInfo() << "Launch response:" << response;
 
@@ -316,7 +317,12 @@ NvHTTP::getAppList()
                                             REQUEST_TIMEOUT_MS,
                                             NvLogLevel::NVLL_ERROR);
     verifyResponseStatus(appxml);
+    return parseAppList(appxml);
+}
 
+QVector<NvApp>
+NvHTTP::parseAppList(QString appxml)
+{
     QXmlStreamReader xmlReader(appxml);
     QVector<NvApp> apps;
     while (!xmlReader.atEnd()) {
@@ -351,6 +357,11 @@ NvHTTP::getAppList()
                 }
                 else if (XML_NAME_EQUALS(name, "IsAppCollectorGame")) {
                     apps.last().isAppCollectorGame = xmlReader.readElementText() == "1";
+                }
+                else if (XML_NAME_EQUALS(name, "RemoteUltraMonitor")) {
+                    const QString kind = xmlReader.readElementText();
+                    apps.last().isVirtualMonitor = kind == "2";
+                    apps.last().isMonitor = kind == "1" || kind == "2";
                 }
             }
         }

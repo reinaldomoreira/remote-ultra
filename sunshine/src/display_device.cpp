@@ -116,6 +116,7 @@ namespace display_device {
     struct {
       std::mutex mutex {};
       std::chrono::milliseconds config_revert_delay {0};
+      bool revert_scheduled {false};  ///< The scheduled task, which may be done already, is a revert.
       std::unique_ptr<RetryScheduler<SettingsManagerInterface>> sm_instance {nullptr};
       std::shared_ptr<watched_settings_persistence_t> persistence_watch {};  ///< Observes whether revert left settings stored.
 #ifdef SUNSHINE_TESTS
@@ -859,6 +860,7 @@ namespace display_device {
         scheduler_option.m_execution = SchedulerOptions::Execution::ScheduledOnly;
       }
 
+      DD_DATA.revert_scheduled = true;
       const auto persistence_watch {DD_DATA.persistence_watch};
       DD_DATA.sm_instance->schedule([try_once = (option == revert_option_e::try_once), tried_out_devices = StringSet {}, persistence_watch](auto &settings_iface, auto &stop_token) mutable {
         try_revert_settings(try_once, tried_out_devices, persistence_watch, settings_iface, stop_token);
@@ -977,6 +979,7 @@ namespace display_device {
     BOOST_LOG(info) << "Scheduling display device configuration:\n"
                     << toJson(config);
 
+    DD_DATA.revert_scheduled = false;
     DD_DATA.sm_instance->schedule([config](auto &settings_iface, auto &stop_token) {
       using enum SettingsManagerInterface::ApplyResult;
 
@@ -1001,6 +1004,16 @@ namespace display_device {
   void revert_configuration() {
     std::lock_guard lock {DD_DATA.mutex};
     revert_configuration_unlocked(revert_option_e::try_indefinitely_with_delay);
+  }
+
+  bool finish_pending_revert() {
+    std::lock_guard lock {DD_DATA.mutex};
+    if (!DD_DATA.revert_scheduled || !DD_DATA.sm_instance || !DD_DATA.sm_instance->isScheduled()) {
+      return false;
+    }
+    revert_configuration_unlocked(revert_option_e::try_once);
+    DD_DATA.revert_scheduled = false;
+    return true;
   }
 
   bool reset_persistence() {

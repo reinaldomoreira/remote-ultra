@@ -1005,6 +1005,23 @@ Flickable {
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("This will close the app or game you are streaming when you end your stream. You will lose any unsaved progress!")
                 }
+
+                CheckBox {
+                    id: shareClipboardCheck
+                    width: parent.width
+                    text: qsTr("Share clipboard with the host PC")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.shareClipboard
+                    onCheckedChanged: {
+                        StreamingPreferences.shareClipboard = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 5000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Text and images you copy on this device are sent to the host when you focus the stream, and what is copied on the host arrives here. Content marked as sensitive by a password manager is not sent.")
+                                  + (Qt.platform.os === "linux" ? " " + qsTr("On Linux it needs SDL3.") : "")
+                }
             }
         }
 
@@ -1419,6 +1436,58 @@ Flickable {
                         onEnabledChanged: {
                             updatePref()
                         }
+                    }
+                }
+
+                CheckBox {
+                    id: matchHostShortcutsCheck
+                    hoverEnabled: true
+                    width: parent.width
+                    text: qsTr("Match the host's shortcuts")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.matchHostShortcuts
+                    onCheckedChanged: {
+                        StreamingPreferences.matchHostShortcuts = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 10000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to. Needs a remote-ultra host.")
+                }
+
+                Row {
+                    spacing: 5
+                    width: parent.width
+
+                    Label {
+                        text: qsTr("Keyboard:")
+                        font.pointSize: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    AutoResizingComboBox {
+                        id: keyboardModeComboBox
+                        Accessible.name: qsTr("Keyboard:") + " " + displayText
+                        hoverEnabled: true
+                        textRole: "text"
+                        model: ListModel {
+                            ListElement { text: qsTr("Physical keys") }
+                            ListElement { text: qsTr("Characters") }
+                        }
+                        Component.onCompleted: {
+                            currentIndex = StreamingPreferences.sendCharacters ? 1 : 0
+                            activated(currentIndex)
+                        }
+                        // ::onActivated must be used, as it only listens for when the index is changed by a human
+                        onActivated: {
+                            StreamingPreferences.sendCharacters = currentIndex === 1
+                        }
+
+                        ToolTip.delay: 1000
+                        ToolTip.timeout: 10000
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Characters types what your own keyboard layout produces, for when the host uses another layout. Games and input methods (IMEs), such as those for Chinese, Japanese and Korean, need Physical keys. Linux hosts always use Physical keys. Needs a remote-ultra host.")
                     }
                 }
 

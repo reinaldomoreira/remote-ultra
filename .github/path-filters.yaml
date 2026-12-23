@@ -2,12 +2,15 @@
 shared: &shared
   - '.gitmodules'
   - '.github/workflows/ci.yaml'
+  - '.github/actions/**'
   - '.github/path-filters.yaml'
 sunshine:
   - *shared
+  - 'tooling/check-dmg.sh'
   - 'sunshine/**'
 moonlight:
   - *shared
+  - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 stream: # the unattended stream between host and client
   - *shared
@@ -15,6 +18,7 @@ stream: # the unattended stream between host and client
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/perf.mjs'
+  - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
 tooling:
   - 'tooling/**'

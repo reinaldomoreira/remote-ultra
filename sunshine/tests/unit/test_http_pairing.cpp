@@ -24,6 +24,7 @@
 // local includes
 #include <src/config.h>
 #include <src/nvhttp.h>
+#include <src/remote_ultra/pairing_source.h>
 
 using namespace nvhttp;
 
@@ -422,6 +423,7 @@ namespace {
       config::sunshine.flags[config::flag::PIN_STDIN] = false;
 
       server_ = std::make_unique<SimpleWeb::Server<SimpleWeb::HTTP>>();
+      server_->config.address = "127.0.0.1";
       server_->config.port = 0;
       server_->config.reuse_address = true;
       server_->config.timeout_request = 5;
@@ -438,7 +440,7 @@ namespace {
       }
       ASSERT_NE(port_, 0) << "Pairing test server failed to start";
 
-      client_ = std::make_unique<SimpleWeb::Client<SimpleWeb::HTTP>>(std::format("localhost:{}", port_.load()));
+      client_ = std::make_unique<SimpleWeb::Client<SimpleWeb::HTTP>>(std::format("127.0.0.1:{}", port_.load()));
       client_->config.timeout = 5;
     }
 
@@ -480,10 +482,11 @@ namespace {
      * @brief Read the response body from the local pairing endpoint.
      *
      * @param target Request target including query parameters.
+     * @param headers Extra request headers.
      * @return XML response body.
      */
-    std::string request(const std::string_view target) {
-      return client_->request("GET", std::string {target})->content.string();
+    std::string request(const std::string_view target, const SimpleWeb::CaseInsensitiveMultimap &headers = {}) {
+      return client_->request("GET", std::string {target}, std::string_view {}, headers)->content.string();
     }
 
     /**
@@ -517,8 +520,36 @@ TEST_F(PairingHttpHandlerTest, ImmediateRequestsReturnExpectedStatus) {
   EXPECT_NE(request("/pair?uniqueid=missing"sv).find("Invalid uniqueid"), std::string::npos);
 
   std::string pairing_id;
-  ASSERT_EQ(insert_pair_session(pending_session("out-of-order", "Client", "192.0.2.10"), pairing_id), pair_session_insert_e::ADDED);
+  ASSERT_EQ(insert_pair_session(pending_session("out-of-order", "Client", "127.0.0.1"), pairing_id), pair_session_insert_e::ADDED);
   EXPECT_NE(request("/pair?uniqueid=out-of-order&clientchallenge=00"sv).find("Out of order"), std::string::npos);
+}
+
+TEST_F(PairingHttpHandlerTest, RefusesWebPages) {
+  const std::vector<SimpleWeb::CaseInsensitiveMultimap> pages {
+    {{"Origin", "http://example.com"}},
+    {{"Sec-Fetch-Site", "cross-site"}},
+    {{"Host", "rebound.example.com:47989"}},
+  };
+  for (const auto &headers : pages) {
+    const auto response = request(server_certificate_target("web-page"), headers);
+    EXPECT_NE(response.find("status_code=\"403\""), std::string::npos) << headers.begin()->first;
+    EXPECT_TRUE(get_pending_pairings().empty());
+  }
+}
+
+TEST_F(PairingHttpHandlerTest, OnlyTheAddressThatStartedAPairingContinuesIt) {
+  std::string pairing_id;
+  ASSERT_EQ(insert_pair_session(pending_session("other-device", "Client", "192.0.2.10"), pairing_id), pair_session_insert_e::ADDED);
+  EXPECT_NE(request("/pair?uniqueid=other-device&clientchallenge=00"sv).find("Invalid uniqueid"), std::string::npos);
+  EXPECT_EQ(get_pending_pairings().size(), 1);
+}
+
+TEST_F(PairingHttpHandlerTest, AnotherAddressCannotReplaceAHandshake) {
+  auto session = pending_session("other-device", "Client", "192.0.2.10");
+  session.last_phase = PAIR_PHASE::GETSERVERCERT;
+  std::string pairing_id;
+  ASSERT_EQ(insert_pair_session(std::move(session), pairing_id), pair_session_insert_e::ADDED);
+  EXPECT_NE(request(server_certificate_target("other-device")).find("status_code=\"409\""), std::string::npos);
 }
 
 /**
@@ -527,7 +558,7 @@ TEST_F(PairingHttpHandlerTest, ImmediateRequestsReturnExpectedStatus) {
 TEST_F(PairingHttpHandlerTest, DispatchesEachPhaseAndRejectsUnknownRequests) {
   for (const auto phase : {"clientchallenge", "serverchallengeresp", "clientpairingsecret", "unknown"}) {
     std::string pairing_id;
-    ASSERT_EQ(insert_pair_session(pending_session(phase, "Client", "192.0.2.10"), pairing_id), pair_session_insert_e::ADDED);
+    ASSERT_EQ(insert_pair_session(pending_session(phase, "Client", "127.0.0.1"), pairing_id), pair_session_insert_e::ADDED);
     const auto response = request(std::format("/pair?uniqueid={}&{}=00", phase, phase));
     EXPECT_NE(response.find("status_code=\"400\""), std::string::npos);
     const auto expected = std::string_view {phase} == "unknown" ? "Invalid pairing request" : "Out of order";
@@ -596,7 +627,7 @@ TEST_F(PairingHttpHandlerTest, DuplicateAndCapacityErrorsReturnImmediately) {
   expire_pair_sessions(std::chrono::steady_clock::time_point::max());
   for (std::size_t index = 0; index < MAX_PENDING_PAIRING_SESSIONS; ++index) {
     ASSERT_EQ(
-      insert_pair_session(pending_session(std::format("full-{}", index), "Client", "192.0.2.10"), pairing_id),
+      insert_pair_session(pending_session(std::format("full-{}", index), "Client", std::format("192.0.2.{}", index)), pairing_id),
       pair_session_insert_e::ADDED
     );
   }
@@ -753,7 +784,7 @@ TEST_F(PairingSessionRegistryTest, PendingSessionStorageIsBounded) {
   for (std::size_t index = 0; index < MAX_PENDING_PAIRING_SESSIONS; ++index) {
     std::string pairing_id;
     ASSERT_EQ(
-      insert_pair_session(pending_session(std::format("client-{}", index), "Client", "192.0.2.10"), pairing_id),
+      insert_pair_session(pending_session(std::format("client-{}", index), "Client", std::format("192.0.2.{}", index)), pairing_id),
       pair_session_insert_e::ADDED
     );
     EXPECT_FALSE(pairing_id.empty());
@@ -761,10 +792,52 @@ TEST_F(PairingSessionRegistryTest, PendingSessionStorageIsBounded) {
 
   std::string overflow_pairing_id;
   EXPECT_EQ(
-    insert_pair_session(pending_session("overflow", "Overflow", "192.0.2.20"), overflow_pairing_id),
+    insert_pair_session(pending_session("overflow", "Overflow", "198.51.100.20"), overflow_pairing_id),
     pair_session_insert_e::FULL
   );
   EXPECT_EQ(get_pending_pairings().size(), MAX_PENDING_PAIRING_SESSIONS);
+}
+
+TEST_F(PairingSessionRegistryTest, OneSourceCannotTakeEveryPlace) {
+  std::string pairing_id;
+  for (int index = 0; index < remote_ultra::pairing::MAX_REQUESTS_PER_SOURCE; ++index) {
+    ASSERT_EQ(insert_pair_session(pending_session(std::format("client-{}", index), "Client", "192.0.2.10"), pairing_id), pair_session_insert_e::ADDED);
+  }
+
+  EXPECT_EQ(insert_pair_session(pending_session("one-more", "Client", "192.0.2.10"), pairing_id), pair_session_insert_e::FULL);
+  EXPECT_EQ(insert_pair_session(pending_session("other-source", "Client", "192.0.2.11"), pairing_id), pair_session_insert_e::ADDED);
+}
+
+TEST(PairingSourceTest, Ipv6AddressesOfOneNetworkAreOneSource) {
+  using remote_ultra::pairing::source;
+  EXPECT_EQ(source("2001:db8:0:1::1"), source("2001:db8:0:1:ffff::2"));
+  EXPECT_NE(source("2001:db8:0:1::1"), source("2001:db8:0:2::1"));
+}
+
+TEST(PairingSourceTest, KnowsTheNamesOfThisComputer) {
+  using remote_ultra::pairing::is_own_host;
+  for (const auto host : {"127.0.0.1:47989", "192.168.1.10", "[::1]:47989", "localhost:47989", "desktop-1:47989", "Desktop-1.local", "desktop-1.lan", "desktop-1.home.arpa"}) {
+    EXPECT_TRUE(is_own_host(host, "DESKTOP-1")) << host;
+  }
+  EXPECT_TRUE(is_own_host("mac.example.com:47989", "Mac.example.com"));
+  EXPECT_TRUE(is_own_host("mac.local", "Mac.example.com"));
+  for (const auto host : {"", "example.com:47989", "desktop-1.example.com", "desktop-10", "127.0.0.1.example.com", "localhost.example.com"}) {
+    EXPECT_FALSE(is_own_host(host, "DESKTOP-1")) << host;
+  }
+  EXPECT_FALSE(is_own_host(".local", ""));
+}
+
+TEST(PairingSourceTest, AcceptsAnyHostNameFromOtherComputers) {
+  using remote_ultra::pairing::is_web_page;
+  EXPECT_FALSE(is_web_page({{"Host", "home.example.com:47989"}}, false, "desktop-1"));
+  EXPECT_TRUE(is_web_page({{"Host", "home.example.com:47989"}}, true, "desktop-1"));
+  EXPECT_TRUE(is_web_page({}, true, "desktop-1"));
+  EXPECT_TRUE(is_web_page({{"host", "192.168.1.10"}, {"sec-fetch-site", "none"}}, false, "desktop-1"));
+}
+
+TEST(PairingSourceTest, Ipv4AddressesAreSeparateSources) {
+  using remote_ultra::pairing::source;
+  EXPECT_NE(source("192.0.2.10"), source("192.0.2.11"));
 }
 
 TEST_F(PairingSessionRegistryTest, ExpiredApprovalCannotConsumeLaterSession) {
@@ -829,7 +902,7 @@ TEST_F(PairingSessionRegistryTest, ConcurrentInsertionAndCancellationLeaveConsis
   for (std::size_t index = 0; index < session_count; ++index) {
     workers.emplace_back([index, &successful_cancellations]() {
       std::string pairing_id;
-      if (insert_pair_session(pending_session(std::format("concurrent-{}", index), "Client", "192.0.2.10"), pairing_id) == pair_session_insert_e::ADDED && cancel_pairing(pairing_id)) {
+      if (insert_pair_session(pending_session(std::format("concurrent-{}", index), "Client", std::format("192.0.2.{}", index)), pairing_id) == pair_session_insert_e::ADDED && cancel_pairing(pairing_id)) {
         ++successful_cancellations;
       }
     });

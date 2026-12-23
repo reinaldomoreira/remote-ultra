@@ -27,6 +27,7 @@
 #import "src/platform/macos/sc_capture.h"
 #include "src/platform/macos/sc_capture_loop.h"
 #include "src/platform/macos/vt_encoder.h"
+#include "src/remote_ultra/macos/host_hooks.h"
 #include "src/utility.h"
 
 // Avoid conflict between AVFoundation and libavutil both defining AVMediaType
@@ -588,7 +589,7 @@ namespace platf {
     }
 
     BOOST_LOG(debug) << "Waking display for capture selector ["sv << display_name << ']';
-    if (!display_device::wake_display(display_name, 1s)) {
+    if (!remote_ultra::virtual_display::removal_pending && !display_device::wake_display(display_name, 1s)) {
       BOOST_LOG(debug) << "Display wake attempt did not expose the requested display ["sv << display_name << ']';
     }
 

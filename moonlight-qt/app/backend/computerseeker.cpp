@@ -1,5 +1,6 @@
 #include "computerseeker.h"
 #include "computermanager.h"
+#include "remote_ultra/reconnect.h"
 #include <QTimer>
 
 ComputerSeeker::ComputerSeeker(ComputerManager *manager, QString computerName, QObject *parent)
@@ -7,8 +8,9 @@ ComputerSeeker::ComputerSeeker(ComputerManager *manager, QString computerName, Q
       m_TimeoutTimer(new QTimer(this))
 {
     // If we know this computer, send a WOL packet to wake it up in case it is asleep.
+    // Not to bring back a lost stream: the host may have gone silent because someone put it to sleep.
     NvComputer* matchingComputer = findMatchingComputer();
-    if (matchingComputer) {
+    if (matchingComputer && !Reconnect::currentAttempt()) {
         matchingComputer->wake();
     }
 

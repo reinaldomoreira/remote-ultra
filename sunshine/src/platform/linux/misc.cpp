@@ -1436,6 +1436,31 @@ namespace platf {
   }
 
   /**
+   * @brief List the lit monitors, for remote_ultra/monitors.cpp.
+   *
+   * @return Names accepted by the capture backend. Empty with the portal, where listing can open a permission
+   *         prompt, and on X11, which also lists unplugged outputs and where NvFBC numbers them differently.
+   */
+  std::vector<std::string> monitor_names() {
+#ifdef SUNSHINE_BUILD_WAYLAND
+    if (sources[source::WAYLAND]) {
+      return wl_display_names();
+    }
+#endif
+#ifdef SUNSHINE_BUILD_DRM
+    if (sources[source::KMS]) {
+      return kms_display_names(mem_type_e::unknown);
+    }
+#endif
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sources[source::KWIN]) {
+      return kwin_display_names();
+    }
+#endif
+    return {};
+  }
+
+  /**
    * @brief Report whether encoder backends should be probed again before streaming.
    *
    * @return Always `true` because Linux GPU changes are not tracked by this backend.

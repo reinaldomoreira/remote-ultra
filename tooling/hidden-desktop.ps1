@@ -1,6 +1,6 @@
 # Runs a program on a separate Windows desktop: it gets a real window and GPU, but nobody sees it and it can't take the focus.
 #   powershell -File tooling/hidden-desktop.ps1 <program> [arguments]
-# Killing this script kills the program too.
+# It ends with the last process that the program started. Killing this script kills them all.
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -31,6 +31,7 @@ public static class HiddenDesktop {
     [DllImport("kernel32", SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr security, string name);
     [DllImport("kernel32", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int kind, ref JobLimits limits, int size);
     [DllImport("kernel32", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32", SetLastError = true)] static extern bool QueryInformationJobObject(IntPtr job, int kind, int[] info, int size, IntPtr returned);
     [DllImport("kernel32")] static extern IntPtr GetStdHandle(int which);
     [DllImport("kernel32")] static extern uint ResumeThread(IntPtr thread);
     [DllImport("kernel32")] static extern uint WaitForSingleObject(IntPtr handle, uint ms);
@@ -60,6 +61,12 @@ public static class HiddenDesktop {
         WaitForSingleObject(pi.process, 0xFFFFFFFF);
         int code;
         GetExitCodeProcess(pi.process, out code);
+        // A stream that reconnects goes on in a new process. JobObjectBasicAccountingInformation, field ActiveProcesses.
+        var accounting = new int[12];
+        do {
+            System.Threading.Thread.Sleep(100);
+            Check(QueryInformationJobObject(job, 1, accounting, 48, IntPtr.Zero));
+        } while (accounting[10] > 0);
         return code;
     }
 }

@@ -13,6 +13,7 @@
 #endif
 
 // standard includes
+#include <mutex>
 #include <optional>
 #include <unordered_map>
 
@@ -113,9 +114,26 @@ namespace proc {
     int execute(int app_id, std::shared_ptr<rtsp_stream::launch_session_t> launch_session);
 
     /**
+     * @param cleanup Whether to collect zombies and, when the app has exited, run the exit cleanup, which can take seconds.
      * @return `_app_id` if a process is running, otherwise returns `0`
      */
-    int running();
+    int running(bool cleanup = true);
+
+    /**
+     * @brief What poll() found.
+     */
+    enum class state_e {
+      stopped,  ///< No app is running.
+      exited,  ///< The app has exited and running() must still clean up after it.
+      running,  ///< An app is running.
+      busy,  ///< Another thread is starting or ending an app.
+    };
+
+    /**
+     * @brief Check the app without ever waiting, for threads that must not stall.
+     * @return Current state.
+     */
+    state_e poll();
 
     ~proc_t();
 
@@ -161,6 +179,23 @@ namespace proc {
     void update_apps_and_env(proc_t &&other);
 
 #ifdef SUNSHINE_TESTS
+    /**
+     * @brief Hold the lock that starting and ending an app hold.
+     * @return Owned lock.
+     */
+    static std::unique_lock<std::recursive_mutex> lock_for_testing();
+
+    /**
+     * @brief Treat a process as the app that execute() launched.
+     * @param app_id Id of the app.
+     * @param child Process to adopt.
+     */
+    void adopt_for_testing(int app_id, boost::process::v1::child child) {
+      _app_id = app_id;
+      _app = {};
+      _process = std::move(child);
+    }
+
     /**
      * @brief Get the current process environment (strictly for unit tests).
      */

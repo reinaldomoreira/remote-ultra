@@ -797,6 +797,8 @@ namespace config {
     0  // minimum_fps_target (0 = framerate)
   };
 
+  virtual_display_t virtual_display {};  ///< Both settings are off by default.
+
   /**
    * @brief Default audio configuration values used before file and CLI overrides.
    */
@@ -822,6 +824,7 @@ namespace config {
     ENCRYPTION_MODE_OPPORTUNISTIC,  // wan_encryption_mode
     0,  // packetsize
     true,  // dscp_tagging
+    true,  // adaptive_bitrate
   };
 
   /**
@@ -1794,6 +1797,9 @@ namespace config {
       video.dd.wa.hdr_toggle_delay = std::chrono::milliseconds {value};
     }
 
+    bool_f(vars, "privacy_mode", virtual_display.privacy_mode);
+    bool_f(vars, "lock_on_disconnect", virtual_display.lock_on_disconnect);
+
     int_f(vars, "max_bitrate", video.max_bitrate);
     double_between_f(vars, "minimum_fps_target", video.minimum_fps_target, {0.0, 1000.0});
 
@@ -1808,6 +1814,7 @@ namespace config {
     path_f(vars, "credentials_file", config::sunshine.credentials_file);
 
     string_f(vars, "external_ip", nvhttp.external_ip);
+    bool_f(vars, "pair_from_internet", nvhttp.pair_from_internet);
     list_prep_cmd_f(vars, "global_prep_cmd", config::sunshine.prep_cmds);
 
     string_f(vars, "audio_sink", audio.sink);
@@ -1853,6 +1860,7 @@ namespace config {
     int_between_f(vars, "wan_encryption_mode", stream.wan_encryption_mode, {0, 2});
     int_between_f(vars, "packetsize", stream.packetsize, {0, PACKETSIZE_MAX});
     bool_f(vars, "dscp_tagging", stream.dscp_tagging);
+    bool_f(vars, "adaptive_bitrate", stream.adaptive_bitrate);
 
     path_f(vars, "file_apps", stream.file_apps);
 #ifndef __ANDROID__

@@ -12,6 +12,7 @@
 #include <format>
 #include <fstream>
 #include <future>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -27,9 +28,11 @@
 #endif
 
 // local includes
+#include <src/config.h>
 #include <src/crypto.h>
 #include <src/nvhttp.h>
 #include <src/process.h>
+#include <src/remote_ultra/clipboard.h>
 #include <src/utility.h>
 #include <src/uuid.h>
 
@@ -54,10 +57,11 @@ namespace {
       std::ofstream {certificate_file} << credentials.x509;
       std::ofstream {private_key_file} << credentials.pkey;
 
-      server = nvhttp::test_support::make_https_server(certificate_file.string(), private_key_file.string(), handler_scope);
+      server = nvhttp::test_support::make_https_server(certificate_file.string(), private_key_file.string(), handler_scope, paired_clients_only);
       server->io_service = std::make_shared<boost::asio::io_context>();
       server->config.address = "127.0.0.1";
       server->config.port = 0;
+      add_routes();
       server->start([this](unsigned short assigned_port) {
         port = assigned_port;
       });
@@ -81,9 +85,16 @@ namespace {
       BaseTest::TearDown();
     }
 
+    /**
+     * @brief Add routes before the server starts.
+     */
+    virtual void add_routes() {
+    }
+
     std::unique_ptr<SimpleWeb::ServerBase<nvhttp::SunshineHTTPS>> server;  ///< Server running production accept and handshake callbacks.
     std::shared_ptr<SimpleWeb::ScopeRunner> handler_scope;  ///< Guard used by the server destructor.
     unsigned short port = 0;  ///< Assigned loopback port.
+    bool paired_clients_only = false;  ///< Whether the server verifies client certificates. Set before SetUp().
     std::filesystem::path certificate_file;  ///< Generated server certificate.
     std::filesystem::path private_key_file;  ///< Generated server private key.
   };
@@ -362,4 +373,199 @@ namespace {
     expect_asset("500 Internal Server Error");
   }
 #endif
+
+  /**
+   * @brief Send requests from several paired clients over connections that stay open.
+   */
+  struct ClientIdentityTest: NvhttpHttpsTest {
+    /**
+     * @brief TLS connection of one client.
+     */
+    class connection_t {
+    public:
+      /**
+       * @brief Connect and finish the TLS handshake.
+       * @param port Server port on loopback.
+       * @param credentials Certificate and key to present.
+       */
+      connection_t(unsigned short port, const crypto::creds_t &credentials) {
+        context.use_certificate(boost::asio::buffer(credentials.x509), boost::asio::ssl::context::pem);
+        context.use_private_key(boost::asio::buffer(credentials.pkey), boost::asio::ssl::context::pem);
+        stream.emplace(io, context);
+        stream->lowest_layer().connect({boost::asio::ip::address_v4::loopback(), port});
+        stream->handshake(boost::asio::ssl::stream_base::client);
+      }
+
+      /**
+       * @brief Send a request on this connection and wait for its response.
+       * @param path Path to request.
+       * @param headers Extra header lines, each with its line break.
+       * @return Response body.
+       */
+      std::string get(std::string_view path, std::string_view headers = {}) {
+        boost::asio::write(*stream, boost::asio::buffer(std::format("GET {} HTTP/1.1\r\nHost: localhost\r\n{}\r\n", path, headers)));
+        std::string data;
+        const auto header_size = boost::asio::read_until(*stream, boost::asio::dynamic_buffer(data), "\r\n\r\n");
+        constexpr std::string_view length_name {"Content-Length: "};
+        const auto body_size = std::stoul(data.substr(data.find(length_name) + length_name.size()));
+        if (const auto expected = header_size + body_size; data.size() < expected) {
+          boost::asio::read(*stream, boost::asio::dynamic_buffer(data), boost::asio::transfer_exactly(expected - data.size()));
+        }
+        return data.substr(header_size, body_size);
+      }
+
+    private:
+      boost::asio::io_context io;  ///< Context of the blocking socket.
+      boost::asio::ssl::context context {boost::asio::ssl::context::tls_client};  ///< Client credentials.
+      std::optional<boost::asio::ssl::stream<tcp::socket>> stream;  ///< Connection to the server.
+    };
+
+    /**
+     * @brief Pair two clients and start the server.
+     */
+    void SetUp() override {
+      original_state_file = config::nvhttp.file_state;
+      state_file = fs::path {SUNSHINE_TEST_BIN_DIR} / ("identity-" + uuid_util::uuid_t::generate().string() + ".json");
+      config::nvhttp.file_state = state_file.string();
+      nvhttp::test_support::reset_client_state();
+
+      paired_clients_only = true;
+      ASSERT_NO_FATAL_FAILURE(NvhttpHttpsTest::SetUp());
+      owner_uuid = nvhttp::test_support::add_client("owner", owner.x509, true);
+      guest_uuid = nvhttp::test_support::add_client("guest", guest.x509, true);
+      ASSERT_FALSE(owner_uuid.empty());
+      ASSERT_FALSE(guest_uuid.empty());
+      server_thread = std::jthread {[this]() {
+        server->io_service->run();
+      }};
+    }
+
+    /**
+     * @brief Add a route that answers with its caller's certificate, as another module would add its own.
+     */
+    void add_routes() override {
+      server->resource["^/whoami$"]["GET"] = [](auto response, auto) {
+        response->write(nvhttp::test_support::request_client_cert());
+      };
+      clipboard = remote_ultra::clipboard::mount(*server, {
+                                                            [this](auto change, auto) {
+                                                              copy_on_host = std::move(change);
+                                                              return true;
+                                                            },
+                                                            [](auto) {
+                                                            },
+                                                          });
+      server->default_resource["GET"] = [](auto response, auto) {
+        response->write("missing");
+      };
+    }
+
+    /**
+     * @brief Stop the server and restore the paired clients' state file.
+     */
+    void TearDown() override {
+      if (server_thread.joinable()) {
+        server->io_service->stop();
+        server_thread.join();
+      }
+      clipboard.reset();
+      NvhttpHttpsTest::TearDown();
+      nvhttp::test_support::reset_client_state();
+      config::nvhttp.file_state = original_state_file;
+      std::error_code ec;
+      fs::remove(state_file, ec);
+    }
+
+    const crypto::creds_t owner = crypto::gen_creds("Owner", 2048);  ///< Credentials of the first client.
+    const crypto::creds_t guest = crypto::gen_creds("Guest", 2048);  ///< Credentials of the second client.
+    std::string owner_uuid;  ///< Paired record of the first client.
+    std::string guest_uuid;  ///< Paired record of the second client.
+    std::function<void(remote_ultra::clipboard::content_t)> copy_on_host;  ///< Reports an item copied on the fake desktop.
+
+  private:
+    fs::path state_file;  ///< Private paired-client state.
+    std::string original_state_file;  ///< State-file setting restored after each test.
+    std::shared_ptr<void> clipboard;  ///< Clipboard guard, destroyed before the server.
+    std::jthread server_thread;  ///< Thread running the server.
+  };
+
+  /**
+   * @brief A request belongs to its connection's client, even after another client's handshake.
+   */
+  TEST_F(ClientIdentityTest, RequestIsServedAsItsOwnConnectionsClient) {
+    connection_t guest_connection {port, guest};
+    // The first response proves that the server finished this handshake before the next one starts.
+    ASSERT_EQ(guest_connection.get("/whoami"), guest.x509);
+    connection_t owner_connection {port, owner};
+    ASSERT_EQ(owner_connection.get("/whoami"), owner.x509);
+
+    EXPECT_EQ(guest_connection.get("/whoami"), guest.x509);
+  }
+
+  /**
+   * @brief A refused client that keeps its connection open does not hold up the others.
+   */
+  TEST_F(ClientIdentityTest, RefusedClientThatNeverClosesDoesNotBlockOthers) {
+    std::optional<connection_t> stranger {std::in_place, port, crypto::gen_creds("Stranger", 2048)};
+    ASSERT_TRUE(stranger->get("/whoami").contains("status_code=\"401\""));
+
+    auto answer = std::async(std::launch::async, [this]() {
+      return connection_t {port, owner}.get("/whoami");
+    });
+    EXPECT_EQ(answer.wait_for(5s), std::future_status::ready);
+    stranger.reset();  // Frees a blocked server, so that a failure does not hang.
+    EXPECT_EQ(answer.get(), owner.x509);
+  }
+
+  /**
+   * @brief A refused client gets the same answer for a path that does not exist.
+   */
+  TEST_F(ClientIdentityTest, RefusedClientLearnsNoPaths) {
+    connection_t stranger {port, crypto::gen_creds("Stranger", 2048)};
+    EXPECT_TRUE(stranger.get("/missing").contains("status_code=\"401\""));
+  }
+
+  /**
+   * @brief An open connection stops being served once its client is unpaired.
+   */
+  TEST_F(ClientIdentityTest, UnpairedClientIsRefusedOnItsOpenConnection) {
+    connection_t guest_connection {port, guest};
+    ASSERT_EQ(guest_connection.get("/whoami"), guest.x509);
+    ASSERT_TRUE(nvhttp::unpair_client(guest_uuid));
+
+    EXPECT_TRUE(guest_connection.get("/whoami").contains("status_code=\"401\""));
+  }
+
+  /**
+   * @brief An open connection stops being served once its client is disabled.
+   */
+  TEST_F(ClientIdentityTest, DisabledClientIsRefusedOnItsOpenConnection) {
+    connection_t guest_connection {port, guest};
+    ASSERT_EQ(guest_connection.get("/whoami"), guest.x509);
+    ASSERT_TRUE(nvhttp::set_client_enabled(guest_uuid, false));
+
+    EXPECT_TRUE(guest_connection.get("/whoami").contains("status_code=\"401\""));
+  }
+
+  /**
+   * @brief Removing a client closes the clipboard to its open connection, even with its stream still running.
+   */
+  TEST_F(ClientIdentityTest, UnpairedClientLosesTheClipboardOnItsOpenConnection) {
+    const crypto::aes_t key(16, 1);
+    const auto stream = remote_ultra::clipboard::track([]() {
+      return true;
+    },
+                                                       key,
+                                                       guest.x509);
+    const auto headers = std::format("X-Remote-Ultra-Session: {}\r\n", remote_ultra::clipboard::session_token(key));
+    connection_t guest_connection {port, guest};
+    guest_connection.get("/remote-ultra/clipboard", headers);
+    copy_on_host({remote_ultra::clipboard::text_type, "first"});
+    ASSERT_EQ(guest_connection.get("/remote-ultra/clipboard?after=0", headers), "first");
+    connection_t owner_connection {port, owner};
+    ASSERT_EQ(owner_connection.get("/whoami"), owner.x509);
+
+    ASSERT_TRUE(nvhttp::unpair_client(guest_uuid));
+    EXPECT_TRUE(guest_connection.get("/remote-ultra/clipboard?after=0", headers).contains("status_code=\"401\""));
+  }
 }  // namespace

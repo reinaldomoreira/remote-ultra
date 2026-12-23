@@ -58,6 +58,8 @@
 #include "platform/common.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/first_run.h"
+#include "remote_ultra/reachability.h"
 #include "rtsp.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -648,7 +650,7 @@ namespace confighttp {
   bool authenticate(const resp_https_t &response, const req_https_t &request) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
 
-    if (const auto ip_type = net::from_address(address); ip_type > http::origin_web_ui_allowed) {
+    if (const auto ip_type = net::from_address(address); ip_type > http::origin_web_ui_allowed || (http::origin_web_ui_allowed == net::LAN && remote_ultra::reachability::is_carrier_neighbor(request->remote_endpoint().address(), request->local_endpoint().address()))) {
       BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
       response->write(SimpleWeb::StatusCode::client_error_forbidden);
       return false;
@@ -1519,8 +1521,13 @@ namespace confighttp {
       nlohmann::json output_tree;
       const nlohmann::json input_tree = nlohmann::json::parse(ss);
       const std::string uuid = input_tree.value("uuid", "");
+      const std::string cert = nvhttp::get_cert_by_uuid(uuid);
       const bool removed = nvhttp::unpair_client(uuid);
       output_tree["status"] = removed;
+
+      if (removed && !cert.empty()) {
+        rtsp_stream::terminate_sessions_by_cert(cert);
+      }
 
       if (removed && nvhttp::get_all_clients().empty()) {
         proc::proc.terminate();
@@ -1553,6 +1560,8 @@ namespace confighttp {
     print_req(request);
 
     nvhttp::erase_all_clients();
+    // Monitor sessions outlive the app
+    rtsp_stream::terminate_sessions();
     proc::proc.terminate();
 
     nlohmann::json output_tree;
@@ -1826,6 +1835,8 @@ namespace confighttp {
    * }
    * @endcode
    *
+   * While no credentials exist, only a request from the host itself is accepted; any other gets 403.
+   *
    * @api_examples{/api/password|:| POST|:| {"currentUsername":"admin","currentPassword":"admin","newUsername":"admin","newPassword":"admin","confirmNewPassword":"admin"}}
    */
   void savePassword(const resp_https_t &response, const req_https_t &request) {
@@ -1833,6 +1844,21 @@ namespace confighttp {
       return;
     }
     if (!config::sunshine.username.empty() && !authenticate(response, request)) {
+      return;
+    }
+    if (config::sunshine.username.empty() && !remote_ultra::first_run::is_from_host(request->remote_endpoint().address(), request->local_endpoint().address(), request->header)) {
+      BOOST_LOG(warning) << "Web UI: ["sv << net::addr_to_normalized_string(request->remote_endpoint().address()) << "] -- refused to create the first credentials from another computer"sv;
+      constexpr auto code = SimpleWeb::StatusCode::client_error_forbidden;
+      nlohmann::json tree;
+      tree["status_code"] = code;
+      tree["status"] = false;
+      tree["error"] = remote_ultra::first_run::REFUSED_MESSAGE;
+      const SimpleWeb::CaseInsensitiveMultimap headers {
+        {"Content-Type", "application/json"},
+        {"X-Frame-Options", "DENY"},
+        {"Content-Security-Policy", "frame-ancestors 'none';"}
+      };
+      response->write(code, tree.dump(), headers);
       return;
     }
 
@@ -2606,6 +2632,11 @@ namespace confighttp {
     server.resource["^/api/virtual-input/license$"]["GET"] = getVirtualInputLicense;
     server.resource["^/api/virtual-input/license$"]["POST"] = updateVirtualInputLicense;
     server.resource["^/api/virtual-input/status$"]["GET"] = getVirtualInputStatus;
+    server.resource["^/api/remote-ultra/network$"]["GET"] = [](const resp_https_t &response, const req_https_t &request) {
+      if (authenticate(response, request)) {
+        send_response(response, remote_ultra::reachability::status());
+      }
+    };
 
     // static/dynamic resources
     server.resource["^/images/sunshine.ico$"]["GET"] = getFaviconImage;

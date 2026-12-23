@@ -1,0 +1,126 @@
+#include "runner.h"
+#include "remote_ultra/clipboardworker.h"
+#include "remote_ultra/hostlock.h"
+#include "remote_ultra/launcher.h"
+#include "remote_ultra/reconnect.h"
+
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QSaveFile>
+#include <QStandardPaths>
+
+#include <memory>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// The process that TestHostLock kills
+static int holdLock()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    HostLock lock("killed", HostLock::Purpose::Launch);
+    if (!lock.tryLock()) {
+        return 1;
+    }
+    puts("locked");
+    fflush(stdout);
+    getchar();
+    return 0;
+}
+
+// A window that TestHostLock opens and kills
+static int openWindow(int id)
+{
+    QStandardPaths::setTestModeEnabled(true);
+    QList<int> others { 1, 2, 3 };
+    others.removeOne(id);
+    HostLock window("together", HostLock::Purpose::Window, id);
+    puts(WindowOpening("together", window, others, 0).first ? "first" : "not first");
+    fflush(stdout);
+    getchar();
+    return 0;
+}
+
+// The process that TestLauncher starts
+static int printLaunch(const char* path)
+{
+    QSaveFile file(QString::fromLocal8Bit(path));
+    if (!file.open(QIODevice::WriteOnly)) {
+        return 1;
+    }
+    file.write(Launcher::isContinuedStream() ? "continued" : Launcher::isLaunchedProcess() ? "launched" : "neither");
+    return file.commit() ? 0 : 1;
+}
+
+// The process that TestReconnect starts
+static int printAttempt()
+{
+    const auto& attempt = Reconnect::currentAttempt();
+    puts(attempt ? qPrintable(QString::number(attempt->fullBitrateKbps)) : "none");
+    puts(qEnvironmentVariableIsSet(Reconnect::ENVIRONMENT_VARIABLE) ? "inherited" : "cleared");
+    return 0;
+}
+
+// The other app of TestClipboardSdl3: --copy or --copy-secret holds the text on the clipboard until it is killed,
+// --paste prints what is there
+static int useClipboard(QGuiApplication& app)
+{
+    const QString mode = app.arguments().at(1);
+    if (mode == "--paste") {
+        const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+        const QImage image = qvariant_cast<QImage>(mime->imageData());
+        const QByteArray text = image.isNull() ? mime->text().toUtf8() : QByteArray::number(image.width()) + " wide";
+        fwrite(text.constData(), 1, size_t(text.size()), stdout);
+        return 0;
+    }
+
+    auto mime = new QMimeData;
+    if (mode == "--copy-image") {
+        QImage image(app.arguments().at(2).toInt(), 1, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        mime->setImageData(image);
+    }
+    else {
+        mime->setText(app.arguments().at(2));
+    }
+    if (mode == "--copy-secret") {
+        mime->setData("x-kde-passwordManagerHint", "secret");
+    }
+    QGuiApplication::clipboard()->setMimeData(mime);
+    return app.exec();
+}
+
+int main(int argc, char* argv[])
+{
+    // Never touch the real screen or clipboard of the machine that runs the tests, unless it is a throwaway one
+    const bool usesClipboard = argc >= 2 && (!strncmp(argv[1], "--copy", 6) || !strcmp(argv[1], "--paste"));
+    qputenv("QT_QPA_PLATFORM", usesClipboard && qEnvironmentVariableIsSet("REMOTE_ULTRA_TEST_X11") ? "xcb" : "offscreen");
+    // Without a console, as in CI, Qt on Windows would send the results to the debugger
+    qputenv("QT_FORCE_STDERR_LOGGING", "1");
+    QGuiApplication app(argc, argv);
+
+    if (argc == 2 && !strcmp(argv[1], "--hold-lock")) {
+        return holdLock();
+    }
+    if (argc == 3 && !strcmp(argv[1], "--open-window")) {
+        return openWindow(atoi(argv[2]));
+    }
+    if (argc == 3 && !strcmp(argv[1], "--print-launch")) {
+        return printLaunch(argv[2]);
+    }
+    if (argc == 2 && !strcmp(argv[1], "--print-attempt")) {
+        return printAttempt();
+    }
+
+    if (usesClipboard) {
+        return useClipboard(app);
+    }
+
+    int failures = 0;
+    for (TestFactory create : testFactories()) {
+        std::unique_ptr<QObject> test(create());
+        failures += QTest::qExec(test.get(), argc, argv);
+    }
+    return failures == 0 ? 0 : 1; // not the count: exit codes wrap at 256
+}
