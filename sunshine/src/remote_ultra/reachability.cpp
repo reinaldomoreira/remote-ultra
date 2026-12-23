@@ -387,7 +387,11 @@ namespace remote_ultra::reachability {
     }
     const auto [it, inserted] = owned_pinholes.try_emplace(to_port(port, proto), pinhole);
     if (!inserted) {
-      if (it->second != pinhole) {
+      // A router that restarted counts from the start again, so the old identifier may now be another port's
+      const bool reused = std::ranges::any_of(owned_pinholes, [&it](const auto &entry) {
+        return entry.first != it->first && entry.second == it->second;
+      });
+      if (it->second != pinhole && !reused) {
         commands.delete_pinhole(it->second);
       }
       it->second = std::move(pinhole);

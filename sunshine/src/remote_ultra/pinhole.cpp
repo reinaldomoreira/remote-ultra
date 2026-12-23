@@ -26,6 +26,8 @@ using namespace std::literals;
 
 namespace remote_ultra::reachability {
   namespace {
+    constexpr int ADDRESS_GONE = -100;  ///< Not a miniupnpc result: this computer no longer has the address of the hole.
+
     /**
      * @brief Read the number in the first element whose name ends with `tag`, whatever its prefix and attributes.
      */
@@ -45,7 +47,7 @@ namespace remote_ultra::reachability {
     /**
      * @brief Send one command to the router from the address of the hole.
      *
-     * @return A miniupnpc result.
+     * @return A miniupnpc result or `ADDRESS_GONE`.
      */
     int send_command(const pinhole_t &pinhole, std::string_view action, std::string_view arguments, std::string &answer) {
       const std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl {curl_easy_init(), &curl_easy_cleanup};
@@ -81,13 +83,15 @@ namespace remote_ultra::reachability {
       curl_easy_setopt(curl.get(), CURLOPT_INTERFACE, ("host!" + pinhole.client).c_str());
       curl_easy_setopt(curl.get(), CURLOPT_PROXY, "");  // the router is on this network, whatever the environment says
       curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
-      curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, 4L);
+      // As patient as miniupnpc: a hole whose answer comes too late has no known identifier to close it with
+      curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, 3L);
+      curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, 8L);
       curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
       curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, body.c_str());
       curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, append);
       curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &answer);
-      if (curl_easy_perform(curl.get()) != CURLE_OK) {
-        return UPNPCOMMAND_HTTP_ERROR;
+      if (const auto code = curl_easy_perform(curl.get()); code != CURLE_OK) {
+        return code == CURLE_INTERFACE_FAILED ? ADDRESS_GONE : UPNPCOMMAND_HTTP_ERROR;
       }
       long status = 0;
       curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
@@ -127,10 +131,10 @@ namespace remote_ultra::reachability {
   int close_pinhole(const pinhole_t &pinhole) {
     std::string answer;
     const int result = send_command(pinhole, "DeletePinhole", std::format("<UniqueID>{}</UniqueID>", pinhole.id), answer);
-    if (result != UPNPCOMMAND_HTTP_ERROR) {
+    if (result != ADDRESS_GONE) {
       return result;
     }
-    // This computer may have lost the address since. Some routers let another one close the hole, the others drop it when its time is up.
+    // Some routers let another one close the hole, the others drop it when its time is up.
     return UPNP_DeletePinhole(pinhole.control_url.c_str(), pinhole.service_type.c_str(), pinhole.id.c_str());
   }
 }  // namespace remote_ultra::reachability
