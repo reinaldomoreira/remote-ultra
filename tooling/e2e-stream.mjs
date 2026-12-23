@@ -179,12 +179,13 @@ export const exitReason = (code, signal) => signal ?? (code > 255 ? `code 0x${co
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
+// `showClient`: on Windows too the client's window is on the desktop, where it gets the focus and real input.
 // `service`: the name of the Windows service that runs the host, which then replaces its settings.
 // With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith, port, service,
+  stockHost = false, stockClient = false, pairWith, port, service, showClient = false,
 }) {
   if (service && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('only a throwaway machine may lose the settings of its installed host');
   const hostExe = resolve(hostPath);
@@ -327,7 +328,7 @@ export async function stream({
         env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv, ...env },
       };
       // Only Windows has hidden desktops: elsewhere the client's window shows
-      return process.platform === 'win32'
+      return process.platform === 'win32' && !showClient
         ? start(name, 'powershell', [
           '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), exe, ...args,
         ], hidden)
@@ -380,7 +381,7 @@ export async function stream({
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await Promise.race([hostStopped, run({ dir, address, api, killHost, crashHost, startClient, pairClient, hostLog, gone, proxy })]);
+      const result = await Promise.race([hostStopped, run({ dir, address, api, killHost, crashHost, startClient, pairClient, hostLog, hostPid: host?.pid, gone, proxy })]);
       passed = true;
       return result;
     }

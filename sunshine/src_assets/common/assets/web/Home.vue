@@ -130,6 +130,7 @@
   import ResourceCard from './ResourceCard.vue'
   import SunshineVersion from './sunshine_version'
   import { parseBooleanSetting } from './configs/boolean.js'
+  import { gamepadDriver } from './remote_ultra/gamepads.js'
   import {
     AlertCircle,
     AlertTriangle,
@@ -189,7 +190,7 @@
         this.notifyPreReleases = parseBooleanSetting(config.notify_pre_releases)?.enabled ?? false;
         this.platform = config.platform;
         this.controllerEnabled = parseBooleanSetting(config.controller)?.enabled ?? true;
-        this.gamepadDriver = config.gamepad_driver || '';
+        this.gamepadDriver = gamepadDriver(this.platform, config.gamepad_driver);
         this.version = new SunshineVersion(null, config.version);
         try {
           const response = await fetch('./api/permissions');
@@ -211,7 +212,9 @@
             console.error("Failed to fetch virtual input driver status:", e);
           }
           try {
-            this.virtualhidLicense = await fetch("./api/virtual-input/license").then((r) => r.json());
+            if (this.platform === 'macos') {
+              this.virtualhidLicense = await fetch("./api/virtual-input/license").then((r) => r.json());
+            }
           } catch (e) {
             console.error("Failed to fetch Virtual HID Broker license status:", e);
           }
@@ -368,7 +371,7 @@
           return null;
         }
         return this.buildVirtualInputNotice(true, 'index.vigembus_required_title', [{
-          key: this.vigembus.installed ? 'index.vigembus_outdated_desc' : 'index.vigembus_not_installed_desc',
+          key: this.vigembus.installed ? 'index.vigembus_outdated_desc' : 'index.vigembus_missing_desc',
           params: { version: this.vigembus.version, supported_versions: this.vigembus.supported_versions },
         }]);
       },

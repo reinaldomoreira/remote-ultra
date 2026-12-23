@@ -12,7 +12,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **0.2** Repeatable latency measurement; set the target from the first results. *[Partial: with host and client on one Windows PC (RX 7900 XTX), 1080p60, 1440p at 60, 120 and 144 fps, and 4K (scaled up from 1440p) at 60 and 120 fps all reached the requested rate without network loss; two machines not measured, no target]*
 - **0.3** Unsigned installers from CI; Linux build and tests in CI. *[Built]*
 - **0.4** Encryption on the local network: off by default upstream. Measure its cost and turn it on by default if the cost is low. *[Partial: still off by default. At 150 Mbps on one busy Windows PC (host and client together) it added 0.35 ms per frame (95% bounds 0.11 to 0.59), against a limit of 0.2: inconclusive, to repeat on an idle one]*
-- **0.5** Decide on virtual gamepads. Upstream needs a driver with a paid license on macOS, and for modern gamepad profiles on Windows, where the free alternative (ViGEmBus) is limited to Xbox 360 and DualShock 4 and has reached end of life. This conflicts with "free and open". *[Open]*
+- **0.5** Virtual gamepads without a paid driver. Windows hosts use ViGEmBus: free, only Xbox 360 and DualShock 4, no more updates; the user installs it. On macOS the only driver upstream supports needs a paid license, which conflicts with "free and open". *[Partial: Windows decided and built; macOS open]*
 
 ## Phase 1: Multiple monitors
 
@@ -41,7 +41,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase. *[Built: a stock client gets no notice when its input is refused]*
 - **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland) or with GNOME's clipboard portal (tested with GNOME 46 and 51); the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built]*
 - **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: our desktop client and Android app tell a guest that their time ended, the app tested on emulated Android 11 and 15; other clients show the host as unpaired]*
-- **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts, accepted for this version]*
+- **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Tested: in CI, with host and client on one machine and simulated key presses; ABNT2, German and US on Windows, macOS and Linux; shortcuts between a Mac and the others in two halves, not between two machines. Gaps: the dot of the ABNT2 numeric keypad on a Linux client under X11; typing by character on Linux hosts, accepted for this version]*
 - **3.5** File transfer, without folders; Wayland hosts receive files but do not offer them. *[Built, not yet measured during a stream on real hardware]*
 - **3.6** Client microphone on the host. *[Tested: from client to host on Linux and macOS; on Windows only the host's sound output, with a stand-in for the closed drivers. Not tried with a real microphone or call app yet]*
 
