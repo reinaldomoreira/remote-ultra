@@ -133,7 +133,8 @@ namespace remote_ultra::virtual_display {
     /**
      * @brief Run kscreen-doctor.
      *
-     * It exits with 0 even when KWin refuses the change, so callers check the result themselves.
+     * Callers check the result themselves: it exits with 0 even when KWin refuses the change, and
+     * `proc_t::running()` can collect its exit status first, which leaves GLib with an undefined one.
      *
      * @param arguments Its arguments.
      * @return What it printed; empty when it couldn't run.
@@ -148,12 +149,14 @@ namespace remote_ultra::virtual_display {
       g_autofree gchar *output = nullptr;
       g_autofree gchar *errors = nullptr;
       g_autoptr(GError) err = nullptr;
-      gint status = 0;
-      if (!g_spawn_sync(nullptr, const_cast<gchar **>(argv.data()), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, &output, &errors, &status, &err) || !g_spawn_check_wait_status(status, &err)) {
-        BOOST_LOG(warning) << "kscreen-doctor failed: "sv << err->message << ' ' << (errors ? errors : "");
+      if (!g_spawn_sync(nullptr, const_cast<gchar **>(argv.data()), nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, &output, &errors, nullptr, &err)) {
+        BOOST_LOG(warning) << "kscreen-doctor failed: "sv << err->message;
         return {};
       }
-      return output;
+      if (errors && *errors) {
+        BOOST_LOG(debug) << "kscreen-doctor: "sv << errors;
+      }
+      return output ? output : "";
     }
 
     std::vector<kwin::output_t> query_outputs() {
