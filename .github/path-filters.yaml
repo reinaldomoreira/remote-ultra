@@ -8,9 +8,12 @@ sunshine:
   - *shared
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
-moonlight: # TEMPORARY: without the shared files, so that wt/access builds only the host
+moonlight:
+  - *shared
+  - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 stream: # the unattended stream between host and client
+  - *shared
   - 'sunshine/**'
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'

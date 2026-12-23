@@ -11,8 +11,6 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
-  push: # TEMPORARY, removed before the pull request
-    branches: [wt/access]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
 
 concurrency:
@@ -278,8 +276,6 @@ jobs:
           path: sunshine/build/cpack_artifacts/*.deb
           retention-days: 7
           if-no-files-found: error
-      - name: Web tests # TEMPORARY
-        run: npm ci --ignore-scripts && npx vitest run
       - name: Test
         timeout-minutes: 15
         working-directory: sunshine/build/tests
