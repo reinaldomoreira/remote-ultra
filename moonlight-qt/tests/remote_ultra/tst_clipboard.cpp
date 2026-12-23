@@ -94,7 +94,9 @@ class TestClipboard : public QObject
 
     static ClipboardWorker* worker(const FakeHost& host)
     {
-        return new ClipboardWorker(host.url(), QSslConfiguration(), QSslCertificate(), "token");
+        auto* client = new ClipboardWorker(host.url(), QSslConfiguration(), QSslCertificate(), "token");
+        client->m_StartDelayMs = 0;
+        return client;
     }
 
     static inline const QByteArray PATH = "/remote-ultra/clipboard";
@@ -306,6 +308,15 @@ private slots:
         QFETCH(QByteArray, type);
         QFETCH(QByteArray, body);
         QVERIFY(!ClipboardData::decode(type, body));
+    }
+
+    void leavesTheStartOfTheStreamToTheVideo()
+    {
+        FakeHost host;
+        ClipboardWorker client(host.url(), QSslConfiguration(), QSslCertificate(), "token");
+        client.start();
+        QVERIFY(client.findChildren<QNetworkReply*>().isEmpty());
+        QVERIFY(client.m_StartDelayMs > 0);
     }
 
     void stopsWhenTheHostDoesNotShare_data()

@@ -1,5 +1,4 @@
 #include "clipboardworker.h"
-#include "hostrequest.h"
 #include "backend/nvhttp.h"
 
 #include <QBuffer>
@@ -208,7 +207,7 @@ void ClipboardWorker::start()
     m_Nam = new QNetworkAccessManager(this);
     m_Nam->setProxy(QNetworkProxy::NoProxy);
 
-    probe();
+    QTimer::singleShot(m_StartDelayMs, this, &ClipboardWorker::probe);
 }
 
 // Runs work on a thread of its own, then done on the receiver's, if it still exists: a large image takes seconds,
