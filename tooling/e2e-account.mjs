@@ -93,12 +93,16 @@ function streamTools({ dir, api, gone, hostLog }) {
   const tools = {
     output,
     end,
+    // A stream that is well under way, so the client has statistics to report when it ends
     async open({ launch }, log, computer) {
+      const before = hostLog().length;
       const launcher = launch(log, [...STREAM, computer, 'Desktop']);
       await until(`the first frame of ${log}`, 60, () => {
         if (gone(launcher)) throw new Error(`${log} stopped before the first frame`);
         return output(log).includes('Received first video packet');
       });
+      await until(`the host sends ${FRAMES} frames to ${log}`, 60, () => sentFrames(hostLog().slice(before)).length >= FRAMES);
+      assert(!gone(launcher), `${log} stopped during the stream`);
       return launcher;
     },
     // Streams, and checks what e2e-stream.mjs checks
@@ -107,10 +111,8 @@ function streamTools({ dir, api, gone, hostLog }) {
       const [before, records] = [hostLog().length, lines(report)];
       const launcher = await tools.open(client, log, computer);
       const own = () => hostLog().slice(before);
-      await until(`the host sends ${FRAMES} frames to ${log}`, 60, () => sentFrames(own()).length >= FRAMES);
       const sent = { ...hostReport(own()), encoderFound: hostReport(hostLog()).encoderFound };
       const last = sentLastSecond(own());
-      assert(!gone(launcher), `${log} stopped during the stream`);
       await api('POST', 'apps/close', {});
       const stats = await until(`${log} reports its statistics`, 30, () => videoStats(output(log)));
       await until(`${log} records the stream`, 30, () => lines(report) > records);
