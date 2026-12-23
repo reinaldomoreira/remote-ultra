@@ -804,7 +804,6 @@ jobs:
           $trusted.Open('ReadWrite')
           $trusted.Add($signature.SignerCertificate)
           $trusted.Close()
-          Set-ItemProperty 'HKCU:/Control Panel/Desktop' MonitorRemovalRecalcBehavior 1 -Type DWord
           built/host-windows/tools/remote_ultra_vdd.exe install --silent
           if ($LASTEXITCODE) { throw "The driver was not installed: $LASTEXITCODE" }
           node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $env:CLIENT $env:STOCK_CLIENT
