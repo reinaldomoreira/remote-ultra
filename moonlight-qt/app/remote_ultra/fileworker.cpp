@@ -34,6 +34,7 @@
 #define IDLE_CONNECTION_S 3 // longer than any pause between two chunks; the host closes after 5
 #define MAX_LIST_BYTES (4 * 1024 * 1024)
 #define MAX_LISTED_FILES 1000
+#define NAME_TRIES 20
 
 #define MIN_BITS_PER_SECOND (2 * 1000 * 1000)
 #define MAX_BITS_PER_SECOND (1000 * 1000 * 1000)
@@ -80,7 +81,7 @@ bool FileRules::hasRoom(qint64 availableBytes, qint64 neededBytes)
     return availableBytes >= RESERVED_BYTES && neededBytes <= availableBytes - RESERVED_BYTES;
 }
 
-QString FileRules::publish(const QString& partPath, const QString& directory, const QString& name)
+std::optional<QString> FileRules::publish(const QString& partPath, const QString& directory, const QString& name)
 {
     const QFileInfo info(name);
     const bool hasBase = !info.completeBaseName().isEmpty(); // ".profile" has none
@@ -91,6 +92,25 @@ QString FileRules::publish(const QString& partPath, const QString& directory, co
         const QString candidate = i == 0 ? name : QString("%1 (%2)%3").arg(base).arg(i).arg(extension);
         const QString path = QDir(directory).filePath(candidate);
 
+#if defined(Q_OS_WIN32)
+        // Fails if anything has the name, a link included
+        const QString from = QDir::toNativeSeparators(partPath);
+        const QString to = QDir::toNativeSeparators(path);
+        if (MoveFileExW(reinterpret_cast<LPCWSTR>(from.utf16()), reinterpret_cast<LPCWSTR>(to.utf16()), 0)) {
+            return candidate;
+        }
+        switch (GetLastError()) {
+        case ERROR_ALREADY_EXISTS:
+        case ERROR_FILE_EXISTS:
+            continue;
+        case ERROR_SHARING_VIOLATION: // a virus scanner or an indexer reads the part
+        case ERROR_LOCK_VIOLATION:
+        case ERROR_ACCESS_DENIED:
+            return std::nullopt;
+        default:
+            return QString();
+        }
+#else
         // Reserves the name: fails if anything has it, a link included
         QFile reserved(path);
         if (!reserved.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
@@ -102,18 +122,12 @@ QString FileRules::publish(const QString& partPath, const QString& directory, co
         reserved.close();
 
         // QFile::rename() refuses to replace, even the empty file above
-#if defined(Q_OS_WIN32)
-        const bool renamed = MoveFileExW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(partPath).utf16()),
-                                         reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()),
-                                         MOVEFILE_REPLACE_EXISTING);
-#else
-        const bool renamed = ::rename(QFile::encodeName(partPath).constData(), QFile::encodeName(path).constData()) == 0;
-#endif
-        if (!renamed) {
+        if (::rename(QFile::encodeName(partPath).constData(), QFile::encodeName(path).constData()) != 0) {
             reserved.remove();
             return QString();
         }
         return candidate;
+#endif
     }
     return QString();
 }
@@ -286,8 +300,8 @@ void FileWorker::cancel()
         return;
     }
 
-    // With the lock the open file is a part. Otherwise it is one of the user's own.
-    const QString part = m_PartLock && m_File.isOpen() ? m_File.fileName() : QString();
+    // With the lock the file is a part, closed while it waits for its name. Otherwise it is one of the user's own.
+    const QString part = m_PartLock ? m_File.fileName() : QString();
     reset();
     if (!part.isEmpty()) {
         QFile::remove(part);
@@ -593,6 +607,7 @@ void FileWorker::openDownload()
     }
     markOrigin(path);
     m_Offset = m_File.size();
+    m_NameTries = 0;
     download();
 }
 
@@ -647,12 +662,16 @@ void FileWorker::downloaded(int status, const QByteArray& body)
 void FileWorker::finishDownload()
 {
     m_File.close();
-    const QString name = FileRules::publish(m_File.fileName(), m_Downloads, m_Jobs.first().name);
-    if (name.isEmpty()) {
-        fail("can't write in Downloads");
+    const auto name = FileRules::publish(m_File.fileName(), m_Downloads, m_Jobs.first().name);
+    if (!name && ++m_NameTries < NAME_TRIES) {
+        later(m_NamePauseMs(), &FileWorker::finishDownload);
         return;
     }
-    done(name);
+    if (!name || name->isEmpty()) {
+        fail("can't write in Downloads"); // the part stays, and saving it again goes on from there
+        return;
+    }
+    done(*name);
 }
 
 void FileWorker::done(const QString& name)
