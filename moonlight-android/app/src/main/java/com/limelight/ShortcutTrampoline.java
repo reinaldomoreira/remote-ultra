@@ -322,6 +322,7 @@ public class ShortcutTrampoline extends Activity {
                 for (NvApp _app : applist) {
                     if (_app.getAppName().equals(appNameString)) {
                         appId = _app.getAppId();
+                        Monitors.putExtras(getIntent(), _app);
                         break;
                     }
                 }

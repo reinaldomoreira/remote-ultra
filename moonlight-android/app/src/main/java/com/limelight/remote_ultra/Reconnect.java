@@ -24,7 +24,7 @@ public class Reconnect {
         return false;
     }
 
-    /** The same for a stream that failed to start. */
+    /** The same for a stream that failed to start. Also runs after {@link #onStop}, when the user left while it connected. */
     public boolean onStageFailed(int errorCode) {
         return false;
     }
