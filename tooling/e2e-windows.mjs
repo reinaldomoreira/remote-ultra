@@ -104,7 +104,8 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
     return Object.fromEntries(await Promise.all(found.map(async ({ id, monitor }) => {
       let color;
       await until('the picture', 20, () => {
-        color = colorAt(execFileSync('xwd', ['-silent', '-id', id], { maxBuffer: 2 ** 26 }), 100, 100);
+        const { x, y } = place(id);
+        color = colorAt(execFileSync('xwd', ['-silent', '-root'], { maxBuffer: 2 ** 26 }), x + 100, y + 100);
         return isColor(color, MONITORS[monitor].color);
       }).catch((error) => { throw new Error(`${error.message} of monitor ${monitor}: its window shows ${color}`); });
       return [monitor, id];
@@ -233,7 +234,7 @@ async function main() {
     ...values,
     encoder: 'software',
     hostSettings: { keyboard: 'enabled', mouse: 'enabled', audio_sink: 'speakers' },
-    clientEnv: { SDL_EVENT_LOGGING: '1', SDL_AUDIODRIVER: 'pulseaudio', WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined },
+    clientEnv: { SDL_AUDIODRIVER: 'pulseaudio', WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined },
     run: async (rig) => {
       const probes = {};
       try {
