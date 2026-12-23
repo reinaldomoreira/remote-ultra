@@ -1,6 +1,9 @@
 # What a PR must touch for each build to run. One list, read by ci.yaml's `changes` job.
 shared: &shared
-  - 'none'
+  - '.gitmodules'
+  - '.github/workflows/ci.yaml'
+  - '.github/actions/**'
+  - '.github/path-filters.yaml'
 sunshine:
   - *shared
   - 'packaging/brand.json'
@@ -29,7 +32,7 @@ stream: # the unattended stream between host and client
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
   - 'moonlight-qt/**'
-  - 'none'
+  - 'tooling/e2e-stream.mjs'
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/e2e-sessions.mjs'
   - 'tooling/e2e-files.mjs'
@@ -68,7 +71,7 @@ stream-android: # the unattended stream to a phone
   - 'sunshine/**'
   - 'moonlight-android/**'
   - 'tooling/e2e-android*.mjs'
-  - 'none'
+  - 'tooling/e2e-stream.mjs'
 nat-lab: # the host's ports on a real router, which only the Linux host tests
   - 'tooling/nat-lab/**'
 packaging: # the Linux package with host and client
