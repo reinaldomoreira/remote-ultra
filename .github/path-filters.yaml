@@ -118,6 +118,23 @@ kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which onl
   - 'moonlight-qt/app/remote_ultra/clipboard*'
   - 'tooling/e2e-kde.mjs'
   - 'tooling/kde-session.sh'
+account: # the optional account, which only host, client and mailbox together can prove
+  - *account
+  - 'packaging/account-words*.txt'
+  - 'sunshine/src/nvhttp.cpp' # who is paired
+  - 'sunshine/src/rtsp.cpp' # ends the streams of who no longer is
+  - 'sunshine/src/remote_ultra/access.*'
+  - 'sunshine/src/remote_ultra/account*'
+  - 'sunshine/src/remote_ultra/interfaces.*'
+  - 'sunshine/src/remote_ultra/mailbox_client.*'
+  - 'sunshine/src/remote_ultra/state_file.*'
+  - 'moonlight-qt/app/backend/computermanager.*'
+  - 'moonlight-qt/app/backend/nvhttp.*' # which certificates it trusts
+  - 'moonlight-qt/app/remote_ultra/account*'
+  - 'moonlight-qt/app/remote_ultra/mailboxclient.*'
+  - 'moonlight-qt/tests/account_client/**'
+  - 'mailbox/*.mjs'
+  - 'tooling/e2e-account.mjs'
 cross-os: # between Windows and Linux, which only the four builds together can prove
   - 'tooling/e2e-cross-os.mjs'
   - 'tooling/cross-os.sh'
