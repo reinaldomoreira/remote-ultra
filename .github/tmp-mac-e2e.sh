@@ -13,17 +13,19 @@ tcc="/Library/Application Support/com.apple.TCC/TCC.db"
 cat > perm.m <<'C'
 #import <Cocoa/Cocoa.h>
 int main(int c, char **v) { @autoreleasepool {
-  NSString *r=[NSString stringWithFormat:@"%s screen=%d input=%d ax=%d\n", V, CGPreflightScreenCaptureAccess(), CGPreflightPostEventAccess(), AXIsProcessTrusted()];
+  NSString *r=[NSString stringWithFormat:@"%s screen=%d input=%d ax=%d\n", RELEASE, CGPreflightScreenCaptureAccess(), CGPreflightPostEventAccess(), AXIsProcessTrusted()];
   [r writeToFile:@"/tmp/perm.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil]; } }
 C
 openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 30 -subj "/CN=ru-test" -addext "extendedKeyUsage=critical,codeSigning" -addext "keyUsage=critical,digitalSignature" 2> /dev/null
 openssl pkcs12 -export -legacy -inkey k.pem -in c.pem -out c.p12 -passout pass:x
 security create-keychain -p x t.keychain; security unlock-keychain -p x t.keychain
 security import c.p12 -k t.keychain -P x -A; security set-key-partition-list -S apple-tool:,apple: -s -k x t.keychain > /dev/null
+sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain c.pem
+security find-identity -v -p codesigning
 security list-keychains -d user -s "$PWD/t.keychain" login.keychain
 perm() { # <version> <identity> <name>
   rm -rf "/Applications/$3.app"; mkdir -p "/Applications/$3.app/Contents/MacOS"
-  clang -DV="\"$1\"" -framework Cocoa -framework ApplicationServices perm.m -o "/Applications/$3.app/Contents/MacOS/perm"
+  clang -DRELEASE="\"$1\"" -framework Cocoa -framework ApplicationServices perm.m -o "/Applications/$3.app/Contents/MacOS/perm"
   plutil -create xml1 "/Applications/$3.app/Contents/Info.plist"
   plutil -insert CFBundleExecutable -string perm "/Applications/$3.app/Contents/Info.plist"
   plutil -insert CFBundleIdentifier -string "com.example.$3" "/Applications/$3.app/Contents/Info.plist"
@@ -75,7 +77,9 @@ hdiutil attach v1.dmg -readonly -nobrowse -mountpoint "$out/mnt" > /dev/null; di
 grant "$app/Contents/Library/LoginItems/$name Host.app" "$id.host"
 echo "host: $("$app/Contents/MacOS/toggle" on)"
 for i in $(seq 60); do curl -ks --max-time 2 https://127.0.0.1:47990 -o /dev/null && break; sleep 1; done
-oldhost=$(pgrep -f "$name Host.app"); echo "old host: $oldhost"
+hostpid() { launchctl print "gui/$(id -u)/$id.host" 2> /dev/null | awk '$1 == "pid" { print $3; exit }'; }
+oldhost=$(hostpid); echo "old host: $oldhost"
+curl -s --max-time 10 -w '\nserverinfo %{http_code} in %{time_total} s\n' http://127.0.0.1:47989/serverinfo | tail -c 300
 grep -i "permission\|screen" ~/.config/sunshine/sunshine.log | tail -5
 shot 0-host
 key() { osascript -e "tell application \"$name\" to activate" -e 'delay 1' -e "tell application \"System Events\" to key code $1"; }
@@ -83,7 +87,7 @@ key() { osascript -e "tell application \"$name\" to activate" -e 'delay 1' -e "t
 echo "== a changed file is refused"
 cp "$dmg" good.dmg; printf 'X' | dd of="$dmg" bs=1 seek=1000000 conv=notrunc 2> /dev/null
 open "$app"; sleep 25; shot 1-offer; key 36; sleep 3; shot 2-progress; sleep 20; shot 3-refused
-echo "version: $(info "$app" CFBundleShortVersionString)"; cat server.log
+echo "version: $(info "$app" CFBundleShortVersionString)"; cat server.log; defaults read "$id.$name" lastupdatecheck; date +%s; grep -hiE "warn|error|update|host" "$TMPDIR"/Moonlight-*.log | tail -40
 osascript -e "tell application \"$name\" to quit"; sleep 5; pkill -f "MacOS/Moonlight" ; sleep 2
 cp good.dmg "$dmg"
 
@@ -94,7 +98,7 @@ for i in $(seq 60); do sleep 0.5; [ $((i % 4)) = 0 ] && shot "5-$i"; done
 sleep 20; shot 6-after
 echo "version: $(info "$app" CFBundleShortVersionString)"
 echo "client: $oldclient -> $(pgrep -f "$app/Contents/MacOS/Moonlight")"
-echo "host: $oldhost -> $(pgrep -fl "$name Host.app"); $("$app/Contents/MacOS/toggle" state)"
+echo "host: $oldhost -> $(hostpid); $("$app/Contents/MacOS/toggle" state)"
 xattr -l "$app"; codesign --verify --deep --strict "$app" && echo valid; spctl -a -vv "$app"
 ls -la "$TMPDIR" "$TMPDIR/TemporaryItems" 2> /dev/null | head -40; mount | grep -i "remote\|image"
 ls -la "$HOME/Library/Application Support/$name/$name/updates"
