@@ -45,6 +45,7 @@
 #include "platform/permissions.h"
 #include "process.h"
 #include "remote_ultra/tls_settings.h"
+#include "remote_ultra/exit_limit.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "remote_ultra/windows/stock.h"
 #include "system_tray.h"
@@ -248,8 +249,6 @@ int main(int argc, char *argv[]) {
 
   lifetime::argv = argv;
 
-  task_pool_util::TaskPool::task_id_t force_shutdown = nullptr;
-
 #ifdef _WIN32
   // Avoid searching the PATH in case a user has configured their system insecurely
   // by placing a user-writable directory in the system-wide PATH variable.
@@ -317,6 +316,13 @@ int main(int argc, char *argv[]) {
     return 0;  // not a failure, or launchd would start us again and again
   }
 #endif
+
+  // Before everything that has to be cleaned up, so that the limit holds until all of it is gone
+  const remote_ultra::exit_limit_t exit_limit {mail::man->event<bool>(mail::shutdown), 10s, []() {
+                                                 BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
+                                                 logging::log_flush();
+                                                 lifetime::debug_trap();
+                                               }};
 
   // Adding guard here first as it also performs recovery after crash,
   // otherwise people could theoretically end up without display output.
@@ -419,29 +425,15 @@ int main(int argc, char *argv[]) {
 
   // Create signal handler after logging has been initialized
   auto shutdown_event = mail::man->event<bool>(mail::shutdown);
-  on_signal(SIGINT, [&force_shutdown, shutdown_event]() {
+  on_signal(SIGINT, [shutdown_event]() {
     BOOST_LOG(info) << "Interrupt handler called"sv;
-
-    auto task = []() {
-      BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
-      logging::log_flush();
-      lifetime::debug_trap();
-    };
-    force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
 
     // Break out of the main loop. Must come last: main() may return while this thread still runs.
     shutdown_event->raise(true);
   });
 
-  on_signal(SIGTERM, [&force_shutdown, shutdown_event]() {
+  on_signal(SIGTERM, [shutdown_event]() {
     BOOST_LOG(info) << "Terminate handler called"sv;
-
-    auto task = []() {
-      BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
-      logging::log_flush();
-      lifetime::debug_trap();
-    };
-    force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
 
     // Break out of the main loop. Must come last: main() may return while this thread still runs.
     shutdown_event->raise(true);
