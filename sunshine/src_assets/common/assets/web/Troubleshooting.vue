@@ -813,7 +813,8 @@
             this.refreshPermissions();
             // The Windows broker also backs relative mouse input when gamepads are disabled.
             if (this.platform === 'windows' || this.platform === 'macos') {
-              this.refreshDriverInformation();
+              // Only the refresh button asks GitHub for the latest release.
+              this.refreshVirtualInputStatus();
             }
             if ((this.platform === 'windows' || this.platform === 'macos') && this.showVirtualhid) {
               this.refreshLicenseStatus();

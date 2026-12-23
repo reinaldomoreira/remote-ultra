@@ -295,3 +295,14 @@ describe('virtual input troubleshooting', () => {
     wrapper.unmount()
   })
 })
+
+describe('contact with GitHub', () => {
+  it('waits for the refresh button', async () => {
+    const wrapper = await mountTroubleshooting('windows', 'virtualhid')
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining('github.com'), expect.anything())
+
+    await wrapper.get('.driver-refresh-button').trigger('click')
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('github.com'), expect.anything())
+    wrapper.unmount()
+  })
+})

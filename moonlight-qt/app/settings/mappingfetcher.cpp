@@ -1,5 +1,6 @@
 #include "mappingfetcher.h"
 #include "path.h"
+#include "remote_ultra/internet.h"
 
 #include <QDebug>
 #include <QNetworkReply>
@@ -21,6 +22,10 @@ MappingFetcher::MappingFetcher(QObject *parent) :
 
 void MappingFetcher::start()
 {
+    if (!Internet::allowed()) {
+        return;
+    }
+
     if (!m_Nam) {
         Q_ASSERT(m_Nam);
         return;

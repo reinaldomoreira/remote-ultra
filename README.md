@@ -79,4 +79,6 @@ when you are done, and its logs contain stream keys, so do not publish them.
 ## More
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
+Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).
+[Code signing policy](docs/signing.md): nothing is signed yet.
 What comes next: [ROADMAP.md](ROADMAP.md). How to work in this repository: [AGENTS.md](AGENTS.md). License: GPL-3.0, as the upstreams.
