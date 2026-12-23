@@ -5,7 +5,11 @@ shared: &shared
   - '.github/actions/**'
   - '.github/path-filters.yaml'
 sunshine:
-  - 'sunshine/**' # TEMPORARY
+  - *shared
+  - 'packaging/brand.json'
+  - 'tooling/check-dmg.sh'
+  - 'sunshine/**'
+  - &version 'moonlight-qt/app/version.txt'
 moonlight:
   - *shared
   - 'packaging/brand.json'
@@ -13,21 +17,44 @@ moonlight:
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 android:
-  - 'none' # TEMPORARY
+  - *shared
+  - 'moonlight-android/**'
+  - *version
 stream: # the unattended stream between host and client
-  - 'none' # TEMPORARY
+  - *shared
+  - 'packaging/brand.json'
+  - 'sunshine/**'
+  - 'moonlight-qt/**'
+  - 'tooling/e2e-stream.mjs'
+  - 'tooling/e2e-microphone.mjs'
+  - 'tooling/e2e-sessions.mjs'
+  - 'tooling/perf.mjs'
+  - 'tooling/bad-network.mjs'
+  - 'tooling/hidden-desktop.ps1'
 microphone: # the client's microphone on the host, which only both Linux builds together can prove
-  - 'none' # TEMPORARY
+  - 'sunshine/src/stream.cpp'
+  - 'sunshine/src/remote_ultra/**/microphone*'
+  - 'sunshine/src/remote_ultra/stream_access.*'
+  - 'sunshine/src/remote_ultra/access.*'
+  - 'moonlight-qt/app/remote_ultra/microphone*'
+  - 'moonlight-qt/app/remote_ultra/menu.*'
+  - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
+  - 'tooling/e2e-microphone.mjs'
 stream-android: # the unattended stream to a phone
-  - 'none' # TEMPORARY
+  - *shared
+  - 'sunshine/**'
+  - 'moonlight-android/**'
+  - 'tooling/e2e-android.mjs'
+  - 'tooling/e2e-stream.mjs'
 packaging: # the Linux package with host and client
-  - 'none' # TEMPORARY
+  - 'packaging/linux/**'
+  - 'packaging/brand.json'
 packaging-windows: # the Windows installer with host and client
-  - 'none' # TEMPORARY
+  - 'packaging/windows/**'
 tooling:
   - 'tooling/**'
   - '.githooks/**'
   - 'packaging/**'
-  - 'moonlight-qt/app/version.txt'
+  - *version
   - '.gitmodules'
   - '.github/workflows/ci.yaml'
