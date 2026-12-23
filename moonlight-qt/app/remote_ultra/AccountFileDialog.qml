@@ -5,11 +5,12 @@ import QtQuick.Dialogs
 FileDialog {
     signal chosen(url file)
 
+    // False if it can't open
     function show(file) {
         try {
             selectedFile = file
         } catch (error) {
-            currentFile = file // before Qt 6.3
+            return false // before Qt 6.3 it can't take a name, and offers a file that is there
         }
         open()
         return visible

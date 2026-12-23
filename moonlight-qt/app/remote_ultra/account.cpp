@@ -225,7 +225,8 @@ QVariantList Account::unconfirmed() const
     const QJsonObject mine = list();
     const auto add = [&](const QJsonObject& host, bool removed) {
         const QString key = host["key"].toString();
-        hosts.append(QVariantMap { { "key", key }, { "name", host["name"].toString() }, { "removed", removed }, { "code", m_Codes.value(key) } });
+        hosts.append(QVariantMap { { "key", key }, { "name", host["name"].toString() }, { "removed", removed },
+                                    { "code", m_Others.contains(key) ? "conflict" : m_Codes.value(key) } }); // whatever it said
     };
     for (const QJsonObject& host : devicesOf(mine, "host")) {
         const QString key = host["key"].toString();
@@ -678,7 +679,6 @@ void Account::consider(const QJsonObject& host, const Signed& theirs)
     if (leadsTo(mine["links"].toArray(), read["key"].toString(), key())) {
         m_Floor = qMax(m_Floor, qint64(versionOf(read)));
     }
-    m_Codes[from] = code == "unknown_key" ? code : "conflict";
     m_Others[from] = { theirs, code != "unknown_key" || (known.trusted && known.list.list == theirs.list), host["name"].toString() };
 }
 

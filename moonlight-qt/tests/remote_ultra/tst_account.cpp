@@ -1123,6 +1123,7 @@ private slots:
         QCOMPARE(client->conflictWith(), conflict ? QStringList("desk") : QStringList());
         if (conflict) {
             QCOMPARE(client->unconfirmed().size(), 1);
+            QCOMPARE(client->unconfirmed()[0].toMap()["code"].toString(), QString("conflict"));
         }
         QVERIFY(client->questions().isEmpty());
         QCOMPARE(client->run([&]() { client->merge(client->words); }), QString(conflict ? "no_match" : "nothing_to_merge"));
@@ -1199,7 +1200,7 @@ private slots:
                                  { "list", QString::fromLatin1(forged.list.toBase64()) }, { "signature", hex(forged.signature) } };
         };
         refresh(*both.laptop);
-        QTRY_COMPARE(deviceNamed(*both.laptop, "attic")["code"].toString(), QString("unknown_key"));
+        QTRY_COMPARE(deviceNamed(*both.laptop, "attic")["code"].toString(), QString("swapped"));
         both.laptop->confirmWords(true);
 
         QVERIFY(finished.wait(30000));
