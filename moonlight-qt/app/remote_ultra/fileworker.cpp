@@ -1,4 +1,5 @@
 #include "fileworker.h"
+#include "brand.h"
 #include "hostrequest.h"
 #include "backend/nvhttp.h"
 
@@ -175,7 +176,7 @@ static void markOrigin(const QString& path)
     WriteFile(file, mark, sizeof(mark) - 1, &written, nullptr);
     CloseHandle(file);
 #elif defined(Q_OS_MACOS)
-    const QByteArray mark = "0081;" + QByteArray::number(QDateTime::currentSecsSinceEpoch(), 16) + ";Moonlight;";
+    const QByteArray mark = "0081;" + QByteArray::number(QDateTime::currentSecsSinceEpoch(), 16) + ";" + Brand::value("name").toUtf8() + ";";
     if (setxattr(QFile::encodeName(path).constData(), "com.apple.quarantine", mark.constData(), size_t(mark.size()),
                  0, XATTR_NOFOLLOW) != 0) {
         qWarning() << "Failed to mark a file as coming from another computer";

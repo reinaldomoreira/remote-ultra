@@ -234,7 +234,6 @@ TEST_F(VirtualDisplayKwinSessionTest, SameMonitorTakesANewMode) {
 }
 
 // Automatic capture that found nothing yet, as KMS without a lit screen: the outputs of this session are KWin's alone.
-// Nothing is captured: the PipeWire library of the build has no plugins in the container. tooling/e2e-kde.mjs does it.
 class VirtualDisplayKwinCaptureSessionTest: public VirtualDisplayKwinSessionTest {
 protected:
   void SetUp() override {
@@ -250,8 +249,23 @@ protected:
     VirtualDisplayKwinSessionTest::TearDown();
   }
 
+  static std::string captured(const std::string &name) {
+    const auto display = platf::display(platf::mem_type_e::system, name, {.width = 1280, .height = 720, .framerate = 60});
+    return display ? display->output_name : "nothing";
+  }
+
   const std::string ours = output_name(1);
 };
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorIsCapturedThroughKwinWhateverTheMethod) {
+  const auto monitor = backend->create(make_request(1280, 720, 60000));
+  ASSERT_TRUE(monitor) << monitor.error();
+  EXPECT_EQ(captured(ours), ours);
+}
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, MissingVirtualMonitorIsNotReplacedByAnother) {
+  EXPECT_EQ(captured(ours), "nothing");
+}
 
 TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorIsListedOnlyWithoutPhysicalOnes) {
   const auto monitor = backend->create(make_request(1280, 720, 60000));
@@ -276,6 +290,7 @@ TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorThatKwinTurnedOffDoes
   EXPECT_EQ(existing(), std::vector<std::string> {name});
   output_of(std::format("kscreen-doctor output.{}.disable", name).c_str());
   EXPECT_EQ(existing(), std::vector<std::string> {});
+  EXPECT_EQ(captured(name), "nothing");
 }
 
 TEST_F(VirtualDisplayKwinSessionTest, ForcedCaptureOfAnotherKindHasAReason) {

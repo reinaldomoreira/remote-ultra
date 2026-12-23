@@ -1,6 +1,6 @@
 name: CI
 
-# PR checks, path-scoped: a PR builds only the fork it touches, and the Linux host for a change to the phone or router test. `.github/workflows/merge.yaml` verifies that
+# PR checks, path-scoped: a PR builds only the fork it touches, the Linux host for a change to the phone or router test, and both forks for one to the microphone. `.github/workflows/merge.yaml` verifies that
 # the `CI` workflow run succeeded on the PR head before merging.
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
@@ -75,7 +75,7 @@ jobs:
       - name: Tooling tests and submodule declarations
         if: steps.filter.outputs.tooling == 'true'
         run: |
-          node --test "tooling/*.test.mjs"
+          node --test "tooling/*.test.mjs" "mailbox/*.test.mjs"
           node tooling/upstream.mjs check
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/kde-session.sh tooling/nat-lab/run.sh
 
@@ -184,6 +184,22 @@ jobs:
         shell: powershell
         timeout-minutes: 5
         run: tests/remote_ultra/import-stock-config.test.ps1
+      # The drivers of the real virtual microphones are closed, so a free one stands in for them.
+      # It adds a driver and a certificate, so after everything that is published.
+      - name: Add sound cards for the virtual microphone's test
+        if: needs.changes.outputs.microphone == 'true' && runner.environment == 'github-hosted'
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tests/remote_ultra/sound-cards.ps1
+      - name: Test the virtual microphone
+        if: needs.changes.outputs.microphone == 'true' && runner.environment == 'github-hosted'
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_SOUND_CARDS: '1'
+        run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='MicrophoneWindowsTest.*'
       # Last: it installs both hosts.
       - name: Test our host beside stock Sunshine
         if: runner.environment == 'github-hosted'
@@ -200,7 +216,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -238,7 +254,8 @@ jobs:
         timeout-minutes: 5
         run: npx vitest run
       # Without an answer to the permission prompt, each AudioTest case waits 3 minutes. As upstream's ci-homebrew.yml.
-      - name: Allow system audio recording
+      - &allow-system-audio
+        name: Allow system audio recording
         if: runner.environment == 'github-hosted' # never change the permissions of someone's own Mac
         run: |
           for app in /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh \
@@ -328,19 +345,24 @@ jobs:
           sudo apt-get install -y pulseaudio
           # Its own empty configuration: no hardware, and no fallback to another server.
           pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
-          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinux*'
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
           sudo modprobe vgem # KWin's OpenGL needs a DRM device
           bash tests/unit/remote_ultra/kwin-session.sh
+      - name: Test the clipboard in a GNOME session
+        timeout-minutes: 15
+        run: |
+          sudo apt-get install -y libpipewire-0.3-modules
+          bash tests/unit/remote_ultra/gnome-session.sh
       - name: Test opening ports on a real router
         timeout-minutes: 15
         run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -452,6 +474,21 @@ jobs:
           name: client-macos
           path: moonlight-qt/client.tar
           retention-days: 7
+
+      # Last: it links the program again, for the test in stream-windows
+      - name: Link the client for the update test
+        if: runner.os == 'Windows' && (inputs.release || needs.changes.outputs.packaging-windows == 'true' && !vars.WINDOWS_RUNNER)
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_64\bin;$env:PATH"
+          tests/remote_ultra/update-client.ps1 "$env:RUNNER_TEMP\update-client"
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows' && (inputs.release || needs.changes.outputs.packaging-windows == 'true' && !vars.WINDOWS_RUNNER)
+        with:
+          name: update-client
+          path: ${{ runner.temp }}/update-client
+          retention-days: 7
+          if-no-files-found: error
 
   moonlight-linux:
     needs: changes
@@ -698,17 +735,37 @@ jobs:
         run: |
           set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-      # The release build is unsigned, the signing key is the owner's; it is built to see that shrinking works.
+      # The release builds are unsigned, the signing key is the owner's; stream-android tries the APK.
       - name: Build, lint and test
         # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
-          assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+          assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease bundleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+      - name: Native libraries fit memory pages of 16 KB # or Google Play refuses the app, and newer phones can't start it
+        run: |
+          apk=$(echo app/build/outputs/apk/nonRoot/release/*.apk)
+          zipalign=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/zipalign | sort -V | tail -n 1)
+          "$zipalign" -c -P 16 4 "$apk"
+          unzip -q "$apk" 'lib/arm64-v8a/*' 'lib/x86_64/*' -d "$RUNNER_TEMP/apk"
+          for lib in "$RUNNER_TEMP"/apk/lib/*/*.so; do
+            segments=$(readelf -lW "$lib" | grep '^ *LOAD')
+            # The last column is the alignment: a multiple of 0x4000
+            if grep -vE ' 0x[0-9a-f]*[048c]000$' <<< "$segments"; then
+              echo "$lib is not aligned"
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@v7
-        if: inputs.release
         with:
           name: installer-android-unsigned
           path: moonlight-android/app/build/outputs/apk/nonRoot/release/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: inputs.release
+        with:
+          name: installer-android-bundle # for Google Play
+          path: moonlight-android/app/build/outputs/bundle/nonRootRelease/*.aab
           retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
@@ -740,6 +797,7 @@ jobs:
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
+      TEST_UPDATE: ${{ inputs.release || needs.changes.outputs.packaging-windows == 'true' && !vars.WINDOWS_RUNNER }} # only on GitHub's machines
     timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
@@ -803,13 +861,19 @@ jobs:
           # Nothing built: stock against itself, so that a change of the script still runs
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
           node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
+      - uses: actions/download-artifact@v8
+        if: env.TEST_UPDATE == 'true'
+        with:
+          name: update-client
+          path: update-client
       - name: Build the common installer
         if: env.BOTH_BUILT == 'true'
         shell: pwsh
         run: |
           $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
-          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
           packaging/windows/build.ps1 @dirs -Out "installer/$((Get-Content packaging/brand.json | ConvertFrom-Json).slug).msi"
+          if ($env:TEST_UPDATE -eq 'true') { Copy-Item update-client/Moonlight.exe built/client-windows -Force }
+          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
       - uses: actions/upload-artifact@v7
         if: env.BOTH_BUILT == 'true'
         with:
@@ -822,7 +886,7 @@ jobs:
         with:
           name: installer-sunshine-windows
           path: host-only
-      # Last: it installs ours and stock.
+      # Near the end: it installs ours and stock.
       - name: Install, change, upgrade and remove
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
         shell: pwsh
@@ -841,6 +905,62 @@ jobs:
           }
           packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
             -StockHost stock-host.msi -StockClient stock-client.exe
+      - name: Update from the installed client
+        if: env.BOTH_BUILT == 'true' && env.TEST_UPDATE == 'true'
+        shell: pwsh
+        timeout-minutes: 10
+        run: packaging/windows/test-update.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -Feed update-client -StockClient stock-client/Moonlight.exe
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: update-test-screen
+          path: ${{ runner.temp }}/beside-stock/failure.png
+          retention-days: 7
+          if-no-files-found: ignore
+      # For the two tests below, which change the desktop.
+      - name: Install the virtual display driver
+        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        shell: pwsh
+        run: |
+          # Windows asks whether to trust its publisher, and nobody is here to answer
+          $signature = Get-AuthenticodeSignature built/host-windows/drivers/virtual-display/MttVDD.cat
+          if ($signature.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'Not the publisher we expect' }
+          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+          $store.Open('ReadWrite')
+          $store.Add($signature.SignerCertificate)
+          $store.Close()
+          built/host-windows/tools/remote_ultra_vdd.exe install --silent
+          if ($LASTEXITCODE) {
+            $code = $LASTEXITCODE
+            # Seen once, cause unknown: Windows may name here what kept the device from being disabled
+            Get-WinEvent -ProviderName Microsoft-Windows-Kernel-PnP -MaxEvents 20 -ErrorAction SilentlyContinue | Format-List TimeCreated, Id, Message
+            Get-Content C:\Windows\INF\setupapi.dev.log -Tail 80
+            throw "The virtual display driver was not installed: $code"
+          }
+      - name: Virtual monitors
+        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        timeout-minutes: 10
+        env:
+          CLIENT: ${{ needs.moonlight.result == 'success' && 'built/client-windows/Moonlight.exe' || 'stock-client/Moonlight.exe --stock-client' }}
+        run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $CLIENT
+      # Last: this session loses the screen.
+      - name: Sign-in screen, UAC prompt and lock screen
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ours = "$env:ProgramFiles\$((Get-Content packaging/brand.json | ConvertFrom-Json).name)"
+          $setup = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$(Get-Item installer/*.msi)`" /qn /norestart /l*v secure-desktop-msi.log ADDLOCAL=Client,Host"
+          if ($setup.ExitCode -notin 0, 3010) { Get-Content secure-desktop-msi.log -Tail 60; throw "msiexec exited with $($setup.ExitCode)" }
+          node tooling/e2e-secure-desktop.mjs --host "$ours\sunshine.exe" --client "$ours\client\Moonlight.exe" --pictures secure-desktop
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: secure-desktop
+          path: secure-desktop
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Logs
         if: failure()
         run: |
@@ -937,6 +1057,22 @@ jobs:
           path: app.dmg
           retention-days: 7
           if-no-files-found: error
+      # Installs drivers and changes the default input, so after everything that others compare or publish.
+      - *allow-system-audio
+      - name: Stream with the microphone
+        if: needs.changes.outputs.microphone == 'true' && runner.environment == 'github-hosted'
+        timeout-minutes: 6
+        env:
+          VULKAN_IS_SLOW: '1' # as above
+          BLACKHOLE: 0.7.1
+          BLACKHOLE_2CH_SHA256: 57b540f27a3e29c37e310e01bee0fdfab76733087e47f997ef9dccf851400dcf
+          BLACKHOLE_16CH_SHA256: 57254e2f76cd40db7f3f715238b1a2cb2bd08819d38abf4087f2944f71a3641a
+        run: |
+          for channels in 2ch 16ch; do curl -fsSL --retry 3 -o "$channels.pkg" "https://existential.audio/downloads/BlackHole$channels-$BLACKHOLE.pkg"; done
+          printf '%s  %s\n' "$BLACKHOLE_2CH_SHA256" 2ch.pkg "$BLACKHOLE_16CH_SHA256" 16ch.pkg | shasum -a 256 -c
+          for channels in 2ch 16ch; do sudo installer -pkg "$channels.pkg" -target /; done
+          sudo killall coreaudiod # starts again, with the drivers
+          node tooling/e2e-microphone.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
       - name: Logs
         if: failure()
         run: |
@@ -1087,6 +1223,11 @@ jobs:
           name: installer-android
           path: app
       - uses: actions/download-artifact@v8
+        if: matrix.api == 35
+        with:
+          name: installer-android-unsigned
+          path: app-release
+      - uses: actions/download-artifact@v8
         with:
           name: android-test-app
           path: test-app
@@ -1129,7 +1270,15 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
+          id=$(jq -r .id packaging/brand.json)
+          phone app/*.apk --package "$id.debug" --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
+          if [ -d app-release ]; then # what users get: shrinking may have removed code that is still needed
+            keytool -genkeypair -keystore throwaway.jks -storepass throwaway -alias test -keyalg RSA -dname CN=test
+            apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+            "$apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway --out release.apk app-release/*.apk
+            adb uninstall "$id.debug"
+            phone release.apk --package "$id"
+          fi
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

@@ -33,6 +33,7 @@
 #include "src/config.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/remote_ultra/linux/desktop_layout.h"
 #include "src/remote_ultra/linux/virtual_display_kwin.h"
 #include "src/round_robin.h"
 #include "src/utility.h"
@@ -1168,7 +1169,13 @@ namespace platf {
         logical_width = viewport.logical_width;
         logical_height = viewport.logical_height;
 
+        layout_transform = viewport.transform;
+
         switch (card.get_panel_orientation(plane->plane_id)) {
+          case DRM_MODE_ROTATE_0:
+            // The compositor turned the picture for the panel. When the plane turns it instead, the picture is upright.
+            transform = viewport.transform;
+            break;
           case DRM_MODE_ROTATE_270:
             BOOST_LOG(debug) << "Detected panel orientation at 90, swapping width and height.";
             width = viewport.height;
@@ -1729,6 +1736,11 @@ namespace platf {
           }
         }
 
+        // Without a logical size the compositor was not reachable when capture started, and starting again would not end
+        if (logical_width > 0 && remote_ultra::desktop_layout::turned(output_name, layout_transform)) {
+          return capture_e::reinit;
+        }
+
         plane_t plane {drmModeGetPlane(card.fd.el, plane_id)};
         frame_timestamp = std::chrono::steady_clock::now();
         if (const auto vblank = std::exchange(vblank_capture.timestamp, std::nullopt)) {
@@ -1806,6 +1818,7 @@ namespace platf {
       int img_height;  ///< Img height.
       int img_offset_x;  ///< Img offset x.
       int img_offset_y;  ///< Img offset y.
+      int layout_transform;  ///< How the compositor turned the monitor when capture started.
 
       kms::empty_plane_timer_t empty_plane_timer {250ms};  ///< Reinitializes capture once the captured plane stays empty.
 
@@ -2145,6 +2158,7 @@ namespace platf {
         img->reset();
 
         if (const auto status = refresh(fb_fd.data(), &img->sd, img->frame_timestamp); status != capture_e::ok) {
+          img->sd.fds.fill(-1);  // fb_fd closes them
           return status;
         }
 
@@ -2256,6 +2270,7 @@ namespace platf {
             monitor_descriptor.viewport.offset_y = monitor->viewport.offset_y;
             monitor_descriptor.viewport.logical_width = monitor->viewport.logical_width;
             monitor_descriptor.viewport.logical_height = monitor->viewport.logical_height;
+            monitor_descriptor.viewport.transform = monitor->viewport.transform;
 
             // A sanity check, it's guesswork after all.
             if (

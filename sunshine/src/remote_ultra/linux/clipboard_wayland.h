@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // local includes
@@ -20,6 +21,7 @@ namespace remote_ultra::clipboard::wayland {
    */
   enum class session_e {
     none,  ///< Not a Wayland session.
+    unresponsive,  ///< A Wayland session that did not answer in time.
     unsupported,  ///< A Wayland session that keeps its clipboard from background programs, such as GNOME.
     shared,  ///< The clipboard is being watched.
   };
@@ -41,7 +43,53 @@ namespace remote_ultra::clipboard::wayland {
   std::optional<content_t> read_offer(const std::vector<std::string> &formats, const fetch_t &fetch);
 
   /**
-   * @brief Start watching the clipboard. Only for the web server's thread.
+   * @brief Read everything that an app sends.
+   *
+   * @param fd Pipe to read; it is closed.
+   * @param limit Largest size.
+   * @return The data, or nothing when it did not end in time or is over the limit.
+   */
+  std::optional<std::string> read_pipe(int fd, std::size_t limit);
+
+  /**
+   * @brief Send data to an app. Call block_sigpipe() on this thread before.
+   *
+   * @param data Data to send.
+   * @param fd Pipe to write; it is closed.
+   * @return False when the app stopped reading.
+   */
+  bool write_pipe(std::string_view data, int fd);
+
+  /**
+   * @brief Keep this thread from ending the process when an app stops reading.
+   */
+  void block_sigpipe();
+
+  /**
+   * @brief Encode an image again, so that no other app ever decodes remote data. Text stays as it is.
+   *
+   * @param content Validated item to replace.
+   * @return False when the image cannot be decoded.
+   */
+  bool reencode(content_t &content);
+
+  /**
+   * @brief List the formats to offer for an item, the marker included.
+   *
+   * @param type Type of the item.
+   * @return Names of the formats.
+   */
+  std::vector<const char *> formats_of(std::string_view type);
+
+  /**
+   * @brief Check whether this is a Wayland session where only a portal can share the clipboard.
+   *
+   * @return True on GNOME, for one.
+   */
+  bool lacks_data_control();
+
+  /**
+   * @brief Start watching the clipboard, unless it already is. Only for the web server's thread.
    *
    * @param on_change Called with each new item, except those written by write().
    * @param is_active Whether any stream is running; the clipboard is not read while it returns false.

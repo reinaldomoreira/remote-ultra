@@ -10,7 +10,7 @@ set -euo pipefail
 if [ "${1:-}" != inside ]; then
   dir=$1
   script=$(realpath "$0")
-  pins=$(dirname "$script")/../sunshine/tests/unit/remote_ultra/kwin-session.sh
+  pins=$(dirname "$script")/../sunshine/tests/unit/remote_ultra/arch-session.sh
   # shellcheck disable=SC2016 # pacman expands $repo and $arch
   server=$(grep -o 'https://archive\.archlinux\.org/[^ '\'']*' "$pins")
   permission=/usr/share/applications/dev.lizardbyte.app.Sunshine.kwin.desktop

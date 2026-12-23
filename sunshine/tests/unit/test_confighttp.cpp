@@ -43,6 +43,7 @@
 #include <src/nvhttp.h>
 #include <src/platform/virtualhid_input.h>
 #include <src/process.h>
+#include <src/remote_ultra/connection_log.h>
 #include <src/rtsp.h>
 #include <src/stream.h>
 #include <src/utility.h>
@@ -904,6 +905,33 @@ TEST_F(UnpairTest, AccessChangeIsInTheConnectionRecord) {
   EXPECT_EQ(entry["level"], "gamepad");
 }
 
+TEST_F(UnpairTest, SwitchingADeviceIsInTheConnectionRecordOnce) {
+  const auto restore = util::fail_guard([fresh = config::sunshine.flags[config::flag::FRESH_STATE]]() {
+    config::sunshine.flags[config::flag::FRESH_STATE] = fresh;
+  });
+  config::sunshine.flags[config::flag::FRESH_STATE] = false;
+  for (const bool enabled : {true, false, false, true}) {
+    ASSERT_TRUE(nvhttp::set_client_enabled(guest_uuid, enabled));
+  }
+  const auto entries = remote_ultra::connection_log::read(config::nvhttp.file_state, remote_ultra::access::now().utc);
+  ASSERT_EQ(entries.size(), 4) << "two devices were approved, and one of them switched twice";
+  EXPECT_EQ(entries[2]["event"], "changed");
+  EXPECT_EQ(entries[2]["level"], "none");
+  EXPECT_EQ(entries[3]["level"], "full");
+}
+
+TEST_F(UnpairTest, RecordSaysThatTheAccessIsOver) {
+  const auto restore = util::fail_guard([fresh = config::sunshine.flags[config::flag::FRESH_STATE]]() {
+    config::sunshine.flags[config::flag::FRESH_STATE] = fresh;
+  });
+  config::sunshine.flags[config::flag::FRESH_STATE] = false;
+  ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, std::nullopt, -60));
+  const auto entries = remote_ultra::connection_log::read(config::nvhttp.file_state, remote_ultra::access::now().utc);
+  ASSERT_FALSE(entries.empty());
+  EXPECT_EQ(entries.back()["event"], "changed");
+  EXPECT_EQ(entries.back()["duration"], remote_ultra::connection_log::access_over);
+}
+
 TEST_F(UnpairTest, SwitchingAGuestOffKeepsTheApp) {
   // Windows refuses to let a test launch an app as execute() does, so adopt a process that outlives the test.
 #ifdef _WIN32
@@ -1036,6 +1064,8 @@ TEST_F(ConfigHttpTest, PortalTokenResetUsesSessionResolverAndPreservesOtherDeskt
   const auto other_token = test_web_dir / "portal_token.gnome";
   std::ofstream(active_token) << "kde-token";
   std::ofstream(other_token) << "gnome-token";
+  const auto clipboard_answer = test_web_dir / "portal_clipboard";
+  std::ofstream(clipboard_answer) << "refused";
   confighttp::set_portal_token_path_provider_for_testing([this]() {
     return portal::get_saved_token_path_for_testing(test_web_dir, "KDE");
   });
@@ -1048,6 +1078,7 @@ TEST_F(ConfigHttpTest, PortalTokenResetUsesSessionResolverAndPreservesOtherDeskt
   ASSERT_EQ(response->status_code, "200 OK");
   EXPECT_TRUE(nlohmann::json::parse(response->content.string()).at("status").get<bool>());
   EXPECT_FALSE(std::filesystem::exists(active_token));
+  EXPECT_FALSE(std::filesystem::exists(clipboard_answer));
   ASSERT_TRUE(std::filesystem::exists(other_token));
   std::ifstream remaining_token(other_token);
   std::string value;

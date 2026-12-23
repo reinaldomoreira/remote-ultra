@@ -79,7 +79,11 @@ LocalClipboard ClipboardSync::localClipboard()
     return {
         [this]() { return m_Sdl3->changeCount(); },
         [this]() { return m_Sdl3->takeItem(); },
-        [this](const ClipboardItem& item) { m_Sdl3->write(item); },
+        [this](const ClipboardItem& item) {
+            if (!m_Sdl3->write(item)) {
+                m_Notify("What was copied on the host can't be pasted here");
+            }
+        },
         [this]() { return m_Sdl3->identity(); },
     };
 }
@@ -93,7 +97,9 @@ static void pushClipboardEvent()
     SDL_PushEvent(&event);
 }
 
-ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabled)
+ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabled,
+                             std::function<void(const QString&)> notify) :
+    m_Notify(std::move(notify))
 {
     if (!enabled || computer->isNvidiaServerSoftware) {
         return;
@@ -140,6 +146,9 @@ ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabl
     });
     QObject::connect(m_Worker, &ClipboardWorker::received, [pushEvent](quint64 seq, const ClipboardItem& item) {
         pushEvent([seq, item](ClipboardWindow& window) { window.received(seq, item); });
+    });
+    QObject::connect(m_Worker, &ClipboardWorker::failed, [this, pushEvent](const QString& notice) {
+        pushEvent([this, notice](ClipboardWindow&) { m_Notify(notice); });
     });
     QObject::connect(m_Worker, &ClipboardWorker::sent, [sent](const QByteArray& identity) { sent.set(identity); });
 

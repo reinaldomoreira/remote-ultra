@@ -199,7 +199,7 @@ public:
             if (m_State == StateSeekComputer) {
                 m_State = StateFailure;
                 NetworkReport::addUnreachable(::Launcher::isContinuedStream());
-                emit q->failed(QObject::tr("Failed to connect to %1").arg(m_ComputerName));
+                emit q->failed(QObject::tr("Failed to connect to %1").arg(m_ComputerSeeker->computerName()));
             }
             if (m_State == StateSeekApp) {
                 stopAppPolling();

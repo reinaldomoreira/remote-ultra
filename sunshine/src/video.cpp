@@ -38,6 +38,7 @@ extern "C" {
 #include "platform/common.h"
 #include "remote_ultra/adaptive_bitrate.h"
 #include "remote_ultra/linux/virtual_display_kwin.h"
+#include "remote_ultra/packet_data.h"
 #include "remote_ultra/share_handle_lock.h"
 #include "stream.h"
 #include "sync.h"
@@ -561,7 +562,7 @@ namespace video {
     avcodec_ctx_t avcodec_ctx;  ///< FFmpeg codec context owned by the encode session.
     std::unique_ptr<platf::avcodec_encode_device_t> device;  ///< Platform device used by the FFmpeg hardware encoder.
 
-    std::vector<packet_raw_t::replace_t> replacements;  ///< NAL-unit byte ranges that must be replaced before packet send.
+    std::shared_ptr<std::vector<packet_raw_t::replace_t>> replacements = std::make_shared<std::vector<packet_raw_t::replace_t>>();  ///< NAL-unit byte ranges that must be replaced before packet send.
 
     cbs::nal_t sps;  ///< Original and rewritten sequence parameter set for IDR injection.
     cbs::nal_t vps;  ///< Original and rewritten HEVC video parameter set for IDR injection.
@@ -2294,6 +2295,11 @@ namespace video {
         return ret;
       }
 
+      // FFmpeg's Vulkan encoders give out a buffer of their own, which can't be read or freed once they are closed
+      if (ctx->pix_fmt == AV_PIX_FMT_VULKAN && (ret = remote_ultra::own_packet_data(*av_packet)) < 0) {
+        return ret;
+      }
+
       if (av_packet->flags & AV_PKT_FLAG_KEY) {
         BOOST_LOG(debug) << "Frame "sv << frame_nr << ": IDR Keyframe (AV_FRAME_FLAG_KEY)"sv;
       }
@@ -2313,7 +2319,7 @@ namespace video {
           sps = std::move(hevc.sps);
           vps = std::move(hevc.vps);
 
-          session.replacements.emplace_back(
+          session.replacements->emplace_back(
             std::string_view(reinterpret_cast<const char *>(std::begin(vps.old)), vps.old.size()),
             std::string_view(reinterpret_cast<const char *>(std::begin(vps._new)), vps._new.size())
           );
@@ -2321,7 +2327,7 @@ namespace video {
 
         session.inject = 0;
 
-        session.replacements.emplace_back(
+        session.replacements->emplace_back(
           std::string_view(reinterpret_cast<const char *>(std::begin(sps.old)), sps.old.size()),
           std::string_view(reinterpret_cast<const char *>(std::begin(sps._new)), sps._new.size())
         );
@@ -2329,7 +2335,7 @@ namespace video {
 
       packet->frame_timestamp = match_frame_timestamp(session.frame_timestamps, av_packet->pts);
 
-      packet->replacements = &session.replacements;
+      packet->replacements = session.replacements;
       packet->channel_data = channel_data;
       packets->raise(std::move(packet));
     }
@@ -2969,14 +2975,11 @@ namespace video {
     }
 
     int encoder_bitrate = config.bitrate;
-    // Queued packets point into the session that encoded them, so a replaced one outlives them by a second or two
-    std::unique_ptr<encode_session_t> replaced_session;
-    int replaced_session_end = 0;
+    auto packets = mail::man->queue<packet_t>(mail::video_packets);
 
     // Making or closing an encoder takes several frames. These devices own all they use, the others may be bound to this thread.
     const auto device_type = encoder.platform_formats->dev_type;
     const bool replace_off_thread = device_type == platf::mem_type_e::dxgi || device_type == platf::mem_type_e::system;
-    const auto replacement_policy = replace_off_thread ? std::launch::async : std::launch::deferred;
     std::future<std::unique_ptr<encode_session_t>> next_session;
     // A new encoder has no previous image to repeat, and a static screen doesn't supply one
 #if defined(_WIN32) || defined(__APPLE__)
@@ -2988,13 +2991,15 @@ namespace video {
     std::shared_ptr<platf::img_t> latest_img;
     int next_bitrate = 0;
     std::future<void> closing_session;
-    const auto close_replaced_session = [&] {
-      closing_session = std::async(replacement_policy, [&encoder, old = std::move(replaced_session)]() mutable {
-        teardown_encode_session(encoder, std::move(old));
-      });
-      if (!replace_off_thread) {
-        closing_session.get();
+    // A frame left inside would be lost, and the client would ask for another IDR frame
+    const auto drain_session = [&] {
+      if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(session.get())) {
+        encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, std::nullopt, true);
       }
+    };
+    const auto make_session = [disp, &encoder](const config_t &config) {
+      auto device = make_encode_device(*disp, encoder, config);
+      return device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(device)) : nullptr;
     };
 
     // As a workaround for NVENC hangs and to generally speed up encoder reinit,
@@ -3003,9 +3008,8 @@ namespace video {
     // to restart encoding as soon as possible. For cases where the NVENC driver
     // hang occurs, this thread may probably never exit, but it will allow
     // streaming to continue without requiring a full restart of Sunshine.
-    auto fail_guard = util::fail_guard([&encoder, &session, &replaced_session] {
+    auto fail_guard = util::fail_guard([&encoder, &session] {
       teardown_encode_session(encoder, std::move(session));
-      teardown_encode_session(encoder, std::move(replaced_session));
     });
 
     // set max frame time based on client-requested target framerate.
@@ -3014,7 +3018,6 @@ namespace video {
     BOOST_LOG(info) << "Minimum FPS target set to ~"sv << minimum_fps_target << "fps ("sv << max_frametime.count() << "ms)"sv;
 
     auto shutdown_event = mail->event<bool>(mail::shutdown);
-    auto packets = mail::man->queue<packet_t>(mail::video_packets);
     auto idr_events = mail->event<bool>(mail::idr);
     auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
 
@@ -3056,9 +3059,6 @@ namespace video {
           }
         }
       }
-      if (replaced_session && frame_nr >= replaced_session_end) {
-        close_replaced_session();
-      }
 
       std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
 
@@ -3078,35 +3078,55 @@ namespace video {
         }
       }
 
-      if (latest_img && config.bitrate != encoder_bitrate && !next_session.valid() && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
-        next_bitrate = config.bitrate;
-        // The first image an encoder converts takes several times longer than the next ones, so do that off this thread too
-        next_session = std::async(replacement_policy, [disp, &encoder, config, first_img = device_type == platf::mem_type_e::dxgi ? latest_img : nullptr]() -> std::unique_ptr<encode_session_t> {
-          auto device = make_encode_device(*disp, encoder, config);
-          auto made = device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(device)) : nullptr;
-          if (made && first_img && made->convert(*first_img)) {
-            return nullptr;
+      const bool closing = closing_session.valid() && closing_session.wait_for(0s) == std::future_status::timeout;
+      if (latest_img && config.bitrate != encoder_bitrate && !next_session.valid() && !closing && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
+        if (replace_off_thread) {
+          next_bitrate = config.bitrate;
+          // The first image an encoder converts takes several times longer than the next ones, so do that off this thread too
+          next_session = std::async(std::launch::async, [make_session, config, first_img = device_type == platf::mem_type_e::dxgi ? latest_img : nullptr]() -> std::unique_ptr<encode_session_t> {
+            auto made = make_session(config);
+            if (made && first_img && made->convert(*first_img)) {
+              return nullptr;
+            }
+            return made;
+          });
+        } else {
+          const auto start = std::chrono::steady_clock::now();
+          drain_session();
+          // First, because closing it leaves this thread without a current EGL context, and an encoder only sets its own when made
+          session.reset();
+          session = make_session(config);
+          if (session) {
+            encoder_bitrate = config.bitrate;
+            BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
+          } else {
+            // Long, because here a failure too costs a hitch and an IDR frame
+            replacements.failed(std::chrono::steady_clock::now(), 1min);
+            auto previous_config = config;
+            previous_config.bitrate = encoder_bitrate;
+            session = make_session(previous_config);
+            if (!session) {
+              BOOST_LOG(error) << "Could not make an encoder again after closing it to change its bitrate"sv;
+              return;
+            }
+            BOOST_LOG(warning) << "Could not replace the encoder to change its bitrate"sv;
           }
-          return made;
-        });
+          convert_image = true;
+        }
       }
 
       if (latest_img && next_session.valid() && next_session.wait_for(0s) != std::future_status::timeout) {
         const auto start = std::chrono::steady_clock::now();
         if (auto new_session = next_session.get()) {
-          // A frame left inside would be lost, and the client would ask for another IDR frame
-          if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(session.get())) {
-            encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, std::nullopt, true);
-          }
-          if (replaced_session) {
-            close_replaced_session();
-          }
-          replaced_session = std::exchange(session, std::move(new_session));
-          replaced_session_end = frame_nr + config.framerate;
+          drain_session();
+          closing_session = std::async(std::launch::async, [&encoder, old = std::exchange(session, std::move(new_session))]() mutable {
+            teardown_encode_session(encoder, std::move(old));
+          });
           encoder_bitrate = next_bitrate;
           convert_image = true;
           BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
         } else {
+          replacements.failed(std::chrono::steady_clock::now());
           BOOST_LOG(warning) << "Could not replace the encoder to change its bitrate"sv;
         }
       }

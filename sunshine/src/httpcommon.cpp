@@ -28,6 +28,7 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/state_file.h"
 #include "rtsp.h"
 #include "utility.h"
 #include "uuid.h"
@@ -84,6 +85,7 @@ namespace http {
    * @return 0 on success, non-zero on failure.
    */
   int save_user_creds(const std::string &file, const std::string &username, const std::string &password, bool run_our_mouth) {
+    const std::scoped_lock lock {remote_ultra::state_file::mutex};
     pt::ptree outputTree;
 
     if (fs::exists(file)) {
@@ -100,7 +102,7 @@ namespace http {
     outputTree.put("salt", salt);
     outputTree.put("password", util::hex(crypto::hash(password + salt)).to_string());
     try {
-      pt::write_json(file, outputTree);
+      remote_ultra::state_file::write(file, outputTree);
     } catch (std::exception &e) {
       BOOST_LOG(error) << "error writing to the credentials file, perhaps try this again as an administrator? Details: "sv << e.what();
       return -1;

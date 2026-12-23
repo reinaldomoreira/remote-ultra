@@ -245,7 +245,6 @@ async function virtualTest(rig, session, checks) {
 }
 
 async function privacyTest(rig, session, checks) {
-  const { host } = rig;
   const { ours, check, open, close, monitorGone, picture, pointer, motion } = tools(rig, session, checks);
   const before = session.on();
 
@@ -263,7 +262,7 @@ async function privacyTest(rig, session, checks) {
 
   await open('crash', 'Desktop');
   check(!session.lit(), "the machine's monitor is dark again");
-  host.kill('SIGKILL');
+  rig.killHost();
   await monitorGone('the host dies');
   await until('the light', 10, () => session.lit()).catch(() => {});
   check(session.lit() && JSON.stringify(session.on()) === JSON.stringify(before), `the machine's monitor is back after the host died: ${JSON.stringify(session.on())}`);
