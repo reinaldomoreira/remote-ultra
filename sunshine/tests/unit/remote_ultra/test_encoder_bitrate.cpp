@@ -9,10 +9,12 @@
 // standard includes
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <optional>
 #include <random>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -52,6 +54,35 @@ namespace {
     std::vector<std::uint8_t> pixels = std::vector<std::uint8_t>(WIDTH * HEIGHT * 4);
   };
 
+  /**
+   * @brief Encode device that notes when its encoder closes. Its frames stay blank.
+   */
+  struct noted_device_t: video::avcodec_software_encode_device_t {
+    noted_device_t(std::string &events, const std::function<void()> &on_convert):
+        events {events},
+        on_convert {on_convert} {
+      hardware = true;  // or the encoder would use a device of its own
+    }
+
+    ~noted_device_t() override {
+      events += "close ";
+    }
+
+    int convert(platf::img_t &) override {
+      on_convert();
+      return 0;
+    }
+
+    void apply_colorspace() override {}
+
+    int set_frame(AVFrame *new_frame, AVBufferRef *) override {
+      return avcodec_software_encode_device_t::set_frame(new_frame, nullptr) || av_frame_get_buffer(new_frame, 0);
+    }
+
+    std::string &events;
+    const std::function<void()> &on_convert;
+  };
+
   class cpu_display_t: public platf::display_t {
   public:
     cpu_display_t() {
@@ -72,6 +103,12 @@ namespace {
     }
 
     std::unique_ptr<platf::avcodec_encode_device_t> make_avcodec_encode_device(platf::pix_fmt_e) override {
+      if (!attempts.empty()) {
+        const bool works = attempts.front();
+        attempts.erase(attempts.begin());
+        events += works ? "make " : "fail ";
+        return works ? std::make_unique<noted_device_t>(events, on_convert) : nullptr;
+      }
       if (replacing) {
         // The deadline only keeps a broken encode loop from hanging the test
         EXPECT_EQ(replacement_allowed.get_future().wait_for(10s), std::future_status::ready);
@@ -81,6 +118,9 @@ namespace {
       return devices-- > 0 ? std::make_unique<platf::avcodec_encode_device_t>() : nullptr;
     }
 
+    std::vector<bool> attempts;  ///< Whether each attempt to make an encode device works, instead of the fields below.
+    std::string events;  ///< What happened to those devices, in order.
+    std::function<void()> on_convert;  ///< Called when one of those devices converts an image.
     int devices = 2;  ///< How many encode devices can still be made.
     bool replacing = false;  ///< Whether the next device is for a new encoder.
     std::promise<void> replacement_allowed;  ///< Holds back the device of the new encoder.
@@ -211,6 +251,66 @@ namespace {
       return frames;
     }
 
+    /**
+     * @brief Change the bitrate after the first of three images, on a device that is bound to the thread of the encode loop.
+     *
+     * @param attempts Whether each attempt to make an encode device works.
+     * @return What happened to the devices, and the frames until the loop ended.
+     */
+    std::pair<std::string, std::vector<std::pair<std::int64_t, bool>>> run_bound(std::vector<bool> attempts) {
+      config::video.minimum_fps_target = 0.01;
+      // The pointer is to const, the object is not
+      auto &device_type = const_cast<video::encoder_platform_formats_t &>(*video::software.platform_formats).dev_type;
+      const auto restore = util::fail_guard([&device_type, before = device_type] {
+        device_type = before;
+      });
+      device_type = platf::mem_type_e::vaapi;
+
+      const auto display = std::make_shared<cpu_display_t>();
+      display->attempts = std::move(attempts);
+      auto packets = mail::man->queue<video::packet_t>(mail::video_packets);
+      while (packets->peek()) {
+        packets->pop();
+      }
+      auto images = std::make_shared<video::img_event_t::element_type>();
+      auto mail = std::make_shared<safe::mail_raw_t>();
+      auto bitrate_events = mail->event<int>(mail::ru_bitrate);
+      // From within the loop, so that it always sees the new bitrate before the second image. The dummy image comes first.
+      display->on_convert = [&bitrate_events, converted = 0]() mutable {
+        if (++converted == 2) {
+          bitrate_events->raise(1000);
+        }
+      };
+      remote_ultra::adaptive_bitrate::replacements_t replacements {config.bitrate};
+      safe::signal_t reinit_event;
+      std::promise<void> ended;
+      auto has_ended = ended.get_future();
+      std::jthread loop {[&] {
+        int frame_nr = 1;
+        video::encode_run(frame_nr, mail, images, config, replacements, display, video::make_encode_device(*display, video::software, config), reinit_event, video::software, nullptr);
+        ended.set_value();
+      }};
+
+      std::vector<std::pair<std::int64_t, bool>> frames;
+      for (int shown = 1; shown <= 3; ++shown) {
+        images->raise(std::make_shared<cpu_img_t>());
+        video::packet_t packet;
+        // The limit only keeps a broken loop from hanging the test
+        for (int i = 0; i < 1000 && !packet && has_ended.wait_for(0s) != std::future_status::ready; ++i) {
+          if (auto next = packets->pop(10ms)) {
+            packet = std::move(next);
+          }
+        }
+        if (!packet) {
+          break;
+        }
+        frames.emplace_back(packet->frame_index(), packet->is_idr());
+      }
+      images->stop();
+      loop.join();
+      return {display->events, frames};
+    }
+
     video::config_t config = client_config(video::format_mpeg2);
 
   private:
@@ -331,6 +431,24 @@ TEST_F(SoftwareEncoderTest, Mpeg2ReleasesTheImageAndTheDisplayWhenTheStreamEnds)
 
 TEST_F(SoftwareEncoderTest, Mpeg2KeepsTheOldEncoderWhenANewOneFails) {
   EXPECT_EQ(run(1), (frames_t {{1, true}, {2, false}, {3, false}, {4, false}, {5, false}, {6, false}, {7, false}, {8, false}}));
+}
+
+TEST_F(SoftwareEncoderTest, ClosesAnEncoderBoundToTheThreadBeforeMakingTheNext) {
+  const auto [events, frames] = run_bound({true, true});
+  EXPECT_EQ(events, "make close make close ");
+  EXPECT_EQ(frames, (frames_t {{1, true}, {2, true}, {3, false}}));
+}
+
+TEST_F(SoftwareEncoderTest, MakesTheOldEncoderAgainWhenTheNextOneFails) {
+  const auto [events, frames] = run_bound({true, false, true});
+  EXPECT_EQ(events, "make close fail make close ");
+  EXPECT_EQ(frames, (frames_t {{1, true}, {2, true}, {3, false}}));
+}
+
+TEST_F(SoftwareEncoderTest, EndsTheEncodeLoopWhenNoEncoderCanBeMadeAgain) {
+  const auto [events, frames] = run_bound({true, false, false});
+  EXPECT_EQ(events, "make close fail fail ");
+  EXPECT_EQ(frames, (frames_t {{1, true}}));
 }
 
 TEST_F(SoftwareEncoderTest, Mpeg2KeepsTheNewBitrateForTheNextDisplay) {
