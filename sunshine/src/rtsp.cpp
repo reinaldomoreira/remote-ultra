@@ -33,6 +33,7 @@ extern "C" {
 #include "network.h"
 #include "nvhttp.h"
 #include "process.h"
+#include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
 #include "stream.h"
 #include "sync.h"
@@ -572,7 +573,13 @@ namespace rtsp_stream {
       }
 
       // Raise the new launch session to prepare for the RTSP handshake
+      const auto lease = launch_session->display_lease;
       launch_event.raise(std::move(launch_session));
+
+      // A revert scheduled since its virtual monitor was created would drop it. Its end reverts, or the timer below.
+      if (remote_ultra::virtual_display::is_lease(lease)) {
+        display_device::cancel_pending_revert();
+      }
 
       // Arm the timer to expire this launch session if the client times out
       raised_timer.expires_after(config::stream.ping_timeout);
@@ -581,10 +588,12 @@ namespace rtsp_stream {
           auto discarded = launch_event.pop(0s);
           if (discarded) {
             BOOST_LOG(debug) << "Event timeout: "sv << discarded->unique_id;
-            // No session will end and restore them
-            if (!stream::session::any_running() && proc::proc.running() == 0) {
-              display_device::revert_configuration();
-            }
+          }
+          // Also when the launch was dropped before: no session will end and revert
+          discarded.reset();
+          const auto app = proc::proc.poll();
+          if (!stream::session::any_running() && app != proc::proc_t::state_e::running && app != proc::proc_t::state_e::busy) {
+            display_device::revert_configuration();
           }
         }
       });
@@ -603,7 +612,7 @@ namespace rtsp_stream {
           BOOST_LOG(error) << "Attempted to clear unexpected session: "sv << launch_session_id << " vs "sv << launch_session->id;
         } else {
           raised_timer.cancel();
-          launch_event.pop();
+          launch_event.try_pop();  // never waits: another thread may have taken it since
         }
       }
     }
@@ -816,10 +825,8 @@ namespace rtsp_stream {
     server.clear_if([cert](stream::session_t &session) {
       return !stream::session::is_monitor(session) && (cert.empty() || stream::session::client_cert(session) == cert);
     });
-    if (cert.empty()) {
-      input::terminate_gamepads();
-    } else if (!server.has_session(cert)) {
-      // The sessions of a client share its gamepads
+    // The end of the app removes everybody's; the sessions of a client share its gamepads
+    if (!cert.empty() && !server.has_session(cert)) {
       input::terminate_gamepads(cert);
     }
   }

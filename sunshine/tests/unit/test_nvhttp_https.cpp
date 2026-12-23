@@ -708,6 +708,7 @@ namespace {
     EXPECT_EQ(proc::proc.running(), 42) << "closed what the owner is watching";
     rtsp_stream::terminate_sessions_by_cert(owner.x509);
 
+    stream(owner, MONITOR);
     rtsp_stream::launch_session_raise(std::make_shared<rtsp_stream::launch_session_t>());
     EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
     EXPECT_EQ(proc::proc.running(), 42) << "closed what the owner is opening";

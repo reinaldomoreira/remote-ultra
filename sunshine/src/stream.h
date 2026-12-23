@@ -99,7 +99,7 @@ namespace stream {
      */
     bool any_running();
     /**
-     * @brief Check whether changing the display configuration could drop a virtual monitor of a running session.
+     * @brief Check whether changing the display configuration could drop a virtual monitor of a session that runs or is about to.
      *
      * @return Whether it could. Never waits.
      */

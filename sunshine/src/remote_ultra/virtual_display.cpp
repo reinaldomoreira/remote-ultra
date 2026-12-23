@@ -357,9 +357,13 @@ namespace remote_ultra::virtual_display {
     return !in_use_ && env_.settings().privacy_mode;
   }
 
+  bool manager_t::is_lease(const std::shared_ptr<void> &lease) const {
+    // Those of physical monitors point elsewhere
+    return lease.get() == this;
+  }
+
   void manager_t::started(const std::shared_ptr<void> &lease) {
-    // Other leases, such as those of physical monitors, point elsewhere
-    if (lease.get() == this) {
+    if (is_lease(lease)) {
       used_ = true;
     }
   }
@@ -449,6 +453,10 @@ namespace remote_ultra::virtual_display {
 
   bool privacy_lost() {
     return manager().privacy_lost();
+  }
+
+  bool is_lease(const std::shared_ptr<void> &lease) {
+    return manager().is_lease(lease);
   }
 
   void started(const std::shared_ptr<void> &lease) {

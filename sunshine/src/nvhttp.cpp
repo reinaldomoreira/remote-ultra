@@ -1863,7 +1863,7 @@ namespace nvhttp {
     }
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
-    if (rtsp_stream::session_count() == 0 && (full_access || proc::proc.running() == 0)) {
+    if (rtsp_stream::session_count() == 0 && (full_access || proc::proc.running() == 0) && !stream::session::virtual_monitor_streamed()) {
       display_device::revert_configuration();
     }
   }

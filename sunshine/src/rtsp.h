@@ -169,7 +169,7 @@ namespace rtsp_stream {
    *
    * @param cert Certificate of the client whose sessions end; empty for every client.
    */
-  void terminate_app_sessions(std::string_view cert = {});
+  void terminate_app_sessions(std::string_view cert);
 
   /**
    * @brief End the session in which a client shows a monitor, running or about to start, because it opens that monitor again.

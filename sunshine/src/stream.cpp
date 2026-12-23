@@ -2599,12 +2599,11 @@ namespace stream {
 #endif
 
     bool virtual_monitor_streamed() {
+      bool exists = remote_ultra::virtual_display::in_use();
 #ifdef SUNSHINE_TESTS
-      if (pretend_virtual_monitor) {
-        return any_running();
-      }
+      exists = exists || pretend_virtual_monitor;
 #endif
-      return any_running() && remote_ultra::virtual_display::in_use();
+      return exists && (any_running() || rtsp_stream::launch_pending());
     }
 
     /**
@@ -2711,7 +2710,7 @@ namespace stream {
 #endif
         } else if (app != proc::proc_t::state_e::busy) {
           // We have no app running and also no clients anymore.
-          revert_display_config = true;
+          revert_display_config = !virtual_monitor_streamed();
           input::terminate_gamepads();
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
           // No app exit resets the tray after a monitor session.
@@ -2778,11 +2777,6 @@ namespace stream {
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
         system_tray::update_tray_playing(session.is_monitor ? "Monitor"s : proc::proc.get_last_run_app_name());
 #endif
-      }
-
-      // Scheduled after this session's monitor was created, it would drop it. The last session to end reverts.
-      if (virtual_monitor_streamed()) {
-        display_device::cancel_pending_revert();
       }
 
       return 0;

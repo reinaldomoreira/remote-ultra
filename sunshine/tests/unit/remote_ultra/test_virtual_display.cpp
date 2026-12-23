@@ -461,6 +461,14 @@ TEST_F(VirtualDisplayTest, LastDisconnectLocksThenRemovesThenRelights) {
   EXPECT_EQ(host.events, (events_t {"remove v1", "primary v2", "lock", "remove v2", "relight"}));
 }
 
+TEST_F(VirtualDisplayTest, OnlyItsOwnLeasesKeepAVirtualMonitor) {
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  EXPECT_TRUE(manager->is_lease(asked.display_lease));
+  EXPECT_FALSE(manager->is_lease(nullptr));
+  EXPECT_FALSE(manager->is_lease(std::make_shared<int>()));
+}
+
 TEST_F(VirtualDisplayTest, LaunchThatNeverStartedDoesNotLock) {
   settings.lock_on_disconnect = true;
   auto asked = session("a");

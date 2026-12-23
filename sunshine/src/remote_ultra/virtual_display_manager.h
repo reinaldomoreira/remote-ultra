@@ -87,6 +87,14 @@ namespace remote_ultra::virtual_display {
     bool privacy_lost() const;
 
     /**
+     * @brief Implementation of virtual_display::is_lease().
+     *
+     * @param lease What keeps a session's monitor alive, if anything.
+     * @return Whether it is one of ours.
+     */
+    bool is_lease(const std::shared_ptr<void> &lease) const;
+
+    /**
      * @brief Implementation of virtual_display::started().
      *
      * @param lease What keeps the session's monitor alive, if anything.
@@ -205,6 +213,14 @@ namespace remote_ultra::virtual_display {
    * @return Whether that is so. Never waits.
    */
   bool privacy_lost();
+
+  /**
+   * @brief Check whether what keeps a session's monitor alive keeps a virtual one. Never waits.
+   *
+   * @param lease The session's `display_lease`.
+   * @return Whether it does.
+   */
+  bool is_lease(const std::shared_ptr<void> &lease);
 
   /**
    * @brief Note that a session started. Only then does the host lock once its virtual monitor is gone. Never waits.
