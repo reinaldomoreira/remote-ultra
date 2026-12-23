@@ -31,6 +31,9 @@ take 'installer-windows/*.msi' "$slug-$version-windows-x64.msi"
 take 'installer-moonlight-windows/*.exe' "$slug-$version-client-windows.exe" # for ARM64, until it has an .msi of its own
 take 'installer-macos/*.dmg' "$slug-$version-macos.dmg" # on Macs too old for the host, or with Intel, it is only the client
 take 'installer-linux/*.deb' "${slug}_${version}_amd64.deb"
+for file in 'installer-fedora/*.rpm' 'installer-arch/*.pkg.tar.zst' 'installer-arch/*-PKGBUILD.tar.gz'; do
+  cp "$(one "$file")" "$out" # their names say the distribution's version, or are the ones it expects
+done
 take 'installer-moonlight-linux/*.AppImage' "$slug-$version-client-linux-x86_64.AppImage"
 
 echo 'Windows and macOS: NOT signed, no certificate was chosen yet.'
