@@ -29,14 +29,68 @@ qint64 clipboardChangeCount();
 bool clipboardIsConcealed();
 #endif
 
+#if defined(Q_OS_WIN32) || defined(Q_OS_MACOS)
+qint64 ClipboardSync::changeCount() const
+{
+    return clipboardChangeCount();
+}
+
+std::optional<ClipboardItem> ClipboardSync::read()
+{
+    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    if (mime == nullptr || clipboardIsConcealed()) {
+        return std::nullopt;
+    }
+    const auto item = ClipboardData::fromMime(*mime);
+    // Checked again: it may have changed while it was being read. Not by its change count, which on Windows
+    // also grows when an app renders its content on demand.
+    mime = QGuiApplication::clipboard()->mimeData();
+    if (mime == nullptr || ClipboardData::isSensitive(*mime) || clipboardIsConcealed()) {
+        return std::nullopt;
+    }
+    return item;
+}
+
+void ClipboardSync::write(const ClipboardItem& item)
+{
+    QGuiApplication::clipboard()->setMimeData(ClipboardData::toMime(item));
+}
+#else
+qint64 ClipboardSync::changeCount() const
+{
+    return m_Sdl3->changeCount();
+}
+
+std::optional<ClipboardItem> ClipboardSync::read()
+{
+    return m_Sdl3->takeItem();
+}
+
+void ClipboardSync::write(const ClipboardItem& item)
+{
+    m_Sdl3->write(item);
+}
+#endif
+
 ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabled)
 {
-    // On Linux it needs SDL3's clipboard functions: Qt can't reach the clipboard while its event loop is
-    // suspended, and SDL2 has neither images nor the marker and the password hint.
-#if defined(Q_OS_WIN32) || defined(Q_OS_MACOS)
     if (!enabled || computer->isNvidiaServerSoftware) {
         return;
     }
+
+    auto pushEvent = []() {
+        SDL_Event event = {};
+        event.type = SDL_USEREVENT;
+        event.user.code = SDL_CODE_CLIPBOARD;
+        SDL_PushEvent(&event);
+    };
+
+#if !defined(Q_OS_WIN32) && !defined(Q_OS_MACOS)
+    if (!Sdl3Clipboard::isSupported()) {
+        return;
+    }
+    m_Sdl3 = std::make_unique<Sdl3Clipboard>(pushEvent);
+#endif
 
     NvHTTP http(computer);
     auto lock = std::make_shared<HostLock>(computer->uuid, HostLock::Purpose::Clipboard);
@@ -47,13 +101,6 @@ ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabl
     QObject::connect(&m_Thread, &QThread::started, m_Worker, &ClipboardWorker::start);
     QObject::connect(&m_Thread, &QThread::finished, m_Worker, &QObject::deleteLater);
 
-    auto pushEvent = []() {
-        SDL_Event event = {};
-        event.type = SDL_USEREVENT;
-        event.user.code = SDL_CODE_CLIPBOARD;
-        SDL_PushEvent(&event);
-    };
-
     // These run on the worker thread
     QObject::connect(m_Worker, &ClipboardWorker::ready, [this, pushEvent]() {
         m_Ready = true;
@@ -61,19 +108,25 @@ ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabl
     });
     QObject::connect(m_Worker, &ClipboardWorker::stopped, [this]() { m_Ready = false; });
     QObject::connect(m_Worker, &ClipboardWorker::received, [this, pushEvent](const ClipboardItem& item) {
+        ClipboardItem received = item;
+#if !defined(Q_OS_WIN32) && !defined(Q_OS_MACOS)
+        if (!received.isText()) {
+            // Encoded again, so that no other app ever decodes remote data
+            received.png = ClipboardData::encode(item).value_or(QByteArray());
+            received.image = QImage();
+            if (received.png.isEmpty()) {
+                return;
+            }
+        }
+#endif
         {
             QMutexLocker locker(&m_ReceivedLock);
-            m_Received = item;
+            m_Received = received;
         }
         pushEvent();
     });
 
     m_Thread.start(QThread::LowPriority);
-#else
-    Q_UNUSED(computer)
-    Q_UNUSED(rikey)
-    Q_UNUSED(enabled)
-#endif
 }
 
 ClipboardSync::~ClipboardSync()
@@ -84,11 +137,14 @@ ClipboardSync::~ClipboardSync()
 
 void ClipboardSync::onFocusGained()
 {
-#if defined(Q_OS_WIN32) || defined(Q_OS_MACOS)
-    const qint64 change = clipboardChangeCount();
+    if (!m_Ready && !m_Pending) {
+        return; // reading the clipboard can take a while on Linux
+    }
+
+    const qint64 change = changeCount();
     if (const auto item = std::exchange(m_Pending, std::nullopt); item && change == m_PendingChange) {
-        QGuiApplication::clipboard()->setMimeData(ClipboardData::toMime(*item));
-        m_SeenChange = clipboardChangeCount();
+        write(*item);
+        m_SeenChange = changeCount();
         return;
     }
 
@@ -100,24 +156,14 @@ void ClipboardSync::onFocusGained()
     }
     m_SeenChange = change;
 
-    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
-    if (mime == nullptr || clipboardIsConcealed()) {
-        return;
-    }
-    const auto item = ClipboardData::fromMime(*mime);
-    // Checked again: it may have changed while it was being read. Not by its change count, which on Windows
-    // also grows when an app renders its content on demand.
-    mime = QGuiApplication::clipboard()->mimeData();
-    if (item && mime != nullptr && !ClipboardData::isSensitive(*mime) && !clipboardIsConcealed()) {
+    if (const auto item = read()) {
         QMetaObject::invokeMethod(m_Worker, [worker = m_Worker, item = *item]() { worker->send(item); },
                                   Qt::QueuedConnection);
     }
-#endif
 }
 
 void ClipboardSync::handleEvent()
 {
-#if defined(Q_OS_WIN32) || defined(Q_OS_MACOS)
     std::optional<ClipboardItem> item;
     {
         QMutexLocker locker(&m_ReceivedLock);
@@ -126,10 +172,9 @@ void ClipboardSync::handleEvent()
 
     if (item) {
         m_Pending = std::move(item);
-        m_PendingChange = clipboardChangeCount();
+        m_PendingChange = changeCount();
     }
     if (SDL_GetKeyboardFocus() != nullptr) {
         onFocusGained();
     }
-#endif
 }

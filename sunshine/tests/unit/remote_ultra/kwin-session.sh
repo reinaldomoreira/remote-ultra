@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the tests that change a KDE session's monitors, inside a throwaway Plasma of a container (Docker needed).
+# Runs the tests that change a KDE session's monitors and clipboard, inside a throwaway Plasma of a container (Docker needed).
 # Custom modes on virtual monitors need Plasma 6.7, newer than what the supported Ubuntu releases ship, so the
 # test binary built there runs in Arch with its own loader and libraries. Image and packages are of one fixed day.
 # KWin only makes virtual monitors with OpenGL, which needs a DRM device: `modprobe vgem` gives one without a GPU.
@@ -20,7 +20,7 @@ fi
 if [ "$(id -u)" = 0 ]; then
   # shellcheck disable=SC2016 # pacman expands these
   echo 'Server = https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch' > /etc/pacman.d/mirrorlist
-  pacman -Syu --noconfirm --needed kwin libkscreen mesa pipewire wireplumber > /tmp/pacman.log 2>&1 || {
+  pacman -Syu --noconfirm --needed kwin libkscreen mesa pipewire wireplumber wl-clipboard > /tmp/pacman.log 2>&1 || {
     cat /tmp/pacman.log
     exit 1
   }
@@ -60,7 +60,7 @@ wait_for kwin_renders
 mkdir /tmp/run
 cd /tmp/run
 /libs/ld-linux-x86-64.so.2 --library-path /libs /tests/test_sunshine --gtest_color=yes \
-  --gtest_filter='VirtualDisplayKwinSessionTest.*' | tee out.log || {
+  --gtest_filter='VirtualDisplayKwinSessionTest.*:ClipboardWaylandSessionTest.*' | tee out.log || {
   tail -n 30 /tmp/kwin.log
   exit 1
 }

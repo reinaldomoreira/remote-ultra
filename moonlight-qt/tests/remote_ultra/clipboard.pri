@@ -1,2 +1,2 @@
-HEADERS *= $$APP/remote_ultra/clipboardworker.h
-SOURCES *= $$APP/remote_ultra/clipboardworker.cpp
+HEADERS *= $$APP/remote_ultra/clipboardworker.h $$APP/remote_ultra/clipboardsdl3.h
+SOURCES *= $$APP/remote_ultra/clipboardworker.cpp $$APP/remote_ultra/clipboardsdl3.cpp

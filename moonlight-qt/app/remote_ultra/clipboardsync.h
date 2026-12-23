@@ -1,11 +1,13 @@
 #pragma once
 
+#include "clipboardsdl3.h"
 #include "clipboardworker.h"
 
 #include <QMutex>
 #include <QThread>
 
 #include <atomic>
+#include <memory>
 
 class NvComputer;
 
@@ -17,7 +19,7 @@ class NvComputer;
 class ClipboardSync
 {
 public:
-    // Does nothing if not enabled, or where it is unsupported (Linux).
+    // Does nothing if not enabled, or where Sdl3Clipboard::isSupported() is false.
     ClipboardSync(NvComputer* computer, const char* rikey, bool enabled);
     ~ClipboardSync();
     Q_DISABLE_COPY(ClipboardSync)
@@ -26,6 +28,13 @@ public:
     void handleEvent();
 
 private:
+    qint64 changeCount() const;
+    std::optional<ClipboardItem> read();
+    void write(const ClipboardItem& item);
+
+#if !defined(Q_OS_WIN32) && !defined(Q_OS_MACOS)
+    std::unique_ptr<Sdl3Clipboard> m_Sdl3;
+#endif
     QThread m_Thread;
     ClipboardWorker* m_Worker = nullptr;
     std::atomic<bool> m_Ready { false };
