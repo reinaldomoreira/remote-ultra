@@ -81,6 +81,11 @@ static bool isNetworkDown(int errorCode)
     }
 }
 
+bool Reconnect::canReopen(bool desktopEnvironment, bool startedFromGui)
+{
+    return desktopEnvironment || !startedFromGui;
+}
+
 quint32 Reconnect::silentMs(const QList<quint32>& signsOfLife, quint32 now)
 {
     std::optional<quint32> silent;
