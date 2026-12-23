@@ -44,18 +44,14 @@ TEST(VideoTouchPortTest, ScalesRotatedOutputsByTheirRotatedLogicalSize) {
   EXPECT_FLOAT_EQ(video::touch_port_scale(3000.0F, 1920.0F, 960.0F, 1500.0F, 3), 2.0F);
 }
 
-TEST(VideoPacketReplacementTest, CopiesViewsWithoutCopyingTheirBackingBytes) {
+TEST(VideoPacketReplacementTest, OutlivesTheBytesItWasMadeFrom) {
   std::string original = "__old__";
   std::string replacement = "__new__";
   const video::packet_raw_t::replace_t rule {std::string_view(original).substr(2, 3), std::string_view(replacement).substr(2, 3)};
-  EXPECT_EQ(rule.old, "old");
-  EXPECT_EQ(rule._new, "new");
-  EXPECT_EQ(rule.old.data(), original.data() + 2);
-  EXPECT_EQ(rule._new.data(), replacement.data() + 2);
   original[2] = 'O';
   replacement[2] = 'N';
-  EXPECT_EQ(rule.old, "Old");
-  EXPECT_EQ(rule._new, "New");
+  EXPECT_EQ(rule.old, "old");
+  EXPECT_EQ(rule._new, "new");
 }
 
 TEST(VideoEncoderProbingTest, AllowsProbingWhenNoDevicesAreEnumerated) {
