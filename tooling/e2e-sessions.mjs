@@ -9,6 +9,8 @@
 //   and goes away after the client closes or dies, or the host is killed. Needs the driver of our installer, an elevated
 //   shell and one screen of another size than those below. It changes the desktop: only on a machine nobody is using.
 //   With the screen off, the desktop must get a virtual monitor by itself.
+//   Windows 11 and Server 2025 minimize the windows of a screen that goes away, and a minimized client shows nothing:
+//   there it needs MonitorRemovalRecalcBehavior=1 in HKCU:/Control Panel/Desktop, as CI sets it.
 // --service <name>: the installed host runs as this Windows service, whose settings are replaced: only on a throwaway machine.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -23,7 +25,9 @@ const OUTAGE = { after: 15, seconds: 15 };
 const STAYS_CLOSED_SECONDS = 30;
 const STILL_FRAMES = 300; // 10 s: the host sends 30 a second of a still screen
 const VIRTUAL = 'Virtual monitor'; // the host's name for it in the app list
-const GONE_SECONDS = 15; // the host keeps an unused one for 3
+const KEPT_SECONDS = 10; // how long the host keeps an unused one: the next client needs a few seconds to start
+const GONE_SECONDS = KEPT_SECONDS + 10;
+const VIRTUAL_MIN_FPS = 10; // a runner encodes and decodes several streams without a GPU
 const DEAD_CLIENT_SECONDS = 10; // until the host gives up on it
 const PICTURE_SECONDS = 5; // half of the above, so that the guest's frame numbers stay below the first client's
 
@@ -72,9 +76,9 @@ export function captures(log) {
 
 export const isVirtual = ({ monitor }) => monitor.startsWith('MONITOR\\MTT1337\\');
 
-// Why the virtual monitors among the screens that Windows reports are not those that the clients asked for, or the host
-// captured others, as messages. `modes`: [{ width, height, hz }].
-export function virtualProblems(modes, screens, captured) {
+// Why the virtual monitors among the screens that Windows reports are not those that the clients asked for, or the last
+// client's was not captured, as messages. `modes`: [{ width, height, hz }]; `log`: the host's, since that client came.
+export function virtualProblems(modes, screens, log) {
   const text = ({ width, height, hz }) => `${width}x${height}@${hz}`;
   const found = screens.filter(isVirtual);
   const out = [];
@@ -83,10 +87,11 @@ export function virtualProblems(modes, screens, captured) {
   }
   const left = Math.min(...screens.map(({ x }) => x));
   const top = Math.min(...screens.map(({ y }) => y));
-  for (const { x, y, width, height } of found) {
-    if (!captured.some((one) => one.width === width && one.height === height && one.x === x - left && one.y === y - top)) {
-      out.push(`the host never captured the virtual monitor of ${width}x${height} at ${x - left}x${y - top}, but ${JSON.stringify(captured)}`);
-    }
+  const last = found.find((screen) => text(screen) === text(modes.at(-1)));
+  // Before that line the host tries its encoders on the main screen, whatever the session then shows
+  const captured = captures(log.split('Session pinned to monitor [').slice(1).at(-1) ?? '');
+  if (last && !captured.some(({ x, y, width, height }) => width === last.width && height === last.height && x === last.x - left && y === last.y - top)) {
+    out.push(`the host never captured the virtual monitor of ${last.width}x${last.height} at ${last.x - left}x${last.y - top}, but ${JSON.stringify(captured)}`);
   }
   return out;
 }
@@ -318,15 +323,16 @@ function virtualTools(rig, codec) {
       const motion = beside.length ? null : spawn('powershell', [
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('motion.ps1', import.meta.url)), String(launcher.pid),
       ], { stdio: 'inherit' });
-      let found;
+      let found = [];
       await until('the monitor is captured', 15, () => {
-        found = virtualProblems(modes, screens(), captures(hostLog().slice(logged)));
+        found = virtualProblems(modes, screens(), hostLog().slice(logged));
         return !found.length;
-      }).catch(() => problems.push(...found.map((problem) => `${name}: ${problem}`)));
+      }).catch((error) => problems.push(...(found.length ? found : [error.message]).map((problem) => `${name}: ${problem}`)));
       const fps = await of(from).framesPerSecond(5);
-      console.log(`${name}: ${fps} frames per second,`, JSON.stringify(screens()), 'captured', JSON.stringify(captures(hostLog().slice(logged)).at(-1)));
+      console.log(`${name}: ${fps} frames per second,`, JSON.stringify(screens()));
+      if (fps < VIRTUAL_MIN_FPS) problems.push(`${name}: the host sent ${fps} frames per second`);
       for (const other of [...beside, { name, launcher }]) if (gone(other.launcher)) throw new Error(`${other.name} stopped`);
-      return { name, launcher, mode, from, motion };
+      return { name, launcher, mode, from, created: hostLog().slice(logged).includes('Created virtual monitor [') };
     },
     async close({ name, launcher, from }) {
       const stats = await of(from).close({ name, launcher });
@@ -352,12 +358,12 @@ async function virtualTest(rig, { codec }) {
   const quadHd = { width: 2560, height: 1440, hz: 60 };
   const small = { width: 1280, height: 720, hz: 60 };
 
-  await close(await open('first', VIRTUAL, fullHd));
-  await restored('closing');
-
   // Each opens before the host takes the monitor of the last one away: another mode, the same, another
+  await close(await open('first', VIRTUAL, fullHd));
   await close(await open('second', VIRTUAL, quadHd));
-  await close(await open('again', VIRTUAL, quadHd));
+  const again = await open('again', VIRTUAL, quadHd);
+  if (again.created) problems.push('again: got a new monitor instead of the one still there');
+  await close(again);
   const fast = await open('fast', VIRTUAL, { ...small, hz: 120 });
   fast.launcher.kill();
   await restored('a client that died', DEAD_CLIENT_SECONDS + GONE_SECONDS);
@@ -368,6 +374,9 @@ async function virtualTest(rig, { codec }) {
   const guest = await pairClient('guest', home, {}, { USERPROFILE: home });
   const one = await open('one', VIRTUAL, small);
   await close(await open('two', VIRTUAL, { width: 1600, height: 900, hz: 30 }, { from: guest, beside: [one] }));
+
+  // The host rearranges the screens then, and could turn the one below on again
+  await until("the second client's monitor is gone", GONE_SECONDS, () => screens().filter(isVirtual).length === 1);
 
   // Without a screen of its own, the host gives the desktop a virtual one
   for (const { monitor } of before) screens('-Off', monitor);
@@ -382,7 +391,6 @@ async function virtualTest(rig, { codec }) {
   if (!hostLog().includes('Removed virtual monitors left by a crash')) problems.push('the host that came back found no monitor to remove');
   await restored('killing the host');
   await close(await open('after', VIRTUAL, fullHd));
-  await restored('the host that came back');
   return problems;
 }
 
@@ -407,7 +415,7 @@ async function main() {
     stockClient: opt['stock-client'],
     // The host's screen may be a Wayland session; the clients' windows belong on another one
     ...(test === 'join' && { encoder: 'software', clientEnv: { WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined } }),
-    ...(test === 'virtual' && { encoder: 'software' }),
+    ...(test === 'virtual' && { encoder: 'software', hostSettings: { dd_config_revert_delay: KEPT_SECONDS * 1000 } }),
     ...(test === 'reconnect' && { network: `--outage ${OUTAGE.after}:${OUTAGE.seconds}` }),
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {
