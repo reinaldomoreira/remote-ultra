@@ -9,12 +9,9 @@ sunshine:
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
 moonlight:
-  - *shared
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
-stream: # the unattended stream between host and client
-  - *shared
-  - 'sunshine/**'
+stream: # TEMPORARY: without shared and sunshine/**, so that only the host is built
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/bad-network.mjs'
