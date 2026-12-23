@@ -1,6 +1,7 @@
 #include "microphone.h"
 #include "backend/nvhttp.h"
 #include "clipboardworker.h"
+#include "hostrequest.h"
 
 #include "SDL_compat.h"
 
@@ -383,25 +384,7 @@ QNetworkReply* MicrophoneWorker::post(int timeoutMs)
 
 QNetworkReply* MicrophoneWorker::request(const QByteArray& verb, int timeoutMs)
 {
-    QNetworkRequest request(m_Url);
-    request.setSslConfiguration(m_SslConfig);
-    request.setRawHeader("X-Remote-Ultra-Session", m_Token);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual); // as in NvHTTP
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    request.setTransferTimeout(timeoutMs);
-#endif
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-#endif
-
-    // No idle connections, as in ClipboardWorker
-#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, -1);
-#elif QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
-#endif
-
+    const QNetworkRequest request = HostRequest::create(m_Url, m_SslConfig, m_Token, timeoutMs);
     // Not post(), which wants a content type. An empty body still sends its length.
     QNetworkReply* reply = m_Nam->sendCustomRequest(request, verb, QByteArray());
     NvHTTP::pinServerCert(reply, m_ServerCert);
