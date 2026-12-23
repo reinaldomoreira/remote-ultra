@@ -735,7 +735,8 @@ private slots:
         QObject* dialog = App::evalIn(app.sheet(), "fileDialog.item").value<QObject*>();
         QVERIFY(dialog);
         QVERIFY2(dialog->property("visible").toBool(), qPrintable(app.all.join('\n')));
-        QVERIFY(dialog->property("selectedFile").toUrl().fileName().startsWith("remote-ultra-recovery-"));
+        const QUrl offered = dialog->property(QT_VERSION < QT_VERSION_CHECK(6, 3, 0) ? "currentFile" : "selectedFile").toUrl();
+        QVERIFY2(offered.fileName().startsWith("remote-ultra-recovery-"), qPrintable(offered.toString()));
         QVERIFY(app.sheet()->property("path").toString().isEmpty());
 
         QMetaObject::invokeMethod(dialog, "chosen", Q_ARG(QUrl, QUrl("file:///D:/my%20sheet.txt")));

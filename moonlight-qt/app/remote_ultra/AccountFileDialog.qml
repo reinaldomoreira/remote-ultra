@@ -6,7 +6,11 @@ FileDialog {
     signal chosen(url file)
 
     function show(file) {
-        selectedFile = file
+        try {
+            selectedFile = file
+        } catch (error) {
+            currentFile = file // before Qt 6.3
+        }
         open()
         return visible
     }
