@@ -1018,6 +1018,16 @@ namespace display_device {
     return true;
   }
 
+  bool cancel_pending_revert() {
+    std::lock_guard lock {DD_DATA.mutex};
+    if (!DD_DATA.revert_scheduled || !DD_DATA.sm_instance || !DD_DATA.sm_instance->isScheduled()) {
+      return false;
+    }
+    DD_DATA.sm_instance->stop();
+    DD_DATA.revert_scheduled = false;
+    return true;
+  }
+
   bool reset_persistence() {
     std::lock_guard lock {DD_DATA.mutex};
     if (!DD_DATA.sm_instance) {

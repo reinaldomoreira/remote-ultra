@@ -233,31 +233,35 @@ const keysOf = (entries) => new Set(entries.map((entry) => entry.key));
 export function mergeAsks(mine, theirs) {
   const [gone, goneThere] = [keysOf(mine.removed), keysOf(theirs.removed)];
   const known = keysOf([...mine.devices, ...mine.removed]);
-  const certificates = new Set(mine.devices.map((device) => device.certificate));
+  const added = theirs.devices.filter((device) => !known.has(device.key)).map((device) => device.key);
   return {
-    added: theirs.devices.filter((device) => !known.has(device.key) && !certificates.has(device.certificate)).map((device) => device.key),
+    added,
     removed: mine.devices.filter((device) => goneThere.has(device.key)).map((device) => device.key),
-    nothing: theirs.devices.every((device) => known.has(device.key)) && [...goneThere].every((key) => gone.has(key)) && leadsTo(mine.links, theirs.key, mine.key),
+    nothing: added.length === 0 && [...goneThere].every((key) => gone.has(key)) && leadsTo(mine.links, theirs.key, mine.key) && theirs.version < mine.version,
   };
 }
-// Two lists that don't follow from each other become one. drop: the keys that the person sends away. The caller seals and signs,
-// with the key of `signer`, or with a new one that gets a link from the keys of both lists.
-export function mergeLists(mine, theirs, drop) {
+// Two lists that don't follow from each other become one. stays: {key: whether it stays}, for each key that mergeAsks names, and
+// for one of ours that joined again there. The caller seals and signs, with the key of the list that `signer` names, or with a
+// new one that gets a link from the keys of both lists.
+export function mergeLists(mine, theirs, stays) {
   const by = (lists, id) => [...new Map(lists.flat().map((entry) => [id(entry), entry])).values()];
-  const gone = new Set([...keysOf(mine.removed), ...drop]);
-  const present = by([theirs.devices, mine.devices], (device) => device.key).filter((device) => !gone.has(device.key));
-  // A device that joined on both sides has two keys: ours stays
-  const devices = by([present], (device) => device.certificate ?? device.key);
+  const { added, removed: asked } = mergeAsks(mine, theirs);
+  if (![...added, ...asked].every((key) => typeof stays[key] === 'boolean')) refuse('undecided');
+  const all = by([theirs.devices, mine.devices], (device) => device.key); // for one key, our entry
+  const gone = keysOf(mine.removed);
+  const devices = all.filter((device) => !gone.has(device.key) && stays[device.key] !== false);
+  const certificates = devices.map((device) => device.certificate).filter(Boolean);
+  if (!unique(certificates)) refuse('undecided'); // one computer with two keys
   const kept = keysOf(devices);
-  const left = by([theirs.devices, mine.devices], (device) => device.key).filter((device) => !kept.has(device.key) && device.certificate);
-  const removed = by([theirs.removed, mine.removed, left.map((device) => ({ key: device.key, certificate: fingerprint(device.certificate) }))], (entry) => entry.key);
+  const left = all.filter((device) => !kept.has(device.key) && device.certificate).map((device) => ({ key: device.key, certificate: fingerprint(device.certificate) }));
+  const removed = by([theirs.removed, mine.removed, left], (entry) => entry.key);
   const version = Math.max(mine.version, theirs.version) + 1;
   if (version > MAX.version) refuse('version_limit');
-  // Nobody who leaves may know the secrets of the key that signs. The same computer under its other key doesn't leave.
-  const stay = new Set(devices.map((device) => device.certificate));
-  const safe = (list) => list.devices.every((device) => kept.has(device.key) || stay.has(device.certificate));
-  const [ours, their] = [leadsTo(mine.links, theirs.key, mine.key), leadsTo(theirs.links, mine.key, theirs.key)];
-  const signer = ours && safe(mine) && (!their || safe(theirs)) ? 'mine' : their && !ours && safe(theirs) ? 'theirs' : 'new';
+  // Nobody who leaves may know the secrets of the key that signs. Our old key of a computer that joined again is no other device.
+  const ours = keysOf(mine.devices);
+  const safe = (list) => list.devices.every((device) => kept.has(device.key) || (ours.has(device.key) && certificates.includes(device.certificate)));
+  const [toMine, toTheirs] = [leadsTo(mine.links, theirs.key, mine.key), leadsTo(theirs.links, mine.key, theirs.key)];
+  const signer = toMine && safe(mine) && (!toTheirs || safe(theirs)) ? 'mine' : toTheirs && !toMine && safe(theirs) ? 'theirs' : 'new';
   return {
     version, devices, signer,
     removed: removed.filter((entry) => !kept.has(entry.key)).slice(-MAX.removed),

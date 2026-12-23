@@ -100,7 +100,8 @@ anything: the list replaces the old one and `key` becomes the trusted key.
 1. It asks every host of its list that is online for its list and takes over what the checks accept. One that doesn't
    follow from its own is merged, or ignored if that is not allowed (below).
 2. It checks that words and seed give the `key` of that list, and makes the change, keeping fields it doesn't know. The
-   version is one above every list with a right signature whose key is its own or leads to it.
+   version is one above every list with a right signature whose key is its own or leads to it. A list that leaves no
+   higher version, up to 2^31-1, is ignored and its host named.
 3. It checks its result as a receiver would, limits included, before it signs.
 4. It sends it to every host, a removed one included, tells the person which have not confirmed, and tries those again
    whenever it reaches them. When a `ring_ok` shows a lower `list_version` it sends its list; when higher, it asks for the
@@ -123,16 +124,18 @@ key, with its own list. An editor that meets a list which doesn't follow from it
 - **May merge it only if** the signature is right **and** its `key` is the one the editor trusts, or exactly the one that
   the words give with the seed that the list has for this device. A bad host can sign a list of its own. A seed that
   doesn't open means no. If the words were changed on one side, the person is asked for both.
-- **Has nothing to merge** if that list has no device and no `removed` entry that its own lacks (a device it removed
-  counts as known) and the links of its own lead from that key: the host is only behind. It just sends its own.
-- **Asks the person** about each device that only the other list has, and each of its own that the other removed: does it
-  stay? One that doesn't goes to `removed`. Otherwise someone who knows the words and has the seed of a removed client
-  could slip a device in, or throw all others out.
-- The result has the devices that stay, all other `removed`, all `links`, newest last, and the higher version + 1. Above
-  2^31-1 it ignores that list and names the host. For one key, or one certificate with two keys, the editor's own entry
-  stays; the other key goes to `removed`.
-- **Signs** with the key of the list that the other's links lead to, or that both share, if every device of that list
-  stays. Otherwise with a new key and a link from each, since each seed is known to a device that leaves.
+- **Has nothing to merge** if that list has a lower version, no device and no `removed` entry that its own lacks (a device it
+  removed counts as known), and the links of its own lead from that key: the host is only behind. It just sends its own.
+- **Asks the person** about each key that only the other list has, and each of its own that the other removed: does it stay?
+  Otherwise someone who knows the words and has the seed of a removed client could slip a device in, or throw all others out. A
+  new key with a certificate it knows is one question: did this computer join again? Only one of the two keys stays. Without an
+  answer for each there is no merge.
+- The result has the devices that stay, with the editor's own entry where both lists have the key, and the higher version + 1.
+  Who doesn't stay goes to `removed`, unless it is of an unknown `kind` without a certificate. All other `removed` and all `links`
+  are kept, newest last.
+- **Signs** with the key of the list that the other's links lead to, if every device of that list stays; with a key that both
+  share, if every device of both stays. An own old key of a computer that joined again counts as staying. Otherwise with a new key
+  and a link from each, since each seed is known to a device that leaves.
 
 If two clients removed each other at once, each host keeps the first, and the person settles it at the host.
 

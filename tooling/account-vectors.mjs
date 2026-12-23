@@ -40,7 +40,7 @@ const client = (name, seed, extra) => ({
 });
 const recoveryFor = (name, seed) => account.sealSecret('host-recovery', { secret: account.recoveryKey(SEEDS[seed]), to: Buffer.from(keyOf(name), 'hex'), ephemeral: fixed(`ephemeral ${name} ${seed}`) }).toString('hex');
 const host = (name, seed, extra) => ({ kind: 'host', name, certificate: CERTIFICATES[name], key: keyOf(name), topic: account.topicOf(listenOf(name)), recovery: recoveryFor(name, seed), ...extra });
-const gone = (name) => ({ key: keyOf(name), certificate: fingerprint(name) });
+const gone = (name) => ({ key: keyOf(name), certificate: fingerprint(name.replace(' again', '')) });
 const content = (version, seed, devices, extra) => ({ version, recovery_check: account.recoveryCheck(account.recoveryKey(SEEDS[seed] ?? SEEDS.K1)), devices, removed: [], links: [], ...extra });
 const make = (key, unsigned) => account.signList(unsigned, KEYS[key]);
 const signText = (key, text) => ({ list: Buffer.from(text), signature: account.signBytes(KEYS[key], Buffer.from(text)) });
@@ -171,15 +171,17 @@ function lists() {
   };
 }
 
-// drop: whom the person sends away. ask: what the app must ask first. No expect: nothing to merge.
+// ask: what the app must ask first. drop: whom the person then sends away. No expect: nothing to merge.
 function merges() {
   const none = { added: [], removed: [] };
   const keys = (names) => names.map((name) => keyOf(name));
   const row = (name, mine, theirs, ask, drop, expect) => ({
-    name, mine: text(mine), theirs: text(theirs), ask: { added: keys(ask.added), removed: keys(ask.removed), nothing: expect === undefined }, drop: keys(drop),
+    name, mine: text(mine), theirs: text(theirs), ask: { added: keys(ask.added), removed: keys(ask.removed), nothing: expect === undefined },
+    stays: Object.fromEntries([...keys([...ask.added, ...ask.removed]).map((key) => [key, true]), ...keys(drop).map((key) => [key, false])]),
     expect: expect && (expect.error ? expect : { ...expect, devices: keys(expect.devices), removed: keys(expect.removed) }),
   });
   const twice = make('K1', content(6, 'K1', [...everyone('K1'), client('tablet', 'K1', { key: keyOf('tablet again') })]));
+  const stolen = make('K1', content(9, 'K1', [client('laptop', 'K1'), client('attic', 'K1', { key: keyOf('stranger') })], { removed: [gone('attic')] }));
   const lonely = (version) => make('K1', content(version, 'K1', [client('laptop', 'K1')], { removed: [gone('phone'), gone('attic'), gone('desk')] }));
   const full = (side, more = []) => make('K1', content(6, 'K1', [...everyone('K1'), ...more], {
     removed: many(64, (i) => ({ key: keyOf(`${side} ${i}`), certificate: fixed(side).toString('hex') })), links: many(32, (i) => ({ ...link('K1', 'K3'), from: fixed(`${side} ${i}`).toString('hex') })),
@@ -187,7 +189,11 @@ function merges() {
   return [
     row('a list that is only behind', V6A, V5, none, []),
     row('behind, after new words', V6N, V5, none, []),
+    row('behind, but with the same version', V6A, make('K1', content(6, 'K1', everyone('K1'))), none, [], { version: 7, devices: ['laptop', 'desk', 'attic'], removed: ['phone'], links: 1, signer: 'mine' }),
+    row('behind, but with a higher version', V6A, make('K1', content(99, 'K1', everyone('K1'))), none, [], { version: 100, devices: ['laptop', 'desk', 'attic'], removed: ['phone'], links: 1, signer: 'mine' }),
     row('a device added there', V6A, V6, { added: ['tablet'], removed: [] }, [], { version: 7, devices: ['laptop', 'desk', 'attic', 'tablet'], removed: ['phone'], links: 1, signer: 'mine' }),
+    { ...row('a device added there, not shown', V6A, V6, { added: ['tablet'], removed: [] }, [], { error: 'undecided' }), stays: {} },
+    row('a removal of a device that is unknown here', V6, make('K1', content(5, 'K1', everyone('K1'), { removed: [gone('tablet again')] })), none, [], { version: 7, devices: ['laptop', 'phone', 'desk', 'attic', 'tablet'], removed: ['tablet again'], links: 0, signer: 'mine' }),
     row('the same, seen from there', V6, V6A, { added: [], removed: ['phone'] }, ['phone'], { version: 7, devices: ['laptop', 'desk', 'attic', 'tablet'], removed: ['phone'], links: 1, signer: 'theirs' }),
     row('a device added there, not wanted', V6A, V6, { added: ['tablet'], removed: [] }, ['tablet'], { version: 7, devices: ['laptop', 'desk', 'attic'], removed: ['phone', 'tablet'], links: 1, signer: 'mine' }),
     row('two changes under one key', V6, V6_OTHER, { added: [], removed: ['attic'] }, ['attic'], { version: 7, devices: ['laptop', 'phone', 'desk', 'tablet'], removed: ['attic'], links: 0, signer: 'new' }),
@@ -195,9 +201,13 @@ function merges() {
     row('a removal there that the person refuses', V6, V6_OTHER, { added: [], removed: ['attic'] }, [], { version: 7, devices: ['laptop', 'phone', 'desk', 'attic', 'tablet'], removed: [], links: 0, signer: 'mine' }),
     row('two replacements of the key', V6A, V6B, { added: ['tablet'], removed: ['laptop'] }, ['laptop'], { version: 7, devices: ['desk', 'attic', 'tablet'], removed: ['laptop', 'phone'], links: 2, signer: 'new' }),
     row('a new key there, with a device that is not wanted', V5, V6B, { added: ['tablet'], removed: ['laptop'] }, ['tablet', 'laptop'], { version: 7, devices: ['phone', 'desk', 'attic'], removed: ['laptop', 'tablet'], links: 1, signer: 'new' }),
-    row('two replacements that removed the same device', V6A, make('K2B', content(6, 'K2B', without('phone', 'K2B'), { removed: [gone('phone')], links: [link('K1', 'K2B')] })), none, [],
+    row('two replacements that removed the same device', V6A, make('K2B', content(5, 'K2B', without('phone', 'K2B'), { removed: [gone('phone')], links: [link('K1', 'K2B')] })), none, [],
       { version: 7, devices: ['laptop', 'desk', 'attic'], removed: ['phone'], links: 2, signer: 'new' }),
-    row('one device that joined on both sides', twice, V6, none, [], { version: 7, devices: ['laptop', 'phone', 'desk', 'attic', 'tablet again'], removed: ['tablet'], links: 0, signer: 'mine' }),
+    row('joined again there, the new key stays', V6, twice, { added: ['tablet again'], removed: [] }, ['tablet'], { version: 7, devices: ['laptop', 'phone', 'desk', 'attic', 'tablet again'], removed: ['tablet'], links: 0, signer: 'mine' }),
+    row('joined again there, the old key stays', V6, twice, { added: ['tablet again'], removed: [] }, ['tablet again'], { version: 7, devices: ['laptop', 'phone', 'desk', 'attic', 'tablet'], removed: ['tablet again'], links: 0, signer: 'new' }),
+    row('joined again there, both keys', V6, twice, { added: ['tablet again'], removed: [] }, [], { error: 'undecided' }),
+    row('a stranger behind the certificate of a removed host', V6A, stolen, { added: ['stranger'], removed: ['attic'] }, ['stranger'], { version: 10, devices: ['laptop', 'desk', 'attic'], removed: ['phone', 'stranger'], links: 1, signer: 'mine' }),
+    { ...row('the same, but the new key was not shown', V6A, stolen, { added: ['stranger'], removed: ['attic'] }, [], { error: 'undecided' }), stays: { [keyOf('attic')]: true } },
     row('an old key that removes everybody else', V6A, lonely(9), { added: [], removed: ['desk', 'attic'] }, [], { version: 10, devices: ['laptop', 'desk', 'attic'], removed: ['phone'], links: 1, signer: 'mine' }),
     row('the highest version', V6A, lonely(2 ** 31 - 1), { added: [], removed: ['desk', 'attic'] }, [], { error: 'version_limit' }),
     row('more removed devices and links than fit', full('ours'), full('theirs', [client('tablet', 'K1')]), { added: ['tablet'], removed: [] }, ['tablet'], {
