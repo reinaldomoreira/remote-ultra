@@ -452,6 +452,21 @@ jobs:
           path: moonlight-qt/client.tar
           retention-days: 7
 
+      # Last: it links the program again, for the test in stream-windows
+      - name: Link the client for the update test
+        if: runner.os == 'Windows' && (inputs.release || needs.changes.outputs.packaging-windows == 'true' && !vars.WINDOWS_RUNNER)
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_64\bin;$env:PATH"
+          tests/remote_ultra/update-client.ps1 "$env:RUNNER_TEMP\update-client"
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows' && (inputs.release || needs.changes.outputs.packaging-windows == 'true' && !vars.WINDOWS_RUNNER)
+        with:
+          name: update-client
+          path: ${{ runner.temp }}/update-client
+          retention-days: 7
+          if-no-files-found: error
+
   moonlight-linux:
     needs: changes
     if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
@@ -759,6 +774,7 @@ jobs:
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
+      TEST_UPDATE: ${{ inputs.release || needs.changes.outputs.packaging-windows == 'true' && !vars.WINDOWS_RUNNER }} # only on GitHub's machines
     timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
@@ -822,13 +838,19 @@ jobs:
           # Nothing built: stock against itself, so that a change of the script still runs
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
           node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
+      - uses: actions/download-artifact@v8
+        if: env.TEST_UPDATE == 'true'
+        with:
+          name: update-client
+          path: update-client
       - name: Build the common installer
         if: env.BOTH_BUILT == 'true'
         shell: pwsh
         run: |
           $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
-          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
           packaging/windows/build.ps1 @dirs -Out "installer/$((Get-Content packaging/brand.json | ConvertFrom-Json).slug).msi"
+          if ($env:TEST_UPDATE -eq 'true') { Copy-Item update-client/Moonlight.exe built/client-windows -Force }
+          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
       - uses: actions/upload-artifact@v7
         if: env.BOTH_BUILT == 'true'
         with:
@@ -860,6 +882,18 @@ jobs:
           }
           packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
             -StockHost stock-host.msi -StockClient stock-client.exe
+      - name: Update from the installed client
+        if: env.BOTH_BUILT == 'true' && env.TEST_UPDATE == 'true'
+        shell: pwsh
+        timeout-minutes: 10
+        run: packaging/windows/test-update.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -Feed update-client -StockClient stock-client/Moonlight.exe
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: update-test-screen
+          path: ${{ runner.temp }}/beside-stock/failure.png
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Logs
         if: failure()
         run: |
