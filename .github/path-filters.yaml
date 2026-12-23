@@ -34,13 +34,14 @@ stream: # the unattended stream between host and client
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/e2e-microphone.mjs'
+  - 'tooling/e2e-windows.mjs'
   - 'tooling/e2e-sessions.mjs'
   - 'tooling/e2e-files.mjs'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
   - 'tooling/drop-hidden.ps1'
-microphone: # the client's microphone on the host, which only both Linux builds together can prove
+microphone: # the client's microphone on the host and its windows, which only both Linux builds together can prove
   - 'sunshine/src/stream.cpp'
   - 'sunshine/src/remote_ultra/**/microphone*'
   - 'sunshine/src/remote_ultra/stream_access.*'
@@ -48,6 +49,12 @@ microphone: # the client's microphone on the host, which only both Linux builds 
   - 'moonlight-qt/app/remote_ultra/microphone*'
   - 'moonlight-qt/app/remote_ultra/menu.*'
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
+  - 'moonlight-qt/app/remote_ultra/windowstate.*'
+  - 'moonlight-qt/app/remote_ultra/launcher.*'
+  - 'moonlight-qt/app/remote_ultra/hostlock.*'
+  - 'moonlight-qt/app/gui/*View.qml'
+  - 'moonlight-qt/app/gui/main.qml'
+  - 'tooling/e2e-windows.mjs'
   - 'tooling/e2e-microphone.mjs'
 stream-android: # the unattended stream to a phone
   - *shared

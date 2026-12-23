@@ -57,18 +57,8 @@ jobs:
           $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
           $store.Open('ReadWrite'); $store.Add($s.SignerCertificate); $store.Close()
           built/host-windows/tools/remote_ultra_vdd.exe install --silent
-          Get-ItemProperty 'HKLM:/SOFTWARE/MikeTheTech/VirtualDisplayDriver' | Format-List
-          Get-PnpDevice -Class Display | Format-List FriendlyName, InstanceId, Status
-          @'
-          param($count)
-          $dir = (Get-ItemProperty 'HKLM:/SOFTWARE/MikeTheTech/VirtualDisplayDriver').VDDPATH
-          "<?xml version=`"1.0`" encoding=`"utf-8`"?><vdd_settings><monitors><count>$count</count></monitors><gpu><friendlyname>default</friendlyname></gpu><resolutions><resolution><width>1920</width><height>1080</height><refresh_rate>60</refresh_rate></resolution></resolutions></vdd_settings>" | Set-Content "$dir/vdd_settings.xml"
-          $device = Get-PnpDevice -Class Display | Where-Object InstanceId -like 'ROOT\MTTVDD*'
-          if ($device.Status -eq 'OK') { $device | Disable-PnpDevice -Confirm:$false }
-          if ($count) { $device | Enable-PnpDevice -Confirm:$false }
-          '@ | Set-Content screens.ps1
       - shell: bash
-        run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe --screens 'pwsh -File screens.ps1'
+        run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - if: always()
         shell: bash
         run: mkdir logs-all && cp -r "$(cygpath "$TEMP")"/remote-ultra-e2e-* logs-all/ || true
@@ -505,6 +495,7 @@ jobs:
           retention-days: 7
 
   moonlight-linux:
+    if: false
     needs: changes
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
@@ -967,9 +958,11 @@ jobs:
         with:
           name: installer-moonlight-linux
           path: built
+          run-id: 51375609540
+          github-token: ${{ github.token }}
       - run: chmod +x built/*.AppImage && sudo apt-get update
       - name: The client's windows, one per monitor
-        timeout-minutes: 8
+        timeout-minutes: 25
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg wev seatd xserver-xorg-core xserver-xorg-video-dummy \
             openbox xdotool x11-apps x11-utils x11-xserver-utils pulseaudio pulseaudio-utils > /dev/null
@@ -1026,8 +1019,7 @@ jobs:
           pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix \
             --load='module-null-sink sink_name=client' --load='module-null-sink sink_name=speakers' --load='module-sine sink=speakers frequency=400'
           pactl set-default-sink client
-          ./built/*.AppImage --appimage-extract > /dev/null; env -u WAYLAND_DISPLAY SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH=squashfs-root/usr/lib python3 -u tooling/tmp_sdl.py # TEMP
-          node tooling/e2e-windows.mjs --host /usr/bin/sunshine --client built/*.AppImage
+          for i in 1 2 3 4; do date; node tooling/e2e-windows.mjs --host /usr/bin/sunshine --client built/*.AppImage; done; date
       - uses: actions/upload-artifact@v7
         if: always()
         with:

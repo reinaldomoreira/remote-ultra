@@ -6,10 +6,9 @@
 // server of its own, with openbox and two 1920x1080 monitors side by side, DUMMY0 and DUMMY1. PulseAudio plays a tone of
 // 400 Hz into `speakers`, and has another sink as the default. .github/workflows/ci.yaml sets all that up.
 // On Windows, only what differs there: a window comes back where it was on the last screen, which gets another scaling than
-// the others, and on another one when that screen is gone. `node tooling/e2e-windows.mjs --host <sunshine> --client <moonlight>
-// --screens <command>`; the command, with a number after it, plugs in as many screens beside the real one. Only on a machine
-// nobody is using.
-import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
+// the others, and on another one when that screen is gone. It adds two screens to the only one of the machine, with our virtual
+// display driver, which must be installed. It needs an administrator, and a machine that nobody is using.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -174,7 +173,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   console.log('opened with one click:', first);
   const centered = { y: (SCREEN.height - 720) / 2, width: 1280, height: 720 };
   if (!isDeepStrictEqual(first, { 1: { x: 320, ...centered }, 2: { x: SCREEN.width + 320, ...centered } })) {
-    console.log('TEMP not in the middle');
+    throw new Error('the windows are not in the middle of the monitor of their number');
   }
   const devices = new Set(pinnedSessions(hostLog()).map(({ device }) => device));
   if (devices.size !== 2) throw new Error(`the host pinned these monitors: ${[...devices]}`);
@@ -243,12 +242,12 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
 const SCALE = 150; // percent
 const inside = (window, { x, y, width, height }) => window.x >= x && window.y >= y && window.x + window.width <= x + width && window.y + window.height <= y + height;
 
-async function useWindowsScreens({ dir, address, startClient, gone }, plug) {
+async function useWindowsScreens({ dir, address, startClient, gone }) {
   const script = (name, ...args) => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL(name, import.meta.url)), ...args], { encoding: 'utf8' });
   const look = (...args) => JSON.parse(script('window-hidden.ps1', ...args.map(String)));
   // Now, because the host removes virtual screens when it starts
   const setScreens = async (count) => {
-    execSync(`${plug} ${count}`, { stdio: 'inherit' });
+    look('-Virtual', count);
     return until('Windows has the screens', 30, () => {
       const { screens } = look();
       return screens.length === count + 1 && screens;
@@ -300,9 +299,9 @@ async function useWindowsScreens({ dir, address, startClient, gone }, plug) {
 }
 
 async function main() {
-  const { values: { screens, ...values } } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, screens: { type: 'string' } } });
+  const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' } } });
   if (process.platform === 'win32') {
-    await stream({ ...values, encoder: 'software', run: (rig) => useWindowsScreens(rig, screens) });
+    await stream({ ...values, encoder: 'software', run: useWindowsScreens });
     console.log('PASS');
     return;
   }

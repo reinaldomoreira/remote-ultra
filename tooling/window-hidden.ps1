@@ -1,10 +1,12 @@
-# The window of a program that hidden-desktop.ps1 runs and this computer's screens, in pixels, as JSON:
+# The stream's window of a client that hidden-desktop.ps1 runs and this computer's screens, in pixels, as JSON:
 # { "window": { "x", "y", "width", "height" }, "screens": [{ "x", "y", "width", "height", "scale" }] }
 #   powershell -File tooling/window-hidden.ps1 <process id of hidden-desktop.ps1> [<x> <y> <width> <height>]
 # With a rectangle, first moves the window there, frame included. `window`, its content, is null while none is visible.
+#   powershell -File tooling/window-hidden.ps1 -Virtual 2
+# first sets the number of screens that our virtual display driver, already installed, adds. It needs an administrator.
 #   powershell -File tooling/window-hidden.ps1 -Scale 150
-# sets the scaling of the last screen, counted from the left.
-param([int]$Program, [int]$X, [int]$Y, [int]$Width, [int]$Height, [int]$Scale)
+# first sets the scaling of the last screen, counted from the left.
+param([int]$Program, [int]$X, [int]$Y, [int]$Width, [int]$Height, [int]$Scale, [int]$Virtual = -1)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -12,6 +14,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 public static class HiddenWindow {
@@ -28,6 +31,7 @@ public static class HiddenWindow {
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("shcore")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out int x, out int y);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32")] static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32")] static extern int MapWindowPoints(IntPtr from, IntPtr to, ref Rect points, int count);
     [DllImport("user32", SetLastError = true)] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
@@ -63,7 +67,9 @@ public static class HiddenWindow {
                 if (desktop == IntPtr.Zero || !SetThreadDesktop(desktop)) { error = Marshal.GetLastWin32Error(); return; }
                 EnumDesktopWindows(desktop, (window, data) => {
                     Rect rect;
-                    if (!IsWindowVisible(window) || !GetClientRect(window, out rect) || rect.right < 300) return true;
+                    var kind = new StringBuilder(32);
+                    GetClassName(window, kind, 32);
+                    if (!IsWindowVisible(window) || kind.ToString() != "SDL_app") return true; // not the app's own window
                     if (width > 0 && !SetWindowPos(window, IntPtr.Zero, x, y, width, height, 0x14)) error = Marshal.GetLastWin32Error();
                     GetClientRect(window, out rect);
                     MapWindowPoints(window, IntPtr.Zero, ref rect, 2);
@@ -106,6 +112,16 @@ public static class HiddenWindow {
     }
 }
 '@
+if ($Virtual -ge 0) {
+    $folder = (Get-ItemProperty 'HKLM:/SOFTWARE/MikeTheTech/VirtualDisplayDriver').VDDPATH
+    Set-Content "$folder/vdd_settings.xml" ('<?xml version="1.0" encoding="utf-8"?><vdd_settings>' +
+        "<monitors><count>$Virtual</count></monitors><gpu><friendlyname>default</friendlyname></gpu>" +
+        '<resolutions><resolution><width>1920</width><height>1080</height><refresh_rate>60</refresh_rate></resolution></resolutions></vdd_settings>')
+    $adapter = Get-PnpDevice -Class Display | Where-Object InstanceId -like 'ROOT\MTTVDD*'
+    # The host leaves it disabled
+    if ($adapter.Status -eq 'OK') { $adapter | Disable-PnpDevice -Confirm:$false }
+    $adapter | Enable-PnpDevice -Confirm:$false
+}
 if ($Scale) { [HiddenWindow]::SetScale($Scale) }
 $name = if ($Program) { "remote-ultra-$Program" } else { "" }
 ConvertTo-Json -Compress -Depth 4 ([HiddenWindow]::Look($name, $X, $Y, $Width, $Height))
