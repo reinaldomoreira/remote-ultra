@@ -97,6 +97,7 @@ void Session::clStageStarting(int stage)
 
 void Session::clStageFailed(int stage, int errorCode)
 {
+    s_ActiveSession->attemptFailed(LiGetStageName(stage), errorCode);
     if (s_ActiveSession->retryLaunch()) {
         return;
     }
@@ -1737,12 +1738,14 @@ bool Session::startConnectionAsync()
                       rtspSessionUrl,
                       launchTimeLimit());
     } catch (const GfeHttpResponseException& e) {
+        attemptFailed("launch request", e.getStatusCode());
         // The 5xx ones pass, such as a display that is still waking up
         if (e.getStatusCode() < 500 || !retryLaunch()) {
             emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));
         }
         return false;
     } catch (const QtNetworkReplyException& e) {
+        attemptFailed("launch request", e.getError());
         if (!retryLaunch()) {
             emit displayLaunchError(e.toQString());
         }
