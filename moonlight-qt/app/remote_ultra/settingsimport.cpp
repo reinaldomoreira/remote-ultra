@@ -1,6 +1,7 @@
 #include "settingsimport.h"
 #include "hostlock.h"
 
+#include <QCoreApplication>
 #include <QSettings>
 #include <QtDebug>
 
@@ -9,12 +10,6 @@
 #endif
 
 #define UNFINISHED "remote-ultra-import-unfinished"
-
-#ifdef Q_OS_DARWIN
-#define STOCK_ORGANIZATION "moonlight-stream.com"
-#else
-#define STOCK_ORGANIZATION "Moonlight Game Streaming Project"
-#endif
 
 static bool isNeeded(const QSettings& ours)
 {
@@ -62,7 +57,7 @@ void SettingsImport::copy(QSettings& stock, QSettings& ours)
     ours.sync();
 }
 
-void SettingsImport::run()
+void SettingsImport::run(const QString& stockOrganization, const QString& stockApplication)
 {
     QSettings ours;
     ours.setFallbacksEnabled(false);
@@ -79,7 +74,7 @@ void SettingsImport::run()
     }
 
     // The default format: a portable copy finds only the stock settings in its own folder
-    QSettings stock(QSettings::defaultFormat(), QSettings::UserScope, STOCK_ORGANIZATION, "Moonlight");
+    QSettings stock(QSettings::defaultFormat(), QSettings::UserScope, stockOrganization, stockApplication);
     stock.setFallbacksEnabled(false);
 
 #ifdef Q_OS_UNIX
@@ -90,4 +85,10 @@ void SettingsImport::run()
 #else
     copy(stock, ours);
 #endif
+
+    if (ours.status() != QSettings::NoError) {
+        // Qt forgets what it could not save with the last object, and a new key would then take the place of the copied one.
+        // shortcut: files only, the registry keeps nothing in memory; upgrade if a write to it ever fails for someone
+        new QSettings(QCoreApplication::instance());
+    }
 }

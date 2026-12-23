@@ -5,15 +5,12 @@
 #include <QDataStream>
 #include <QDir>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
-#ifdef Q_OS_DARWIN
-static const QString STOCK_FOLDER = "moonlight-stream.com";
-#else
-static const QString STOCK_FOLDER = "Moonlight Game Streaming Project";
-#endif
+static const QString STOCK_FOLDER = STOCK_ORGANIZATION;
 
 using Values = QSettings::SettingsMap;
 
@@ -215,22 +212,55 @@ private slots:
     // The app goes on with the copy in memory. Once the disk has room, all of it is saved with what the user added
     void failedCopyDoesNotWipeWhatFollows()
     {
-        QSettings stock(m_Dir.filePath("stock-full.states"), m_States);
+        QSettings::setPath(m_States, QSettings::UserScope, m_Dir.filePath("full"));
+        QSettings::setDefaultFormat(m_States);
+        const auto restore = qScopeGuard([] {
+            s_DiskFull = false;
+            QSettings::setDefaultFormat(QSettings::IniFormat);
+        });
+        QSettings stock(m_States, QSettings::UserScope, STOCK_FOLDER, "Moonlight");
         fill(stock);
         stock.sync();
-        QSettings ours(m_Dir.filePath("ours-full.states"), m_States);
 
         s_DiskFull = true;
-        SettingsImport::copy(stock, ours);
+        SettingsImport::run();
         s_DiskFull = false;
-        ours.setValue("later", "pairing");
-        ours.sync();
-        SettingsImport::copy(stock, ours);
+        QSettings().setValue("later", "pairing"); // each part of the app opens the settings anew
+        SettingsImport::run();
 
         Values expected = values(stock);
         expected["later"] = "pairing";
-        QCOMPARE(values(ours), expected);
+        QCOMPARE(values(QSettings()), expected);
         QCOMPARE(s_Written.last().size(), expected.size());
+    }
+
+    // Also the only check that the system does not call settings that don't exist yet unreadable
+    void nativeSettingsAreImportedAtTheFirstStart()
+    {
+        const QString run = QString::number(QCoreApplication::applicationPid()); // another one may be testing too
+        const auto restore = qScopeGuard([] {
+            QSettings::setDefaultFormat(QSettings::IniFormat);
+            Brand::setApplicationNames();
+        });
+        QSettings::setDefaultFormat(QSettings::NativeFormat);
+        QCoreApplication::setOrganizationName("remote-ultra-tests");
+        QCoreApplication::setOrganizationDomain("remote-ultra-tests");
+        QCoreApplication::setApplicationName("first-start-" + run);
+        QSettings stock("remote-ultra-tests", "first-start-stock-" + run);
+        stock.setFallbacksEnabled(false);
+        fill(stock);
+        stock.sync();
+
+        SettingsImport::run("remote-ultra-tests", "first-start-stock-" + run);
+
+        QSettings ours;
+        ours.setFallbacksEnabled(false);
+        const Values expected = values(stock);
+        const Values copied = values(ours);
+        stock.clear();
+        ours.clear();
+        QVERIFY(expected.size() > 10);
+        QCOMPARE(copied, expected);
     }
 
     // The registry and the preferences of macOS store the values in their own way
