@@ -28,7 +28,7 @@ public static class HiddenState {
             EnumDesktopWindows(desktop, (window, data) => {
                 var kind = new StringBuilder(100);
                 GetClassName(window, kind, 100);
-                if (!IsWindowVisible(window) || kind.ToString().StartsWith("Qt")) return true;
+                if (!IsWindowVisible(window) || kind.ToString() != "SDL_app") return true;
                 if (command >= 0) { ShowWindow(window, command); Thread.Sleep(1000); }
                 Rect r; int pid;
                 GetWindowRect(window, out r);
