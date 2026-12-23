@@ -7,7 +7,6 @@
 
 // standard includes
 #include <algorithm>
-#include <cstdlib>
 #include <cctype>
 #include <cstdint>
 #include <format>
@@ -898,14 +897,6 @@ namespace display_device {
     class deinit_t: public platf::deinit_t {
     public:
       ~deinit_t() override {
-        if (const char *slow = std::getenv("EXIT_LOOP_SLOW_MS")) {  // TEMPORARY: a clean-up that takes this long and logs
-          BOOST_LOG(info) << "EXIT LOOP: restoring the displays";
-          for (const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds {std::atoi(slow)}; std::chrono::steady_clock::now() < end;) {
-            BOOST_LOG(info) << "EXIT LOOP: still restoring";
-            std::this_thread::sleep_for(std::chrono::microseconds {200});
-          }
-          BOOST_LOG(info) << "EXIT LOOP: displays restored";
-        }
         std::lock_guard lock {DD_DATA.mutex};
         try {
           // This may throw if used incorrectly. At the moment this will not happen, however

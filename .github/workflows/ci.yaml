@@ -134,7 +134,7 @@ jobs:
       - name: Package for the stream test
         run: |
           mkdir build/host
-          cp build/sunshine.exe build/host/sunshine.exe # TEMPORARY: with symbols
+          strip -o build/host/sunshine.exe build/sunshine.exe
           cp -rL build/assets build/host/
       - uses: actions/upload-artifact@v7
         with:
@@ -168,12 +168,6 @@ jobs:
           path: sunshine/build/cpack_artifacts/Sunshine.msi
           retention-days: 7
           if-no-files-found: error
-
-  exit-loop: # TEMPORARY
-    needs: [sunshine-windows, sunshine-linux]
-    uses: ./.github/workflows/exit-loop.yaml
-    with:
-      proof: true
 
   sunshine-macos:
     needs: changes
@@ -302,7 +296,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.moonlight == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -410,7 +404,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.moonlight == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -536,7 +530,7 @@ jobs:
 
   android:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -583,7 +577,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
     timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
@@ -656,7 +650,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -727,7 +721,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -790,7 +784,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: false # TEMPORARY
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
