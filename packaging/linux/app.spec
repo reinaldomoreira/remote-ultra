@@ -6,10 +6,11 @@ Summary: Remote desktop for games and work
 License: GPL-3.0-only
 URL: %{homepage}
 Vendor: %{publisher}
-# build-rpm.sh copies the host's needs from its own package. The client brings its libraries, so looking for more in /opt
-# would ask for them, and offer them to other packages
-AutoReqProv: no
+# The host's needs: what its own package names, and the libraries that rpm finds. Not those of the client, which brings its
+# own: rpm would ask for them, and offer them to other packages
 %{host_requires}
+%global __requires_exclude_from ^/opt/
+%global __provides_exclude_from ^/opt/
 # What the AppImage leaves to the system
 Requires: alsa-lib
 Requires: fontconfig

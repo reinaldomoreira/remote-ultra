@@ -83,7 +83,13 @@ check_client
 
 step 'stream with the installed programs'
 as_tester xvfb-run -a -s '-screen 0 1280x720x24' node /tooling/e2e-stream.mjs --encoder software --decoder software \
-  --host /usr/bin/sunshine --client "/usr/bin/$slug"
+  --host /usr/bin/sunshine --client "/usr/bin/$slug" || {
+  for log in /tmp/remote-ultra-e2e-*/*.out; do
+    echo "== $log"
+    grep -v ': Verbose:' "$log" | tail -n 100 || true
+  done
+  fail 'the stream'
+}
 
 step 'remove'
 remove "$slug"
