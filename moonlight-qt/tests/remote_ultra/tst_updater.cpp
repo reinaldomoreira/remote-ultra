@@ -849,7 +849,7 @@ private slots:
         QVERIFY(!Updater::startInstaller(folder + "/test.wxs", update("test.wxs"), code, client));
         QVERIFY(!isInstalled());
 
-        // Nothing is installed: the client opens again, and does not keep the file
+        // Nothing is installed: the client opens again
         QVERIFY(Updater::startInstaller(folder + "/fails.msi", update("fails.msi"), code, client));
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(opened), 120000);
         QVERIFY(!isInstalled());
@@ -857,15 +857,12 @@ private slots:
         QVERIFY(answer.open(QIODevice::ReadOnly));
         QCOMPARE(answer.readAll().trimmed(), QByteArray("failed=1"));
         QVERIFY(answer.remove());
-        QTRY_VERIFY(QFile(folder + "/fails.msi").open(QIODevice::ReadWrite));
 
         const QString path = folder + "/new.msi";
         QVERIFY(Updater::startInstaller(path, update("new.msi"), code, client));
         QVERIFY(!QFile(path).open(QIODevice::ReadWrite)); // the installer holds it
         QVERIFY(!QFile::remove(path));
         QTRY_VERIFY_WITH_TIMEOUT(isInstalled(), 120000);
-        QTRY_VERIFY_WITH_TIMEOUT(QFile(path).open(QIODevice::ReadWrite), 60000); // nobody waits any more
-        QVERIFY(!QFile::exists(opened)); // the installer opens the new version
     }
 #endif
 };

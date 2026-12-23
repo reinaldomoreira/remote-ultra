@@ -456,7 +456,7 @@ bool Updater::startInstaller(const QString& path, const Update& update, const QS
         Wait-Process -InputObject $installer
         if ($installer.ExitCode -notin 0, 1641, 3010) {
             $env:)" FAILED_VARIABLE R"( = 1
-            Start-Process $env:REMOTE_ULTRA_CLIENT -WorkingDirectory (Split-Path $env:REMOTE_ULTRA_CLIENT)
+            Start-Process $env:REMOTE_ULTRA_CLIENT
         })";
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     // Not the user's modules, nor those of a newer PowerShell
@@ -473,6 +473,7 @@ bool Updater::startInstaller(const QString& path, const Update& update, const QS
         arguments->inheritHandles = TRUE;
         arguments->flags |= CREATE_NO_WINDOW;
     });
+    AllowSetForegroundWindow(ASFW_ANY); // or the question of Windows may stay behind other windows, as the script is not in front
     return process.startDetached();
 #else
     Q_UNUSED(path)

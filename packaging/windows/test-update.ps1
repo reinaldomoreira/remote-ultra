@@ -326,8 +326,12 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Wait-For 'it opens again, and says that nothing was installed' { (Get-Texts (Get-Client).Id) -match 'The update could not be installed' }
     Assert ((Get-Owner (Get-Client)) -eq $name) "it is $name's, without rights of an administrator"
     Wait-For 'the installer is gone' { -not (Test-Installing) }
-    Assert (Invoke-Button (Get-Client).Id 'OK') 'the user has read it'
-    Wait-For 'the list of computers is back' { $texts = Get-Texts (Get-Client).Id; $texts -match 'Computers' -and $texts -notmatch 'The update could not' }
+    # Another message, about the missing decoder, has the same button
+    Wait-For 'the user closes the message' {
+        Invoke-Button (Get-Client).Id 'OK' | Out-Null
+        $texts = Get-Texts (Get-Client).Id
+        $texts -match 'Computers' -and $texts -notmatch 'The update could not'
+    }
     Close-Client
 
     Write-Host 'The next day the user says yes'
