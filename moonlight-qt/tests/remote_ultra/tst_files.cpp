@@ -138,7 +138,7 @@ namespace
 
         QString partPath(const QString& name) const
         {
-            return saved("." + QCryptographicHash::hash(id(name), QCryptographicHash::Sha256).toHex() + ".ru-part");
+            return saved("." + QCryptographicHash::hash("127.0.0.1" + id(name), QCryptographicHash::Sha256).toHex() + ".ru-part");
         }
 
         QStringList files() const

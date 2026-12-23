@@ -8,7 +8,7 @@ QNetworkRequest HostRequest::create(const QUrl& url, const QSslConfiguration& ss
     request.setRawHeader("X-Remote-Ultra-Session", token);
     request.setRawHeader("Accept-Encoding", "identity"); // Qt would unpack an answer beyond the limits on its size
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    // Otherwise Qt answers a host that asks for NTLM with the credentials of the Windows user
+    // Never sign in to a host as the system's user, as in NvHTTP
     request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
     request.setTransferTimeout(timeoutMs); // restarts while bytes flow
