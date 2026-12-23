@@ -104,6 +104,7 @@ export async function checkKeyboard({ shell, tap, find, hostLog, packageName }) 
       type('commit:b', 'enter');
       await sleep(1000);
     });
+    await expect('Backspace of older text, several at once', 'BackSpace BackSpace BackSpace', () => type('backspace', 'backspace', 'backspace'));
     // After an Enter, which must not have left the wrong connection behind
     await expect('after a click the text before it is left alone', 'a b c BackSpace', async () => {
       type('commit:abc');

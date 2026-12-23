@@ -47,11 +47,12 @@ public class Keyboard {
         }
     });
 
-    private TextConnection connection; // the last one that typed
+    private TextConnection connection; // the one that typed the text that is not finished
     private KeyBar bar;
     private boolean barWanted;
     private boolean barAlone; // asked for, so it stays without the on-screen keyboard
     private boolean onScreenKeyboard;
+    private int lastDevice; // shortcut: with two hardware keyboards at once only this one's keys come up when it goes
 
     // The release of a key may never come, or no longer be recognized
     private final InputManager.InputDeviceListener deviceListener = new InputManager.InputDeviceListener() {
@@ -60,12 +61,14 @@ public class Keyboard {
 
         @Override
         public void onInputDeviceRemoved(int deviceId) {
-            sender.releaseHolder(KeySender.DEVICE);
+            if (deviceId == lastDevice) {
+                sender.releaseHolder(KeySender.DEVICE);
+            }
         }
 
         @Override
         public void onInputDeviceChanged(int deviceId) {
-            sender.releaseHolder(KeySender.DEVICE);
+            onInputDeviceRemoved(deviceId);
         }
     };
 
@@ -76,13 +79,15 @@ public class Keyboard {
     void onCreate() {
         bar = new KeyBar(hooks.game, this, sender);
         bar.setVisibility(View.GONE);
+        bar.setElevation(1); // over the on-screen gamepad
         hooks.game.addContentView(bar, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // In a split screen no other view is told
             hooks.game.getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
-                onScreenKeyboardChanged(insets.isVisible(WindowInsets.Type.ime()), insets.getInsets(WindowInsets.Type.ime()).bottom);
-                return view.onApplyWindowInsets(insets);
+                final WindowInsets rest = view.onApplyWindowInsets(insets);
+                onScreenKeyboardChanged(rest.isVisible(WindowInsets.Type.ime()), rest.getInsets(WindowInsets.Type.ime()).bottom);
+                return rest;
             });
         }
         else {
@@ -140,9 +145,6 @@ public class Keyboard {
         if (!show) {
             sender.releaseBar();
         }
-        else {
-            bar.bringToFront(); // of the on-screen gamepad
-        }
         bar.refresh(host());
         bar.setVisibility(show ? View.VISIBLE : View.GONE);
     }
@@ -195,6 +197,7 @@ public class Keyboard {
             if (KeyMap.modifierOf(key) != KeyboardPacket.MODIFIER_SHIFT) {
                 finishText();
             }
+            lastDevice = event.getDeviceId();
             sender.press(KeySender.DEVICE, key, flags, modifiers);
         }
         return true;
@@ -224,16 +227,21 @@ public class Keyboard {
         if (keyboard.hooks.conn == null) {
             return null;
         }
-        keyboard.sender.releaseHolder(KeySender.SOFT); // the old connection can't any more
+        if (keyboard.sender.holdsAny(KeySender.SOFT)) { // the old connection can't release them any more
+            keyboard.sender.releaseHolder(KeySender.SOFT);
+            keyboard.hooks.game.modifierFlags = 0;
+        }
         return new TextConnection(view, keyboard, new TextMirror(keyboard.sender), outAttrs);
     }
 
     /** True when nobody knows any more what the host's text is. */
     boolean typed(TextConnection typing, TextMirror mirror, String text, int cursor) {
-        connection = typing; // not when it is created: Android also creates some that it never uses
         final boolean shortcut = sender.isShortcut();
         mirror.update(text, cursor, host());
-        return !mirror.isEmpty() && (shortcut || text.contains("\n") || text.contains("\t")); // the cursor may be elsewhere now
+        final boolean finished = !mirror.isEmpty() && (shortcut || text.contains("\n") || text.contains("\t")); // the cursor may be elsewhere now
+        // Not set when it is created: Android also creates some that it never uses
+        connection = finished ? null : typing;
+        return finished;
     }
 
     void tap(int key) {
@@ -253,7 +261,9 @@ public class Keyboard {
 
     private void finishText() {
         if (connection != null) {
-            connection.restart();
+            final TextConnection finished = connection;
+            connection = null;
+            finished.restart();
         }
     }
 
