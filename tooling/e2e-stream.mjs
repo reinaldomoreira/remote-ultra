@@ -3,9 +3,8 @@
 //   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
 //   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to. It
 //   fails when the link is slower than the bitrate and the host never lowered it, so keep something moving on the screen.
-// macOS needs --host and --client: the programs inside the .app folders. So does Linux: the installed host, and AppRun of
-// the unpacked AppImage; run it under xvfb-run there, or the client's window shows.
-// Safe on a machine in use: own ports and settings, input off, and the client runs muted, on Windows
+// macOS needs --host and --client: the programs inside the .app folders.
+// Windows and macOS. Safe on a machine in use: own ports and settings, input off, and the client runs muted, on Windows
 // on a hidden desktop (on macOS its window shows). It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
@@ -147,14 +146,14 @@ async function main() {
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
-// With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
+// With `run(rig)`, this only prepares the paired host and client, and returns what `run` does.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
   stockHost = false, stockClient = false,
 }) {
   const hostExe = resolve(hostPath);
-  const clientExe = clientPath && resolve(clientPath);
+  const clientExe = resolve(clientPath);
   const port = await freePort();
   const badNetwork = network !== undefined;
   if (badNetwork) bitrateKbps ??= 10_000; // the client's own default for this resolution, needed to judge the host
@@ -244,12 +243,6 @@ export async function stream({
       return api('GET', 'clients/list').catch(() => null);
     });
     console.log('host: running');
-
-    if (!clientPath) {
-      const result = await run({ address, api, hostLog });
-      passed = true;
-      return result;
-    }
 
     const hidden = {
       cwd: dir,
