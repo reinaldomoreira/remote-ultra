@@ -232,7 +232,6 @@ private slots:
         QTest::newRow("stock host") << FakeHost::refuse("404 Not Found", "<root/>") << none;
         QTest::newRow("no port") << QByteArray("204 No Content\r\n\r\n") << none;
         QTest::newRow("bad port") << QByteArray("204 No Content\r\nX-Remote-Ultra-Microphone: 65536\r\n\r\n") << none;
-        QTest::newRow("no answer") << QByteArray("\r\n") << "The host did not answer about the microphone";
     }
 
     void refusalNeverOpensTheMicrophone()
@@ -298,16 +297,17 @@ private slots:
         QCOMPARE(host.requests.last(), QByteArray("DELETE /remote-ultra/microphone"));
     }
 
-    void hostThatDoesNotAnswerIsToldToStop()
+    void hostThatDoesNotAnswerIsReported()
     {
         FakeHost host;
-        host.answers << "\r\n";
         Window window(host);
+        host.close();
 
         window.worker->setWanted(true);
+        QTRY_COMPARE(window.states, (QList<State> { State::Starting, State::Off }));
 
-        QTRY_COMPARE(host.requests.size(), 2);
-        QCOMPARE(host.requests.last(), QByteArray("DELETE /remote-ultra/microphone"));
+        QCOMPARE(window.notice, QString("The host did not answer about the microphone"));
+        QCOMPARE(window.opened, 0);
     }
 
     void askingForTheStateItHasChangesNothing()
