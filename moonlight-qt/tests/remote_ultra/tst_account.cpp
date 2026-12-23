@@ -241,7 +241,7 @@ class TestAccount : public QObject
         std::unique_ptr<AccountHost> desk, attic;
     };
 
-    Fork fork(const std::function<void(Fork&)>& byLaptop, const std::function<void(Fork&)>& byPhone)
+    Fork fork(const std::function<void(Fork&)>& byLaptop, const std::function<void(Fork&)>& byPhone, int phoneEdits = 1)
     {
         Fork fork { create("laptop"), std::make_unique<Client>(m_Mailbox->url(), "phone"), std::make_unique<AccountHost>(*m_Mailbox, "desk", certificateOf("desk")),
                     std::make_unique<AccountHost>(*m_Mailbox, "attic", certificateOf("attic")) };
@@ -251,10 +251,13 @@ class TestAccount : public QObject
         [&]() { QTRY_VERIFY(agree(*fork.phone, *fork.desk) && agree(*fork.phone, *fork.attic)); }();
         fork.phone->code = fork.laptop->code;
         fork.attic->setOnline(false);
+        // Each edit asks the host that is offline and then sends to it. Once both failed nothing is on its way
         byLaptop(fork);
+        [&]() { QTRY_VERIFY(m_Mailbox->missed[fork.attic->topic()] >= 2); }();
         fork.attic->setOnline(true);
         fork.desk->setOnline(false);
         byPhone(fork);
+        [&]() { QTRY_VERIFY(m_Mailbox->missed[fork.desk->topic()] >= 2 * phoneEdits); }();
         fork.desk->setOnline(true);
         return fork;
     }
@@ -747,7 +750,7 @@ private slots:
         const Fork both = fork([&](Fork& fork) { joinHost(*fork.laptop, shed); }, [](Fork& fork) {
             QCOMPARE(fork.phone->run([&]() { fork.phone->changeWords(fork.phone->words); }), QString());
             QCOMPARE(fork.phone->run([&]() { fork.phone->changeWords(fork.phone->words); }), QString());
-        });
+        }, 2);
 
         refresh(*both.laptop);
 

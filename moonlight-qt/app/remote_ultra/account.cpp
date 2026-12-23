@@ -607,6 +607,9 @@ void Account::takeOver(const Signed& theirs)
     for (const QJsonObject& device : devicesOf(after)) {
         if (deviceOf(before, device["key"].toString()).isEmpty()) {
             emit deviceAdded(device["name"].toString(), device["kind"].toString());
+            if (device["kind"] == "host") {
+                ring(device);
+            }
         }
     }
 

@@ -24,6 +24,7 @@ public:
     std::function<void(QByteArray&)> onRequest;
     std::function<void(QByteArray&)> onAnswer;
     int connections = 0;
+    QHash<QString, int> missed; // requests to a topic where nobody listened
 
     FakeMailbox() : m_WebSockets(QString(), QWebSocketServer::NonSecureMode)
     {
@@ -125,6 +126,7 @@ private:
             m_Waiting[tag] = socket;
         }
         else {
+            missed[topic]++;
             respond(socket, members.contains(topic) ? "504 Gateway Timeout" : "404 Not Found");
         }
     }

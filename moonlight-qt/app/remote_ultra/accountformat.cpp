@@ -206,6 +206,22 @@ bool isDevice(const QJsonValue& value, bool sealed = true)
 }
 
 // A device that asks to join
+// Without half a surrogate pair, which Qt keeps and other libraries refuse
+bool isPlain(const QJsonValue& value)
+{
+    if (value.isObject()) {
+        const QJsonObject object = value.toObject();
+        for (auto it = object.begin(); it != object.end(); ++it) {
+            if (!it.key().isValidUtf16() || !isPlain(it.value())) {
+                return false;
+            }
+        }
+        return true;
+    }
+    const QJsonArray array = value.toArray();
+    return value.toString().isValidUtf16() && std::all_of(array.begin(), array.end(), isPlain);
+}
+
 bool isJoiner(const QJsonValue& device)
 {
     const QString kind = device["kind"].toString();
@@ -554,7 +570,8 @@ bool AccountFormat::isCertificate(const QString& certificate)
 QJsonObject AccountFormat::parse(const QByteArray& bytes)
 {
     const QJsonDocument document = QJsonDocument::fromJson(bytes);
-    if (!document.isObject() || bytes.startsWith("\xef\xbb\xbf")) { // Qt would skip a byte order mark
+    // Qt would skip a byte order mark
+    if (!document.isObject() || bytes.startsWith("\xef\xbb\xbf") || !isPlain(document.object())) {
         refuse("malformed");
     }
     return document.object();
