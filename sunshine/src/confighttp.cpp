@@ -58,6 +58,7 @@
 #include "platform/common.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/account.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/first_run.h"
 #include "remote_ultra/linux/clipboard_portal.h"
@@ -2558,9 +2559,6 @@ namespace confighttp {
 #ifdef _WIN32
       config::select_all_gamepad_drivers_if_licensed(result.license.licensed());
 #endif
-#if defined(__APPLE__) && defined(SUNSHINE_TRAY) && SUNSHINE_TRAY >= 1
-      system_tray::update_tray_virtualhid_license(result.license, false);
-#endif
 #ifdef _WIN32
       if (result.status.ok()) {
         input::refresh_virtual_input();
@@ -2819,6 +2817,7 @@ namespace confighttp {
         send_response(response, remote_ultra::reachability::status());
       }
     };
+    remote_ultra::account::add_routes(server);
 
     // static/dynamic resources
     server.resource[web_ui_route("^/images/sunshine.ico$")]["GET"] = getFaviconImage;

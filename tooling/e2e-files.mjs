@@ -77,10 +77,10 @@ function run(program, args, options) {
   return stdout?.trim();
 }
 
-const powershell = (script) => run('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(`$ProgressPreference='SilentlyContinue';${script}`, 'utf16le').toString('base64')]);
+export const powershell = (script) => run('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from(`$ProgressPreference='SilentlyContinue';${script}`, 'utf16le').toString('base64')]);
 
 // Copies files as the desktop's file manager does
-function copy(paths) {
+export function copy(paths) {
   if (windows) {
     powershell(`Set-Clipboard -LiteralPath ${paths.map((path) => `'${path.replaceAll("'", "''")}'`).join(',')}`);
   } else if (process.platform === 'darwin') {
@@ -100,7 +100,7 @@ function copy(paths) {
   }
 }
 
-const downloads = () => (windows
+export const downloads = () => (windows
   ? powershell("[Console]::OutputEncoding=[Text.Encoding]::UTF8;(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path")
   : join(homedir(), 'Downloads'));
 

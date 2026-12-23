@@ -40,6 +40,9 @@ namespace remote_ultra::virtual_display {
     std::function<settings_t()> settings;  ///< Returns the current settings.
     std::function<void(std::chrono::milliseconds, std::function<void()>)> later;  ///< Runs a function after a delay, never inline.
     std::function<bool()> settle_displays;  ///< Finishes display changes that would later undo a new monitor; returns whether there were any.
+    std::function<std::string()> blocker = []() {
+      return std::string {};
+    };  ///< Explains a missing backend to the client, if a setting is the reason.
   };
 
   /**

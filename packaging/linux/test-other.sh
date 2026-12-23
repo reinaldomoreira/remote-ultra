@@ -70,6 +70,7 @@ install /packages/older/*
 remove_leftovers
 expect_version /packages/older/*
 check_host
+check_discovery
 
 step 'upgrade'
 install /packages/newer/*

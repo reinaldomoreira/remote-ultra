@@ -144,6 +144,7 @@
   import Navbar from './Navbar.vue'
   import { apiFetch } from './fetch_utils'
   import configTabs from './configs/config_tabs.json'
+  import { gamepadOptions } from './remote_ultra/gamepads.js'
   import General from './configs/tabs/General.vue'
   import Inputs from './configs/tabs/Inputs.vue'
   import Network from './configs/tabs/Network.vue'
@@ -300,6 +301,7 @@
             this.tabs = this.tabs.filter((el) => {
               return el.id !== "amd" && el.id !== "nv" && el.id !== "qsv" && el.id !== "vaapi" && el.id !== "vulkan";
             });
+            gamepadOptions.forEach(key => delete this.tabs.find(tab => tab.id === 'input').options[key]);
           }
 
           // remove values we don't want in the config file

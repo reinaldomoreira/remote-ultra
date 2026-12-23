@@ -2,6 +2,7 @@
 
 #include <QClipboard>
 #include <QDateTime>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -14,10 +15,12 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThread>
 
 #include <algorithm>
 
 #define LOCK_TIMEOUT_MS 5000
+#define LOCK_POLL_MS 50
 
 using Kind = ConnectionPath::Kind;
 
@@ -90,6 +93,20 @@ static std::optional<QList<QByteArray>> readLines(const QString& path)
     return lines;
 }
 
+// QLockFile's own wait doubles its pauses: windows that close together ask seven times in 5 s, all at the same moments, and
+// on a slow disk some never get their turn
+static bool acquire(QLockFile& lock)
+{
+    const QDeadlineTimer deadline(LOCK_TIMEOUT_MS);
+    while (!lock.tryLock(0)) {
+        if (lock.error() != QLockFile::LockFailedError || deadline.hasExpired()) {
+            return false;
+        }
+        QThread::msleep(LOCK_POLL_MS);
+    }
+    return true;
+}
+
 void NetworkReport::Attempt::fail(const QString& where, int code)
 {
     if (stage.isEmpty() && !firstFrameMs) {
@@ -121,7 +138,7 @@ bool NetworkReport::add(const QString& path, const Attempt& attempt)
     QDir().mkpath(QFileInfo(path).path());
 
     QLockFile lock(path + ".lock");
-    if (!lock.tryLock(LOCK_TIMEOUT_MS)) {
+    if (!acquire(lock)) {
         return false;
     }
 
@@ -159,7 +176,7 @@ QList<NetworkReport::Attempt> NetworkReport::read(const QString& path)
 
     // Windows can't replace a file that is open
     QLockFile lock(path + ".lock");
-    lock.tryLock(LOCK_TIMEOUT_MS);
+    acquire(lock);
 
     QList<Attempt> attempts;
     const auto lines = readLines(path).value_or(QList<QByteArray>());

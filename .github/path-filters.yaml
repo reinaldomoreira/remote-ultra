@@ -90,7 +90,11 @@ keyboard: # what the client's keys type on the host, which only both sides toget
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/*/input*'
   - 'sunshine/src/platform/linux/input/**'
+  - 'sunshine/src/platform/virtualhid_input.cpp'
   - 'sunshine/src/remote_ultra/**/keys*'
+  - 'sunshine/cmake/remote_ultra/open_libvirtualhid.cmake' # what we take out of the library that types
+  - 'sunshine/cmake/remote_ultra/libvirtualhid/**'
+  - 'sunshine/package-lock.cmake' # its version
   - 'moonlight-qt/app/streaming/input/input.cpp'
   - 'moonlight-qt/app/streaming/input/keyboard.cpp'
   - 'moonlight-qt/app/remote_ultra/keymap*'
@@ -99,6 +103,7 @@ keyboard: # what the client's keys type on the host, which only both sides toget
 kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/virtualhid_input.cpp'
+  - 'sunshine/src/platform/linux/kmsgrab.cpp'
   - 'sunshine/src/platform/linux/kwingrab.cpp'
   - 'sunshine/src/platform/linux/misc.cpp'
   - 'sunshine/src/platform/linux/pipewire.cpp'
@@ -111,6 +116,10 @@ kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which onl
   - 'moonlight-qt/app/remote_ultra/clipboard*'
   - 'tooling/e2e-kde.mjs'
   - 'tooling/kde-session.sh'
+cross-os: # between Windows and Linux, which only the four builds together can prove
+  - 'tooling/e2e-cross-os.mjs'
+  - 'tooling/cross-os.sh'
+  - 'tooling/wsl.mjs'
 virtual-macos: # virtual monitors of a Mac, which only both macOS builds together can prove
   - 'sunshine/cmake/remote_ultra/macos.cmake' # pins the library behind them
   - 'sunshine/src/remote_ultra/macos/**'
