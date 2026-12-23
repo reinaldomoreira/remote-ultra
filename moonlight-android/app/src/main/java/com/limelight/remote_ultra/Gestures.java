@@ -64,6 +64,11 @@ public class Gestures implements TouchGestures.Host {
         }
     }
 
+    /** Whether {@link #resetZoom} would change anything. */
+    public boolean isZoomed() {
+        return view.isZoomed();
+    }
+
     /** Shows the whole picture again. UI thread. */
     public void resetZoom() {
         view.reset();

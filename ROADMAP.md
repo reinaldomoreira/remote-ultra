@@ -63,7 +63,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 6: Own mobile app
 
-- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon, with work gestures and local zoom, tested on emulated Android 11 and 15 against a Linux host; not on a real phone; login and the other new features open]*
+- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon, with work gestures and local zoom, tested on emulated Android 11 and 15 against a Linux host, not on a real phone; login and the other new features open]*
 - **6.2** The same for iOS. *[Open]*
 
 Until then the stock apps work with PIN pairing and an address or VPN, without the account.
