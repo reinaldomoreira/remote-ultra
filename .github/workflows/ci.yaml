@@ -351,6 +351,11 @@ jobs:
         run: |
           sudo modprobe vgem # KWin's OpenGL needs a DRM device
           bash tests/unit/remote_ultra/kwin-session.sh
+      - name: Test the clipboard in a GNOME session
+        timeout-minutes: 15
+        run: |
+          sudo apt-get install -y libpipewire-0.3-modules
+          bash tests/unit/remote_ultra/gnome-session.sh
       - name: Test opening ports on a real router
         timeout-minutes: 15
         run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
