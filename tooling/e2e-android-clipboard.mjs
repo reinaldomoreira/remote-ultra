@@ -96,7 +96,7 @@ export async function checkClipboard({ shell, packageName }) {
   copyOnPc('do PC: ação 你好');
   await phoneShows('text', 'do PC: ação 你好');
 
-  // Did Android take it while another app had the focus, or only once it was back?
+  // Android lets us write while another app has the focus
   openPeer('--es id hold --ez stay true');
   await until('the other app has the focus', 20, () => focus().includes(PEER));
   copyOnPc('from the PC, unfocused');
@@ -105,7 +105,7 @@ export async function checkClipboard({ shell, packageName }) {
   shell('input keyevent BACK');
   await streamHasFocus();
   const { at } = await phoneShows('text that came without the focus', 'from the PC, unfocused');
-  console.log(`clipboard: written ${at < returned ? 'while another app had the focus' : 'when the focus came back'}`);
+  if (at >= returned) throw new Error('Android took it only once the focus was back');
 
   copyOnPc(png(40, 30, [0x20, 0x60, 0xc0]), '--type', 'image/png');
   await phoneShows('an image', 'image 40x30 ff2060c0');
@@ -113,7 +113,9 @@ export async function checkClipboard({ shell, packageName }) {
   if (left.includes('clipboard')) throw new Error(`the image is still on the phone's disk: ${left}`);
 
   // Nothing of it may have come back or been logged
-  if (String(pngSize(onPc('--type', 'image/png'))) !== '40,30') throw new Error('the image came back changed');
+  await sleep(5000);
+  // The host marks what it writes, which would replace this
+  if (onPc('--list-types').toString().includes('application/x-remote-ultra')) throw new Error('the phone sent the image back');
   const log = shell('logcat -d -s com.limelight.LimeLog');
   if (/olá|secret|unfocused|ação/.test(log)) throw new Error('the app logged what was copied');
 }

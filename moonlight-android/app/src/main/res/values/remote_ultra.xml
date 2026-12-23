@@ -5,5 +5,5 @@
     <string name="remote_ultra_credit_title">Built on Moonlight for Android</string>
     <string name="remote_ultra_credit">Remote Ultra is a modified version of Moonlight for Android, by the Moonlight contributors, and is not affiliated with them. Both are free software under the GNU General Public License v3, without any warranty. Tap for the source code and the licence.</string>
     <string name="remote_ultra_clipboard_title">Share clipboard with the host PC</string>
-    <string name="remote_ultra_clipboard_summary">While you stream, text and images you copy on either side reach the other. Passwords that Android marks as sensitive stay on this device. Needs Android 9 or newer and a Remote Ultra host.</string>
+    <string name="remote_ultra_clipboard_summary">While you stream, text and images you copy on either side reach the other, also what this device had copied before. Passwords that Android marks as sensitive stay on this device. Needs Android 9 or newer and a Remote Ultra host.</string>
 </resources>

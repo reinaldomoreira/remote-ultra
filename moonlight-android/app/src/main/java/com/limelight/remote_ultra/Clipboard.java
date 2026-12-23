@@ -43,6 +43,8 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
     private static final String SENT = "remote_ultra_clipboard_sent"; // host to the time of the last copy it received
     private static final String MARKER = "application/x-remote-ultra"; // carried by everything we write
 
+    private static final int MAX_TEXT_LENGTH = 1024 * 1024; // more never fits into one call to Android
+
     private final GameHooks hooks;
 
     // Null while nothing is shared. All of these belong to the UI thread.
@@ -52,9 +54,11 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
     private boolean ready;
     private boolean focused;
     private long lastSeen; // when what we last looked at was copied
-    private ClipboardWorker.Item arrived; // not yet known to be in the clipboard
-    private long arrivedAt;
+    private Arrival arrived; // not yet known to be in the clipboard
     private long triedAt; // when it was last written, whether Android took it or not
+
+    /** From the host: a text or else a PNG. at: when it was announced. */
+    private record Arrival(String text, byte[] png, long at) {}
 
     Clipboard(GameHooks hooks) {
         this.hooks = hooks;
@@ -94,6 +98,7 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
             worker = null;
             manager.removePrimaryClipChangedListener(this);
             arrived = null;
+            ready = false;
         }
     }
 
@@ -120,18 +125,26 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
 
     @Override
     public void onReceived(ClipboardWorker.Item item, long at) {
-        ClipboardWorker.Item safe;
+        Arrival arrival;
         try {
-            // Drawn anew, so that no other app ever decodes what the host sent
-            safe = item.isText() ? item : toPng(item.body());
+            if (item.isText()) {
+                String text = new String(item.body(), StandardCharsets.UTF_8);
+                if (text.length() > MAX_TEXT_LENGTH) {
+                    LimeLog.warning("Clipboard text from the host is more than Android takes");
+                    return;
+                }
+                arrival = new Arrival(text, null, at);
+            } else {
+                // Drawn anew, so that no other app ever decodes what the host sent
+                arrival = new Arrival(null, toPng(item.body()).body(), at);
+            }
         } catch (IOException | RuntimeException e) {
             LimeLog.warning("Clipboard image from the host not usable: " + e.getClass().getSimpleName());
             return;
         }
         hooks.game.runOnUiThread(() -> {
             if (worker != null) {
-                arrived = safe;
-                arrivedAt = at;
+                arrived = arrival;
                 triedAt = Long.MAX_VALUE;
                 write();
             }
@@ -155,20 +168,20 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
 
         // Null without the focus. Nothing to do when the item got there already, or the user copied something since.
         ClipDescription current = manager.getPrimaryClipDescription();
-        if (current == null || current.getTimestamp() < (current.hasMimeType(MARKER) ? triedAt : arrivedAt)) {
+        if (current == null || current.getTimestamp() < (current.hasMimeType(MARKER) ? triedAt : arrived.at)) {
             ClipData.Item content;
-            if (arrived.isText()) {
+            if (arrived.text != null) {
                 ClipboardImageProvider.clear();
-                content = new ClipData.Item(new String(arrived.body(), StandardCharsets.UTF_8));
+                content = new ClipData.Item(arrived.text);
             } else {
-                content = new ClipData.Item(ClipboardImageProvider.publish(hooks.game, arrived.body()));
+                content = new ClipData.Item(ClipboardImageProvider.publish(hooks.game, arrived.png));
             }
-            String type = arrived.isText() ? ClipDescription.MIMETYPE_TEXT_PLAIN : ClipboardWorker.PNG_TYPE;
+            String type = arrived.text != null ? ClipDescription.MIMETYPE_TEXT_PLAIN : ClipboardWorker.PNG_TYPE;
             triedAt = System.currentTimeMillis();
             try {
                 manager.setPrimaryClip(new ClipData(new ClipDescription("", new String[] {type, MARKER}), content));
             } catch (RuntimeException e) {
-                // Android itself takes only about half a million characters
+                // Android's limit depends on the characters, from half a million up to MAX_TEXT_LENGTH
                 LimeLog.warning("Clipboard item from the host not written: " + e.getClass().getSimpleName());
                 arrived = null;
             }
@@ -180,7 +193,7 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
 
     /** Sends what the user copied, if it is new and may leave. */
     private void share() {
-        if (worker == null || !ready || !focused) {
+        if (worker == null || worker.isStopped() || !ready || !focused) {
             return;
         }
 

@@ -12,7 +12,6 @@ import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -22,7 +21,6 @@ import javax.net.ssl.SSLPeerUnverifiedException;
 
 import okhttp3.Call;
 import okhttp3.Dispatcher;
-import okhttp3.Handshake;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -76,8 +74,9 @@ final class ClipboardWorker {
     private final Listener listener;
     private final CountDownLatch stopped = new CountDownLatch(1);
     private final Dispatcher dispatcher = new Dispatcher(); // knows the calls to cancel
-    // One thread, so that an app that never delivers its image can't pile them up
-    private final ExecutorService sender = new ThreadPoolExecutor(0, 1, 1, TimeUnit.SECONDS,
+    // One thread, so that an app that never delivers its image can't pile them up.
+    // shortcut: such an app stops our sending until the stream ends, give the read a deadline if one turns up
+    final ThreadPoolExecutor sender = new ThreadPoolExecutor(0, 1, 1, TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(), new ThreadPoolExecutor.DiscardPolicy());
     private final AtomicInteger sends = new AtomicInteger();
     private volatile Call post;
@@ -133,6 +132,7 @@ final class ClipboardWorker {
         if (previous != null) {
             previous.cancel();
         }
+        sender.getQueue().clear();
 
         sender.execute(() -> {
             if (number != sends.get()) {
@@ -157,7 +157,7 @@ final class ClipboardWorker {
                         LimeLog.warning("Host refused the clipboard item: " + response.code());
                     }
                 }
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
                 // Only the kind: the message could name what was copied
                 LimeLog.warning("Clipboard item not sent: " + e.getClass().getSimpleName());
             }
@@ -178,7 +178,10 @@ final class ClipboardWorker {
                     while (!isStopped() && (next = poll(seq)) >= 0) {
                         seq = next;
                     }
-                } catch (Exception e) {
+                } catch (SSLPeerUnverifiedException e) {
+                    LimeLog.warning("Not the paired host, clipboard not shared");
+                    stop();
+                } catch (Exception | OutOfMemoryError e) {
                     LimeLog.info("Clipboard: " + e.getClass().getSimpleName());
                 }
             } while (!stopped.await(retryMs, TimeUnit.MILLISECONDS));
@@ -187,7 +190,7 @@ final class ClipboardWorker {
         }
     }
 
-    private boolean isStopped() {
+    boolean isStopped() {
         return stopped.getCount() == 0;
     }
 
@@ -197,16 +200,15 @@ final class ClipboardWorker {
                 .dispatcher(dispatcher)
                 .readTimeout(idleTimeoutMs, TimeUnit.MILLISECONDS)
                 .followRedirects(false)
-                .followSslRedirects(false)
                 // The client also accepts a certificate that a public CA issued for the address. Here only the
-                // paired one will do. Runs once connected, before anything is sent.
-                .addNetworkInterceptor(chain -> {
-                    Handshake handshake = chain.connection().handshake();
-                    if (handshake == null || handshake.peerCertificates().isEmpty() ||
-                            !handshake.peerCertificates().get(0).equals(host.cert)) {
-                        throw new SSLPeerUnverifiedException("Not the paired host");
+                // paired one will do. Asked for every connection, before anything is sent. Not Handshake.peerCertificates():
+                // OkHttp empties that for a self-signed certificate.
+                .hostnameVerifier((name, session) -> {
+                    try {
+                        return session.getPeerCertificates()[0].equals(host.cert);
+                    } catch (SSLPeerUnverifiedException e) {
+                        return false;
                     }
-                    return chain.proceed(chain.request());
                 })
                 .build();
     }

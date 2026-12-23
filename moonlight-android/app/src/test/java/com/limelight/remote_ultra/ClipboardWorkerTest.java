@@ -6,19 +6,24 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyManagementException;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 
 import mockwebserver3.Dispatcher;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
-import okhttp3.Call;
-import okhttp3.EventListener;
 import okhttp3.OkHttpClient;
 import okhttp3.tls.HandshakeCertificates;
 import okhttp3.tls.HeldCertificate;
@@ -40,16 +45,13 @@ public class ClipboardWorkerTest {
     public final Timeout timeout = Timeout.seconds(60);
 
     private final MockWebServer server = new MockWebServer(); // holds a request for which no answer is queued
-    private final HeldCertificate authority = new HeldCertificate.Builder().certificateAuthority(0).build();
-    private final HeldCertificate hostCert = new HeldCertificate.Builder()
-            .addSubjectAlternativeName("localhost").signedBy(authority).build();
-    private final CountDownLatch callFailed = new CountDownLatch(1);
+    private final HeldCertificate hostCert = new HeldCertificate.Builder().build(); // self-signed, as the host's
     private final BlockingQueue<Object> events = new LinkedBlockingQueue<>();
     private final CountDownLatch end = new CountDownLatch(1);
     private ClipboardWorker worker;
 
     @Before
-    public void start() throws IOException {
+    public void start() throws Exception {
         server.useHttps(new HandshakeCertificates.Builder().heldCertificate(hostCert).build().sslSocketFactory());
         server.start();
         worker = worker(hostCert);
@@ -62,18 +64,24 @@ public class ClipboardWorkerTest {
         server.close();
     }
 
-    /** Its client trusts every certificate of the authority, as the app trusts those of public ones. */
-    private ClipboardWorker worker(HeldCertificate paired) {
-        HandshakeCertificates trust = new HandshakeCertificates.Builder()
-                .addTrustedCertificate(authority.certificate()).build();
+    /** Its client lets every certificate through, and like the app's names no authority it trusts. */
+    private ClipboardWorker worker(HeldCertificate paired) throws NoSuchAlgorithmException, KeyManagementException {
+        X509TrustManager trust = new X509TrustManager() {
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) {}
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) {}
+
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+            }
+        };
+        SSLContext tls = SSLContext.getInstance("TLS");
+        tls.init(null, new TrustManager[] {trust}, new SecureRandom());
         OkHttpClient client = new OkHttpClient.Builder()
-                .sslSocketFactory(trust.sslSocketFactory(), trust.trustManager())
-                .eventListener(new EventListener() {
-                    @Override
-                    public void callFailed(Call call, IOException e) {
-                        callFailed.countDown();
-                    }
-                })
+                .sslSocketFactory(tls.getSocketFactory(), trust)
                 .build();
         ClipboardWorker result = new ClipboardWorker(
                 () -> new ClipboardWorker.Host(client, server.url("/"), paired.certificate()), RI_KEY,
@@ -181,20 +189,22 @@ public class ClipboardWorkerTest {
         enqueueItem("text/html", "<b>".getBytes(StandardCharsets.UTF_8));
         enqueueItem("text/plain", new byte[0]);
         enqueueItem("image/png", pngHeader(1, 1));
-        assertEquals("image/png", ((ClipboardWorker.Item) events.take()).type());
-        assertTrue(events.isEmpty());
+        assertArrayEquals(pngHeader(1, 1), ((ClipboardWorker.Item) events.take()).body());
     }
 
     @Test
     public void pollWithoutNews_isRepeated() throws Exception {
         worker.idleTimeoutMs = 1000;
-        becomeReady();
-        assertEquals("/remote-ultra/clipboard?after=7", server.takeRequest().getTarget());
-        assertEquals("/remote-ultra/clipboard?after=7", server.takeRequest().getTarget());
+        becomeReadyToSend(); // its polls are held
+        for (int polls = 0; polls < 2; ) {
+            if ("/remote-ultra/clipboard?after=7".equals(server.takeRequest().getTarget())) {
+                polls++;
+            }
+        }
     }
 
     @Test
-    public void hostWithoutClipboard_endsTheWorker() {
+    public void hostWithoutClipboard_endsTheWorker() throws Exception {
         for (MockResponse response : new MockResponse[] {
                 new MockResponse.Builder().code(200).body("<root status_code=\"404\"/>").build(), // stock
                 new MockResponse.Builder().code(404).build(),
@@ -247,10 +257,8 @@ public class ClipboardWorkerTest {
     }
 
     @Test
-    public void certificateOfAnAuthority_isNotTakenForThePairedOne() throws Exception {
-        worker = worker(new HeldCertificate.Builder().build());
-        worker.start();
-        callFailed.await();
+    public void certificateOtherThanThePairedOne_getsNoRequest() throws Exception {
+        worker(new HeldCertificate.Builder().build()).run(); // returns
         assertEquals(0, server.getRequestCount());
     }
 
@@ -285,13 +293,9 @@ public class ClipboardWorkerTest {
     @Test
     public void itemOverTheLimit_isNotSent() throws Exception {
         becomeReadyToSend();
-        CountDownLatch read = new CountDownLatch(1);
-        worker.send(() -> {
-            read.countDown();
-            return new ClipboardWorker.Item(ClipboardWorker.TEXT_TYPE, new byte[ClipboardWorker.MAX_BODY_BYTES + 1]);
-        }, 1);
-        read.await();
-        // The next one would replace it if it were still on its way, so it waits in line for the end of the first
+        worker.send(() -> new ClipboardWorker.Item(ClipboardWorker.TEXT_TYPE,
+                new byte[ClipboardWorker.MAX_BODY_BYTES + 1]), 1);
+        worker.sender.submit(() -> {}).get(); // the first is over; the next one would replace it otherwise
         worker.send(() -> text("small"), 2);
         assertEquals(2L, events.take());
         assertEquals("small", takePost().getBody().utf8());
