@@ -44,6 +44,7 @@
 #include "nvhttp.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/tls_settings.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "remote_ultra/windows/stock.h"
 #include "system_tray.h"
@@ -191,6 +192,8 @@ void mainThreadLoop(const std::shared_ptr<safe::event_t<bool>> &shutdown_event) 
  * @return Process or platform callback exit code.
  */
 int main(int argc, char *argv[]) {
+  remote_ultra::tls_settings::use_builtin();
+
 #ifdef __linux__
   const bool privileged_execution = getauxval(AT_SECURE) != 0 || platf::has_elevated_privileges(true);
   if (privileged_execution && !platf::sanitize_process_environment()) {
