@@ -123,11 +123,29 @@ async function main() {
       session.client.kill('SIGKILL');
       await goes('the client died');
       session.end();
-      session = await open(ENTRY, '3840x2160', 30);
+      session = await open(ENTRY, '3024x1964', 60);
       process.kill(hostPid(), 'SIGKILL');
       await goes('the host was killed');
       session.end();
     }),
+    sizes: async () => { // TEMPORARY
+      for (const [size, fps] of [['1600x900', 30], ['3840x2160', 60], ['3200x1800', 60], ['3440x1440', 60], ['3840x2160', 30]]) {
+        await rig({}, async (rigged) => {
+          const { open, hostPid } = runs(rigged);
+          const start = Date.now();
+          const session = await Promise.race([open(ENTRY, size, fps), sleep(25_000)]).catch((error) => console.log(error.message));
+          console.log(`SIZE ${size}@${fps}: ${session ? 'works' : 'fails'} after ${(Date.now() - start) / 1000} s`);
+          const pid = hostPid();
+          process.kill(pid, 'SIGTERM');
+          await sleep(4500);
+          if (hostPid()) {
+            const text = spawnSync('sample', [String(pid), '1'], { encoding: 'utf8', maxBuffer: 1e8 }).stdout;
+            const threads = text.split(/\n(?= +\d+ Thread_)/).filter((thread) => /main-thread|MacVirtual|virtual_display|http/.test(thread));
+            console.log(threads.map((thread) => thread.split('\n').slice(0, 26).map((line) => line.replace(/ +[+!:| ]*\d+ /, ' ').slice(0, 130)).join('\n')).join('\n'));
+          }
+        }).catch((error) => console.log(error.message));
+      }
+    },
     quit: () => rig({}, async (rigged) => {
       const { open, hostPid } = runs(rigged);
       const session = await open(ENTRY, '1600x900', 60);
