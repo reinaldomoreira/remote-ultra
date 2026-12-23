@@ -12,6 +12,9 @@ moonlight:
   - *shared
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
+android:
+  - *shared
+  - 'moonlight-android/**'
 stream: # the unattended stream between host and client
   - *shared
   - 'sunshine/**'
@@ -32,6 +35,7 @@ microphone: # the client's microphone on the host, which only both Linux builds 
 stream-android: # the unattended stream to a phone
   - *shared
   - 'sunshine/**'
+  - 'moonlight-android/**'
   - 'tooling/e2e-android.mjs'
   - 'tooling/e2e-stream.mjs'
 tooling:
