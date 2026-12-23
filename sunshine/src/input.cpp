@@ -1488,6 +1488,7 @@ namespace input {
 
     gamepad.id = id;
     gamepad.gamepad_state = {};
+    gamepad.back_button_state = button_state_e::NONE;
     gamepad.last_input.reset();
     return id;
   }
@@ -1676,7 +1677,9 @@ namespace input {
       from_clamped_netfloat(packet->pressure, 0.0f, 1.0f),
     };
 
-    gamepad.last_input = input;
+    if (gamepad.last_input.expired()) {
+      gamepad.last_input = input;
+    }
     platf::gamepad_touch(platf_input, touch);
   }
 
@@ -1764,6 +1767,9 @@ namespace input {
     if (!(packet->activeGamepadMask & (1 << packet->controllerNumber))) {
       // A new connection can clear an unused slot to remove a retained gamepad.
       if (gamepad.id >= 0) {
+        // Its Home press must not reach the gamepad plugged in next.
+        task_pool.cancel(gamepad.back_timeout_id);
+        gamepad.back_timeout_id = nullptr;
         ::input::free_gamepad(platf_input, gamepad.id);
         gamepad.id = -1;
       }
