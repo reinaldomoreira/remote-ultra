@@ -5,6 +5,7 @@
 #pragma once
 
 // standard includes
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -42,6 +44,10 @@ namespace remote_ultra::files {
     /// Bytes free for the user on the disk of a folder.
     std::function<std::uintmax_t(const std::filesystem::path &)> available = [](const std::filesystem::path &folder) {
       return std::filesystem::space(folder).available;
+    };
+    /// Wait before another try to name a file.
+    std::function<void()> wait = []() {
+      std::this_thread::sleep_for(std::chrono::milliseconds {50});
     };
   };
 
