@@ -1,4 +1,5 @@
 #include "keymap.h"
+#include "x11keypad.h"
 
 #ifdef Q_OS_WIN32
 #include <windows.h>
@@ -50,6 +51,7 @@ KeyMap::KeyMap(Os client, Os host, bool matchShortcuts, bool characters)
       // Linux hosts type text as Ctrl+Shift+U codes, which many apps ignore
       m_Characters(characters && (host == Os::Windows || host == Os::MacOS))
 {
+    X11Keypad::watch(); // before the gamepads are looked for: SDL2 drops the events that wait
 }
 
 KeyMap::~KeyMap()
