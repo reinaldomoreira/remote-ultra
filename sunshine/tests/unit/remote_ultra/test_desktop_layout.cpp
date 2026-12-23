@@ -14,6 +14,7 @@
   #include <memory>
   #include <thread>
   #include <utility>
+  #include <vector>
 
   // local includes
   #include <src/config.h>
@@ -24,6 +25,15 @@
   #include <src/video.h>
   #ifdef SUNSHINE_BUILD_KWIN
     #include <src/remote_ultra/linux/virtual_display_kwin.h>
+  #endif
+  #if defined(SUNSHINE_BUILD_DRM) && defined(SUNSHINE_BUILD_WAYLAND)
+    #include <drm_mode.h>
+    #include <src/platform/linux/kms_display.h>
+    #include <src/platform/linux/wayland.h>
+
+namespace platf {
+  void correlate_to_wayland(std::vector<kms::card_descriptor_t> &cds, const std::vector<std::unique_ptr<wl::monitor_t>> &monitors);
+}
   #endif
 
 using namespace remote_ultra::desktop_layout;
@@ -112,6 +122,22 @@ TEST(DesktopLayoutTests, KeepsThePortOfACaptureWithoutTheLogicalDesktop) {
   EXPECT_EQ(port.env_width, 3840);
   EXPECT_EQ(port.offset_x, 1920);
 }
+
+  #if defined(SUNSHINE_BUILD_DRM) && defined(SUNSHINE_BUILD_WAYLAND)
+TEST(DesktopLayoutTests, KmsLearnsFromTheCompositorHowItsMonitorIsTurned) {
+  std::vector<platf::kms::card_descriptor_t> cards(1);
+  cards[0].crtc_to_monitor[51] = {.type = DRM_MODE_CONNECTOR_DisplayPort, .index = 1, .viewport = {.width = 1920, .height = 1080}};
+  std::vector<std::unique_ptr<wl::monitor_t>> monitors;
+  monitors.push_back(std::make_unique<wl::monitor_t>(nullptr));
+  monitors[0]->name = "DP-1";
+  monitors[0]->viewport = area(0, 0, 1920, 1080, 1080, 1920);
+  monitors[0]->viewport.transform = WL_OUTPUT_TRANSFORM_90;
+
+  platf::correlate_to_wayland(cards, monitors);
+  EXPECT_EQ(cards[0].crtc_to_monitor[51].viewport.logical_width, 1080);
+  EXPECT_EQ(cards[0].crtc_to_monitor[51].viewport.transform, WL_OUTPUT_TRANSFORM_90);
+}
+  #endif
 
   #ifdef SUNSHINE_BUILD_KWIN
 // Changes the monitors of the session it runs in: see VirtualDisplayKwinSessionTest.

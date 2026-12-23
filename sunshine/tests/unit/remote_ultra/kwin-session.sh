@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the tests that change a KDE session's monitors and clipboard, inside a throwaway Plasma of a container (Docker needed).
 # Custom modes on virtual monitors need Plasma 6.7, newer than what the supported Ubuntu releases ship, so the
-# test binary built there runs in Arch with its own libraries, except glibc and PipeWire, which load plugins of Arch. Image and packages are of one fixed day.
+# test binary built there runs in Arch with the libraries it lacks there. Image and packages are of one fixed day.
 # KWin only makes virtual monitors with OpenGL, which needs a DRM device: `modprobe vgem` gives one without a GPU.
 set -euo pipefail
 
@@ -10,7 +10,7 @@ if [ "${1:-}" != inside ]; then
   script=$(realpath "$0")
   libs=$(mktemp -d)
   trap 'rm -rf "$libs"' EXIT
-  ldd "$tests/test_sunshine" | grep -o '/[^ ]*' | grep -vE '/(ld-linux|lib(c|m|dl|rt|pthread|pipewire-0\.3)\.so)' | xargs cp -Lt "$libs"
+  ldd "$tests/test_sunshine" | grep -o '/[^ ]*' | xargs cp -Lt "$libs"
   chmod 755 "$libs"
   docker run --rm --device /dev/dri -v "$tests:/tests:ro" -v "$libs:/libs:ro" -v "$script:/kwin-session.sh:ro" \
     archlinux:base-20261220.0.641360@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334 bash /kwin-session.sh inside
@@ -69,7 +69,7 @@ mkdir /tmp/run
 cd /tmp/run
 # The layout's thread never ends, so it stays out of the tests that fork
 for filter in 'DesktopLayoutKwinSessionTest.*' 'VirtualDisplayKwinSessionTest.*:ClipboardWaylandSessionTest.*'; do
-  /lib64/ld-linux-x86-64.so.2 --library-path /libs /tests/test_sunshine --gtest_color=yes --gtest_filter="$filter" | tee -a out.log || {
+  /lib64/ld-linux-x86-64.so.2 --library-path /usr/lib:/libs /tests/test_sunshine --gtest_color=yes --gtest_filter="$filter" | tee -a out.log || {
     tail -n 30 /tmp/kwin.log
     exit 1
   }
