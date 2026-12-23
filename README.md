@@ -11,7 +11,8 @@ There are no releases yet: use the [installers](#installers) of a `CI` run. They
 warns about them. Download them only from this repository, from a run of a merged pull request, and never turn the protection off for the whole system.
 They replace an installed stock Sunshine or Moonlight, except on Windows. There the host installs next to Sunshine
 (as *Remote Ultra*, a working name) and [takes over its settings](#coming-from-sunshine-on-windows). The client can't replace
-Moonlight, as its version number is lower: uninstall Moonlight, or an earlier test build, first. That also forgets Moonlight's paired hosts.
+Moonlight, as its version number is lower: uninstall Moonlight, or an earlier test build, first. That deletes Moonlight's
+paired computers and preferences, unless you [save them](#coming-from-moonlight) before.
 
 1. **Install** Sunshine (on Windows, *Remote Ultra*) on the computer you want to control (the host) and Moonlight, which then calls itself *Remote Ultra*,
    on the one you will use (the client).
@@ -148,6 +149,10 @@ copies those of the stock program, or of an older build of ours, once, and never
 The first time our client starts, it copies the paired computers, this computer's key and the preferences of Moonlight.
 
 - Both then share one key: a host sees them as the same device, and removing it there disconnects both.
+- On Windows, uninstalling Moonlight deletes them. To keep them, run this in a Command Prompt before you uninstall it, and open
+  the file it makes on your desktop before you start our client for the first time:
+  `reg export "HKCU\Software\Moonlight Game Streaming Project" "%USERPROFILE%\Desktop\moonlight.reg"`.
+  The file holds this computer's key: delete it afterwards.
 - A portable copy only looks for Moonlight's settings in its own folder. Those of the Flatpak and Snap versions are not found.
 - To copy again, close our client, delete its settings and start it: `HKEY_CURRENT_USER\Software\Remote Ultra` on Windows,
   `~/.config/Remote Ultra` on Linux; on macOS run `defaults delete "io.github.reinaldomoreira.remoteultra.Remote Ultra"`.

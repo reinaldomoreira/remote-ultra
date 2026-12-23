@@ -125,6 +125,10 @@ as_tester xvfb-run -a "$slug" --version
 step "the client takes over stock Moonlight's settings, once"
 start_client() { # no host answers: it reads its settings, gives up and ends
   as_tester timeout 60 xvfb-run -a "$slug" list 127.0.0.1 > /tmp/client.log 2>&1 || true
+  grep -q 'Failed to connect to 127.0.0.1' /tmp/client.log || {
+    tail -n 40 /tmp/client.log
+    fail 'the client did not start'
+  }
 }
 expect_width() {
   grep -qx "width=$1" "$client" || {
