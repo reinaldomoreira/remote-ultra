@@ -118,7 +118,6 @@ async function act(action, body = {}) {
     })
     if (response.ok) {
       code.value = ''
-      leaving.value = false
     } else {
       const refusal = (await response.json()).error
       error.value = refusals.includes(refusal) ? refusal : changedMeanwhile.includes(refusal) ? 'changed' : 'failed'
@@ -134,8 +133,8 @@ async function act(action, body = {}) {
   if (error.value === 'failed' && view.value !== before) {
     error.value = ''
   }
-  // A refused one has already unpaired the devices.
-  if (action === 'leave' && error.value) {
+  // Also a refused one has unpaired the devices, and an unreadable account has no list that changes.
+  if (action === 'leave') {
     emit('changed')
   }
   busy.value = false
@@ -148,7 +147,6 @@ async function act(action, body = {}) {
  */
 function askToLeave(value) {
   if (!busy.value) {
-    error.value = ''
     leaving.value = value
   }
 }

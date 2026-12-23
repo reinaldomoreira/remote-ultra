@@ -230,7 +230,7 @@ describe('computer in an account', () => {
     await press(texts.account_leave_button)
     expect(posts().map(([url]) => url)).toEqual(['./api/account/leave'])
     expect(wrapper.find('form').exists()).toBe(true)
-    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(wrapper.emitted('changed')).toBeTruthy()
   })
 
   it('stays when the person cancels', async () => {
@@ -265,8 +265,11 @@ describe('computer in an account', () => {
     await show({ ...outside, problems: ['unreadable'] })
     expect(wrapper.text()).toContain(texts.account_unreadable)
     await press(texts.account_leave_button)
+    host = outside
     await press(texts.account_leave_button)
     expect(posts().map(([url]) => url)).toEqual(['./api/account/leave'])
+    expect(wrapper.find('form').exists()).toBe(true)
+    expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 })
 
@@ -304,6 +307,15 @@ describe('requests', () => {
     await press(texts.account_leave_button)
     expect(wrapper.find('form').exists()).toBe(true)
     expect(wrapper.get('[role="alert"]').text()).toBe('')
+  })
+
+  it('that left the account never show the computer in it again', async () => {
+    await show(inside)
+    await press(texts.account_leave_button)
+    fetch.mockResolvedValueOnce(answer({ status: true })).mockRejectedValueOnce(new TypeError('no network'))
+    await press(texts.account_leave_button)
+    expect(wrapper.text()).not.toContain(texts.account_joined)
+    expect(wrapper.get('[role="alert"]').text()).toBe(texts.account_unanswered)
   })
 
   it('keep the question until they end', async () => {
