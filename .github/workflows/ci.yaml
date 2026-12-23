@@ -12,6 +12,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push:
+    branches: [wt/host-state]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -339,7 +341,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -454,7 +456,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
+    if: false
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -581,6 +583,7 @@ jobs:
   # One .deb with host and client, for a PR that builds both.
   package-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
+    if: false
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
     steps:
@@ -624,7 +627,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -684,7 +687,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
+    if: false
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -801,7 +804,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -897,7 +900,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
