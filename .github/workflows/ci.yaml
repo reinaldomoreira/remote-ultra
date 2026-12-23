@@ -12,8 +12,6 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
-  push: # TEMPORARY
-    branches: [wt/account-host]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -76,7 +74,7 @@ jobs:
       - name: Tooling tests and submodule declarations
         if: steps.filter.outputs.tooling == 'true'
         run: |
-          node --test "tooling/*.test.mjs" "mailbox/*.test.mjs"
+          node --test "tooling/*.test.mjs"
           node tooling/upstream.mjs check
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/nat-lab/run.sh
 
@@ -320,15 +318,6 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
-      - name: TEMPORARY live mailbox
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: |
-          mkfifo "$RUNNER_TEMP/in"; sleep 170 > "$RUNNER_TEMP/in" &
-          node ../mailbox/node.mjs --port 0 --answer-ms 200 < "$RUNNER_TEMP/in" > "$RUNNER_TEMP/out" &
-          sleep 3; cat "$RUNNER_TEMP/out"
-          export REMOTE_ULTRA_MAILBOX="$(sed -n 's/listening on //p' "$RUNNER_TEMP/out")"
-          cd build/tests && ./test_sunshine --gtest_filter='LiveMailbox.*'
       - name: Test the virtual microphone
         timeout-minutes: 5
         working-directory: sunshine/build/tests
@@ -338,7 +327,7 @@ jobs:
           sudo apt-get install -y pulseaudio
           # Its own empty configuration: no hardware, and no fallback to another server.
           pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
-          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinux*'
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
