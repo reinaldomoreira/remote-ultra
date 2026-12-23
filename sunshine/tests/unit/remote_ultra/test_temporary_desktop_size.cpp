@@ -3,6 +3,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -60,7 +61,9 @@ TEST(TemporaryDesktopSize, Stream) {
       video::capture(client.mail, config, reinterpret_cast<stream::session_t *>(i + 1));
     }};
   }
-  std::cout << "ready" << std::endl;
+  // The test program keeps std::cout to itself
+  std::puts("ready");
+  std::fflush(stdout);
 
   for (std::string line; std::getline(std::cin, line);) {
     std::istringstream words {line};
@@ -70,7 +73,8 @@ TEST(TemporaryDesktopSize, Stream) {
     int y = 0;
     words >> command >> session >> x >> y;
     if (command == "frames") {
-      std::cout << "frames " << frames[0] << ' ' << frames[1] << ' ' << key_frames[0] << ' ' << key_frames[1] << std::endl;
+      std::printf("frames %d %d %d %d\n", frames[0].load(), frames[1].load(), key_frames[0].load(), key_frames[1].load());
+      std::fflush(stdout);
       continue;
     }
     auto &client = clients.at(session).input;
