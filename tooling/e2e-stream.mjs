@@ -1,5 +1,6 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
-//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client]
+//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client] [--pair-with <moonlight>]
+//   --pair-with pairs with a stock client, whose saved hosts --client then uses: a pairing must survive an update.
 //   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
 //   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to. It
 //   fails when the link is slower than the bitrate and the host never lowered it, so keep something moving on the screen.
@@ -137,10 +138,11 @@ async function main() {
       client: { type: 'string', default: CLIENT },
       'stock-host': { type: 'boolean', default: false },
       'stock-client': { type: 'boolean', default: false },
+      'pair-with': { type: 'string' },
     },
   });
   const { hostLog, ...report } = await stream({
-    ...opt, bitrateKbps: opt.bitrate, stockHost: opt['stock-host'], stockClient: opt['stock-client'],
+    ...opt, bitrateKbps: opt.bitrate, stockHost: opt['stock-host'], stockClient: opt['stock-client'], pairWith: opt['pair-with'],
   });
   console.log('stream:', report);
   console.log('PASS');
@@ -153,7 +155,7 @@ async function main() {
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false,
+  stockHost = false, stockClient = false, pairWith,
 }) {
   const hostExe = resolve(hostPath);
   const clientExe = clientPath && resolve(clientPath);
@@ -258,25 +260,25 @@ export async function stream({
       env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
     };
     // Only Windows has hidden desktops: elsewhere the client's window shows
-    const startClient = (name, args) => (process.platform === 'win32'
+    const startClient = (name, args, exe = clientExe) => (process.platform === 'win32'
       ? start(name, 'powershell', [
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), clientExe, ...args,
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), exe, ...args,
       ], hidden)
-      : start(name, clientExe, args, hidden));
+      : start(name, exe, args, hidden));
     const pin = '4321';
     let pairing;
     for (;;) {
       // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
       // attempt: a client that already knows the host may miss it (see below).
       writeFileSync(join(settings, 'Moonlight.ini'), '[General]\nrichpresence=false\nmdns=false\n');
-      pairing = startClient('pair', ['pair', address, '--pin', pin]);
+      pairing = startClient('pair', ['pair', address, '--pin', pin], resolve(pairWith ?? clientPath));
       const pending = await until('the client asks to pair', 60, async () => {
         if (gone(pairing)) throw new Error('the client stopped before pairing');
         return (await api('GET', 'pin')).pairings[0];
       });
       const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
       if (answer.status) break;
-      if (!stockClient || !hitsKeyBug(hostLog(), pin)) throw new Error('the client and the host disagree on the PIN');
+      if (!(stockClient || pairWith) || !hitsKeyBug(hostLog(), pin)) throw new Error('the client and the host disagree on the PIN');
       console.log('pairing: again, the key had a zero byte');
       await stop(pairing);
     }
