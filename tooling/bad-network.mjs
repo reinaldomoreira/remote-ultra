@@ -90,8 +90,9 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
 
   const listenTcp = async (port) => {
     const sockets = new Set();
-    const server = createServer({ allowHalfOpen: true }, (client) => {
-      const host = connect({ host: HOST, port, allowHalfOpen: true });
+    // Without noDelay a small piece can wait 40 ms on Linux for the receiver to confirm the one before
+    const server = createServer({ allowHalfOpen: true, noDelay: true }, (client) => {
+      const host = connect({ host: HOST, port, allowHalfOpen: true, noDelay: true });
       const join = (from, to, way) => {
         sockets.add(from);
         from.on('data', (data) => {
