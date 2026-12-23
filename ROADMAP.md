@@ -48,7 +48,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 ## Phase 4: Away from home
 
 - **4A Network, without an account**
-  - **4A.1** Direct connection without opening ports (IPv6, UPnP, NAT traversal), with a measured success rate. *[Partial: no NAT traversal; the client keeps a local report of how its attempts went, but no rate over many networks is measured yet]*
+  - **4A.1** Direct connection without opening ports (IPv6, UPnP, NAT traversal), with a measured success rate. *[Partial: opening ports tested against a real router's software in a simulated network; no NAT traversal; the client keeps a local report of how its attempts went, but no rate over many networks is measured yet]*
   - **4A.2** Automatic reconnection and quality adaptation on bad networks. *[Tested: on one Windows PC with a simulated bad network. Changing the quality takes under 0.2 s and costs less than one frame]*
   - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible. *[Built]*
 - **4B Optional account**
