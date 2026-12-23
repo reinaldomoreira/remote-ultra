@@ -1,0 +1,44 @@
+name: TEMPORARY account client
+on:
+  push:
+    branches: [wt/account-e2e]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev libqt6svg6-dev libqt6websockets6-dev libopus-dev libexpat1-dev libssl-dev libsdl2-dev
+      - run: |
+          cd moonlight-qt
+          for lib in moonlight-common-c qmdnsengine; do
+            mkdir -p build/build-release/$lib
+            (cd build/build-release/$lib && qmake6 ../../../$lib/$lib.pro && make -j4 release)
+          done
+          mkdir build/account-client
+          cd build/account-client
+          qmake6 ../../tests/account_client/account_client.pro
+          make -k -j4
+      - run: |
+          readelf -d moonlight-qt/build/account-client/account-client | grep -i r.*path
+          mkdir home && cd home && touch portable.dat
+          node -e '
+            const { spawn } = require("child_process");
+            import("../mailbox/node.mjs").then(async ({ startMailbox }) => {
+              const { url } = await startMailbox();
+              const child = spawn("../moonlight-qt/build/account-client/account-client", [], { env: { ...process.env, REMOTE_ULTRA_MAILBOX: url }, stdio: ["pipe", "inherit", "inherit"] });
+              child.stdin.write("[\"create\"]\n");
+              setTimeout(() => child.stdin.write("[\"showCode\"]\n"), 5000);
+              setTimeout(() => child.stdin.end(), 9000);
+              child.on("exit", (code, signal) => { console.log("exit", code, signal); process.exit(code ?? 1); });
+            });'
+          ls -l . */
