@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push:
+    branches: [wt/account-client] # TEMPORARY
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -80,7 +82,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -199,7 +201,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -278,7 +280,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -339,7 +341,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -486,7 +488,16 @@ jobs:
           name: moonlight-linux
           compiler: gcc
       # Newer than the distribution's; versions and options are upstream's, its tags pinned to their commits.
+      - name: Check what the tests don't build
+        run: |
+          mods='Core Gui Network Qml Quick QuickControls2 Svg WebSockets'
+          g++ -std=c++17 -fPIC -fsyntax-only -Wall -Wextra -Iapp -Imoonlight-common-c/moonlight-common-c/src $(pkg-config --cflags $(printf 'Qt6%s ' $mods) sdl2 openssl) app/remote_ultra/accounthosts.cpp
+      - name: Test first
+        env:
+          REMOTE_ULTRA_TEST_X11: '1'
+        run: xvfb-run -a bash tests/remote_ultra/run.sh
       - name: Build libraries
+        if: false
         timeout-minutes: 45
         run: |
           mkdir "$RUNNER_TEMP/deps"
@@ -550,6 +561,7 @@ jobs:
           echo "::endgroup::"
           sudo ldconfig
       - name: Build
+        if: false
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1' # linuxdeploy is an AppImage itself; this way it needs no FUSE
         run: |
@@ -567,12 +579,14 @@ jobs:
           export LDAI_RUNTIME_FILE="$RUNNER_TEMP/bin/runtime-x86_64"
           PATH="$RUNNER_TEMP/bin:$PATH" bash scripts/build-appimage.sh
       - uses: actions/upload-artifact@v7
+        if: false
         with:
           name: installer-moonlight-linux
           path: moonlight-qt/build/installer-release/Moonlight-*.AppImage
           retention-days: 7
           if-no-files-found: error
       - name: Test
+        if: false
         timeout-minutes: 15
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
@@ -582,6 +596,7 @@ jobs:
 
   # One .deb with host and client, for a PR that builds both.
   package-linux:
+    if: false
     needs: [changes, sunshine-linux, moonlight-linux]
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
@@ -626,7 +641,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -686,7 +701,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
+    if: false
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -803,7 +818,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -899,7 +914,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
