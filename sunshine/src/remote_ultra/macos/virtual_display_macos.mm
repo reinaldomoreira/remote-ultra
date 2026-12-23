@@ -15,7 +15,9 @@
 // platform includes
 #include <dlfcn.h>
 
+#import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <QuartzCore/QuartzCore.h>
 
 // local includes
 #include "src/logging.h"
@@ -28,14 +30,80 @@ namespace remote_ultra::virtual_display {
   namespace vdd = ::virtual_display::driver;
 
   namespace {
+    /**
+     * @brief Black windows over some displays. Not for the main thread, which has to be free to make them.
+     */
+    class cover_t {
+    public:
+      explicit cover_t(const std::set<std::uint32_t> &display_ids) {
+        // A mirror has no screen of its own: it shows the one it mirrors.
+        std::set<std::uint32_t> shown;
+        for (const auto id : display_ids) {
+          const auto source = CGDisplayMirrorsDisplay(id);
+          shown.insert(source == kCGNullDirectDisplay ? id : source);
+        }
+
+        // The block can still run after the wait below gave up, so it owns what it uses.
+        NSMutableArray<NSWindow *> *windows = windows_;
+        const auto done = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [NSApplication sharedApplication];
+          for (NSScreen *screen in [NSScreen screens]) {
+            if (!shown.contains([screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue])) {
+              continue;
+            }
+            NSWindow *window = [[NSWindow alloc] initWithContentRect:screen.frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+            window.releasedWhenClosed = NO;
+            window.backgroundColor = [NSColor blackColor];
+            window.level = CGShieldingWindowLevel();
+            window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorFullScreenAuxiliary;
+            [window orderFrontRegardless];
+            [window display];
+            [windows addObject:window];
+            [window release];
+          }
+          // Now, not when this thread gets to it: the caller uncovers the displays next.
+          [CATransaction flush];
+          dispatch_semaphore_signal(done);
+        });
+        complete_ = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0 && windows.count == shown.size();
+        dispatch_release(done);
+      }
+
+      ~cover_t() {
+        NSMutableArray<NSWindow *> *windows = windows_;
+        dispatch_async(dispatch_get_main_queue(), ^{
+          for (NSWindow *window in windows) {
+            [window close];
+          }
+          // Here, because windows must not end on another thread.
+          [windows removeAllObjects];
+        });
+        [windows_ release];
+      }
+
+      cover_t(const cover_t &) = delete;
+      cover_t &operator=(const cover_t &) = delete;
+
+      bool complete() const {
+        return complete_;
+      }
+
+    private:
+      NSMutableArray<NSWindow *> *windows_ = [[NSMutableArray alloc] init];
+      bool complete_ = false;
+    };
+
     class core_graphics_desktop_t: public desktop_t {
     public:
       std::optional<std::vector<std::uint32_t>> displays() override {
         auto ids = online();
         if (ids) {
-          // A Mac without any monitor can still list a display; this vendor number means nothing is connected to it.
+          // A Mac without any monitor still lists a display: one of this vendor number, or the window server's own
+          // placeholder. The vendor 'unkn' alone could be a real monitor that doesn't say who made it.
           std::erase_if(*ids, [](const CGDirectDisplayID id) {
-            return CGDisplayVendorNumber(id) == 0xFFFFFFFF;
+            const auto vendor = CGDisplayVendorNumber(id);
+            return vendor == 0xFFFFFFFF || (vendor == 'unkn' && CGDisplayModelNumber(id) == 'virt');
           });
         }
         return ids;
@@ -73,6 +141,16 @@ namespace remote_ultra::virtual_display {
 
       bool release(const std::uint32_t display_id) override {
         return CGDisplayRelease(display_id) == kCGErrorSuccess;
+      }
+
+      std::shared_ptr<void> cover(const std::set<std::uint32_t> &display_ids) override {
+        auto cover = std::make_shared<cover_t>(display_ids);
+        if (!cover->complete()) {
+          return nullptr;
+        }
+        // Until the window server drew them.
+        pause();
+        return cover;
       }
 
       bool request_lock() override {
@@ -266,10 +344,26 @@ namespace remote_ultra::virtual_display {
       }
 
       bool lock_host() override {
+        if (system_->is_session_locked()) {
+          return true;
+        }
+        // macOS ignores the request while a display is captured, so something else has to hide the desktop meanwhile.
+        const bool dark = !captured_.empty();
+        const auto cover = dark ? desktop_->cover(captured_) : nullptr;
         // The caller removes monitors next, which is only held back once macOS reports the lock.
-        return system_->is_session_locked() || (desktop_->request_lock() && wait_until([this]() {
-                 return system_->is_session_locked();
-               }));
+        const bool locked = (!dark || (cover && release_captured())) && desktop_->request_lock() && wait_until([this]() {
+                              return system_->is_session_locked();
+                            });
+        if (dark && !locked) {
+          set_physical_dark(true);
+        }
+        if (dark && locked) {
+          // macOS reports the lock a second or more before its lock screen hides the desktop. That one shows over the cover.
+          for (int checks = 0; checks < 30; ++checks) {
+            desktop_->pause();
+          }
+        }
+        return locked;
       }
 
       bool recover(const std::function<void()> &) override {

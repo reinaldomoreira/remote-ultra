@@ -41,6 +41,10 @@ Item {
         function onFailed(streaming) {
             failedDialog.streaming = streaming
             failedDialog.problem = Updater.problem
+            if (!progressDialog.visible) {
+                failedDialog.open() // of the update before this start
+                return
+            }
             progressDialog.failed = true
             progressDialog.close()
         }
