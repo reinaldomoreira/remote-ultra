@@ -35,15 +35,21 @@ function Save-Screen([string]$Name) {
 if ($AnswerPrompt) {
     Start-Transcript "$work\prompt.log" | Out-Null
     $prompt = { (Get-Process consent -ErrorAction SilentlyContinue).Id }
-    Wait-For 'the prompt' { (& $prompt) -and (Get-Texts (& $prompt)) }
+    Wait-For 'the prompt' { & $prompt }
+    Start-Sleep 5
+    "session $((Get-Process -Id $PID).SessionId), consent $(& $prompt), $(whoami), $([Threading.Thread]::CurrentThread.GetApartmentState())"
+    foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) { "  $($w.Current.ProcessId) $($w.Current.ClassName) '$($w.Current.Name)'" }
+    Save-Screen 'as-system'
+    $raw = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'User Account Control'))
+    if ($raw) { 'raw:'; $w = [Windows.Automation.TreeWalker]::RawViewWalker; $c = $w.GetFirstChild($raw); while ($c) { "  $($c.Current.ClassName) '$($c.Current.Name)' $($c.Current.ProcessId)"; $c = $w.GetNextSibling($c) } }
+    Wait-For 'the prompt has texts' { Get-Texts (& $prompt) }
     Save-Screen "prompt-$AnswerPrompt"
     Get-Elements (& $prompt) | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)' $($_.Current.AutomationId)" }
     if ($AnswerPrompt -eq 'Yes') {
         $answers = Get-Content "$work\admin.json" -Raw | ConvertFrom-Json
-        $fields = @(Get-Elements (& $prompt) | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' })
-        for ($i = 0; $i -lt 2; $i++) {
-            $fields[$i].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue(@($answers.user, $answers.password)[$i])
-        }
+        Assert ((Get-Texts (& $prompt)) -match $answers.user) 'it asks for the password of the administrator'
+        $field = Get-Elements (& $prompt) | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' } | Select-Object -Last 1
+        $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($answers.password)
     }
     Assert (Invoke-Button (& $prompt) $AnswerPrompt) "answered $AnswerPrompt"
     exit
