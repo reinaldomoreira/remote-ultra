@@ -46,7 +46,7 @@ public class Reconnect {
         lastAudio = SystemClock.elapsedRealtime();
     }
 
-    /** Whether a stream may end another app on the host: only if its user was asked, which one that opens by itself did not. */
+    /** Whether the stream being set up may end another app on the host. Not one that opens by itself: nobody was asked. */
     public static boolean mayQuitOtherApp() {
         return !reopening;
     }

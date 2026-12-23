@@ -49,6 +49,7 @@ public class NvConnection {
     private ConnectionContext context;
     private static Semaphore connectionAllowed = new Semaphore(1);
     private final boolean isMonkey;
+    private final boolean mayQuitOtherApp = Reconnect.mayQuitOtherApp();
     private final Context appContext;
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
@@ -327,7 +328,7 @@ public class NvConnection {
                         context.connListener.displayMessage("Failed to resume existing session");
                         return false;
                     }
-                } else if (!Reconnect.mayQuitOtherApp()) {
+                } else if (!mayQuitOtherApp) {
                     return false;
                 } else {
                     return quitAndLaunch(h, context);

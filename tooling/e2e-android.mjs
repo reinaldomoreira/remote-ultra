@@ -87,6 +87,9 @@ async function main() {
     shell(`input tap ${x} ${y}`);
   };
 
+  // As a tap on the app's icon does: the first time opens the list of hosts, later whatever was in front
+  const launcher = () => shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
+
   // Our app on the host's Desktop entry, from the screen of the entry streamed before
   const reopening = async (hostLog, api, port) => {
     const started = () => hostLog().split('New streaming session started').length - 1;
@@ -133,7 +136,6 @@ async function main() {
     };
     const home = () => shell('input keyevent HOME');
     const back = () => shell('input keyevent BACK');
-    const launcher = () => shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
     // Without `silent`, the phone also refuses to send, which the app notices at once instead of after 10 s
     const network = (flag, { silent: quiet = false } = {}) => {
       const rules = ['INPUT -s 10.0.2.2 -p udp', ...[port - 5, port, port + 21].map((p) => `OUTPUT -d 10.0.2.2 -p tcp --dport ${p}`)];
@@ -194,7 +196,7 @@ async function main() {
       shell('input keyevent ENTER');
       // Leaving this screen earlier would drop the new host
       await until('the phone adds the host', 60, () => !/ResumedActivity.*AddComputerManually/.test(shell('dumpsys activity activities')));
-      shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+      launcher();
       await tap('the host', 60, ({ text }) => text === HOST_NAME);
       const { text } = await find('the PIN', 60, (node) => /PIN on the target PC: \d{4}/.test(node.text));
       const pending = await until('the phone asks to pair', 20, async () => (await api('GET', 'pin')).pairings[0]);
