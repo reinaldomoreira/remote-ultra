@@ -160,7 +160,8 @@ private slots:
         static const QRegularExpression comment("^\\s*//.*$", QRegularExpression::MultilineOption);
         // Not raw strings: moc then loses the class
         static const QRegularExpression call("(?:(\\w+)::)?\\b(qsTr|tr|translate|qsTranslate)\\(\\s*(?:\"(\\w+)\",\\s*)?(\"(?:[^\"\\\\]|\\\\.)*\"(?:\\s*\\+?\\s*\"(?:[^\"\\\\]|\\\\.)*\")*)");
-        static const QRegularExpression method("^\\w[^;=\\n]*?(\\w+)::~?\\w+\\(", QRegularExpression::MultilineOption);
+        static const QRegularExpression method("^(?:(?:\\w[^;=\\n]*?\\b)?(\\w+)::~?\\w+\\(|class (\\w+)[^;\\n]*$)",
+                                               QRegularExpression::MultilineOption);
         static const QRegularExpression join("\"\\s*\\+?\\s*\"");
 
         QStringList missing;
@@ -183,7 +184,8 @@ private slots:
                 if (context.isEmpty()) {
                     auto methods = method.globalMatch(code.left(match.capturedStart()));
                     while (methods.hasNext()) {
-                        context = methods.next().captured(1);
+                        const auto last = methods.next();
+                        context = last.captured(1) + last.captured(2); // only one of them matched
                     }
                 }
 
