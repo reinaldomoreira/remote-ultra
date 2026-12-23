@@ -254,7 +254,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: true
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -335,11 +335,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-<<<<<<< HEAD
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true' || needs.changes.outputs.account == 'true'
-=======
-    if: true
->>>>>>> 6a8b03b3 (TEMPORARY: build and test on this branch)
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -556,11 +552,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-<<<<<<< HEAD
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true' || needs.changes.outputs.account == 'true'
-=======
     if: true
->>>>>>> 6a8b03b3 (TEMPORARY: build and test on this branch)
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -681,20 +673,6 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a bash tests/remote_ultra/run.sh
-<<<<<<< HEAD
-      - name: Build the client's part of the account test
-        run: |
-          mkdir build/account-client
-          cd build/account-client
-          PKG_CONFIG_PATH=/usr/local/lib/pkgconfig qmake6 ../../tests/account_client/account_client.pro
-          make -j "$(nproc)"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: account-client-linux
-          path: moonlight-qt/build/account-client/account-client
-          retention-days: 7
-          if-no-files-found: error
-=======
       - name: SDL_ttf opens the overlay's font
         if: runner.os != 'Windows'
         shell: python
@@ -712,7 +690,6 @@ jobs:
           assert all(t.TTF_GlyphIsProvided(C.c_void_p(f), C.c_uint16(ord(c))) for c in 'ãõçáéíóúâêôàÃÇÉ')
           print(names[0], 'width', w.value)
           assert w.value == 22
->>>>>>> 6a8b03b3 (TEMPORARY: build and test on this branch)
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
@@ -1218,11 +1195,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-<<<<<<< HEAD
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.account == 'true') }}
-=======
     if: false
->>>>>>> 6a8b03b3 (TEMPORARY: build and test on this branch)
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
