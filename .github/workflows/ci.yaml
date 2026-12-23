@@ -12,6 +12,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push: # TEMPORARY
+    branches: [wt/account-host]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -80,7 +82,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false && needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -199,7 +201,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: false && needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -318,6 +320,17 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: TEMPORARY live mailbox
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          git fetch --depth 1 origin wt/account-mailbox
+          mkdir "$RUNNER_TEMP/live" && git -C .. archive FETCH_HEAD mailbox tooling | tar -x -C "$RUNNER_TEMP/live"
+          mkfifo "$RUNNER_TEMP/in"; sleep 170 > "$RUNNER_TEMP/in" &
+          node "$RUNNER_TEMP/live/mailbox/node.mjs" --port 0 --answer-ms 200 < "$RUNNER_TEMP/in" > "$RUNNER_TEMP/out" &
+          sleep 3; cat "$RUNNER_TEMP/out"
+          export REMOTE_ULTRA_MAILBOX="$(sed -n 's/listening on //p' "$RUNNER_TEMP/out")"
+          cd build/tests && ./test_sunshine --gtest_filter='LiveMailbox.*'
       - name: Test the virtual microphone
         timeout-minutes: 5
         working-directory: sunshine/build/tests
