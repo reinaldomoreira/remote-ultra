@@ -24,6 +24,7 @@ namespace AccountFormat
     constexpr int MAX_LINKS = 32;
     constexpr int MAX_ADDRESSES = 16;
     constexpr int MAX_VERSION = 2147483647;
+    constexpr int MAX_VERSION_STEP = 1 << 20; // of a list to merge above ours, so that nobody uses the versions up
     constexpr int JOIN_SECONDS = 600;
     constexpr int APPROVED_SECONDS = 120;
 

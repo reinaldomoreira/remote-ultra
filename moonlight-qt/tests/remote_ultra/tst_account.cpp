@@ -236,6 +236,22 @@ class TestAccount : public QObject
         return {};
     }
 
+    // Somebody with the words and a removed device's seed
+    Signed withOldKey(const Client& client, const QString& oldCode, int above)
+    {
+        QJsonObject list = readList(client.list());
+        list["version"] = list["version"].toInt() + above;
+        QJsonArray devices;
+        for (QJsonObject device : devicesOf(list)) {
+            if (device["key"] == client.key()) {
+                device["seed"] = hex(randomBytes(64)); // doesn't open, so nobody is asked to merge
+            }
+            devices.append(device);
+        }
+        list["devices"] = devices;
+        return signList(list, accountKey(normalizeWords(client.words), readRecoveryCode(oldCode)));
+    }
+
     // Two clients change the account at once, each reaching one of the computers
     struct Fork
     {
@@ -444,6 +460,36 @@ private slots:
         QCOMPARE(client->run([&]() { client->changeWords("one two"); }), QString("bad_words"));
 
         QCOMPARE(client->list(), before);
+    }
+
+    void oldKeyCantUseUpTheVersions_data()
+    {
+        QTest::addColumn<int>("above");
+        QTest::addColumn<bool>("counts");
+        QTest::newRow("a possible version") << MAX_VERSION_STEP << true;
+        QTest::newRow("too far") << MAX_VERSION_STEP + 1 << false;
+    }
+
+    void oldKeyCantUseUpTheVersions()
+    {
+        QFETCH(int, above);
+        QFETCH(bool, counts);
+        const auto client = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk")), attic(*m_Mailbox, "attic", certificateOf("attic"));
+        addHost(*client, desk);
+        addHost(*client, attic);
+        const QString oldCode = client->code;
+        QCOMPARE(client->run([&]() { client->remove(attic.key(), client->words); }), QString());
+        const int before = readList(client->list())["version"].toInt();
+        const Signed forged = withOldKey(*client, oldCode, above);
+        desk.instead = [&](const QJsonObject&) {
+            return QJsonObject { { "code", "current" }, { "list", QString::fromLatin1(forged.list.toBase64()) }, { "signature", hex(forged.signature) } };
+        };
+
+        const QString key = deviceNamed(*client, "desk")["key"].toString();
+        QCOMPARE(client->run([&]() { client->remove(key, client->words); }), QString());
+
+        QCOMPARE(readList(client->list())["version"].toInt(), before + (counts ? above : 0) + 1);
     }
 
     void newWordsAreUsedOnlyOnceThePersonHasThem()

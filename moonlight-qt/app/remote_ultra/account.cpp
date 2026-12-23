@@ -580,6 +580,10 @@ void Account::consider(const QJsonObject& host, const Signed& theirs)
         return;
     }
 
+    if (versionOf(read) - versionOf(mine) > MAX_VERSION_STEP) {
+        m_Codes[from] = "version_limit";
+        return;
+    }
     if (leadsTo(mine["links"].toArray(), read["key"].toString(), key())) {
         m_Floor = qMax(m_Floor, qint64(versionOf(read)));
     }

@@ -830,7 +830,7 @@ Merged AccountFormat::mergeLists(const QJsonObject& mine, const QJsonObject& the
         }
     }
     const qint64 version = qMax(mine["version"].toInteger(), theirs["version"].toInteger()) + 1;
-    if (version > MAX_VERSION) {
+    if (version > MAX_VERSION || theirs["version"].toInteger() - mine["version"].toInteger() > MAX_VERSION_STEP) {
         refuse("version_limit");
     }
 

@@ -627,6 +627,57 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
             --host /usr/bin/sunshine --client "/usr/bin/$(jq -r .slug packaging/brand.json)"
 
+  # The same for Fedora and Arch. Each builds the host again, which takes tens of minutes, so only for a change to the
+  # packages and for a release.
+  package-linux-other:
+    needs: [changes, moonlight-linux]
+    if: needs.changes.outputs.packaging == 'true' || inputs.release
+    runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: fedora
+            package: '*.rpm'
+            stock: Sunshine-2026.914.233613-1.fc45.x86_64.rpm
+            stock_sha256: a46b83e8c8e6c8fc2e0601464b43e9c3fd2f67907a23b537ea64ff58ba4fadf3
+          - system: arch
+            package: '*.pkg.tar.zst'
+            stock: sunshine-2026.914.233613-1-x86_64.pkg.tar.zst
+            stock_sha256: 17eb8c4d823a2693038f40aeeab56943ef0d5d6ace8ac90b3693905b0acbba87
+    name: package-linux-other (${{ matrix.system }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-moonlight-linux
+          path: built
+      - name: Build the host and the package
+        run: |
+          version=$(cat moonlight-qt/app/version.txt)
+          ${{ inputs.release || false }} || version+="~${GITHUB_SHA::7}" # sorts before the release
+          packaging/linux/build-other.sh ${{ matrix.system }} built/*.AppImage "$version" package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.system }}
+          path: |
+            package/*
+            !package/older
+          retention-days: 7
+          if-no-files-found: error
+      - name: Install, upgrade, stream and remove
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+        run: |
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern '${{ matrix.stock }}' --dir stock
+          echo "${{ matrix.stock_sha256 }} *stock/${{ matrix.stock }}" | sha256sum -c
+          packaging/linux/test-other.sh ${{ matrix.system }} package/older/${{ matrix.package }} package/${{ matrix.package }} stock/*
+
   android:
     needs: changes
     if: false
