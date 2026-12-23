@@ -29,42 +29,6 @@ permissions:
   pull-requests: read # dorny/paths-filter lists the PR's files
 
 jobs:
-  kde-formats: # TEMPORARY
-    needs: [changes]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - run: |
-          gh run download 51381100122 -n installer-sunshine-linux -D built
-          gh run download 51381100122 -n installer-moonlight-linux -D built
-          (cd built && chmod +x ./*.AppImage && ./*.AppImage --appimage-extract > /dev/null)
-          sudo apt-get update > /dev/null
-          sudo apt-get install -y ./built/*.deb pipewire-bin x11-apps x11-utils xclip xdotool > /dev/null
-          sudo modprobe vkms
-          sudo chmod 666 /dev/uinput
-          echo 'SUBSYSTEM=="input", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kde.rules
-          sudo udevadm control --reload
-          sed -i "/^  await test('\(privacy\|virtual\|no\)/d" tooling/e2e-kde.mjs
-          cp tooling/kde-session.sh seeded.sh
-          sed 's/QT_HASH_SEED=0 //' seeded.sh > free.sh
-          for try in seeded1 seeded2 free1 free2 free3; do
-            cp "${try%?}.sh" tooling/kde-session.sh
-            bash tooling/kde-session.sh "$RUNNER_TEMP/$try"
-            sleep 2
-            echo "=== $try"
-            sudo sh -c 'cat /sys/kernel/debug/dri/*/framebuffer' | grep -a "framebuffer\|format\|modifier\|allocated" || true
-            xvfb-run -a -s '-screen 0 1600x900x24' node tooling/e2e-kde.mjs --session "$RUNNER_TEMP/$try" --host /usr/bin/sunshine --client built/squashfs-root/AppRun 2>&1 | grep -a "^ok\|^WRONG\|^FAIL" || true
-            sudo grep -ah "import RGB" /tmp/remote-ultra-e2e-*/host.out || true
-            sudo rm -rf /tmp/remote-ultra-e2e-*
-            docker rm -f remote-ultra-kde
-          done
-
   kde-trial: # TEMPORARY
     needs: [changes, sunshine-linux]
     runs-on: ubuntu-24.04
