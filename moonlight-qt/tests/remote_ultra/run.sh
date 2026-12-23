@@ -7,4 +7,5 @@ cd "$tests/../../build/tests"
 # On Linux `qmake` can be Qt 5's
 "$(command -v qmake6 || command -v qmake)" "$tests/remote_ultra.pro" CONFIG+=release
 make -j4
-./tst_remote_ultra "$@"
+# macOS: the prebuilt libraries name a path inside an app bundle, which the tests lack
+DYLD_LIBRARY_PATH="$tests/../../libs/mac/lib" ./tst_remote_ultra "$@"
