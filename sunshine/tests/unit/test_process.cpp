@@ -728,7 +728,8 @@ TEST_F(ProcessRefreshTest, RunsAProgramFoundOnlyInTheAppsPath) {
   env["PATH"] += test_dir.string();
 
   std::error_code ec;
-  auto child = platf::run_command("sunshine-test-program 7", test_dir.string(), env, nullptr, ec);
+  // Not in the program's own directory, where it would be found without any PATH
+  auto child = platf::run_command("sunshine-test-program 7", test_dir.parent_path().string(), env, nullptr, ec);
 
   ASSERT_FALSE(ec) << ec.message();
   child.wait();
