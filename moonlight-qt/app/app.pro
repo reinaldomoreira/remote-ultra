@@ -1,4 +1,4 @@
-QT += core quick network quickcontrols2 svg
+QT += core quick network quickcontrols2 svg websockets
 CONFIG += c++17
 
 unix:!macx {

@@ -125,6 +125,8 @@ namespace AccountFormat
     {
         QByteArray list, signature;
     };
+    // What an answer carries, unchecked
+    std::optional<Signed> readSigned(const QJsonObject& answer);
     // Refuses what a reader would
     Signed signList(QJsonObject content, const Secret& key);
     QJsonObject signLink(const Secret& from, const QByteArray& to);

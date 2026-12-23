@@ -67,6 +67,7 @@
 #include "streaming/session.h"
 #include "settings/streamingpreferences.h"
 #include "gui/sdlgamepadkeynavigation.h"
+#include "remote_ultra/account.h"
 #include "remote_ultra/brand.h"
 #include "remote_ultra/product.h"
 #include "remote_ultra/settingsimport.h"
@@ -1019,6 +1020,7 @@ int main(int argc, char *argv[])
                                                        return StreamingPreferences::get(qmlEngine);
                                                    });
 
+    Account::registerType();
     Product::registerType();
     Updater::registerType();
 

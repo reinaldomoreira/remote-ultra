@@ -296,12 +296,6 @@ bool isFirstList(const QString& key, const Signed& list)
         return false;
     }
 }
-
-std::optional<Signed> readSigned(const QJsonObject& answer)
-{
-    const auto list = readBase64(answer["list"], MAX_LIST);
-    return list && isHex(answer["signature"], 64) ? std::optional<Signed>({ *list, raw(answer["signature"].toString()) }) : std::nullopt;
-}
 }
 
 Secret::~Secret()
@@ -676,6 +670,12 @@ QJsonObject AccountFormat::deviceOf(const QJsonObject& list, const QString& key)
         }
     }
     return {};
+}
+
+std::optional<Signed> AccountFormat::readSigned(const QJsonObject& answer)
+{
+    const auto list = readBase64(answer["list"], MAX_LIST);
+    return list && isHex(answer["signature"], 64) ? std::optional<Signed>({ *list, raw(answer["signature"].toString()) }) : std::nullopt;
 }
 
 Signed AccountFormat::signList(QJsonObject content, const Secret& key)
