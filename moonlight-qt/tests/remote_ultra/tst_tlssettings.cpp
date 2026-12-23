@@ -13,7 +13,7 @@ private slots:
     {
         QTest::addColumn<QString>("mode");
         QTest::addColumn<int>("expected");
-        QTest::newRow("default") << "default" << 1;
+        QTest::newRow("default") << "default" << 1; // the cipher fails
         QTest::newRow("built-in") << "builtin" << 0;
     }
 
@@ -39,7 +39,8 @@ private slots:
         process.start(QCoreApplication::applicationFilePath(), { "--use-tls", mode });
         QVERIFY(process.waitForFinished(30000));
         QCOMPARE(process.exitStatus(), QProcess::NormalExit);
-        QCOMPARE(process.exitCode(), expected);
+        const QByteArray output = process.readAllStandardOutput();
+        QVERIFY2(process.exitCode() == expected, output.constData());
     }
 };
 
