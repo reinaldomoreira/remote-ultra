@@ -1,0 +1,54 @@
+/**
+ * @file tests/unit/remote_ultra/test_tls_settings.cpp
+ * @brief Tests for src/remote_ultra/tls_settings.h.
+ */
+#if defined(_WIN32) || defined(__APPLE__)
+  // test includes
+  #include "../../tests_common.h"
+
+  // standard includes
+  #include <cstdlib>
+  #include <filesystem>
+  #include <fstream>
+
+  // lib includes
+  #include <openssl/evp.h>
+
+namespace {
+  constexpr auto variable = "OPENSSL_CONF";
+
+  void set_variable(const std::string &value) {
+  #ifdef _WIN32
+    ASSERT_EQ(_putenv_s(variable, value.c_str()), 0);
+  #else
+    ASSERT_EQ(value.empty() ? unsetenv(variable) : setenv(variable, value.c_str(), 1), 0);
+  #endif
+  }
+
+  class TlsSettingsTest: public testing::Test {
+  protected:
+    void SetUp() override {
+      // Runs the program again from its start, because the library reads its settings once per process
+      GTEST_FLAG_SET(death_test_style, "threadsafe");
+      std::ofstream(file_) << "openssl_conf = init\n[init]\nproviders = providers\n[providers]\nmissing = missing\n"
+                              "[missing]\nactivate = 1\nmodule = missing\n";
+      set_variable(file_.string());
+    }
+
+    void TearDown() override {
+      set_variable(saved_variable_);
+      std::filesystem::remove(file_);
+      GTEST_FLAG_SET(death_test_style, saved_style_);
+    }
+
+  private:
+    std::filesystem::path file_ = std::filesystem::temp_directory_path() / "remote_ultra_test_tls_settings.cnf";
+    std::string saved_variable_ = std::getenv(variable) ? std::getenv(variable) : "";
+    std::string saved_style_ = GTEST_FLAG_GET(death_test_style);
+  };
+}  // namespace
+
+TEST_F(TlsSettingsTest, SettingsFileNamedByTheEnvironmentHasNoEffect) {
+  EXPECT_EXIT(std::_Exit(EVP_CIPHER_fetch(nullptr, "AES-128-GCM", nullptr) ? 0 : 1), testing::ExitedWithCode(0), "");
+}
+#endif

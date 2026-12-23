@@ -11,6 +11,9 @@
 // standard includes
 #include <memory>
 
+// local includes
+#include <src/remote_ultra/tls_settings.h>
+
 #ifdef _WIN32
   // standard includes
   #include <cwchar>
@@ -63,6 +66,8 @@ std::optional<int> record_test_url() {
  * @return Test result or URL recorder exit code.
  */
 int main(int argc, char **argv) {
+  remote_ultra::tls_settings::use_builtin();
+
 #ifdef _WIN32
   if (auto result = record_test_url(); result.has_value()) {
     return *result;
