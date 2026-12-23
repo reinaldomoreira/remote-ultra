@@ -248,8 +248,10 @@ Item {
 
         function save() {
             const file = account.sheetFile()
-            // Without its module there is no dialog, and the file goes to the folder that it would have started in
-            fileDialog.item ? fileDialog.item.show(file) : saveTo(file)
+            // Where no dialog can open, the file goes to the folder that it would have started in
+            if (!fileDialog.item || !fileDialog.item.show(file)) {
+                saveTo(file)
+            }
         }
 
         function saveTo(chosen) {

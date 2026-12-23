@@ -734,7 +734,7 @@ private slots:
         app.press("saveButton");
         QObject* dialog = App::evalIn(app.sheet(), "fileDialog.item").value<QObject*>();
         QVERIFY(dialog);
-        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY2(dialog->property("visible").toBool(), qPrintable(app.all.join('\n')));
         QVERIFY(dialog->property("selectedFile").toUrl().fileName().startsWith("remote-ultra-recovery-"));
         QVERIFY(app.sheet()->property("path").toString().isEmpty());
 

@@ -8,8 +8,10 @@ FileDialog {
     function show(file) {
         selectedFile = file
         open()
+        return visible
     }
 
+    parentWindow: window
     fileMode: FileDialog.SaveFile
     defaultSuffix: "txt"
     nameFilters: ["*.txt"]

@@ -650,8 +650,8 @@
         <translation>Recuperar</translation>
     </message>
     <message>
-        <source>Remove &quot;%1&quot;</source>
-        <translation>Remover &quot;%1&quot;</translation>
+        <source>Remove &quot;%1&quot;?</source>
+        <translation>Remover &quot;%1&quot;?</translation>
     </message>
     <message>
         <source>The devices that the account added there can then no longer control this computer, and what they are using now ends. Devices paired with a PIN still can.</source>

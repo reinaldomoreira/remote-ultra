@@ -683,7 +683,7 @@ FocusScope {
                 visible: step === "remove"
 
                 Heading {
-                    text: qsTr("Remove \"%1\"").arg(removing.name || "")
+                    text: qsTr("Remove \"%1\"?").arg(removing.name || "")
                 }
                 Paragraph {
                     text: removing.kind === "host" ?

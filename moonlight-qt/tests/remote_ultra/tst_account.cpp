@@ -773,9 +773,9 @@ private slots:
         const QByteArray before = client->list();
         QJsonObject list = readList(before);
         list["version"] = list["version"].toInt() + MAX_VERSION_STEP + 1;
-        const Signed far = signList(list, accountKey(normalizeWords(client->words), readRecoveryCode(client->code)));
+        const Signed ahead = signList(list, accountKey(normalizeWords(client->words), readRecoveryCode(client->code)));
         desk.instead = [&](const QJsonObject&) {
-            return QJsonObject { { "code", "ring_ok" }, { "list_version", list["version"] }, { "list", QString::fromLatin1(far.list.toBase64()) }, { "signature", hex(far.signature) } };
+            return QJsonObject { { "code", "ring_ok" }, { "list_version", list["version"] }, { "list", QString::fromLatin1(ahead.list.toBase64()) }, { "signature", hex(ahead.signature) } };
         };
 
         refresh(*client);
