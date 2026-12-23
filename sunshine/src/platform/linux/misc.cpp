@@ -13,6 +13,7 @@
 #endif
 
 // standard includes
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstring>
@@ -69,6 +70,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/platform/permissions.h"
+#include "src/remote_ultra/linux/virtual_display_kwin.h"
 #include "vaapi.h"
 
 #ifdef SUNSHINE_BUILD_X11
@@ -1453,6 +1455,14 @@ namespace platf {
    * @return Unmodified capture list.
    */
   static std::vector<std::string> cache_outputs(std::vector<std::string> names) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (names.empty() && !remote_ultra::virtual_display::kwin::existing().empty()) {
+      // Not while a physical one is only blanked: KWin still has it, and its stream must not get another client's monitor
+      if (auto outputs = kwin_display_names(); std::ranges::all_of(outputs, remote_ultra::virtual_display::kwin::is_ours)) {
+        names = std::move(outputs);
+      }
+    }
+#endif
     display_device::set_capture_outputs(names);
     return names;
   }
@@ -1518,6 +1528,13 @@ namespace platf {
     return {};
   }
 
+#ifdef SUNSHINE_BUILD_KWIN
+  bool waits_for_monitor(const std::string &current, const std::vector<std::string> &names) {
+    using remote_ultra::virtual_display::kwin::is_ours;
+    return !sources[source::KWIN] && !current.empty() && !is_ours(current) && std::ranges::all_of(names, is_ours);
+  }
+#endif
+
   /**
    * @brief Report whether encoder backends should be probed again before streaming.
    *
@@ -1537,6 +1554,13 @@ namespace platf {
   }
 
   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (!sources[source::KWIN] && remote_ultra::virtual_display::kwin::is_ours(display_name)) {
+      // No other method sees our virtual monitors
+      BOOST_LOG(info) << "Screencasting with KWin ScreenCast"sv;
+      return kwin_display(hwdevice_type, display_name, config);
+    }
+#endif
     if (!choose_kms_capture_if_none() && kms_retry_allowed()) {
       // Nothing to capture yet: keep the privileges dropped below, which KMS needs once a display is lit.
       return nullptr;

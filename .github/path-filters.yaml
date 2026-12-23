@@ -88,6 +88,7 @@ keyboard: # what the client's keys type on the host, which only both sides toget
 kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/virtualhid_input.cpp'
+  - 'sunshine/src/platform/linux/kmsgrab.cpp'
   - 'sunshine/src/platform/linux/kwingrab.cpp'
   - 'sunshine/src/platform/linux/misc.cpp'
   - 'sunshine/src/platform/linux/pipewire.cpp'

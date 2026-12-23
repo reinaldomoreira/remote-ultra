@@ -14,6 +14,7 @@
   #include <format>
   #include <memory>
   #include <string>
+  #include <utility>
   #include <vector>
 
   // lib includes
@@ -21,7 +22,11 @@
 
   // local includes
   #include <src/config.h>
+  #include <src/platform/common.h>
+  #include <src/platform/linux/misc.h>
   #include <src/remote_ultra/linux/virtual_display_kwin.h>
+  #include <src/video.h>
+  #include <src/video_capture_groups.h>
 
 namespace {
   using namespace remote_ultra::virtual_display;
@@ -56,6 +61,38 @@ TEST(VirtualDisplayKwinTests, OnlyOutputsOfThisBackendAreOurs) {
   EXPECT_FALSE(is_ours("DP-1"));
   EXPECT_FALSE(is_ours("Virtual-0"));
   EXPECT_FALSE(is_ours(""));
+}
+
+TEST(VirtualDisplayKwinTests, StreamOfAPhysicalMonitorWaitsForItInsteadOfAVirtualOne) {
+  platf::reset_capture_sources_for_testing();
+  const video::display_source_t source {
+    .map_output_name = [](const std::string &name) {
+      return name;
+    },
+    .display_names = [](platf::mem_type_e) {
+      return std::vector {output_name(1)};
+    },
+  };
+  std::vector<std::string> names {"DP-1"};
+  int index = 0;
+  video::refresh_displays(platf::mem_type_e::system, names, index, {}, source);
+  EXPECT_EQ(names.at(index), "DP-1");
+}
+
+TEST(VirtualDisplayKwinTests, StreamWithoutAMonitorYetTakesTheVirtualOne) {
+  platf::reset_capture_sources_for_testing();
+  const video::display_source_t source {
+    .map_output_name = [](const std::string &name) {
+      return name;
+    },
+    .display_names = [](platf::mem_type_e) {
+      return std::vector {output_name(1)};
+    },
+  };
+  std::vector<std::string> names;
+  int index = -1;
+  video::refresh_displays(platf::mem_type_e::system, names, index, {}, source);
+  EXPECT_EQ(names.at(index), output_name(1));
 }
 
 TEST(VirtualDisplayKwinTests, ParsesOutputsAndModes) {
@@ -194,6 +231,64 @@ TEST_F(VirtualDisplayKwinSessionTest, SameMonitorTakesANewMode) {
   const auto monitor = backend->create(make_request(2560, 1440, 60000));
   ASSERT_TRUE(monitor) << monitor.error();
   EXPECT_EQ(current_mode(output_name(1)), "2560x1440@60000");
+}
+
+// Automatic capture that found nothing yet, as KMS without a lit screen: the outputs of this session are KWin's alone.
+class VirtualDisplayKwinCaptureSessionTest: public VirtualDisplayKwinSessionTest {
+protected:
+  void SetUp() override {
+    platf::reset_capture_sources_for_testing();
+    platf::set_kms_verifier_for_testing([]() {
+      return false;
+    });
+    VirtualDisplayKwinSessionTest::SetUp();
+  }
+
+  void TearDown() override {
+    platf::set_kms_verifier_for_testing({});
+    VirtualDisplayKwinSessionTest::TearDown();
+  }
+
+  static std::string captured(const std::string &name) {
+    const auto display = platf::display(platf::mem_type_e::system, name, {.width = 1280, .height = 720, .framerate = 60});
+    return display ? display->output_name : "nothing";
+  }
+
+  const std::string ours = output_name(1);
+};
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorIsCapturedThroughKwinWhateverTheMethod) {
+  const auto monitor = backend->create(make_request(1280, 720, 60000));
+  ASSERT_TRUE(monitor) << monitor.error();
+  EXPECT_EQ(captured(ours), ours);
+}
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, MissingVirtualMonitorIsNotReplacedByAnother) {
+  EXPECT_EQ(captured(ours), "nothing");
+}
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorIsListedOnlyWithoutPhysicalOnes) {
+  const auto monitor = backend->create(make_request(1280, 720, 60000));
+  ASSERT_TRUE(monitor) << monitor.error();
+  EXPECT_EQ(platf::display_names(platf::mem_type_e::unknown), std::vector<std::string> {});
+  ASSERT_TRUE(backend->set_physical_dark(true));
+  EXPECT_EQ(platf::display_names(platf::mem_type_e::unknown), std::vector<std::string> {ours});
+  EXPECT_TRUE(backend->set_physical_dark(false));
+}
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, EncodersAreProbedWithTheVirtualMonitorWhenCaptureHasNoOther) {
+  EXPECT_EQ(probe_output("DP-1"), "DP-1");
+  const auto monitor = backend->create(make_request(1280, 720, 60000));
+  ASSERT_TRUE(monitor) << monitor.error();
+  EXPECT_EQ(probe_output("DP-1"), ours);
+}
+
+TEST_F(VirtualDisplayKwinSessionTest, ForcedCaptureOfAnotherKindHasAReason) {
+  const auto capture = std::exchange(config::video.capture, "kms");
+  EXPECT_FALSE(make_backend());
+  EXPECT_TRUE(capture_blocker().contains("set to kms"));
+  config::video.capture = capture;
+  EXPECT_EQ(capture_blocker(), "");
 }
 
 TEST_F(VirtualDisplayKwinSessionTest, DarkEndsWithRelight) {
