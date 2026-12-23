@@ -827,7 +827,7 @@ void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(i
 {
     m_Reply = reply;
     m_RequestTime.start();
-    m_FirstBytes = 0;
+    m_FirstBytes = m_FirstNs = 0;
     NvHTTP::pinServerCert(reply, m_ServerCert, [this]() { stop(); });
     connect(reply, &QNetworkReply::downloadProgress, this, [this, reply, maxBytes](qint64 received, qint64 total) {
         if (qMax(received, total) > maxBytes && reply == m_Reply) {
