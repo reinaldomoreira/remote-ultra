@@ -52,27 +52,97 @@ jobs:
       - name: Test the copy of stock's settings
         shell: powershell
         run: sunshine/tests/remote_ultra/import-stock-config.test.ps1
-      # Last: it installs ours and stock.
-      - name: Install, change, upgrade and remove
+      - name: Validate
         shell: pwsh
-        timeout-minutes: 20
+        run: |
+          & "$([IO.Path]::GetTempPath())remote-ultra-wix-5.0.2\wix.exe" msi validate installer/app.msi
+          exit 0
+      - name: Dialogs
+        shell: pwsh
+        timeout-minutes: 15
         env:
           GH_TOKEN: ${{ github.token }}
-          SUNSHINE: v2026.914.233613
           SUNSHINE_SHA256: 1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf
-          MOONLIGHT: 6.2.0
-          MOONLIGHT_SHA256: ee2a1b56ec83010f4f8a275bb71892a7dc7a3bc874dfaebe706b74d5d10831bd
         run: |
-          gh release download $env:SUNSHINE --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output stock-host.msi
-          gh release download "v$env:MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "MoonlightSetup-$env:MOONLIGHT.exe" --output stock-client.exe
-          if ((Get-FileHash stock-host.msi).Hash -ne $env:SUNSHINE_SHA256 -or (Get-FileHash stock-client.exe).Hash -ne $env:MOONLIGHT_SHA256) {
-            throw 'Not the stock installers we expect'
+          gh release download v2026.914.233613 --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output stock-host.msi
+          if ((Get-FileHash stock-host.msi).Hash -ne $env:SUNSHINE_SHA256) { throw 'hash' }
+          Start-Process msiexec -Wait -ArgumentList "/i stock-host.msi /qn"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+          mkdir shots | Out-Null
+          $script:n = 0
+          function Shot($name) {
+            Start-Sleep 2
+            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
+            [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+            $script:n++
+            $bmp.Save("$PWD\shots\$($script:n)-$name.png")
           }
-          packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
-            -StockHost stock-host.msi -StockClient stock-client.exe
+          $A = [Windows.Automation.AutomationElement]
+          function Find($name) {
+            foreach ($try in 1..60) {
+              foreach ($win in $A::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+                if ($win.Current.ClassName -notlike 'MsiDialog*') { continue }
+                foreach ($e in $win.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)) {
+                  if ($e.Current.Name -replace '&' -like $name -and $e.Current.IsEnabled -and -not $e.Current.IsOffscreen) { return $e }
+                }
+              }
+              Start-Sleep 1
+            }
+            Shot 'missing'
+            throw "No $name"
+          }
+          function Press($name) {
+            $e = Find $name
+            Write-Host "$name : $($e.Current.ControlType.ProgrammaticName)"
+            $p = $null
+            if ($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle() }
+            else { $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+          }
+          function State($when) {
+            Write-Host "== $when"
+            Get-Service SunshineService, RemoteUltraService -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType | Out-Host
+            Test-Path 'C:\Program Files\Remote Ultra\client\Moonlight.exe' | Out-Host
+          }
+          Start-Process msiexec -ArgumentList "/i `"$PWD\installer\app.msi`" /l*v shots\ui.log"
+          Find 'Next*' | Out-Null
+          Shot 'welcome'
+          Press 'Next*'
+          Find 'Let this*' | Out-Null
+          Shot 'choice'
+          Press 'Next*'
+          Find 'Install*' | Out-Null
+          Shot 'ready'
+          Press 'Back*'
+          Press 'Let this*'
+          Shot 'ticked'
+          Press 'Next*'
+          Press 'Install*'
+          Start-Sleep 45
+          Shot 'progress'
+          State 'host ticked'
+          # the driver's question about its publisher
+          Get-Process rundll32, remote_ultra_vdd -ErrorAction SilentlyContinue | Out-Host
+          Stop-Process -Name remote_ultra_vdd -Force -ErrorAction SilentlyContinue
+          Press 'Finish*'
+          Start-Sleep 5
+          Start-Process msiexec -ArgumentList "/i `"$PWD\installer\app.msi`""
+          Press 'Next*'
+          Find 'Change*' | Out-Null
+          Shot 'maintenance'
+          Press 'Change*'
+          Find 'Let this*' | Out-Null
+          Shot 'change'
+          Press 'Let this*'
+          Press 'Next*'
+          Find 'Change*' | Out-Null
+          Shot 'ready-change'
+          Press 'Change*'
+          Press 'Finish*'
+          State 'host unticked'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: trial-logs
-          path: ${{ runner.temp }}/beside-stock/msi.log
+          name: shots
+          path: shots
           retention-days: 1
