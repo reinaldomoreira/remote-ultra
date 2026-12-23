@@ -140,13 +140,13 @@ export function joinProblems({ screenPackets, pictureAfterSeconds, moved, longes
 
 export const count = (log, text) => log.split(text).length - 1;
 
-function tools({ dir, address, api, startClient, hostLog, gone }, codec, decoder = 'hardware', displayMode = 'windowed') {
+function tools({ dir, address, api, startClient, hostLog, gone }, codec, decoder = 'hardware') {
   const output = (name) => readFileSync(join(dir, `${name}.out`), 'utf8');
   return {
     output,
     async open(name, app, { width, height, hz } = { width: 1280, height: 720, hz: 60 }) {
       const launcher = startClient(name, [
-        'stream', '--resolution', `${width}x${height}`, '--fps', String(hz), '--display-mode', displayMode, '--video-codec', codec,
+        'stream', '--resolution', `${width}x${height}`, '--fps', String(hz), '--display-mode', 'windowed', '--video-codec', codec,
         '--video-decoder', decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing', '--', address, app,
       ]);
       await until(`the first frame of ${name}`, 60, () => {
@@ -303,9 +303,7 @@ function screens(...args) {
 
 function virtualTools(rig, codec) {
   const { hostLog, startClient, gone } = rig;
-  // Not in a window: Windows 11 minimizes the windows of a screen that goes away, which happens here each time that the
-  // host adds a monitor beside another, and a client that starts minimized shows nothing
-  const of = (from) => tools({ ...rig, startClient: from }, codec, 'software', 'borderless');
+  const of = (from) => tools({ ...rig, startClient: from }, codec, 'software');
   const before = screens();
   const problems = [];
   return {
