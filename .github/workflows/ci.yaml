@@ -1,0 +1,847 @@
+name: CI
+
+# PR checks, path-scoped: a PR builds only the fork it touches, and the Linux host for a change to the phone test. `.github/workflows/merge.yaml` verifies that
+# the `CI` workflow run succeeded on the PR head before merging.
+# Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
+# without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
+# The workflows inside sunshine/, moonlight-qt/ and moonlight-android/ are upstream's and never run from a subdirectory; the build
+# steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml and ci-linux.yml,
+# moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml,
+# moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
+# The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
+on:
+  schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
+    - cron: '17 5 * * *'
+  pull_request: # no path filter: a workflow that never starts would leave the required check pending
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read # dorny/paths-filter lists the PR's files
+
+jobs:
+  changes:
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    outputs:
+      sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'schedule' || steps.filter.outputs.android }}
+      stream: ${{ steps.filter.outputs.stream }}
+      stream-android: ${{ steps.filter.outputs.stream-android }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the secret scan walks every commit of the PR
+      - name: Scan the PR's commits for secrets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          flags="-U0 --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --no-renames"
+          # A file, not a pipe: a failing `git` must fail the step instead of scanning an empty diff.
+          # Upstream test fixtures with throwaway keys, listed on the base branch (the PR's copy only while the base has none).
+          list=$(git show "$BASE_SHA:.github/secret-scan-exclude" 2> /dev/null || cat .github/secret-scan-exclude)
+          excludes=$(printf '%s\n' "$list" | sed -e '/^#/d' -e '/^$/d' -e 's/^/:(exclude)/')
+          git -c core.quotePath=false log -p --no-merges --format= $flags "$BASE_SHA..$HEAD_SHA" -- . $excludes > "$RUNNER_TEMP/pr.diff"
+          git -c core.quotePath=false diff $flags "$BASE_SHA...$HEAD_SHA" -- . $excludes >> "$RUNNER_TEMP/pr.diff"
+          # The base branch's rules, so a PR cannot weaken the scan that judges it.
+          if git cat-file -e "$BASE_SHA:.githooks/scan-secrets" 2> /dev/null; then
+            git show "$BASE_SHA:.githooks/scan-secrets" > "$RUNNER_TEMP/scan-secrets"
+          else
+            cp .githooks/scan-secrets "$RUNNER_TEMP/scan-secrets"
+          fi
+          sh "$RUNNER_TEMP/scan-secrets" ci < "$RUNNER_TEMP/pr.diff"
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: .github/path-filters.yaml
+      - uses: actions/setup-node@v7
+        if: steps.filter.outputs.tooling == 'true'
+        with:
+          node-version: 22
+      - name: Tooling tests and submodule declarations
+        if: steps.filter.outputs.tooling == 'true'
+        run: |
+          node --test "tooling/*.test.mjs"
+          node tooling/upstream.mjs check
+          shellcheck -S warning .githooks/*
+
+  sunshine-windows:
+    needs: changes
+    if: needs.changes.outputs.sunshine == 'true'
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2022' }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+        working-directory: sunshine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: ucrt64
+          update: true
+      - name: Install dependencies
+        run: |
+          t=ucrt-x86_64
+          pacman -Syu --noconfirm git mingw-w64-$t-boost mingw-w64-$t-cmake mingw-w64-$t-cppwinrt \
+            mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-graphviz mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
+            mingw-w64-$t-onevpl mingw-w64-$t-openssl mingw-w64-$t-opus mingw-w64-$t-toolchain \
+            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-nsis mingw-w64-$t-ccache
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: sunshine-windows
+          compiler: gcc
+          shell: msys2 {0}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      - name: Node path
+        shell: pwsh
+        run: echo "NODEJS_PATH=$(Split-Path -Parent (Get-Command node).Source)" >> $env:GITHUB_ENV
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Sync Python tools
+        env:
+          MSYS2_PATH_TYPE: inherit
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: uv sync --locked --no-python-downloads --no-install-project
+      - name: Build
+        run: |
+          export PATH="$PATH:$(cygpath "$NODEJS_PATH")"
+          cmake -B build -G Ninja -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
+          ninja -k 0 -C build
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+        with:
+          shell: msys2 {0}
+      # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
+      - name: Test
+        timeout-minutes: 15
+        working-directory: sunshine/build/tests
+        env:
+          SUNSHINE_CONFIGURE_TRAY_ICONS: '1' # otherwise the only other test that starts the real tray skips itself
+        run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Package for the stream test
+        run: |
+          mkdir build/host
+          strip -o build/host/sunshine.exe build/sunshine.exe
+          cp -rL build/assets build/host/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-windows
+          path: sunshine/build/host
+          retention-days: 7
+      - name: Package the installer
+        run: cd build && cpack -G WIX
+      # The download is pinned by hash; this checks who signed what the installer really carries.
+      - name: Check the driver's signature
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\msi"
+          $msi = Convert-Path build/cpack_artifacts/Sunshine.msi
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$out`"" # only extracts
+          if ($p.ExitCode) { throw "msiexec exited with $($p.ExitCode)" }
+          $dir = (Get-ChildItem $out -Recurse -Filter MttVDD.cat | Select-Object -First 1).DirectoryName
+          if (-not $dir) { throw 'The installer has no virtual display driver' }
+          foreach ($file in 'MttVDD.cat', 'MttVDD.dll') {
+            $s = Get-AuthenticodeSignature "$dir\$file"
+            if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') {
+              throw "${file}: $($s.Status), signed by $($s.SignerCertificate.Subject)"
+            }
+          }
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          & $signtool verify /pa /c "$dir\MttVDD.cat" "$dir\MttVDD.inf" "$dir\MttVDD.dll"
+          if ($LASTEXITCODE) { throw 'The catalog does not cover the driver' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-sunshine-windows
+          path: sunshine/build/cpack_artifacts/Sunshine.msi
+          retention-days: 7
+          if-no-files-found: error
+
+  sunshine-macos:
+    needs: changes
+    if: needs.changes.outputs.sunshine == 'true'
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0' # the minimum the prebuilt macOS dependencies need
+    defaults:
+      run:
+        working-directory: sunshine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: brew install --force boost cmake node pkgconf miniupnpc openssl@4 opus qtbase qtsvg
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: sunshine-macos
+          compiler: clang
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Sync Python tools
+        run: uv sync --locked --python 3.14 --no-python-downloads --no-install-project
+      - name: Build
+        run: |
+          cmake -B build -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=Release \
+            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@4)" -DOpus_ROOT_DIR="$(brew --prefix opus)" \
+            -DQt6_DIR="$(brew --prefix qtbase)/lib/cmake/Qt6" -DQt6Svg_DIR="$(brew --prefix qtsvg)/lib/cmake/Qt6Svg"
+          cmake --build build -j "$(sysctl -n hw.ncpu)" -- -k
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+      # Without an answer to the permission prompt, each AudioTest case waits 3 minutes. As upstream's ci-homebrew.yml.
+      - name: Allow system audio recording
+        if: runner.environment == 'github-hosted' # never change the permissions of someone's own Mac
+        run: |
+          for app in /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh \
+            /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh; do
+            sql="INSERT OR IGNORE INTO access VALUES('kTCCServiceAudioCapture','$app',1,2,4,1,NULL,NULL,NULL,'UNUSED',NULL,0,0,NULL,NULL,'UNUSED',0);"
+            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
+            sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
+          done
+      # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
+      - name: Test
+        timeout-minutes: 30
+        working-directory: sunshine/build/tests
+        run: ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Package the installer
+        # hdiutil sometimes fails with "Resource busy": retry once, as upstream does
+        run: |
+          cpack -G DragNDrop --config build/CPackConfig.cmake ||
+            cpack -G DragNDrop --config build/CPackConfig.cmake --verbose
+      - name: Check the installer's signature
+        timeout-minutes: 5
+        run: ../tooling/check-dmg.sh build/cpack_artifacts/Sunshine.dmg Sunshine
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-sunshine-macos
+          path: sunshine/build/cpack_artifacts/Sunshine.dmg
+          retention-days: 7
+          if-no-files-found: error
+      # tar keeps the links and permissions an artifact drops
+      - name: Package for the stream test
+        run: |
+          cmake --install build --prefix "$PWD/dist"
+          tar -cf host.tar -C dist Sunshine.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-macos
+          path: sunshine/host.tar
+          retention-days: 7
+
+  sunshine-linux:
+    needs: changes
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true'
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: sunshine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        timeout-minutes: 30
+        run: ./scripts/linux_build.sh --step=deps
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: sunshine-linux
+          compiler: gcc-14
+      - name: Configure
+        run: |
+          ./scripts/linux_build.sh --step=cmake
+          ./scripts/linux_build.sh --step=validation
+      - name: Build
+        run: ./scripts/linux_build.sh --step=build
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+      - name: Package the installer
+        run: ./scripts/linux_build.sh --step=package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-sunshine-linux
+          path: sunshine/build/cpack_artifacts/*.deb
+          retention-days: 7
+          if-no-files-found: error
+      - name: Test
+        timeout-minutes: 15
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
+        run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Test virtual monitors and the clipboard in a KDE session
+        timeout-minutes: 15
+        run: |
+          sudo modprobe vgem # KWin's OpenGL needs a DRM device
+          bash tests/unit/remote_ultra/kwin-session.sh
+
+  moonlight:
+    needs: changes
+    if: needs.changes.outputs.moonlight == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows
+            qt_version: 6.12.1
+          - os: macos
+            qt_version: 6.11.3
+    runs-on: ${{ matrix.os == 'windows' && (vars.WINDOWS_RUNNER || 'windows-2025') || (vars.MACOS_RUNNER || 'macos-26') }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: moonlight-qt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Download dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: powershell ./setup-deps.ps1
+      - name: Install create-dmg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install node
+          npm install --global create-dmg@8.1.0
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          cache: true
+          set-env: ${{ runner.os != 'Windows' }}
+          add-tools-to-path: ${{ runner.os != 'Windows' }}
+          tools: ${{ runner.os == 'Windows' && 'tools_qtcreator_gui' || '' }}
+          version: ${{ matrix.qt_version }}
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        if: runner.os == 'Windows'
+        with:
+          cache: true
+          set-env: false
+          add-tools-to-path: false
+          arch: win64_msvc2022_arm64_cross_compiled
+          version: ${{ matrix.qt_version }}
+      - name: Build (Windows x64)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_64\bin
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          scripts\build-arch.bat Release x64
+      - name: Test (Windows x64)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_64\bin
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          tests\remote_ultra\run.bat
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: client-windows
+          path: moonlight-qt/build/deploy-x64-release
+          retention-days: 7
+      # One installer carries both architectures; upstream's bundle needs the two of them.
+      - name: Build the installer (Windows x64 and ARM64)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          call scripts\build-arch.bat Release arm64 || exit /b 1
+          scripts\generate-bundle.bat Release
+      - uses: ./.github/actions/ccache-restore
+        if: runner.os == 'macOS'
+        with:
+          name: moonlight-macos
+          compiler: clang
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          bash scripts/generate-dmg.sh Release
+          tar -cf client.tar -C build/build-Release/app Moonlight.app
+      - name: Check the installer's signature (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: ../tooling/check-dmg.sh build/installer-Release/Moonlight-*.dmg Moonlight
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        run: bash tests/remote_ultra/run.sh
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-moonlight-${{ matrix.os }}
+          path: moonlight-qt/build/${{ matrix.os == 'windows' && 'installer-release/*.exe' || 'installer-Release/*.dmg' }}
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: client-macos
+          path: moonlight-qt/client.tar
+          retention-days: 7
+
+  moonlight-linux:
+    needs: changes
+    if: needs.changes.outputs.moonlight == 'true'
+    runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: moonlight-qt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: |
+          wget -qO "$RUNNER_TEMP/lunarg.asc" https://packages.lunarg.com/lunarg-signing-key-pub.asc
+          echo "aa1c3c29673140e77f0d6a9aaeed5d9b5621e305ead51c59fae4458bbb4df92b *$RUNNER_TEMP/lunarg.asc" | sha256sum -c
+          sudo install -m 644 "$RUNNER_TEMP/lunarg.asc" /etc/apt/keyrings/lunarg.asc
+          echo 'deb [signed-by=/etc/apt/keyrings/lunarg.asc] https://packages.lunarg.com/vulkan/1.4.313 jammy main' |
+            sudo tee /etc/apt/sources.list.d/lunarg-vulkan.list
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev libqt6svg6-dev qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtquick-layouts \
+            qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick python3-pip nasm libgbm-dev libdrm-dev libfreetype-dev libasound2-dev \
+            libdbus-1-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libglu1-mesa-dev libibus-1.0-dev libpulse-dev libudev-dev libx11-dev libxcursor-dev \
+            libxext-dev libxi-dev libxinerama-dev libxkbcommon-dev libxrandr-dev libxss-dev libxt-dev libxv-dev libxxf86vm-dev libxcb-dri3-dev libx11-xcb-dev \
+            libxfixes-dev libxtst-dev wayland-protocols libopus-dev libvdpau-dev libgl-dev libpipewire-0.3-dev liburing-dev libexpat1-dev vulkan-sdk cmake ninja-build libssl-dev libsdl2-dev
+          sudo pip3 install meson==1.13.1
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: moonlight-linux
+          compiler: gcc
+      # Newer than the distribution's; versions and options are upstream's, its tags pinned to their commits.
+      - name: Build libraries
+        timeout-minutes: 45
+        run: |
+          mkdir "$RUNNER_TEMP/deps"
+          cd "$RUNNER_TEMP/deps"
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 "$2" "$3"
+            git -C "$1" checkout -q FETCH_HEAD
+            git -C "$1" submodule update -q --init --recursive --depth 1
+          }
+          fetch libusb https://github.com/libusb/libusb.git 87a55632db62c9bdc58cd31d3ccfa673f1bb017f # v1.0.30
+          fetch SDL https://github.com/libsdl-org/SDL.git e02f6860c2290c527e01edbcd0647add4863ab33
+          fetch sdl2-compat https://github.com/libsdl-org/sdl2-compat.git 70eb2f9ca687eefa25400b2d1cca5c7a835da98f
+          fetch SDL_ttf https://github.com/libsdl-org/SDL_ttf.git a883e490e30fb44a5336ea3dcb990c6982c5216f
+          fetch libva https://github.com/intel/libva.git 710eb465c6277ee2cac3e6948767b01eebe7e77a # 2.24.1
+          fetch libplacebo https://github.com/haasn/libplacebo.git 275f7dea27924cdd34ab2e6c20e448b6bc4fab65 # v7.387.0
+          fetch dav1d https://github.com/videolan/dav1d.git 6c7bee685677fd997a431302be4fea8ea4017606 # 1.5.5
+          fetch FFmpeg https://github.com/FFmpeg/FFmpeg.git 74e4393595cf2b5857f0da925c4e0dd74ea306e5 # n9.1
+          fetch openssl https://github.com/openssl/openssl.git 938b2b47eb2a7c2d12fd0f23aa14b560249883ca # openssl-3.5.10
+
+          echo "::group::libusb"
+          (cd libusb && ./bootstrap.sh && ./configure --disable-static && make -j "$(nproc)" && sudo make install && sudo ldconfig)
+          echo "::group::SDL"
+          cmake -DSDL_KMSDRM=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_INSTALL_DOCS=OFF \
+            -DSDL_HIDAPI_LIBUSB=ON -DSDL_HIDAPI_LIBUSB_SHARED=ON -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -S SDL -B SDL/build
+          grep -rqE '#define[[:space:]]+SDL_LIBUSB_DYNAMIC[[:space:]]+"libusb-1\.0\.so\.0"' SDL/build/include-config-*
+          cmake --build SDL/build -j "$(nproc)"
+          sudo cmake --install SDL/build
+          echo "::group::sdl2-compat"
+          cmake -DSDL2COMPAT_TESTS=OFF -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -S sdl2-compat -B sdl2-compat/build
+          cmake --build sdl2-compat/build -j "$(nproc)"
+          sudo cmake --install sdl2-compat/build
+          echo "::group::SDL_ttf"
+          (cd SDL_ttf && ./autogen.sh && ./configure && make -j "$(nproc)" && sudo make install)
+          echo "::group::libva"
+          (cd libva && ./autogen.sh && ./configure --enable-x11=yes --enable-glx=no --enable-drm=no --enable-wayland=no &&
+            make -j "$(nproc)" && sudo make install)
+          echo "::group::libplacebo"
+          meson setup libplacebo/build libplacebo -Dvulkan=enabled -Dopengl=disabled -Ddemos=false
+          ninja -C libplacebo/build
+          sudo ninja install -C libplacebo/build
+          echo "::group::dav1d"
+          meson setup dav1d/build dav1d -Ddefault_library=static -Dbuildtype=release -Denable_tools=false -Denable_tests=false
+          ninja -C dav1d/build
+          sudo ninja install -C dav1d/build
+          echo "::group::OpenSSL"
+          (cd openssl && ./Configure --prefix=/usr/local --openssldir=/etc/ssl --libdir=lib shared \
+            no-tests no-apps no-docs no-legacy no-module no-autoload-config &&
+            make -j "$(nproc)" && sudo make install_sw)
+          echo "::group::FFmpeg"
+          cd FFmpeg
+          ./configure --cc='ccache gcc' --enable-pic --enable-lto --disable-static --enable-shared --disable-all --disable-autodetect \
+            --enable-avcodec --enable-avformat --enable-swscale \
+            --enable-decoder=h264 --enable-decoder=hevc --enable-decoder=av1 \
+            --enable-vaapi --enable-hwaccel=h264_vaapi --enable-hwaccel=hevc_vaapi --enable-hwaccel=av1_vaapi \
+            --enable-vdpau --enable-hwaccel=h264_vdpau --enable-hwaccel=hevc_vdpau --enable-hwaccel=av1_vdpau \
+            --enable-libdrm --enable-vulkan --enable-hwaccel=h264_vulkan --enable-hwaccel=hevc_vulkan --enable-hwaccel=av1_vulkan \
+            --enable-libdav1d --enable-decoder=libdav1d
+          make -j "$(nproc)"
+          sudo make install
+          echo "::endgroup::"
+          sudo ldconfig
+      - name: Build
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1' # linuxdeploy is an AppImage itself; this way it needs no FUSE
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP/bin"
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-x86_64.AppImage \
+            https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          printf '%s *%s\n' c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d linuxdeploy-x86_64.AppImage \
+            15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724 linuxdeploy-plugin-qt-x86_64.AppImage \
+            2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d runtime-x86_64 | sha256sum -c
+          chmod +x ./*.AppImage
+          cd "$GITHUB_WORKSPACE/moonlight-qt"
+          # The part of the AppImage that starts it; without this, linuxdeploy downloads the latest one
+          export LDAI_RUNTIME_FILE="$RUNNER_TEMP/bin/runtime-x86_64"
+          PATH="$RUNNER_TEMP/bin:$PATH" bash scripts/build-appimage.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-moonlight-linux
+          path: moonlight-qt/build/installer-release/Moonlight-*.AppImage
+          retention-days: 7
+          if-no-files-found: error
+      - name: Test
+        timeout-minutes: 15
+        env:
+          REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
+        run: xvfb-run -a bash tests/remote_ultra/run.sh
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: moonlight-android
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the fork's submodules
+        run: git submodule update --init --recursive --depth 1 .
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+          cache-dependency-path: |
+            moonlight-android/**/*.gradle
+            moonlight-android/gradle/wrapper/gradle-wrapper.properties
+      - name: Accept the Android SDK licences
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+      # The release build is unsigned, the signing key is the owner's; it is built to see that shrinking works.
+      - name: Build, lint and test
+        # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
+        run: >-
+          ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
+          assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-android
+          path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - name: Reports
+        uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-reports
+          path: moonlight-android/app/build/reports
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # A real stream on one machine: what this PR built, each side also against the other's stock release.
+  stream-windows:
+    needs: [changes, sunshine-windows, moonlight]
+    # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
+    timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        if: needs.sunshine-windows.result == 'success'
+        with:
+          name: host-windows
+          path: built/host-windows
+      - uses: actions/download-artifact@v8
+        if: needs.moonlight.result == 'success'
+        with:
+          name: client-windows
+          path: built/client-windows
+      - name: Download the stock releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 233008e46f4c0e501a586cbfd6c4fd4a4c0d414a0b5fc7f13c070eb92ec3824b
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: 6f91d268b41ed5ca8066d9d7578dc403b8db190991ff48f00b1700465f8f7ebf
+        run: |
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-lite.zip --output host.zip
+          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "MoonlightPortable-x64-$MOONLIGHT.zip" --output client.zip
+          printf '%s *%s\n' "$SUNSHINE_SHA256" host.zip "$MOONLIGHT_SHA256" client.zip | sha256sum -c
+          7z x -ostock-host host.zip > /dev/null
+          7z x -ostock-client client.zip > /dev/null
+      - name: Stream
+        env:
+          BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
+        run: |
+          stream() {
+            echo "== $1 -> $2"
+            node tooling/e2e-stream.mjs --encoder software --decoder software --host "$1" --client "$2" "${@:3}"
+          }
+          stock_host=stock-host/Sunshine/sunshine.exe stock_client=stock-client/Moonlight.exe
+          host=built/host-windows/sunshine.exe client=built/client-windows/Moonlight.exe
+          if $BUILT_HOST; then stream "$host" "$stock_client" --stock-client; fi
+          if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host; fi
+          if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host --pair-with "$stock_client"; fi
+          if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
+      - name: Speed against stock
+        env:
+          BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
+        run: |
+          stock_host=stock-host/Sunshine/sunshine.exe stock_client=stock-client/Moonlight.exe
+          ours=()
+          if $BUILT_HOST; then ours+=(--host built/host-windows/sunshine.exe); fi
+          if $BUILT_CLIENT; then ours+=(--client built/client-windows/Moonlight.exe); fi
+          # Nothing built: stock against itself, so that a change of the script still runs
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
+          node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
+      - name: Logs
+        if: failure()
+        run: |
+          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
+
+  # The same on macOS.
+  stream-macos:
+    needs: [changes, sunshine-macos, moonlight]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        if: needs.sunshine-macos.result == 'success'
+        with:
+          name: host-macos
+          path: built
+      - uses: actions/download-artifact@v8
+        if: needs.moonlight.result == 'success'
+        with:
+          name: client-macos
+          path: built
+      - name: Unpack the programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 795f03a389c5726f9a7b15f501dc1ddf204b442cae565859ac83aae027a9e07c
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: 43617e5210d53968fcfb4a46526d1625a9056c6fe97e731673c31193dae776fc
+        run: |
+          for app in built/*.tar; do [ ! -f "$app" ] || tar -xf "$app" -C built; done
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern Sunshine-macOS-arm64.dmg --output host.dmg
+          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "Moonlight-$MOONLIGHT.dmg" --output client.dmg
+          printf '%s  %s\n' "$SUNSHINE_SHA256" host.dmg "$MOONLIGHT_SHA256" client.dmg | shasum -a 256 -c
+          mkdir stock
+          for image in host.dmg client.dmg; do
+            yes | hdiutil attach "$image" -nobrowse -mountpoint "$RUNNER_TEMP/image" > /dev/null
+            cp -R "$RUNNER_TEMP/image/"*.app stock/
+            hdiutil detach "$RUNNER_TEMP/image" > /dev/null
+          done
+      - name: Stream
+        env:
+          BUILT_HOST: ${{ needs.sunshine-macos.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
+          VULKAN_IS_SLOW: '1' # Moonlight then avoids Vulkan, which crashes on the runner's virtual GPU
+        run: |
+          stream() {
+            echo "== $1 -> $2"
+            node tooling/e2e-stream.mjs --encoder software --decoder software \
+              --host "$1/Sunshine.app/Contents/MacOS/Sunshine" --client "$2/Moonlight.app/Contents/MacOS/Moonlight" "${@:3}"
+          }
+          if $BUILT_HOST; then stream built stock --stock-client; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/Moonlight.app/Contents/MacOS/Moonlight; fi
+          if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Speed against stock
+        if: needs.moonlight.result == 'success' # the stock host gives ours no numbers to compare with, see perf.mjs
+        env:
+          VULKAN_IS_SLOW: '1' # as above
+        run: |
+          client=Moonlight.app/Contents/MacOS/Moonlight
+          node tooling/perf.mjs --stock-host stock/Sunshine.app/Contents/MacOS/Sunshine --stock-client "stock/$client" --client "built/$client"
+      - name: Logs
+        if: failure()
+        run: |
+          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,Moonlight-*.log}; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
+
+  # The same on Linux, from the installers, on an X server without a screen.
+  stream-linux:
+    needs: [changes, sunshine-linux, moonlight-linux]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        if: needs.sunshine-linux.result == 'success'
+        with:
+          name: installer-sunshine-linux
+          path: built
+      - uses: actions/download-artifact@v8
+        if: needs.moonlight-linux.result == 'success'
+        with:
+          name: installer-moonlight-linux
+          path: built
+      - name: Unpack the programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: 787b0dcbd42ae90620e76fb8d77d7c441ba6473a91c2d7fc3a0fc2466f992437
+        run: |
+          mkdir stock
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --output stock/host.deb
+          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "Moonlight-$MOONLIGHT-x86_64.AppImage" --output stock/client.AppImage
+          printf '%s *%s\n' "$SUNSHINE_SHA256" stock/host.deb "$MOONLIGHT_SHA256" stock/client.AppImage | sha256sum -c
+          for image in stock/*.AppImage built/*.AppImage; do
+            [ -f "$image" ] || continue
+            chmod +x "$image"
+            (cd "$(dirname "$image")" && "./$(basename "$image")" --appimage-extract > /dev/null)
+          done
+          sudo apt-get update
+      - name: Stream
+        env:
+          BUILT_HOST: ${{ needs.sunshine-linux.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight-linux.result == 'success' }}
+        run: |
+          stream() {
+            echo "== $1 -> $2"
+            # Both hosts install to the same place, so the one to test replaces the other
+            sudo apt-get install -y --allow-downgrades ./"$1"/*.deb > /dev/null
+            xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
+              --host /usr/bin/sunshine --client "$2/squashfs-root/AppRun" "${@:3}"
+          }
+          if $BUILT_HOST; then stream built stock --stock-client; fi
+          if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Logs
+        if: failure()
+        run: |
+          for log in /tmp/remote-ultra-e2e-*/*.out; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
+
+  stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
+    needs: [changes, sunshine-linux, android]
+    if: needs.changes.outputs.stream-android == 'true'
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-sunshine-linux
+          path: host
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-android
+          path: app
+      - name: Install the programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOONLIGHT: v12.2
+          MOONLIGHT_SHA256: a871f6190365386ef3ac5722a016d4da015ee1555631ec257f6e5dc3f4a45fe0
+        run: |
+          gh release download "$MOONLIGHT" --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
+          echo "$MOONLIGHT_SHA256 *moonlight.apk" | sha256sum -c
+          sudo apt-get update
+          sudo apt-get install -y ./host/*.deb sway swaybg
+      - uses: ./.github/actions/android-emulator
+        with:
+          api: ${{ matrix.api }}
+      - name: Stream
+        run: |
+          # Two monitors, each of its own color. Twice the stream's 30 Hz would make the host send only what changes
+          cat > sway.conf <<'EOF'
+          output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
+          output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
+          EOF
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          phone() {
+            echo "== $1"
+            node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
+              --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
+          }
+          phone moonlight.apk
+          adb uninstall com.limelight
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
+      - name: Logs
+        if: failure()
+        run: |
+          tail -n 40 sway.log "$RUNNER_TEMP/emulator.log" || true
+          adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
+          adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime MediaCodec | tail -n 100 || true
+          for log in /tmp/remote-ultra-e2e-*/*.out; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
