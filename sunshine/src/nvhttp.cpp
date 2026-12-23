@@ -605,6 +605,7 @@ namespace nvhttp {
 
     auto rikey = util::from_hex_vec(get_arg(args, "rikey"), true);
     std::copy(rikey.cbegin(), rikey.cend(), std::back_inserter(launch_session->gcm_key));
+    launch_session->gcm_key.resize(16);  // Every use of it takes this many bytes
 
     launch_session->host_audio = host_audio;
     auto mode = std::stringstream(get_arg(args, "mode", "0x0x0"));
@@ -2342,6 +2343,10 @@ namespace nvhttp {
       }
       handler_scope = server->handler_runner;
       return server;
+    }
+
+    std::size_t request_key_size(const std::string &rikey) {
+      return make_launch_session(false, {{"rikey", rikey}, {"rikeyid", "1"}})->gcm_key.size();
     }
 
     std::string request_client_cert() {

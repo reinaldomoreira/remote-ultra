@@ -170,6 +170,7 @@ private slots:
         if (sender == "clipboard") {
             ClipboardWorker worker(host.url(), QSslConfiguration(), QSslCertificate(), "token");
             QSignalSpy stopped(&worker, &ClipboardWorker::stopped);
+            worker.m_StartDelayMs = 0;
             worker.start();
             QTRY_COMPARE(stopped.count(), 1);
         }
@@ -287,6 +288,7 @@ private slots:
         TlsHost host(served, keys);
         const QUrl url("https://127.0.0.1:" + QString::number(host.serverPort()));
         ClipboardWorker worker(url, QSslConfiguration::defaultConfiguration(), pinned, "token");
+        worker.m_StartDelayMs = 0;
         worker.start();
 
         QTRY_VERIFY(host.closed > 0);
@@ -331,6 +333,7 @@ private slots:
         TlsHost host(served, keys);
         const QUrl url("https://127.0.0.1:" + QString::number(host.serverPort()));
         FileWorker worker(url, QSslConfiguration::defaultConfiguration(), pinned, "token", QDir::tempPath(), []() { return 0u; });
+        worker.m_StartDelayMs = 0;
         worker.start();
 
         QTRY_VERIFY(host.closed > 0);

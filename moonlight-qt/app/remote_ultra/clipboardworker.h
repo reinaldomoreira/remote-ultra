@@ -1,5 +1,7 @@
 #pragma once
 
+#include "hostrequest.h"
+
 #include <QImage>
 #include <QMimeData>
 #include <QNetworkAccessManager>
@@ -67,6 +69,7 @@ public:
     void fetch(quint64 seq);
 
     // Changed only by the tests
+    int m_StartDelayMs = HostRequest::START_DELAY_MS;
     int m_RetryMs = 5000;
     int m_NoDesktopRetryMs = 30000; // until someone logs in on the host; some desktops never share theirs
     int m_IdleTimeoutMs = 60000;
