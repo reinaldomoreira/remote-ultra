@@ -17,7 +17,7 @@
     "upnp_desc": "Permite que os dispositivos emparelhados se conectem de outras redes. Pede ao roteador que abra as portas da transmissão (UPnP, PCP ou NAT-PMP) e ativa o IPv6. Nunca abre a porta da interface web. Só vale depois de reiniciar o Sunshine."
   },
   "index": {
-    "vigembus_missing_desc": "Os jogos deste computador não veem nenhum controle até você instalar o ViGEmBus, um driver gratuito. O link para baixar está em Solução de problemas."
+    "vigembus_missing_desc": "Os jogos deste computador não veem nenhum controle até você instalar o ViGEmBus, um driver gratuito. O link para baixar está em Solução de problemas. Depois de instalar, conecte o controle de novo."
   },
   "remote_ultra": {
     "access_1_day": "1 dia",
