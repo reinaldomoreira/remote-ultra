@@ -1,0 +1,24 @@
+# TEMPORARY: closes the host twice; removed before the PR
+name: exit loop
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: # each entry: slow display clean-up in ms:way:times
+        include: [{build: before, run: '51281136590', ways: '2000:ctrlc+ctrlc:20 2000:close+close:10 2000:ctrlc+close:10'}, {build: after, run: '${{ github.run_id }}', ways: '2000:ctrlc+ctrlc:20 2000:close+close:10 2000:ctrlc+close:10 15000:ctrlc+ctrlc:3 :ctrlc:20 :close:20 :tray:20'}]
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: host-windows, path: host, run-id: '${{ matrix.run }}', github-token: '${{ github.token }}'}
+      - run: |
+          for entry in ${{ matrix.ways }}; do
+            IFS=: read -r slow way n <<< "$entry"; unset EXIT_LOOP_SLOW_MS; [ -z "$slow" ] || export EXIT_LOOP_SLOW_MS=$slow
+            PYTHONUNBUFFERED=1 python tooling/exit-loop/loop.py host/sunshine.exe "$way" "$n"
+          done
