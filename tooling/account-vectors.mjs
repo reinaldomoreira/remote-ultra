@@ -213,7 +213,9 @@ function merges() {
     row('a stranger behind the certificate of a removed host', V6A, stolen, { added: ['stranger'], removed: ['attic'] }, ['stranger'], { version: 10, devices: ['laptop', 'desk', 'attic'], removed: ['phone', 'stranger'], links: 1, signer: 'mine' }),
     { ...row('the same, but the new key was not shown', V6A, stolen, { added: ['stranger'], removed: ['attic'] }, [], { error: 'undecided' }), stays: { [keyOf('attic')]: true } },
     row('an old key that removes everybody else', V6A, lonely(9), { added: [], removed: ['desk', 'attic'] }, [], { version: 10, devices: ['laptop', 'desk', 'attic'], removed: ['phone'], links: 1, signer: 'mine' }),
-    row('the highest version', V6A, lonely(2 ** 31 - 1), { added: [], removed: ['desk', 'attic'] }, [], { error: 'version_limit' }),
+    row('a version 2^20 higher', V6A, lonely(6 + 2 ** 20), { added: [], removed: ['desk', 'attic'] }, [], { version: 7 + 2 ** 20, devices: ['laptop', 'desk', 'attic'], removed: ['phone'], links: 1, signer: 'mine' }),
+    row('a version more than 2^20 higher', V6A, lonely(7 + 2 ** 20), { added: [], removed: ['desk', 'attic'] }, [], { error: 'version_limit' }),
+    row('no version left', make('K1', content(2 ** 31 - 2, 'K1', everyone('K1'))), lonely(2 ** 31 - 1), { added: [], removed: ['phone', 'desk', 'attic'] }, [], { error: 'version_limit' }),
     row('more removed devices and links than fit', full('ours'), full('theirs', [client('tablet', 'K1')]), { added: ['tablet'], removed: [] }, ['tablet'], {
       version: 7, devices: ['laptop', 'phone', 'desk', 'attic'], removed: [...many(63, (i) => `ours ${i + 1}`), 'tablet'], links: 32, first_link: fixed('ours 0').toString('hex'), signer: 'new',
     }),
