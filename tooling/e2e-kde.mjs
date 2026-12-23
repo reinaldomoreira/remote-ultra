@@ -23,12 +23,12 @@ const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/bran
 // The monitors that are on, from what KWin tells about itself: { [name]: { x, y, width, height, hz } }.
 // Not from kscreen-doctor, which still calls a dark one enabled.
 export function monitorsOn(support) {
-  const screens = support.replaceAll('\\n', '\n').split(/^Screen \d+:$/m).slice(1).map((text) => {
+  return Object.fromEntries(support.replaceAll('\\n', '\n').split(/^Screen \d+:$/m).slice(1).flatMap((text) => {
     const field = (label) => new RegExp(`^${label}: (.*)$`, 'm').exec(text)?.[1];
+    if (field('Enabled') !== '1') return [];
     const [x, y, width, height] = field('Geometry').split(/[,x]/).map(Number);
-    return [field('Name'), field('Enabled') === '1' && { x, y, width, height, hz: Number(field('Refresh Rate')) / 1000 }];
-  });
-  return Object.fromEntries(screens.filter(([, on]) => on));
+    return [[field('Name'), { x, y, width, height, hz: Number(field('Refresh Rate')) / 1000 }]];
+  }));
 }
 
 export const isOurs = (name) => name.startsWith('Virtual-remote-ultra-');
@@ -36,9 +36,8 @@ export const isOurs = (name) => name.startsWith('Virtual-remote-ultra-');
 // The color of a pixel in what `xwd` writes, as hex
 export function pixel(xwd, x, y) {
   const field = (index) => xwd.readUInt32BE(index * 4);
-  const [header, bitsPerPixel, bytesPerLine, colors] = [0, 11, 12, 19].map(field);
-  if (bitsPerPixel !== 32 || field(7) !== 0) throw new Error(`expected 32 bits per pixel, the low byte first: ${bitsPerPixel}, ${field(7)}`);
-  return xwd.readUInt32LE(header + colors * 12 + y * bytesPerLine + x * 4).toString(16).padStart(8, '0').slice(2);
+  if (field(7) !== 0) throw new Error('expected pixels with the low byte first');
+  return xwd.readUIntLE(field(0) + field(19) * 12 + y * field(12) + (x * field(11)) / 8, 3).toString(16).padStart(6, '0');
 }
 
 // Whether two colors look the same: the video changes them a little
@@ -151,7 +150,7 @@ function tools(rig, session, checks) {
       const frames = new Set(sentFrames(hostLog().slice(before)).filter(({ repeated }) => !repeated).map(({ seq }) => seq)).size / 5;
       run('sudo', ['pkill', '-x', 'eglgears_waylan']); // the kernel keeps 15 letters
       gears.kill();
-      check(frames >= 15, `${frames} new pictures per second reach the stream, of ${MODE.hz}`);
+      check(frames >= 30, `${frames} new pictures per second reach the stream, of ${MODE.hz}`);
     },
   };
 }

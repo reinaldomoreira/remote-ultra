@@ -296,8 +296,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51330408554 -n installer-sunshine-linux -D built
-          gh run download 51330408554 -n installer-moonlight-linux -D built
+          gh run download 51361081408 -n installer-sunshine-linux -D built
+          gh run download 51361081408 -n installer-moonlight-linux -D built
           (cd built && chmod +x ./*.AppImage && ./*.AppImage --appimage-extract > /dev/null)
           sudo apt-get update
           sudo apt-get install -y ./built/*.deb xclip x11-apps x11-utils xdotool pipewire-bin > /dev/null; dpkg -S client.conf || true
