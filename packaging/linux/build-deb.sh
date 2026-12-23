@@ -8,34 +8,17 @@ host=$(realpath "$1") client=$(realpath "$2") version=$3
 mkdir -p "$4"
 out=$(realpath "$4")
 brand() { jq -er ".$1" "$here/../brand.json"; }
-name=$(brand name)
 slug=$(brand slug)
-id=$(brand id)
 publisher=$(brand publisher)
 homepage=$(brand homepage)
 arch=$(dpkg-deb -f "$host" Architecture)
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 root=$work/root
-share=$root/usr/share
 
 dpkg-deb -R "$host" "$root"
 chmod 755 "$root/DEBIAN/postinst" # CPack keeps the mode of the source file, which dpkg-deb refuses
-# One app, one entry: the host's own stays, hidden. Its store page describes stock Sunshine
-sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$share/applications/dev.lizardbyte.app.Sunshine.desktop"
-rm "${share:?}/metainfo/dev.lizardbyte.app.Sunshine.metainfo.xml"
-rmdir "$share/metainfo"
-
-install -m 755 "$client" "$work/client"
-(cd "$work" && ./client --appimage-extract > /dev/null)
-mkdir -p "$root/opt"
-mv "$work/squashfs-root" "$root/opt/$slug"
-chmod -R u+rwX,go+rX,go-w "$root/opt"
-# Not a link: AppRun looks for its files beside the path it was called by
-printf '#!/bin/sh\nexec "/opt/%s/AppRun" "$@"\n' "$slug" > "$root/usr/bin/$slug"
-chmod 755 "$root/usr/bin/$slug"
-install -Dm 644 "$here/icon.svg" "$share/icons/hicolor/scalable/apps/$id.svg"
-sed -e "s|@name@|$name|" -e "s|@slug@|$slug|" -e "s|@id@|$id|" "$here/app.desktop" > "$share/applications/$id.desktop"
+"$here/add-client.sh" "$root" "$client"
 
 # After the host's own needs: what the AppImage leaves to the system
 cat > "$root/DEBIAN/control" <<EOF
