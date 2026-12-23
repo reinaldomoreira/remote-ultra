@@ -119,7 +119,7 @@ jobs:
           State 'host ticked'
           # the driver's question about its publisher
           Get-Process rundll32, remote_ultra_vdd -ErrorAction SilentlyContinue | Out-Host
-          Stop-Process -Name remote_ultra_vdd -Force -ErrorAction SilentlyContinue
+          Stop-Process -Name remote_ultra_vdd, rundll32 -Force -ErrorAction SilentlyContinue
           Press 'Finish*'
           Start-Sleep 5
           Start-Process msiexec -ArgumentList "/i `"$PWD\installer\app.msi`""
@@ -134,8 +134,21 @@ jobs:
           Find 'Change*' | Out-Null
           Shot 'ready-change'
           Press 'Change*'
+          Start-Sleep 20
+          Shot 'in-use'
+          try { Press 'OK' } catch { Write-Host 'no question about files in use' }
           Press 'Finish*'
           State 'host unticked'
+          (Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$PWD\older.msi`" /qn HOST=1 REPLACE_STOCK=1").ExitCode
+          (Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$PWD\installer\app.msi`" /qn").ExitCode
+          (Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$PWD\older.msi`" /qn HOST=1 REPLACE_STOCK=1").ExitCode
+          Start-Sleep 15
+          State 'older with host'
+          $u = Start-Process msiexec -PassThru -ArgumentList "/i `"$PWD\installer\app.msi`" /passive /norestart REOPEN=1 /l*v shots\passive.log"
+          foreach ($i in 1..4) { Start-Sleep 12; Shot "passive-$i" }
+          Write-Host "passive ended: $($u.HasExited) $($u.ExitCode)"
+          State 'after passive'
+          Get-Process Moonlight -ErrorAction SilentlyContinue | Out-Host
       - uses: actions/upload-artifact@v7
         if: always()
         with:

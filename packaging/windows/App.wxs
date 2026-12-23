@@ -112,7 +112,7 @@
     <!-- Session 0, where all of this runs, can't show the question about the driver's publisher: ask again as the user.
          The path comes from the working directory, as a quote in it would break the command. -->
     <CustomAction Id="InstallDriver" Directory="InstallFolder" Execute="immediate" Return="ignore"
-                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -WindowStyle Hidden -NoProfile -Command &quot;Start-Process -Wait -Verb RunAs -FilePath (Join-Path $PWD.ProviderPath 'tools\remote_ultra_vdd.exe') -ArgumentList install&quot;" />
+                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -WindowStyle Hidden -NoProfile -Command &quot;Start-Process -Wait -WindowStyle Hidden -Verb RunAs -FilePath (Join-Path $PWD.ProviderPath 'tools\remote_ultra_vdd.exe') -ArgumentList install&quot;" />
     <!-- Immediate: with the rights of whoever started the installer, not with its own. -->
     <CustomAction Id="Reopen" FileRef="ClientExe" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
 
