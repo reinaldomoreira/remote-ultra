@@ -9,6 +9,7 @@
 #include <QSslCertificate>
 #include <QThreadPool>
 #include <QTimer>
+#include <QUrl>
 #include <QVariant>
 
 #include <functional>
@@ -25,8 +26,9 @@ class Account : public QObject
     // False while this product has no mailbox: then nothing here does anything
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
-    // "none", "member", "rejoin": this device has to join again before it can change anything, or "damaged": what is saved can't
-    // be read, and leave() gives it up
+    // "none", "member", "rejoin": this device has to join again before it can change anything, "maybe_removed": a computer
+    // that knew this device doesn't any more, and nothing can be changed until one has our list or a newer one with this
+    // device, or "damaged": what is saved can't be read, and leave() gives it up
     Q_PROPERTY(QString state READ state NOTIFY changed)
     // { key, kind, name, self, confirmed, code, otherCertificate }. otherCertificate: this computer was paired with another
     // one, which stays until the person deletes it from the list of computers
@@ -34,7 +36,8 @@ class Account : public QObject
     // Computers that don't have the newest list yet: { key, name, removed, code }. Without those of dismiss()
     Q_PROPERTY(QVariantList unconfirmed READ unconfirmed NOTIFY changed)
     // Joining. After showCode(): "connecting", "code" (with code), "opening", "compare" (digits, name, kind, replaces),
-    // "approved". After enterCode(): "looking", "compare" (digits), "waiting", "joined". Both: "failed" (reason). Empty otherwise
+    // "approved". unreached: no computer answered, so the list may be old. After enterCode(): "looking", "compare" (digits),
+    // "waiting", "joined". Both: "failed" (reason). Empty otherwise
     Q_PROPERTY(QVariantMap join READ join NOTIFY changed)
     // A computer has a list that doesn't follow from ours: merge() makes one of both. Until merge() has
     // checked it with the words, it may also be one that the computer made up, and has no questions
@@ -57,7 +60,7 @@ public:
         std::function<qint64()> now; // UTC seconds
         std::function<qint64()> steady; // seconds of a clock that nobody sets
         QString setting = "account"; // where it is saved
-        QString documents; // the folder for saveSheet()
+        QString sheets; // the folder of sheetFile()
     };
 
     // For QML, with the computers of its ComputerManager
@@ -95,8 +98,11 @@ public:
     Q_INVOKABLE void confirmWords(bool kept);
     // The person has the last sheet
     Q_INVOKABLE void confirmSheet();
-    // Writes a sheet to a new file that only its owner can read, and returns its path. Empty if that failed
-    Q_INVOKABLE QString saveSheet(const QString& text) const;
+    // Writes a sheet to a file that only its owner can read, in place of one with that name, and returns its path.
+    // Empty if that failed
+    Q_INVOKABLE QString saveSheet(const QUrl& file, const QString& text) const;
+    // A name for it that no file has yet
+    Q_INVOKABLE QUrl sheetFile() const;
     // A removed computer that is not worth a notice any more. It is still told when it answers
     Q_INVOKABLE void dismiss(const QString& key);
     // Forgets the account on this device only
@@ -143,6 +149,7 @@ private:
         std::optional<Watch> since;
         QJsonObject device;
         QByteArray joined;
+        bool unreached = false;
     };
     struct Typing
     {
@@ -197,6 +204,8 @@ private:
     void gather(std::function<void()> done, int round = 0);
     // By host; empty if there is none
     QString trustedOther() const;
+    QString obstacle() const;
+    void notKnownBy(const QString& host);
 
     using Change = std::function<QString(QJsonObject& list)>;
     void makeKeys(const Secret& words, const Secret& theirWords, const Secret& nextWords, const Secret& nextSeed, std::function<void(const Keys&)> then);
@@ -234,6 +243,9 @@ private:
     QHash<QString, qint64> m_Rung;
     QSet<QString> m_Located;
     QSet<QString> m_OtherCertificate;
+    QSet<QString> m_UpToDate; // hosts that answered with our list since the last refresh
+    bool m_MaybeRemoved = false;
+    bool m_Unreached = false; // there are hosts, and none answered the last gather()
     qint64 m_Floor = 0; // the highest version of a list that is ours, from any host
     std::optional<qint64> m_RefreshedAt;
 

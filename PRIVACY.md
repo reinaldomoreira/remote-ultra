@@ -76,7 +76,8 @@ Android's cloud backup gets neither the list of your computers nor the key that 
   system's temporary folder. On Windows, a crash also leaves a file there with part of the program's memory.
 - **Client, only with an [account](#the-optional-account-not-available-yet):** the keys of this device, the account's list
   of devices with their names, and what the recovery code is made from. The five words are never saved. *Save as a file* puts the
-  recovery code in your documents folder, readable by your user only: print it and delete it.
+  recovery code where you choose, readable by your user only. A service such as OneDrive or iCloud may copy that folder to
+  its servers. Print the file and delete it, there too.
 - **Client, the record of connections:** for each of the last 500 attempts to stream, when it was, the kind of path
   (local network, IPv4, IPv6, VPN or not reachable), how the host says its router is set up, whether it continued
   another stream, and how long the video took or where it failed, with the error number. It holds no name, address or

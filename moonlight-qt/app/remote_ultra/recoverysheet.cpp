@@ -2,7 +2,10 @@
 #include "brand.h"
 
 #include <QDir>
+#include <QUuid>
 #include <QtDebug>
+
+#include <filesystem>
 
 #ifdef Q_OS_WIN32
 #include <qt_windows.h>
@@ -32,26 +35,39 @@ static bool createForOwner(const QString& path)
 #endif
 }
 
-QString RecoverySheet::save(const QString& folder, const QDate& date, const QString& text)
+QString RecoverySheet::newFile(const QString& folder, const QDate& date)
 {
-    if (folder.isEmpty() || !QDir().mkpath(folder)) {
-        return {};
-    }
     const QString name = QDir(folder).filePath(Brand::value("slug") + "-recovery-" + date.toString(Qt::ISODate));
     QString path = name + ".txt";
     for (int i = 2; i < 100 && QFileInfo::exists(path); i++) {
         path = name + "-" + QString::number(i) + ".txt";
     }
-    if (!createForOwner(path)) {
-        qWarning() << "Unable to create the file of the recovery sheet";
-        return {};
-    }
-    QFile file(path);
-    const QByteArray bytes = text.toUtf8();
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text) || file.write(bytes) != bytes.size() || !file.flush()) {
-        qWarning() << "Unable to write the recovery sheet:" << file.errorString();
-        file.remove();
-        return {};
-    }
     return path;
+}
+
+bool RecoverySheet::save(const QString& path, const QString& text)
+{
+    if (path.isEmpty()) {
+        return false;
+    }
+    // A new file, as one that is there may be open to others
+    const QString temporary = path + "." + QUuid::createUuid().toString(QUuid::Id128) + ".tmp";
+    if (!createForOwner(temporary)) {
+        qWarning() << "Unable to create the file of the recovery sheet";
+        return false;
+    }
+    QFile file(temporary);
+    const QByteArray bytes = text.toUtf8();
+    bool saved = file.open(QIODevice::WriteOnly | QIODevice::Text) && file.write(bytes) == bytes.size() && file.flush();
+    file.close();
+    if (saved) {
+        std::error_code error;
+        std::filesystem::rename(QFileInfo(temporary).filesystemFilePath(), QFileInfo(path).filesystemFilePath(), error);
+        saved = !error;
+    }
+    if (!saved) {
+        qWarning() << "Unable to write the recovery sheet";
+        file.remove();
+    }
+    return saved;
 }

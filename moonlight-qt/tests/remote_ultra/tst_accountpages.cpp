@@ -283,10 +283,12 @@ class TestAccountPages : public QObject
             { "member", [](App& app) { member(app); app.account->setProperty("conflict", true); app.openPage(); } },
             { "recovered", [](App& app) { member(app); app.openPage(); app.page()->setProperty("recovered", true); } },
             { "rejoin", [](App& app) { member(app); app.account->setProperty("state", "rejoin"); app.openPage(); } },
+            { "maybe-removed", [](App& app) { member(app); app.account->setProperty("state", "maybe_removed"); app.openPage(); } },
             { "damaged", [](App& app) { app.account->setProperty("state", "damaged"); app.openPage(); } },
             { "leave", [](App& app) { member(app); app.openPage(); app.press("leave"); QTRY_VERIFY(app.window->findChild<QObject*>("leaveDialog")->property("opened").toBool()); } },
             { "add-connecting", [](App& app) { member(app); join(app, { { "state", "connecting" } }); app.openPage(); } },
             { "add-code", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "code" }, { "code", "7KQM-4XWT-9RBC-2HNP-VD5E" } }); } },
+            { "add-unreached", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" }, { "unreached", true } }); } },
             { "add-opening", [](App& app) { member(app); join(app, { { "state", "opening" } }); app.openPage(); } },
             { "add-compare", [](App& app) { member(app); join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" }, { "replaces", "Old attic" } }); app.openPage(); } },
             { "add-approved", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "approved" }, { "name", "Attic" }, { "kind", "host" } }); } },
@@ -309,7 +311,7 @@ class TestAccountPages : public QObject
             } },
             { "sheet-words", [](App& app) { member(app); app.account->setProperty("busy", true); app.makeSheet(WORDS); } },
             { "sheet-code", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); } },
-            { "sheet-saved", [](App& app) { member(app); app.makeSheet(""); app.press("saveButton"); } },
+            { "sheet-saved", [](App& app) { member(app); app.makeSheet(""); App::evalIn(app.sheet(), "sheetDialog.saveTo(account.sheetFile())"); } },
             { "sheet-check", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); app.press("codeNext"); app.press("checkButton"); } },
             { "message", [](App& app) { app.finish("no_match"); } },
         };
@@ -709,6 +711,37 @@ private slots:
         QCOMPARE(app.window->activeFocusItem(), app.item("remove2"));
     }
 
+    void deviceThatMayBeRemovedCanOnlyLeave()
+    {
+        App app;
+        member(app);
+        app.account->setProperty("state", "maybe_removed");
+        app.openPage();
+        QVERIFY(app.item("leaveBroken"));
+        QVERIFY(!app.item("add") && !app.item("words") && !app.item("remove1"));
+    }
+
+    void personChoosesWhereTheSheetGoes()
+    {
+        if (qEnvironmentVariableIsSet("REMOTE_ULTRA_TEST_PICTURES")) {
+            QSKIP("The dialog of the system would stay open");
+        }
+        App app;
+        app.makeSheet("");
+        app.press("saveButton");
+        QObject* dialog = App::evalIn(app.sheet(), "fileDialog.item").value<QObject*>();
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(dialog->property("selectedFile").toUrl().fileName().startsWith("remote-ultra-recovery-"));
+        QVERIFY(app.sheet()->property("path").toString().isEmpty());
+
+        QMetaObject::invokeMethod(dialog, "chosen", Q_ARG(QUrl, QUrl("file:///D:/my%20sheet.txt")));
+
+        QVERIFY(app.calls().contains("saveSheet file:///D:/my%20sheet.txt"));
+        QVERIFY(!app.sheet()->property("path").toString().isEmpty());
+        QMetaObject::invokeMethod(dialog, "close");
+    }
+
     void removedComputerIsHiddenOnRequest()
     {
         App app;
@@ -747,7 +780,7 @@ private slots:
     {
         QTest::addColumn<QString>("code");
         for (const char* code : { "bad_words", "wrong_words", "bad_code", "offline", "no_answer", "limited", "no_mailbox", "internet_off", "busy", "joining", "unavailable", "damaged",
-                                  "no_account", "has_account", "rejoin", "merge_first", "list_changed", "version_limit", "this_device", "unknown_device", "too_large", "full",
+                                  "no_account", "has_account", "rejoin", "maybe_removed", "merge_first", "list_changed", "version_limit", "this_device", "unknown_device", "too_large", "full",
                                   "newer_format", "not_saved", "no_memory", "join_ended", "nothing_to_merge", "no_match", "undecided", "refused", "malformed", "unreadable" }) {
             QTest::newRow(code) << code;
         }
@@ -816,7 +849,7 @@ private slots:
         config.mailbox = QUrl("http://127.0.0.1:1");
         config.certificate = QByteArray::fromBase64(list["devices"].toArray()[0].toObject()["certificate"].toString().toLatin1());
         config.name = "Laptop";
-        config.documents = m_Dir.path();
+        config.sheets = m_Dir.path();
         Account account(config);
         QQmlEngine::setObjectOwnership(&account, QQmlEngine::CppOwnership);
         App app(&account);
@@ -827,7 +860,7 @@ private slots:
         QCOMPARE(words.split(' ').size(), 5);
         QCOMPARE(account.unsavedCode(), app.sheet()->property("code").toString());
         app.press("wordsNext");
-        app.press("saveButton");
+        App::evalIn(app.sheet(), "sheetDialog.saveTo(account.sheetFile())");
         QFile file(app.sheet()->property("path").toString());
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QString saved = QString::fromUtf8(file.readAll());

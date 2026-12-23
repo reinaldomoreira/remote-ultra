@@ -5,6 +5,8 @@
 
 namespace RecoverySheet
 {
-    // Writes the text to a new file in that folder, which only its owner can read. Returns its path, or nothing if that failed
-    QString save(const QString& folder, const QDate& date, const QString& text);
+    // A path in that folder that no file has yet
+    QString newFile(const QString& folder, const QDate& date);
+    // Writes the text to that file, which only its owner can read. One that is there stays whole if it fails
+    bool save(const QString& path, const QString& text);
 }

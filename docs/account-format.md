@@ -104,8 +104,9 @@ anything: the list replaces the old one and `key` becomes the trusted key.
    follow from its own is merged, or ignored if that is not allowed (below).
 2. It checks that words and seed give the `key` of that list, and makes the change, keeping fields it doesn't know. The
    version is one above every list with a right signature whose key is its own or leads to it. A list more than 2^20
-   versions above its own, or that leaves none up to 2^31-1, is ignored here and in a merge, and its host named: that
-   host has to leave and join again. Otherwise a replaced key could use up the versions, and nobody could edit any more.
+   versions above its own, or that leaves none up to 2^31-1, is ignored here, also when it follows, and in a merge, and
+   its host named: that host has to leave and join again. Otherwise a replaced key could use up the versions, and nobody
+   could edit any more. Hosts don't apply this limit, or one that lags could miss a removal.
 3. It checks its result as a receiver would, limits included, before it signs.
 4. It sends it to every host, a removed one included, tells the person which have not confirmed, and tries those again
    whenever it reaches them. When a `ring_ok` shows a lower `list_version` it sends its list; when higher, it asks for the
@@ -157,7 +158,10 @@ If two clients removed each other at once, each host keeps the first, and the pe
 - If the list has no `host` with its own key, it has left: it unpairs the devices the account added and erases the
   account.
 
-A client that is no longer in an accepted list erases seed and account. It pins the certificate of each `host`, and never
+A client that is no longer in an accepted list erases seed and account. Hosts don't send it that list (section 4), so it
+usually only sees `unknown_sender` from a host that had confirmed a list with it. That may mean a removal, or a bad host:
+the client erases nothing, says so, and changes nothing until a host answers with its own list or a newer one that has it.
+Each client also tells the hosts that a list it takes over no longer has. It pins the certificate of each `host`, and never
 replaces a different one it already pinned without asking.
 
 ## 4. Envelopes
@@ -256,8 +260,8 @@ the sheet needs only the code and works while any host is online.
 
 A host that missed a change of the key listens only at the address of the old sheet. The app says so when nobody answers.
 
-It works at once; every device shows that one was added. The sheet alone gives nothing but the chance to try words at a
-host. If its thief also listens at the address while the owner recovers, they can go on offline, at the cost in section 2.
+It works at once; every device shows that one was added, once it reaches a host. The sheet alone gives nothing but the
+chance to try words at a host. If its thief also listens at the address while the owner recovers, they can go on offline, at the cost in section 2.
 An old request sent again only gives its first sender the same answer. `wrong_words` may come from a thief who listens
 there: the app says that the words are wrong *or* someone interferes. Without sheet or words, or with no host left, the
 person starts a new account at each computer.
@@ -313,6 +317,9 @@ change one, add a device, or answer for one.
 - Someone who controls a trusted client while the words are typed on it.
 - Someone who knows the words *and* has the seed of a removed client or an old sheet: they can take over hosts that
   haven't been reached since that change. The owner's devices refuse their list, or ask before a merge.
+- A client that missed a change of the key: it accepts a list made with the words and an old seed, as such a host does.
+- A device that was limited at a host: its limits end when it is removed.
+- What was in memory: a crash dump of the system can hold it. A portable copy protects the seed only as its folder does.
 - A host that nobody has reached since a removal: it accepts the removed device until then. The app shows it as not
   confirmed.
 - A compromised host: it knows the list, and stays able to spoil recoveries until it is removed. It can't sign a list, nor

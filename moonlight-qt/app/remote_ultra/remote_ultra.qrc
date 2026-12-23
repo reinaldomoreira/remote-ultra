@@ -11,6 +11,7 @@
     <qresource prefix="/gui">
         <file>AboutButton.qml</file>
         <file>AccountDialogs.qml</file>
+        <file>AccountFileDialog.qml</file>
         <file>AccountLine.qml</file>
         <file>AccountPage.qml</file>
         <file>AccountSettings.qml</file>

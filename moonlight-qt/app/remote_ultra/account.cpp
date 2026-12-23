@@ -6,6 +6,7 @@
 
 #include <QElapsedTimer>
 #include <QDateTime>
+#include <QDir>
 #include <QSettings>
 
 #include <algorithm>
@@ -89,6 +90,25 @@ static void removeDevices(QJsonObject& list, const std::function<bool(const QJso
     list["devices"] = devices;
 }
 
+// The computers that a new list no longer has are told, as long as it takes. dismissed: without a notice
+static void trackLeaving(QJsonArray& leaving, const QByteArray& before, const QJsonObject& after, bool dismissed)
+{
+    for (QJsonObject host : before.isEmpty() ? QList<QJsonObject>() : devicesOf(readList(before), "host")) {
+        if (deviceOf(after, host["key"].toString()).isEmpty() &&
+                std::none_of(leaving.begin(), leaving.end(), [&](const QJsonValue& entry) { return entry["key"] == host["key"]; })) {
+            if (dismissed) {
+                host["dismissed"] = true;
+            }
+            leaving.append(host);
+        }
+    }
+    for (int i = leaving.size() - 1; i >= 0; i--) { // some are back with a new key
+        if (!withCertificate(after, leaving.at(i)["certificate"]).isEmpty() || leaving.size() - i > MAX_DEVICES) {
+            leaving.removeAt(i);
+        }
+    }
+}
+
 // The same computer joins again with a new key: its old entry goes
 static QString addDevice(QJsonObject& list, QJsonObject device, const Secret& seed)
 {
@@ -141,7 +161,14 @@ bool Account::available() const
 
 QString Account::state() const
 {
-    return m_Damaged ? "damaged" : m_State.list.isEmpty() ? "none" : m_State.seed.isEmpty() ? "rejoin" : "member";
+    return m_Damaged ? "damaged" : m_State.list.isEmpty() ? "none" : m_State.seed.isEmpty() ? "rejoin" : m_MaybeRemoved ? "maybe_removed" : "member";
+}
+
+// Why the list can't be changed now
+QString Account::obstacle() const
+{
+    const QString now = state();
+    return now != "member" ? now : trustedOther().isEmpty() ? QString() : "merge_first";
 }
 
 QJsonObject Account::list() const
@@ -294,6 +321,7 @@ void Account::load()
         m_Others.clear();
         m_Sent.clear();
         m_Floor = 0;
+        m_MaybeRemoved = false;
     }
     m_State = state;
 }
@@ -352,6 +380,8 @@ void Account::erase(const QString& code)
     m_Rung.clear();
     m_Located.clear();
     m_OtherCertificate.clear();
+    m_UpToDate.clear();
+    m_MaybeRemoved = false;
     m_Floor = 0;
     m_RefreshedAt.reset();
     m_Others.clear();
@@ -428,6 +458,7 @@ void Account::refresh()
         }
     }
     m_Sent.clear();
+    m_UpToDate.clear();
     for (const QJsonObject& host : devicesOf(list(), "host")) {
         ring(host);
     }
@@ -459,7 +490,8 @@ void Account::ring(const QJsonObject& host)
             return; // it left meanwhile
         }
         if (answer["code"] == "unknown_sender") {
-            sendList(host); // it doesn't know this device yet
+            notKnownBy(key);
+            sendList(host); // it may not know this device yet
         }
         else if (answer["code"] == "ring_ok") {
             m_Located.insert(key);
@@ -482,6 +514,9 @@ void Account::ring(const QJsonObject& host)
             }
             else if (version < versionOf(mine) || m_State.confirmed.value(key) != versionOf(mine)) {
                 sendList(host);
+            }
+            else {
+                confirm(key, versionOf(mine));
             }
         }
         emit changed();
@@ -526,6 +561,10 @@ void Account::sendToAll()
 // leaves: that list has removed the host
 void Account::confirm(const QString& host, int version, bool leaves)
 {
+    if (!leaves && version == versionOf(list())) {
+        m_UpToDate.insert(host);
+        m_MaybeRemoved = false;
+    }
     State next = m_State;
     next.confirmed[host] = qMax(next.confirmed.value(host), version);
     for (int i = next.leaving.size() - 1; i >= 0; i--) {
@@ -538,9 +577,21 @@ void Account::confirm(const QString& host, int version, bool leaves)
     }
 }
 
+// A computer that had this device in its list has it no more. It doesn't say why, and a bad one could make it up, so this
+// erases nothing. Another computer that answered with our list knows better
+void Account::notKnownBy(const QString& host)
+{
+    if (m_State.confirmed.contains(host) && m_UpToDate.isEmpty() && deviceOf(list(), host)["kind"] == "host") {
+        m_MaybeRemoved = true;
+    }
+}
+
 void Account::takeAnswer(const QJsonObject& host, const QJsonObject& answer)
 {
     m_Codes[host["key"].toString()] = answer["code"].toString();
+    if (answer["code"] == "unknown_sender") {
+        notKnownBy(host["key"].toString());
+    }
     if (const auto theirs = readSigned(answer)) {
         consider(host, *theirs);
     }
@@ -574,6 +625,10 @@ void Account::consider(const QJsonObject& host, const Signed& theirs)
         m_Codes[from] = "version_limit"; // no list can follow it
         return;
     }
+    if (versionOf(read) - versionOf(mine) > MAX_VERSION_STEP) {
+        m_Codes[from] = "version_limit";
+        return;
+    }
     if (code == "accepted") {
         // Two edits at once can leave one with a higher version that never had a device of ours: nobody removed it, so
         // this is a merge too. An entry that no longer fits in `removed` can't be told from that
@@ -596,10 +651,6 @@ void Account::consider(const QJsonObject& host, const Signed& theirs)
         return;
     }
 
-    if (versionOf(read) - versionOf(mine) > MAX_VERSION_STEP) {
-        m_Codes[from] = "version_limit";
-        return;
-    }
     if (leadsTo(mine["links"].toArray(), read["key"].toString(), key())) {
         m_Floor = qMax(m_Floor, qint64(versionOf(read)));
     }
@@ -631,10 +682,14 @@ void Account::takeOver(const Signed& theirs)
     }
     // The device that replaced the seed has shown the sheet of the new one
     next.sheetUnsaved = next.sheetUnsaved && next.seed == m_State.seed;
+    // The device that removed them shows the notice: one that already knows it never answers again
+    trackLeaving(next.leaving, m_State.list, after, true);
     if (!save(next)) {
         return;
     }
     m_State = next;
+    m_UpToDate.clear();
+    m_MaybeRemoved = false;
 
     // What the others have means something else now
     const auto others = std::exchange(m_Others, {});
@@ -667,16 +722,22 @@ void Account::takeOver(const Signed& theirs)
 // The newest list, from every host that is online
 void Account::gather(std::function<void()> done, int round)
 {
+    if (round == 0) {
+        m_UpToDate.clear();
+        m_Unreached = false;
+    }
     const auto hosts = devicesOf(list(), "host");
     if (hosts.isEmpty()) {
         done();
         return;
     }
     const auto left = std::make_shared<int>(int(hosts.size()));
+    m_Unreached = round == 0;
     const QByteArray before = m_State.list;
     for (const QJsonObject& host : hosts) {
         ask(host, { { "type", "list" } }, [=](const QJsonObject& answer) {
             const int generation = m_Generation;
+            m_Unreached = m_Unreached && !answer.contains("reply_to");
             takeAnswer(host, answer);
             if (generation != m_Generation || --*left > 0) {
                 return;
@@ -747,8 +808,8 @@ void Account::edit(const QString& typed, KeyChange keyChange, bool gathered, Cha
     }
 
     const auto make = [=]() {
-        if (!trustedOther().isEmpty() || m_State.seed.isEmpty()) {
-            finish(m_State.seed.isEmpty() ? "rejoin" : "merge_first");
+        if (!obstacle().isEmpty()) {
+            finish(obstacle());
             return;
         }
         const Secret nextWords = keyChange == KeyChange::NewWords ? newWords() : words;
@@ -774,7 +835,7 @@ void Account::edit(const QString& typed, KeyChange keyChange, bool gathered, Cha
 
 void Account::apply(const Keys& keys, KeyChange keyChange, const Change& change, const std::function<void()>& done)
 {
-    QString error = !trustedOther().isEmpty() ? "merge_first" : m_State.list != keys.before ? "list_changed" : QString();
+    QString error = !trustedOther().isEmpty() ? "merge_first" : m_State.list != keys.before ? "list_changed" : obstacle();
     QJsonObject list = this->list();
     if (error.isEmpty()) {
         error = change(list);
@@ -829,9 +890,14 @@ void Account::confirmSheet()
     emit changed();
 }
 
-QString Account::saveSheet(const QString& text) const
+QUrl Account::sheetFile() const
 {
-    return RecoverySheet::save(m_Config.documents, QDateTime::fromSecsSinceEpoch(m_Config.now()).date(), text);
+    return QUrl::fromLocalFile(RecoverySheet::newFile(m_Config.sheets, QDateTime::fromSecsSinceEpoch(m_Config.now()).date()));
+}
+
+QString Account::saveSheet(const QUrl& file, const QString& text) const
+{
+    return RecoverySheet::save(file.toLocalFile(), text) ? QDir::toNativeSeparators(file.toLocalFile()) : QString();
 }
 
 void Account::dismiss(const QString& key)
@@ -869,18 +935,7 @@ QString Account::commit(State next, const QJsonObject& list, const Secret& key, 
         }
 
         for (const QByteArray& before : { next.list, alsoAfter.list }) {
-            for (const QJsonObject& host : before.isEmpty() ? QList<QJsonObject>() : devicesOf(readList(before), "host")) {
-                if (deviceOf(list, host["key"].toString()).isEmpty() &&
-                        std::none_of(next.leaving.begin(), next.leaving.end(), [&](const QJsonValue& entry) { return entry["key"] == host["key"]; })) {
-                    next.leaving.append(host);
-                }
-            }
-        }
-        for (int i = next.leaving.size() - 1; i >= 0; i--) { // some are back with a new key
-            const QJsonObject back = withCertificate(list, next.leaving.at(i)["certificate"]);
-            if (!back.isEmpty() || next.leaving.size() - i > MAX_DEVICES) {
-                next.leaving.removeAt(i);
-            }
+            trackLeaving(next.leaving, before, list, false);
         }
         next.list = made.list;
         next.signature = made.signature;
@@ -894,6 +949,7 @@ QString Account::commit(State next, const QJsonObject& list, const Secret& key, 
     m_State = next;
     m_Others.clear();
     m_Sent.clear();
+    m_UpToDate.clear();
     m_Floor = 0;
     sendToAll();
     return {};
@@ -1034,8 +1090,8 @@ void Account::merge(const QString& typed, const QString& typedTheirs)
     }
 
     gather([=]() {
-        if (m_Others.isEmpty() || m_State.seed.isEmpty()) {
-            finish(m_State.seed.isEmpty() ? "rejoin" : "nothing_to_merge");
+        if (m_Others.isEmpty() || state() != "member") {
+            finish(state() != "member" ? state() : "nothing_to_merge");
             return;
         }
         // One of the two may be known to somebody
@@ -1123,19 +1179,20 @@ void Account::showCode()
             finish("cancelled");
             return;
         }
-        if (!trustedOther().isEmpty() || m_State.seed.isEmpty()) {
+        if (!obstacle().isEmpty()) {
             setJoin({});
-            finish(m_State.seed.isEmpty() ? "rejoin" : "merge_first");
+            finish(obstacle());
             return;
         }
         const Secret code = newJoinCode();
         const JoinKeys keys = joinKeys(code);
         m_Showing.reset(new Showing { { code, {}, {}, false, {} }, keys, { nullptr, [](MailboxListener* listener) { listener->deleteLater(); } }, {}, {}, {} });
+        m_Showing->unreached = m_Unreached;
         m_Showing->listener.reset(new MailboxListener(m_Config.mailbox, keys.listen, [this](const QByteArray& envelope) { return answerJoin(envelope); }));
         connect(m_Showing->listener.get(), &MailboxListener::listening, this, [this, listener = m_Showing->listener.get()]() {
             if (m_Showing && m_Showing->listener.get() == listener && !m_Showing->since) {
                 m_Showing->since = startWatch();
-                setJoin({ { "state", "code" }, { "code", printed(m_Showing->session.code) } });
+                setJoin({ { "state", "code" }, { "code", printed(m_Showing->session.code) }, { "unreached", m_Showing->unreached } });
             }
         });
         m_Tick.start();
@@ -1178,7 +1235,7 @@ QByteArray Account::answerJoin(const QByteArray& envelope)
             if (!step.check.isEmpty() && m_Join["state"] == "opening") {
                 const QJsonObject& device = m_Showing->device;
                 shown = { { "state", "compare" }, { "digits", step.check }, { "name", device["name"].toString() }, { "kind", device["kind"].toString() },
-                          { "replaces", withCertificate(list(), device["certificate"])["name"].toString() } };
+                          { "replaces", withCertificate(list(), device["certificate"])["name"].toString() }, { "unreached", m_Showing->unreached } };
             }
         }
         else {

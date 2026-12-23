@@ -88,6 +88,10 @@
         <translation>Este dispositivo já está em uma conta. Saia dela primeiro.</translation>
     </message>
     <message>
+        <source>One of your computers doesn&apos;t know this device any more, so nothing was changed. Open Account in the settings to see what to do.</source>
+        <translation>Um dos seus computadores não conhece mais este dispositivo, então nada foi alterado. Abra Conta nas configurações para ver o que fazer.</translation>
+    </message>
+    <message>
         <source>This device can&apos;t change the account any more. Leave the account here, then add this device again from another one.</source>
         <translation>Este dispositivo não pode mais alterar a conta. Saia da conta aqui e depois adicione este dispositivo de novo a partir de outro.</translation>
     </message>
@@ -236,8 +240,8 @@
         <translation>Salvo:</translation>
     </message>
     <message>
-        <source>Print it or copy it to a USB stick, then delete it from this computer.</source>
-        <translation>Imprima-o ou copie-o para um pen drive e depois exclua-o deste computador.</translation>
+        <source>Print it or copy it to a USB stick, then delete it from this computer. If the folder is copied to a cloud, such as OneDrive or iCloud, delete it there too, also from the trash.</source>
+        <translation>Imprima-o ou copie-o para um pen drive e depois exclua-o deste computador. Se a pasta é copiada para uma nuvem, como OneDrive ou iCloud, exclua-o lá também, inclusive da lixeira.</translation>
     </message>
     <message>
         <source>The file could not be saved. Write the code down.</source>
@@ -300,6 +304,10 @@
     <message>
         <source>Account</source>
         <translation>Conta</translation>
+    </message>
+    <message>
+        <source>None of your computers answered, so this device may not have the newest list. If you removed a device elsewhere, what you add now may still let it in until they have compared. It is safer to cancel, turn on one of your computers and start again.</source>
+        <translation>Nenhum dos seus computadores respondeu, então este dispositivo pode não ter a lista mais nova. Se você removeu um dispositivo em outro lugar, o que você adicionar agora ainda pode deixá-lo entrar até que os dois comparem as listas. É mais seguro cancelar, ligar um dos seus computadores e começar de novo.</translation>
     </message>
     <message>
         <source>The code was valid for 10 minutes, and they are over. Start again with a new code.</source>
@@ -366,6 +374,10 @@
         <translation>O acesso deste dispositivo está desativado lá.</translation>
     </message>
     <message>
+        <source>It doesn&apos;t know this device. Look on another device of the account whether this one was removed.</source>
+        <translation>Ele não conhece este dispositivo. Veja em outro dispositivo da conta se este foi removido.</translation>
+    </message>
+    <message>
         <source>It has other changes. Choose &quot;Compare the changes&quot;.</source>
         <translation>Ele tem outras alterações. Escolha &quot;Comparar as alterações&quot;.</translation>
     </message>
@@ -414,12 +426,20 @@
         <translation>Este dispositivo precisa entrar de novo</translation>
     </message>
     <message>
+        <source>This device may have been removed</source>
+        <translation>Este dispositivo pode ter sido removido</translation>
+    </message>
+    <message>
         <source>What was saved here is damaged. Your other devices still have the account. Leave it here, then add this device again from another one. If there is no other one, choose &quot;I lost my devices&quot; after leaving.</source>
         <translation>O que estava salvo aqui está danificado. Os seus outros dispositivos ainda têm a conta. Saia dela aqui e depois adicione este dispositivo de novo a partir de outro. Se não houver outro, escolha &quot;Perdi meus dispositivos&quot; depois de sair.</translation>
     </message>
     <message>
         <source>The account was changed in a way that this device can&apos;t follow. It still finds your computers, but can&apos;t change the account. Leave the account here, then add this device again from another one.</source>
         <translation>A conta foi alterada de um jeito que este dispositivo não consegue acompanhar. Ele ainda encontra os seus computadores, mas não pode alterar a conta. Saia da conta aqui e depois adicione este dispositivo de novo a partir de outro.</translation>
+    </message>
+    <message>
+        <source>One of your computers doesn&apos;t know this device any more. Open Account on another device that is in your account and look for this one in the list. If it isn&apos;t there, leave the account here. If it is, turn on your other computers and open the list of computers again. Until one of them confirms this device, it can&apos;t change the account.</source>
+        <translation>Um dos seus computadores não conhece mais este dispositivo. Abra Conta em outro dispositivo que está na sua conta e procure este na lista. Se ele não estiver lá, saia da conta aqui. Se estiver, ligue os seus outros computadores e abra de novo a lista de computadores. Até que um deles confirme este dispositivo, ele não pode alterar a conta.</translation>
     </message>
     <message>
         <source>Leave the account</source>
@@ -510,8 +530,8 @@
         <translation>Obtendo um código…</translation>
     </message>
     <message>
-        <source>On a computer that you want to control, choose &quot;This computer&quot; at the top of the app and then Account. On any other device, open Account in the settings of the app. Then type this code there:</source>
-        <translation>Em um computador que você quer controlar, escolha &quot;Este computador&quot; no alto do aplicativo e depois Conta. Em qualquer outro dispositivo, abra Conta nas configurações do aplicativo. Depois digite lá este código:</translation>
+        <source>On a computer that you want to control, choose &quot;This computer&quot; at the top of the app, open &quot;Troubleshooting&quot; and look for Account. On any other device, open Account in the settings of the app. Then type this code there:</source>
+        <translation>Em um computador que você quer controlar, escolha &quot;Este computador&quot; no alto do aplicativo, abra &quot;Solução de problemas&quot; e procure Conta. Em qualquer outro dispositivo, abra Conta nas configurações do aplicativo. Depois digite lá este código:</translation>
     </message>
     <message>
         <source>Valid for %1. Show it to nobody else.</source>

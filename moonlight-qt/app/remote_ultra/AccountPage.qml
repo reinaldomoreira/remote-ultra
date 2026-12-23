@@ -24,6 +24,9 @@ FocusScope {
     readonly property var devices: Account.devices
     readonly property var unconfirmed: Account.unconfirmed
     readonly property var questions: Account.questions
+    // They are asked before the code is shown. A computer that joins now may let in what was removed elsewhere
+    readonly property string unreached: Account.join.unreached ?
+                                            qsTr("None of your computers answered, so this device may not have the newest list. If you removed a device elsewhere, what you add now may still let it in until they have compared. It is safer to cancel, turn on one of your computers and start again.") : ""
     readonly property bool hasComputer: devices.some(device => device.kind === "host")
 
     StackView.onActivated: {
@@ -146,6 +149,8 @@ FocusScope {
             return qsTr("It has another version of the app. Update both.")
         case "not_allowed":
             return qsTr("Access for this device is turned off there.")
+        case "unknown_sender":
+            return qsTr("It doesn't know this device. Look on another device of the account whether this one was removed.")
         case "conflict":
         case "unknown_key":
             return Account.conflict ? qsTr("It has other changes. Choose \"Compare the changes\".") :
@@ -310,20 +315,23 @@ FocusScope {
 
             // The account can't be used as it is
             Section {
-                visible: step === "" && (accountState === "damaged" || accountState === "rejoin")
+                visible: step === "" && (accountState === "damaged" || accountState === "rejoin" || accountState === "maybe_removed")
 
                 Heading {
-                    text: accountState === "damaged" ? qsTr("The account on this device can't be read") : qsTr("This device has to join again")
+                    text: accountState === "damaged" ? qsTr("The account on this device can't be read") :
+                          accountState === "rejoin" ? qsTr("This device has to join again") : qsTr("This device may have been removed")
                 }
                 Paragraph {
                     text: accountState === "damaged" ?
                               qsTr("What was saved here is damaged. Your other devices still have the account. Leave it here, then add this device again from another one. If there is no other one, choose \"I lost my devices\" after leaving.") :
-                              qsTr("The account was changed in a way that this device can't follow. It still finds your computers, but can't change the account. Leave the account here, then add this device again from another one.")
+                          accountState === "rejoin" ?
+                              qsTr("The account was changed in a way that this device can't follow. It still finds your computers, but can't change the account. Leave the account here, then add this device again from another one.") :
+                              qsTr("One of your computers doesn't know this device any more. Open Account on another device that is in your account and look for this one in the list. If it isn't there, leave the account here. If it is, turn on your other computers and open the list of computers again. Until one of them confirms this device, it can't change the account.")
                 }
                 Buttons {
                     PageButton {
                         objectName: "leaveBroken"
-                        highlighted: true
+                        highlighted: accountState !== "maybe_removed"
                         text: qsTr("Leave the account")
                         onClicked: leaveDialog.open()
                     }
@@ -461,8 +469,12 @@ FocusScope {
                 }
 
                 Paragraph {
+                    visible: (joinState === "code" || joinState === "compare") && unreached !== ""
+                    text: unreached
+                }
+                Paragraph {
                     visible: joinState === "code"
-                    text: qsTr("On a computer that you want to control, choose \"This computer\" at the top of the app and then Account. On any other device, open Account in the settings of the app. Then type this code there:")
+                    text: qsTr("On a computer that you want to control, choose \"This computer\" at the top of the app, open \"Troubleshooting\" and look for Account. On any other device, open Account in the settings of the app. Then type this code there:")
                 }
                 Label {
                     objectName: "code"

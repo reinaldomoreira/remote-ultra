@@ -113,7 +113,7 @@ private:
         config.now = [] { return s_Now; };
         config.steady = [] { return s_Steady; };
         config.setting = "account-" + name;
-        config.documents = QFileInfo(QSettings().fileName()).path() + "/documents";
+        config.sheets = QFileInfo(QSettings().fileName()).path();
         return config;
     }
 
@@ -676,12 +676,115 @@ private slots:
         QCOMPARE(keyOf(host.list), hex(publicOf(KeyType::Sign, accountKey(normalizeWords(laptop->words), readRecoveryCode(laptop->code)))));
         QVERIFY(recoveryOf(deviceOf(readList(host.list), host.key()), host.device) == recoveryKey(readRecoveryCode(laptop->code)));
         // It can't change anything any more, and learns nothing
-        QCOMPARE(phone.run([&]() { phone.remove(laptop->key(), phone.words); }), QString());
-        QTRY_COMPARE(deviceNamed(phone, "desk")["code"].toString(), QString("unknown_sender"));
+        const QByteArray before = phone.list();
+        QCOMPARE(phone.run([&]() { phone.remove(laptop->key(), phone.words); }), QString("maybe_removed"));
+        QCOMPARE(phone.run([&]() { phone.changeWords(phone.words); }), QString("maybe_removed"));
+        QCOMPARE(phone.run([&]() { phone.showCode(); }), QString("maybe_removed"));
+        QVERIFY(phone.join().isEmpty());
+        QCOMPARE(phone.run([&]() { phone.merge(phone.words); }), QString("maybe_removed"));
+        QCOMPARE(phone.list(), before);
         QVERIFY(agree(*laptop, host));
     }
 
-    // Another device removes this one, and a host tells it
+    void hostThatForgotThisDeviceDoesntEraseTheAccount()
+    {
+        const auto laptop = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk")), attic(*m_Mailbox, "attic", certificateOf("attic"));
+        addHost(*laptop, desk);
+        addHost(*laptop, attic);
+        attic.setOnline(false);
+        desk.instead = [](const QJsonObject&) { return QJsonObject { { "code", "unknown_sender" } }; };
+        QSignalSpy removed(laptop.get(), &Account::removed);
+
+        refresh(*laptop);
+        QTRY_COMPARE(laptop->state(), QString("maybe_removed"));
+        QCOMPARE(removed.count(), 0);
+
+        // Another computer has our list, with this device
+        attic.setOnline(true);
+        refresh(*laptop);
+        QTRY_COMPARE(laptop->state(), QString("member"));
+        QCOMPARE(laptop->run([&]() { laptop->remove(desk.key(), laptop->words); }), QString()); // so a bad one can be removed
+    }
+
+    void hostThatDoesntKnowThisDeviceYetIsNoSign()
+    {
+        const auto laptop = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*laptop, desk);
+        desk.setOnline(false);
+        Client phone(m_Mailbox->url(), "phone");
+        addClient(*laptop, phone);
+        desk.instead = [](const QJsonObject&) { return QJsonObject { { "code", "unknown_sender" } }; };
+        desk.setOnline(true);
+
+        refresh(phone);
+
+        QTRY_COMPARE(deviceNamed(phone, "desk")["code"].toString(), QString("unknown_sender"));
+        QCOMPARE(phone.state(), QString("member"));
+    }
+
+    void everyClientTellsAComputerThatWasRemoved()
+    {
+        const auto laptop = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk")), attic(*m_Mailbox, "attic", certificateOf("attic"));
+        addHost(*laptop, desk);
+        addHost(*laptop, attic);
+        Client phone(m_Mailbox->url(), "phone");
+        addClient(*laptop, phone);
+        QTRY_VERIFY(agree(phone, desk) && agree(phone, attic));
+        attic.setOnline(false);
+        QCOMPARE(laptop->run([&]() { laptop->remove(attic.key(), laptop->words); }), QString());
+        QTRY_COMPARE(desk.list, laptop->list());
+
+        refresh(phone);
+        QTRY_COMPARE(phone.list(), laptop->list());
+        QTRY_VERIFY(phone.unconfirmed().isEmpty()); // the other device shows the notice
+        attic.setOnline(true);
+        refresh(phone);
+
+        QTRY_COMPARE(attic.list, phone.list());
+        QTRY_VERIFY(phone.saved()["leaving"].toArray().isEmpty());
+    }
+
+    void codeSaysThatNoComputerAnswered()
+    {
+        const auto laptop = create("laptop");
+        showCode(*laptop);
+        QCOMPARE(laptop->join()["unreached"].toBool(), false); // there is none
+        laptop->cancelJoin();
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*laptop, desk);
+        showCode(*laptop);
+        QCOMPARE(laptop->join()["unreached"].toBool(), false);
+        laptop->cancelJoin();
+        desk.setOnline(false);
+
+        showCode(*laptop);
+
+        QCOMPARE(laptop->join()["unreached"].toBool(), true);
+    }
+
+    void followingListTooFarAheadIsIgnored()
+    {
+        const auto client = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*client, desk);
+        const QByteArray before = client->list();
+        QJsonObject list = readList(before);
+        list["version"] = list["version"].toInt() + MAX_VERSION_STEP + 1;
+        const Signed far = signList(list, accountKey(normalizeWords(client->words), readRecoveryCode(client->code)));
+        desk.instead = [&](const QJsonObject&) {
+            return QJsonObject { { "code", "ring_ok" }, { "list_version", list["version"] }, { "list", QString::fromLatin1(far.list.toBase64()) }, { "signature", hex(far.signature) } };
+        };
+
+        refresh(*client);
+
+        QTRY_COMPARE(deviceNamed(*client, "desk")["code"].toString(), QString("version_limit"));
+        QCOMPARE(client->list(), before);
+    }
+
+    // No host of ours sends a list to a device that isn't in it, but one may
     void accountIsErasedWhenThisDeviceWasRemoved()
     {
         const auto laptop = create("laptop");
@@ -815,10 +918,15 @@ private slots:
     {
         const auto client = create("laptop");
 
-        const QString path = client->saveSheet("one");
-        const QString second = client->saveSheet("two");
+        const QString path = client->sheetFile().toLocalFile();
+        QFile old(path); // one that everybody may read
+        QVERIFY(old.open(QIODevice::WriteOnly));
+        old.close();
+        QVERIFY(client->sheetFile().toLocalFile() != path);
 
-        QVERIFY(!path.isEmpty() && !second.isEmpty() && path != second);
+        QCOMPARE(client->saveSheet(QUrl::fromLocalFile(path), "one"), QDir::toNativeSeparators(path));
+
+        QCOMPARE(QFileInfo(path).dir().entryList({ "*.tmp" }), QStringList());
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), QByteArray("one"));
@@ -841,8 +949,8 @@ private slots:
     {
         QFile file(m_Dir.filePath("no folder"));
         QVERIFY(file.open(QIODevice::WriteOnly));
-        QCOMPARE(RecoverySheet::save(file.fileName() + "/x", QDate(2027, 1, 15), "one"), QString());
-        QCOMPARE(RecoverySheet::save(QString(), QDate(2027, 1, 15), "one"), QString());
+        QVERIFY(!RecoverySheet::save(file.fileName() + "/x", "one"));
+        QVERIFY(!RecoverySheet::save(QString(), "one"));
     }
 
     void wrongClockGetsASecondTry()

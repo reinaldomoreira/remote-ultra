@@ -70,6 +70,8 @@ Item {
             return qsTr("This device is not in an account any more. Open Account in the settings to add it again.")
         case "has_account":
             return qsTr("This device is already in an account. Leave that one first.")
+        case "maybe_removed":
+            return qsTr("One of your computers doesn't know this device any more, so nothing was changed. Open Account in the settings to see what to do.")
         case "rejoin":
             return qsTr("This device can't change the account any more. Leave the account here, then add this device again from another one.")
         case "merge_first":
@@ -168,6 +170,17 @@ Item {
         Keys.onEnterPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
     }
 
+    Loader {
+        id: fileDialog
+        source: "AccountFileDialog.qml"
+        Connections {
+            target: fileDialog.item
+            function onChosen(file) {
+                sheetDialog.saveTo(file)
+            }
+        }
+    }
+
     // Closes only when the person says that they have it: nothing shows the words again
     NavigableDialog {
         id: sheetDialog
@@ -177,6 +190,7 @@ Item {
         property string code
         property bool again: false // after a restart
         property string path // of the saved file
+        property url file
         property bool notSaved: false
         property bool wrong: false
         property string step: "code" // or "words", "check"
@@ -233,17 +247,20 @@ Item {
         }
 
         function save() {
-            path = account.saveSheet(
+            const file = account.sheetFile()
+            // Without its module there is no dialog, and the file goes to the folder that it would have started in
+            fileDialog.item ? fileDialog.item.show(file) : saveTo(file)
+        }
+
+        function saveTo(chosen) {
+            file = chosen
+            path = account.saveSheet(chosen,
                 qsTr("%1: recovery code of your account").arg(Qt.application.name) + "\n" + new Date().toLocaleDateString(Qt.locale(), Locale.LongFormat) + "\n\n" +
                 code + "\n\n" +
                 qsTr("If you lose all your devices: install the app on a new one, open Account in the settings and choose \"I lost my devices\". It asks for this code and your five words, and one of your computers has to be on.") + "\n\n" +
                 qsTr("Keep this sheet away from your computers, and the five words in another place: whoever has both can control your computers.") + "\n")
             notSaved = !path
             Qt.callLater(focusStep)
-        }
-
-        function fileUrl() {
-            return "file:" + (path.startsWith("/") ? "//" : "///") + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F")
         }
 
         closePolicy: Popup.NoAutoClose
@@ -311,7 +328,7 @@ Item {
             }
             Paragraph {
                 visible: sheetDialog.step === "code" && sheetDialog.path !== ""
-                text: qsTr("Print it or copy it to a USB stick, then delete it from this computer.")
+                text: qsTr("Print it or copy it to a USB stick, then delete it from this computer. If the folder is copied to a cloud, such as OneDrive or iCloud, delete it there too, also from the trash.")
             }
             Paragraph {
                 visible: sheetDialog.step === "code" && sheetDialog.notSaved
@@ -375,7 +392,7 @@ Item {
                     objectName: "saveButton"
                     visible: sheetDialog.step === "code"
                     text: !sheetDialog.path ? qsTr("Save as a file") : qsTr("Open to print")
-                    onClicked: sheetDialog.path ? Qt.openUrlExternally(sheetDialog.fileUrl()) : sheetDialog.save()
+                    onClicked: sheetDialog.path ? Qt.openUrlExternally(sheetDialog.file) : sheetDialog.save()
                 }
                 DialogButton {
                     objectName: "codeNext"
