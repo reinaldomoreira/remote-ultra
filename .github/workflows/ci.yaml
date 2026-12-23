@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/nat-lab]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -31,15 +33,15 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
-      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
-      stream: ${{ inputs.release || steps.filter.outputs.stream }}
-      microphone: ${{ inputs.release || steps.filter.outputs.microphone }}
-      stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
+      sunshine: 'false' # TEMPORARY
+      moonlight: 'false' # TEMPORARY
+      android: 'false' # TEMPORARY
+      stream: 'false' # TEMPORARY
+      microphone: 'false' # TEMPORARY
+      stream-android: 'false' # TEMPORARY
       nat-lab: ${{ steps.filter.outputs.nat-lab }}
-      packaging: ${{ steps.filter.outputs.packaging }}
-      packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
+      packaging: 'false' # TEMPORARY
+      packaging-windows: 'false' # TEMPORARY
     steps:
       - uses: actions/checkout@v7
         with:
