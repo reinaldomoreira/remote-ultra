@@ -17,6 +17,7 @@ import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.remote_ultra.Monitors;
+import com.limelight.remote_ultra.PairingRefusal;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
@@ -197,7 +198,7 @@ public class ShortcutTrampoline extends Activity {
                                             // Computer not paired - display an error dialog
                                             Dialog.displayDialog(ShortcutTrampoline.this,
                                                     getResources().getString(R.string.conn_error_title),
-                                                    getResources().getString(R.string.scut_not_paired),
+                                                    PairingRefusal.message(ShortcutTrampoline.this, details),
                                                     true);
                                         }
 

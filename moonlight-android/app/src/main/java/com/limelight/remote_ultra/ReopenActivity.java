@@ -166,7 +166,7 @@ public class ReopenActivity extends Activity {
 
     private void onHostFound(ComputerDetails host, ComputerManagerService.ComputerManagerBinder manager) {
         if (host.pairState != PairingManager.PairState.PAIRED) {
-            fail(getString(R.string.scut_not_paired));
+            fail(PairingRefusal.message(this, host));
             return;
         }
 

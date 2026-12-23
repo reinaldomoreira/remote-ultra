@@ -131,8 +131,9 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
 - You approve a guest once; until their time ends they can connect again without asking, even while you are away.
 - *Troubleshooting* in the web page `https://127.0.0.1:47990` changes, renews or removes the access of each device, at once
   even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.
-- When a guest's time ends, their stream closes and our desktop client tells them why. In other clients, and for a host
-  with a certificate from a public authority, the computer looks unpaired. Renew the time there; they don't need to pair again.
+- When a guest's time ends, their stream closes and our desktop client and Android app tell them why. In other clients, and
+  for a host with a certificate from a public authority, the computer looks unpaired. Renew the time there; they don't need to
+  pair again.
 - While a guest streams, your own connection can't mute the host's speakers or apply its display settings.
 - Stock Sunshine shows guests as disabled devices, because it would give them full control. If you ran it with the same
   state file, check each disabled device before you enable it again.
