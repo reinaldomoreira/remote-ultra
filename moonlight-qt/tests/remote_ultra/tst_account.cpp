@@ -130,7 +130,9 @@ struct Joiner
     // The code and digits of the answer
     JoinStep send(const QByteArray& text)
     {
-        QNetworkReply* reply = network.post(QNetworkRequest(QUrl(mailbox.url().toString() + "/v1/" + topicOf(keys.listen))), sealShared(JOIN, keys.request, text));
+        QNetworkRequest request(QUrl(mailbox.url().toString() + "/v1/" + topicOf(keys.listen)));
+        request.setHeader(QNetworkRequest::ContentTypeHeader, "application/octet-stream");
+        QNetworkReply* reply = network.post(request, sealShared(JOIN, keys.request, text));
         QSignalSpy spy(reply, &QNetworkReply::finished);
         spy.wait(10000);
         reply->deleteLater();
@@ -166,7 +168,8 @@ class TestAccount : public QObject
         const QString code = showCode(client);
         Joiner joiner(*m_Mailbox, code, host.entry(), host.device);
         QCOMPARE(joiner.send(joiner.session.join).code, QString("waiting"));
-        QCOMPARE(joiner.send(joiner.opening()).check, client.join()["digits"].toString());
+        const QString digits = joiner.send(joiner.opening()).check;
+        QCOMPARE(digits, client.join()["digits"].toString());
         QCOMPARE(client.run([&]() { client.approve(client.words); }), QString());
         const JoinStep joined = joiner.send(joiner.opening());
         QCOMPARE(joined.code, QString("accepted"));
