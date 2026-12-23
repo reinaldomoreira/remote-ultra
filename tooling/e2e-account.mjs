@@ -5,11 +5,12 @@
 // address besides 127.0.0.1, which a client never tries for a computer of its account.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { startMailbox } from '../mailbox/node.mjs';
 import { count, sentFrames } from './e2e-sessions.mjs';
 import { hostProblems, hostReport, problems, recordProblems, settingsFile, stream, until, videoStats } from './e2e-stream.mjs';
 
@@ -26,15 +27,6 @@ export function sentLastSecond(log) {
   return new Set(frames.filter(({ time }) => time > frames.at(-1).time - 1000).map(({ seq }) => seq)).size;
 }
 
-const lines = (file) => {
-  try {
-    return readFileSync(file, 'utf8').trim().split('\n').length;
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return 0;
-  }
-};
-
 // A client with an identity of its own. Its account program and its streams share the settings, so they take turns
 function newClient({ dir, startIn, gone }, program, name) {
   const home = join(dir, name);
@@ -44,10 +36,9 @@ function newClient({ dir, startIn, gone }, program, name) {
   writeFileSync(settings, '[General]\nrichpresence=false\nmdns=false\n');
   let child;
   const client = {
-    name,
     home,
     launch: (log, args) => startIn(home, log, args),
-    async open() {
+    async open({ polls = true } = {}) {
       Object.assign(client, { state: undefined, finished: undefined, sheet: undefined });
       const log = openSync(join(dir, `${name}-account.out`), 'a');
       child = spawn(program, { cwd: home, stdio: ['pipe', 'pipe', log] });
@@ -56,6 +47,7 @@ function newClient({ dir, startIn, gone }, program, name) {
       child.stdin.on('error', () => {}); // it stopped, which every wait notices
       createInterface({ input: child.stdout }).on('line', (line) => Object.assign(client, JSON.parse(line)));
       await client.wait('its account program starts', () => client.state);
+      if (polls) client.call('poll');
     },
     wait: (what, check, seconds = 30) => until(`${name}: ${what}`, seconds, () => {
       if (gone(child)) throw new Error(`${name}: its account program stopped (${child.failure?.message ?? child.exitCode ?? child.signalCode}) before: ${what}`);
@@ -108,14 +100,15 @@ function streamTools({ dir, api, gone, hostLog }) {
     // Streams, and checks what e2e-stream.mjs checks
     async stream(client, log, computer) {
       const report = join(client.home, 'network-report.jsonl');
-      const [before, records] = [hostLog().length, lines(report)];
+      const before = hostLog().length;
+      rmSync(report, { force: true });
       const launcher = await tools.open(client, log, computer);
       const own = () => hostLog().slice(before);
       const sent = { ...hostReport(own()), encoderFound: hostReport(hostLog()).encoderFound };
       const last = sentLastSecond(own());
       await api('POST', 'apps/close', {});
       const stats = await until(`${log} reports its statistics`, 30, () => videoStats(output(log)));
-      await until(`${log} records the stream`, 30, () => lines(report) > records);
+      await until(`${log} records the stream`, 30, () => existsSync(report) && readFileSync(report, 'utf8').endsWith('\n'));
       await end(log, launcher);
       console.log(`${log}:`, { ...sent, ...stats });
       assert.deepEqual([
@@ -223,15 +216,13 @@ async function accountTest(rig, program, clients) {
   // The host restarts with the certificate of another computer: what answers at its address is not what the list has
   const [key, cert] = ['key.pem', 'cert.pem'].map((name) => join(dir, name));
   const own = [key, cert].map((file) => readFileSync(file));
-  const certify = () => execFileSync('openssl', [
-    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '3650', '-subj', '/CN=another',
-  ], { stdio: 'pipe' });
-  await crashHost(certify);
+  const certify = (...how) => execFileSync('openssl', ['req', '-x509', ...how, '-out', cert, '-days', '3650', '-subj', '/CN=another'], { stdio: 'pipe' });
+  await crashHost(() => certify('-newkey', 'rsa:2048', '-nodes', '-keyout', key));
   assert((await hostListens()).problems.includes('certificate'), 'the host sees that its certificate is not in the list');
   const three = await client('three');
   assert.equal(await three.result('recover', firstSheet, words), 'offline', 'the sheet from before the removal');
   await three.run('recover', sheet, words);
-  assert.equal(await paired(), 3);
+  await until('the host pairs the recovered client', 30, async () => await paired() === 3);
   await three.computer('the computer, not trusted', (computer) => computer.state === 'offline' && computer.certificate === certificate);
   await three.close();
   await streams.refused(three, 'three-refused', id, NOT_FOUND);
@@ -243,6 +234,9 @@ async function accountTest(rig, program, clients) {
   assert.deepEqual({ list_version: known.list_version, devices: known.devices }, { list_version, devices }, 'the list after a restart');
   await three.open();
   await three.computer('the same computer with its own certificate', trusts);
+  await three.close();
+  await streams.stream(three, 'three-stream', id);
+  await three.open();
   console.log('restart: the host knows the list');
 
   await api('POST', 'account/leave', {});
@@ -254,34 +248,23 @@ async function accountTest(rig, program, clients) {
   await streams.stream({ home: dir, launch: startClient }, 'pin-stream', address);
   console.log('leaving: only the client paired by PIN can connect');
 
-  // It joins again with a new key: for a client that is another computer, and the one it knows keeps its certificate
-  await crashHost(certify);
-  await one.open();
+  // It joins again with a new certificate for the same key, so it is the same computer. The client doesn't poll: it would
+  // take a certificate that the computer itself renews, and the one here comes from the list
+  await crashHost(() => certify('-key', key));
+  await one.open({ polls: false });
   const renewed = (await hostJoins(one, words)).devices.find((device) => device.this).certificate_sha256;
   assert.notEqual(renewed, certificate);
   one.call('refresh');
-  await one.computer('the computer with the new certificate', (computer) => computer.certificate === renewed && trusts(computer));
-  await one.computer('the old computer, not trusted', (computer) => computer.id === id && computer.certificate === certificate && computer.state === 'offline');
+  await one.wait('the notice about the other certificate', ({ devices }) => devices.some(({ otherCertificate }) => otherCertificate));
+  assert.deepEqual(one.state.computers.map((computer) => [computer.id, computer.certificate]), [[id, certificate]], 'the certificate that stays pinned');
   await one.close();
   console.log('certificates: one that is pinned is not replaced');
 }
 
-// The server that the programs talk to, until its input closes
-async function startMailbox() {
-  const mailbox = spawn(process.execPath, [fileURLToPath(new URL('../mailbox/node.mjs', import.meta.url)), '--port', '0'], { stdio: ['pipe', 'pipe', 'inherit'] });
-  let printed = '';
-  mailbox.stdout.on('data', (text) => { printed += text; });
-  const url = await until('the mailbox listens', 30, () => {
-    if (mailbox.exitCode !== null) throw new Error('the mailbox stopped');
-    return /listening on (\S+)\n/.exec(printed)?.[1];
-  });
-  return { url, stop: () => mailbox.stdin.end() };
-}
-
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, 'account-client': { type: 'string' } } });
-  const mailbox = await startMailbox();
-  process.env.REMOTE_ULTRA_MAILBOX = mailbox.url; // the host and every client inherit it
+  const { server, url } = await startMailbox();
+  process.env.REMOTE_ULTRA_MAILBOX = url; // the host and every client inherit it
   const clients = [];
   try {
     await stream({
@@ -291,7 +274,8 @@ async function main() {
     });
   } finally {
     for (const client of clients) client.kill();
-    mailbox.stop();
+    server.close();
+    server.closeAllConnections();
   }
   console.log('PASS');
 }

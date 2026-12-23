@@ -1,6 +1,6 @@
 // The client's account without its windows: the same classes, connected as the app connects them, and the settings of the
-// portable client in the current folder. Reads one JSON array per line, a method of Account and its texts, and writes one
-// object per line: `state` whenever anything changes, `finished` with the code of a method, `sheet` with words and code.
+// portable client in the current folder. Reads one JSON array per line, a method of Account and its texts, or `poll` to look
+// for the computers as the list of computers does, and writes one object per line: `state` whenever anything changes, `finished` with the code of a method, `sheet` with words and code.
 // It ends with its input.
 #include "backend/computermanager.h"
 #include "backend/identitymanager.h"
@@ -83,11 +83,11 @@ int main(int argc, char* argv[])
     QObject::connect(account, &Account::sheetMade, &app, [](const QString& words, const QString& code) {
         say({ { "sheet", QJsonObject { { "words", words }, { "code", code } } } });
     });
-    computers->startPolling();
     sayState();
 
     using Texts = const QStringList&;
     const QHash<QString, std::function<void(Texts)>> methods {
+        { "poll", [=](Texts) { computers->startPolling(); } },
         { "refresh", [=](Texts) { account->refresh(); } },
         { "create", [=](Texts) { account->create(); } },
         { "showCode", [=](Texts) { account->showCode(); } },

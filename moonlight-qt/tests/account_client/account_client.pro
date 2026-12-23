@@ -1,6 +1,6 @@
 # The client's account without its windows, for tooling/e2e-account.mjs (Linux only): the app's own sources, linked with
 # the libraries of an app build, by default the one of scripts/build-appimage.sh.
-QT += core network qml websockets
+QT += core network qml
 CONFIG += c++17 cmdline link_pkgconfig
 TEMPLATE = app
 TARGET = account-client
