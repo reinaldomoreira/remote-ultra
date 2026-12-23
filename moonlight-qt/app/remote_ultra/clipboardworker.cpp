@@ -408,6 +408,7 @@ QNetworkReply* ClipboardWorker::request(const QString& query, const QByteArray& 
     request.setSslConfiguration(m_SslConfig);
     request.setRawHeader("X-Remote-Ultra-Session", m_Token);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual); // as in NvHTTP
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
     request.setTransferTimeout(m_IdleTimeoutMs); // restarts while bytes flow
 #endif
