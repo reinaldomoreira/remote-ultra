@@ -66,6 +66,7 @@ apt install "$slug"
 [[ $(installed sunshine) != installed* ]] || fail 'stock Sunshine is still installed'
 expect_version /debs/older.deb
 check_host
+check_discovery
 
 step 'upgrade'
 publish /debs/newer.deb

@@ -34,6 +34,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/remote_ultra/linux/desktop_layout.h"
+#include "src/remote_ultra/linux/virtual_display_kwin.h"
 #include "src/round_robin.h"
 #include "src/utility.h"
 #include "src/video.h"
@@ -2242,6 +2243,11 @@ namespace platf {
 
     for (auto &monitor : monitors) {
       std::string_view name = monitor->name;
+#ifdef SUNSHINE_BUILD_KWIN
+      if (remote_ultra::virtual_display::kwin::is_ours(name)) {
+        continue;
+      }
+#endif
 
       // Try to convert names in the format:
       // {type}-{index}

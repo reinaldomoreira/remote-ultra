@@ -31,6 +31,12 @@
 #include "src/uuid.h"
 #include "stream_access.h"
 
+// platform includes
+#ifdef _WIN32
+  // Boost includes it too, after the header of its sockets, which must come first
+  #include <Windows.h>
+#endif
+
 using namespace std::literals;
 
 namespace remote_ultra::files {
@@ -56,6 +62,7 @@ namespace remote_ultra::files {
 
     constexpr auto part_suffix = ".ru-part"sv;  ///< End of the name of a file still being received.
     constexpr std::size_t hash_length = 64;  ///< Length of a SHA-256 in hexadecimal.
+    constexpr int rename_tries = 20;  ///< Tries to rename a file that another program has open.
     constexpr auto part_lifetime = std::chrono::days {7};  ///< Time an unfinished file is kept.
 
     /**
@@ -202,6 +209,51 @@ namespace remote_ultra::files {
     }
 
     /**
+     * @brief Rename a file without replacing anything.
+     *
+     * @param from File to rename.
+     * @param to New name.
+     * @return Error, `file_exists` when something has the name.
+     */
+    std::error_code rename_new(const fs::path &from, const fs::path &to) {
+#ifdef _WIN32
+      if (MoveFileExW(from.c_str(), to.c_str(), 0)) {
+        return {};
+      }
+      const auto error = GetLastError();
+      if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) {
+        return std::make_error_code(std::errc::file_exists);
+      }
+      return {static_cast<int>(error), std::system_category()};
+#else
+      if (!create_new(to)) {
+        return std::make_error_code(std::errc::file_exists);
+      }
+      std::error_code ec;
+      fs::rename(from, to, ec);
+      if (ec) {
+        std::error_code ignored;
+        fs::remove(to, ignored);
+      }
+      return ec;
+#endif
+    }
+
+    /**
+     * @brief Check whether a file can't be renamed only because another program has it open, such as a virus scanner or an indexer.
+     *
+     * @param ec Error of rename_new().
+     * @return True when it is worth another try. Only Windows refuses.
+     */
+    bool is_in_use([[maybe_unused]] const std::error_code &ec) {
+#ifdef _WIN32
+      return ec.category() == std::system_category() && (ec.value() == ERROR_SHARING_VIOLATION || ec.value() == ERROR_LOCK_VIOLATION || ec.value() == ERROR_ACCESS_DENIED);
+#else
+      return false;
+#endif
+    }
+
+    /**
      * @brief Check for the name of a file still being received.
      *
      * @param name Name, of any file: it may be no valid text.
@@ -237,28 +289,30 @@ namespace remote_ultra::files {
     /**
      * @brief Give a complete file its name, or the first free one after it. Never replaces a file.
      *
+     * @param user Access to the user.
      * @param part File to rename.
      * @param name Safe name.
      * @return Final name.
      */
-    std::string finish(const fs::path &part, const std::string &name) {
+    std::string finish(const user_t &user, const fs::path &part, const std::string &name) {
       mark_downloaded(part);  // Before anyone sees it under its own name.
       const auto dot = name.rfind('.');
       const auto stem = name.substr(0, dot == 0 ? std::string::npos : dot);
+      int tries = 1;
       for (int copy = 0; copy < 1000; ++copy) {
         const auto unique = copy ? std::format("{} ({}){}", stem, copy, name.substr(stem.size())) : name;
         const auto path = part.parent_path() / fs::path {std::u8string {unique.begin(), unique.end()}};
-        if (!create_new(path)) {
-          continue;
+        auto ec = rename_new(part, path);
+        for (; is_in_use(ec) && tries < rename_tries; ++tries) {
+          user.wait();
+          ec = rename_new(part, path);
         }
-        std::error_code ec;
-        fs::rename(part, path, ec);
-        if (ec) {
-          std::error_code ignored;
-          fs::remove(path, ignored);
+        if (!ec) {
+          return unique;
+        }
+        if (ec != std::errc::file_exists) {
           throw std::system_error {ec};
         }
-        return unique;
       }
       throw std::system_error {std::make_error_code(std::errc::file_exists)};
     }
@@ -325,7 +379,7 @@ namespace remote_ultra::files {
       if (piece.body.size() < missing) {
         return {status_e::success_ok, stored + piece.body.size()};
       }
-      return {status_e::success_created, piece.size, finish(part, piece.name)};
+      return {status_e::success_created, piece.size, finish(user, part, piece.name)};
     }
 
     /**

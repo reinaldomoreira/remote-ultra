@@ -480,6 +480,7 @@
         </li>
       </ul>
     </div>
+    <AccountCard @changed="refreshClients"></AccountCard>
     <ConnectionLog ref="connectionLog"></ConnectionLog>
     <!-- Logs -->
     <div class="card my-4">
@@ -529,6 +530,7 @@
 <script>
     import Navbar from './Navbar.vue'
     import { gamepadDriver } from './remote_ultra/gamepads.js'
+    import AccountCard from './remote_ultra/AccountCard.vue'
     import ConnectionLog from './remote_ultra/ConnectionLog.vue'
     import DeviceAccess from './remote_ultra/DeviceAccess.vue'
     import { apiFetch } from './fetch_utils'
@@ -561,6 +563,7 @@
 
     export default {
       components: {
+        AccountCard,
         ConnectionLog,
         DeviceAccess,
         Navbar,

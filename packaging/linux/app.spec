@@ -19,6 +19,8 @@ Requires: libglvnd-egl
 Requires: libglvnd-glx
 Requires: libglvnd-opengl
 Requires: libva
+# The host loads it to be found on the network, and runs without
+Recommends: avahi
 Obsoletes: Sunshine
 Conflicts: Sunshine
 

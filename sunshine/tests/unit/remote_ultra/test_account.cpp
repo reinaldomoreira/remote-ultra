@@ -91,8 +91,23 @@ namespace {
     }
 
     [[nodiscard]] std::string content() const {
-      std::ifstream stream {file(), std::ios::binary};
+      return content(file());
+    }
+
+    static std::string content(const std::string &path) {
+      std::ifstream stream {path, std::ios::binary};
       return {std::istreambuf_iterator<char> {stream}, {}};
+    }
+
+    /**
+     * @brief Replace a text that a file must have.
+     */
+    static void change(const std::string &path, const std::string &from, const std::string &to) {
+      auto text = content(path);
+      const auto position = text.find(from);
+      ASSERT_NE(position, std::string::npos) << text;
+      text.replace(position, from.size(), to);
+      std::ofstream {path, std::ios::binary} << text;
     }
 
     /**
@@ -177,6 +192,65 @@ namespace {
 
     std::string bring_list() {
       return send(owner.bring_list(now.utc));
+    }
+
+    /**
+     * @brief Join an account that the host left.
+     */
+    void join_again() {
+      owner.remove("Office");
+      join();
+    }
+
+    static std::string uuid_of(const crypto::creds_t &credentials) {
+      const auto client = nvhttp::find_client(credentials.x509);
+      return client ? client->uuid : std::string {};
+    }
+
+    /**
+     * @brief Join with a laptop that may only watch, a phone whose access is over and a trusted client that is switched off.
+     */
+    void join_and_limit() {
+      owner.add(client_t::make_client("Laptop", laptop()));
+      owner.add(client_t::make_client("Phone", phone()));
+      ASSERT_NO_FATAL_FAILURE(join());
+      ASSERT_TRUE(nvhttp::set_client_access(uuid_of(laptop()), level_e::view, std::nullopt));
+      ASSERT_TRUE(nvhttp::set_client_access(uuid_of(phone()), level_e::gamepad, 3600));
+      ASSERT_TRUE(nvhttp::set_client_enabled(uuid_of(owner.credentials), false));
+      const auto end = std::to_string(nvhttp::find_client(phone().x509)->grant.expires_at);
+      ASSERT_NO_FATAL_FAILURE(change(config::nvhttp.file_state, R"("expires_at": ")" + end, R"("expires_at": "1000)"));
+      nvhttp::test_support::reload_client_state();
+      ASSERT_NO_FATAL_FAILURE(expect_limits());
+    }
+
+    /**
+     * @brief Expect what `join_and_limit()` chose.
+     */
+    void expect_limits() const {
+      const auto watching = nvhttp::find_client(laptop().x509);
+      const auto over = nvhttp::find_client(phone().x509);
+      const auto off = nvhttp::find_client(owner.credentials.x509);
+      ASSERT_TRUE(watching && over && off);
+      EXPECT_EQ(remote_ultra::access::handle(watching->cert)->level(), level_e::view);
+      EXPECT_TRUE(nvhttp::is_client_allowed(laptop().x509));
+      EXPECT_TRUE(over->enabled);
+      EXPECT_EQ(over->grant.level, level_e::gamepad);
+      EXPECT_EQ(over->grant.expires_at, 1000);
+      EXPECT_FALSE(nvhttp::is_client_allowed(phone().x509));
+      EXPECT_FALSE(off->enabled);
+      EXPECT_FALSE(nvhttp::is_client_allowed(owner.credentials.x509));
+    }
+
+    /**
+     * @brief Expect that the limited devices are listed, and that none has access.
+     */
+    void expect_closed() const {
+      for (const auto &credentials : {laptop(), phone(), owner.credentials}) {
+        const auto client = nvhttp::find_client(credentials.x509);
+        ASSERT_TRUE(client);
+        EXPECT_FALSE(client->enabled);
+        EXPECT_FALSE(nvhttp::is_client_allowed(credentials.x509));
+      }
     }
 
     [[nodiscard]] static bool is_paired(const crypto::creds_t &credentials) {
@@ -447,6 +521,186 @@ namespace {
     EXPECT_FALSE(is_paired(owner.credentials));
   }
 
+  // The owner's limits, after the host left
+
+  TEST_F(AccountTest, LimitsSurviveLeavingAndJoiningAgain) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    account->leave();
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    nvhttp::test_support::reload_client_state();
+    start();
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    ASSERT_NO_FATAL_FAILURE(expect_limits());
+    account->leave();
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+  }
+
+  TEST_F(AccountTest, LimitsSurviveTheAccountRemovingTheHost) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    owner.remove("Office");
+    owner.edit();
+    EXPECT_EQ(bring_list(), "accepted");
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    ASSERT_NO_FATAL_FAILURE(join());
+    ASSERT_NO_FATAL_FAILURE(expect_limits());
+  }
+
+  TEST_F(AccountTest, LimitsSurviveALostAccountFile) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    fs::remove(file());
+    start();
+    nvhttp::test_support::reload_client_state();
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    ASSERT_NO_FATAL_FAILURE(expect_limits());
+  }
+
+  TEST_F(AccountTest, LimitsSurviveACrashWhileLeaving) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    const auto old = content();
+    account->leave();
+    std::ofstream {file(), std::ios::binary} << old;
+    nvhttp::test_support::reload_client_state();
+    start();
+    EXPECT_EQ(account->status()["joined"], true);
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    account->leave();
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    ASSERT_NO_FATAL_FAILURE(expect_limits());
+  }
+
+  TEST_F(AccountTest, LeavingAtTheSecondAttemptClosesWhatWasEnabledInBetween) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    const auto old = content();
+    account->leave();
+    std::ofstream {file(), std::ios::binary} << old;
+    start();
+    ASSERT_TRUE(nvhttp::set_client_enabled(uuid_of(laptop()), true));
+    account->leave();
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    ASSERT_NO_FATAL_FAILURE(expect_limits());
+  }
+
+  TEST_F(AccountTest, JoiningOverAnUnreadableFileClosesWhatWasEnabledAfterAFailedLeave) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    account->leave();
+    std::ofstream {file(), std::ios::binary} << "{";
+    start();
+    ASSERT_TRUE(nvhttp::set_client_enabled(uuid_of(laptop()), true));
+    owner = {};
+    ASSERT_NO_FATAL_FAILURE(join());
+    EXPECT_FALSE(nvhttp::is_client_allowed(laptop().x509));
+  }
+
+  TEST_F(AccountTest, LimitsSurviveACrashWhileJoiningAgain) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    account->leave();
+    const auto old = content(config::nvhttp.file_state);
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    std::ofstream {config::nvhttp.file_state, std::ios::binary} << old;
+    ASSERT_NO_FATAL_FAILURE(change(file(), R"("applied": "true")", R"("applied": "false")"));
+    nvhttp::test_support::reload_client_state();
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    start();
+    ASSERT_NO_FATAL_FAILURE(expect_limits());
+  }
+
+  TEST_F(AccountTest, LimitsSurviveLeavingThatCannotBeSaved) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    const auto original = std::exchange(config::nvhttp.file_state, directory.string());
+    EXPECT_EQ(refusal([this]() {
+                account->leave();
+              }),
+              "not_saved");
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    config::nvhttp.file_state = original;
+    account->leave();
+    nvhttp::test_support::reload_client_state();
+    ASSERT_NO_FATAL_FAILURE(expect_closed());
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    ASSERT_NO_FATAL_FAILURE(expect_limits());
+  }
+
+  TEST_F(AccountTest, LimitedDeviceStaysClosedWhenItsReturnCannotBeSaved) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    account->leave();
+    owner = {};
+    ASSERT_NO_FATAL_FAILURE(join());
+    owner.add(client_t::make_client("Laptop", laptop()));
+    owner.edit();
+    const auto original = std::exchange(config::nvhttp.file_state, directory.string());
+    EXPECT_EQ(bring_list(), "nothing");
+    EXPECT_FALSE(nvhttp::is_client_allowed(laptop().x509));
+    config::nvhttp.file_state = original;
+    EXPECT_EQ(bring_list(), "accepted");
+    EXPECT_TRUE(nvhttp::is_client_allowed(laptop().x509));
+    EXPECT_EQ(nvhttp::find_client(laptop().x509)->grant.level, level_e::view);
+  }
+
+  TEST_F(AccountTest, LimitedDeviceDeletedAfterLeavingIsNewWhenTheHostJoinsAgain) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    account->leave();
+    ASSERT_TRUE(nvhttp::unpair_client(uuid_of(laptop())));
+    nvhttp::test_support::reload_client_state();
+    start();
+    EXPECT_FALSE(is_paired(laptop()));
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    EXPECT_EQ(nvhttp::find_client(laptop().x509)->grant.level, level_e::full);
+  }
+
+  TEST_F(AccountTest, SwitchChangedAfterLeavingHolds) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    account->leave();
+    ASSERT_TRUE(nvhttp::set_client_enabled(uuid_of(laptop()), true));
+    nvhttp::test_support::reload_client_state();
+    start();
+    EXPECT_TRUE(nvhttp::is_client_allowed(laptop().x509));
+    ASSERT_TRUE(nvhttp::set_client_enabled(uuid_of(laptop()), false));
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    EXPECT_FALSE(nvhttp::find_client(laptop().x509)->enabled);
+  }
+
+  TEST_F(AccountTest, DamagedMemoryOfTheSwitchKeepsTheDeviceOff) {
+    owner.add(client_t::make_client("Laptop", laptop()));
+    ASSERT_NO_FATAL_FAILURE(join());
+    ASSERT_TRUE(nvhttp::set_client_access(uuid_of(laptop()), level_e::view, std::nullopt));
+    account->leave();
+    ASSERT_NO_FATAL_FAILURE(change(config::nvhttp.file_state, R"("before_leaving": "true")", R"("before_leaving": "maybe")"));
+    nvhttp::test_support::reload_client_state();
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    ASSERT_TRUE(is_paired(laptop()));
+    EXPECT_FALSE(nvhttp::is_client_allowed(laptop().x509));
+  }
+
+  TEST_F(AccountTest, LimitedDevicePairedByPinStaysAsItIsAfterLeaving) {
+    nvhttp::test_support::add_client("Phone", phone().x509, true);
+    ASSERT_TRUE(nvhttp::set_client_access(uuid_of(phone()), level_e::view, std::nullopt));
+    owner.add(client_t::make_client("Phone", phone()));
+    ASSERT_NO_FATAL_FAILURE(join());
+    account->leave();
+    EXPECT_TRUE(nvhttp::is_client_allowed(phone().x509));
+    EXPECT_EQ(nvhttp::find_client(phone().x509)->grant.level, level_e::view);
+  }
+
+  TEST_F(AccountTest, LimitedDeviceRemovedWhileTheHostWasAwayIsUnpairedOnJoining) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    account->leave();
+    owner.remove("Laptop");
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    EXPECT_FALSE(is_paired(laptop()));
+  }
+
+  TEST_F(AccountTest, LimitedDeviceRemovedFromTheAccountIsUnpaired) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    owner.remove("Laptop");
+    owner.edit();
+    EXPECT_EQ(bring_list(), "accepted");
+    EXPECT_FALSE(is_paired(laptop()));
+  }
+
   // Files
 
   TEST_F(AccountTest, TheAccountSurvivesARestart) {
@@ -462,11 +716,7 @@ namespace {
 
   TEST_F(AccountTest, CrashBeforeTheFirstPairingRepeatsIt) {
     ASSERT_NO_FATAL_FAILURE(join());
-    auto text = content();
-    const auto position = text.find(R"("applied": "true")");
-    ASSERT_NE(position, std::string::npos) << text;
-    text.replace(position, 17, R"("applied": "false")");
-    std::ofstream {file(), std::ios::binary} << text;
+    ASSERT_NO_FATAL_FAILURE(change(file(), R"("applied": "true")", R"("applied": "false")"));
     nvhttp::test_support::reset_client_state();
     start();
     EXPECT_TRUE(is_paired(owner.credentials));
@@ -810,6 +1060,13 @@ namespace {
     EXPECT_EQ(bring_list(), "accepted");
     EXPECT_FALSE(is_running(removed));
     EXPECT_TRUE(is_running(kept));
+  }
+
+  TEST_F(AccountStreamTest, LeavingEndsTheStreamOfALimitedDevice) {
+    ASSERT_TRUE(nvhttp::set_client_access(uuid_of(owner.credentials), level_e::view, std::nullopt));
+    account->leave();
+    EXPECT_FALSE(is_running(kept));
+    EXPECT_TRUE(is_running(removed)) << "the account did not pair it";
   }
 
   TEST_F(AccountStreamTest, RemovalThatCannotBeSavedEndsTheStreamWithoutAnAnswer) {
