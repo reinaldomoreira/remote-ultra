@@ -11,6 +11,7 @@
 #include <cstring>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -539,8 +540,34 @@ TEST_F(GuestSessionTest, GuestWithLoweredAccessCanStillPlay) {
 TEST_F(GuestSessionTest, LoweredAccessReleasesTheGamepadButton) {
   send_buttons(input_, A_FLAG);
   ASSERT_TRUE(holds(input_));
-  set_access(level_e::view);
+  set_access(level_e::gamepad);
+  EXPECT_GE(input::testing::gamepad_id(input_, 0), 0);
   EXPECT_FALSE(holds(input_));
+}
+
+TEST_F(GuestSessionTest, ViewAccessUnplugsTheGamepad) {
+  set_access(level_e::gamepad);
+  send_buttons(input_, A_FLAG);
+  const auto id = input::testing::gamepad_id(input_, 0);
+  ASSERT_NE(platf::virtualhid::gamepad_adapter_for_testing(*context_, id), nullptr);
+  set_access(level_e::view);
+  EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
+  EXPECT_EQ(platf::virtualhid::gamepad_adapter_for_testing(*context_, id), nullptr);
+}
+
+TEST_F(GuestSessionTest, GamepadPluggedInAgainIsOfTheSameKind) {
+  config::input.gamepad = "auto";
+  const auto kind = [this]() {
+    const auto *adapter = platf::virtualhid::gamepad_adapter_for_testing(*context_, input::testing::gamepad_id(input_, 0));
+    return adapter ? std::optional {adapter->gamepad()->profile().gamepad_kind} : std::nullopt;
+  };
+  ASSERT_GE(input::testing::alloc_gamepad(input_, 0, {LI_CTYPE_PS, 0, 0}), 0);
+  const auto before = kind();
+  set_access(level_e::view);
+  ASSERT_EQ(kind(), std::nullopt);
+  set_access(level_e::gamepad);
+  send_buttons(input_, A_FLAG);
+  EXPECT_EQ(kind(), before);
 }
 
 TEST_F(GuestSessionTest, LoweredAccessReleasesTheMouseButton) {

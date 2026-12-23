@@ -43,8 +43,9 @@ namespace input {
    * Call it on the thread that calls passthrough(): a packet between its two steps would leave the input dead.
    *
    * @param input Shared stream input state.
+   * @param unplug_gamepads Also unplug the client's gamepads; its next gamepad packet plugs one in again.
    */
-  void release(const std::shared_ptr<input_t> &input);
+  void release(const std::shared_ptr<input_t> &input, bool unplug_gamepads = false);
 
   /**
    * @brief Destroy every retained virtual gamepad session, except those a streaming monitor session uses.

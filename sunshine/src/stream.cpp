@@ -1322,7 +1322,7 @@ namespace stream {
       input::release(session->input);
       input::terminate_gamepads(session->client_cert);
     } else if (level < previous) {
-      input::release(session->input);
+      input::release(session->input, level < remote_ultra::access::level_e::gamepad);
     }
     if (session->state == session::state_e::RUNNING && remote_ultra::virtual_display::privacy_lost()) {
       BOOST_LOG(info) << "Ending a stream: privacy mode is on and the last virtual monitor is gone"sv;

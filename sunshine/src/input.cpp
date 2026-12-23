@@ -270,6 +270,7 @@ namespace input {
     }
 
     platf::gamepad_state_t gamepad_state {};  ///< Gamepad state.
+    platf::gamepad_arrival_t arrival {};  ///< What the client said of this controller. It says it once, so a gamepad plugged in again needs it.
     std::weak_ptr<input_t> last_input;  ///< Session that last changed this gamepad, whose end releases it.
 
     thread_pool_util::ThreadPool::task_id_t back_timeout_id {};  ///< Back timeout ID.
@@ -1493,6 +1494,7 @@ namespace input {
     }
 
     gamepad.id = id;
+    gamepad.arrival = arrival;
     gamepad.gamepad_state = {};
     gamepad.back_button_state = button_state_e::NONE;
     gamepad.last_input.reset();
@@ -1778,12 +1780,13 @@ namespace input {
         gamepad.back_timeout_id = nullptr;
         ::input::free_gamepad(platf_input, gamepad.id);
         gamepad.id = -1;
+        gamepad.arrival = {};
       }
       return;
     }
 
     // A legacy client can send its first state before any controller arrival.
-    if (gamepad.id < 0 && alloc_gamepad(input, packet->controllerNumber, {}) < 0) {
+    if (gamepad.id < 0 && alloc_gamepad(input, packet->controllerNumber, gamepad.arrival) < 0) {
       return;
     }
 
@@ -2548,12 +2551,15 @@ namespace input {
     });
   }
 
-  void release(const std::shared_ptr<input_t> &input) {
+  void release(const std::shared_ptr<input_t> &input, const bool unplug_gamepads) {
     std::lock_guard lock {retained_input_state().mutex};
     // The connection stays, but what it queued goes, and what follows is processed after the reset.
     if (switch_input_connection(*input, input->active_mail)) {
-      dispatch_input_task([input]() {
+      dispatch_input_task([input, unplug_gamepads]() {
         reset_input_state(input);
+        if (unplug_gamepads) {
+          destroy_gamepads(input);
+        }
       });
     }
   }
