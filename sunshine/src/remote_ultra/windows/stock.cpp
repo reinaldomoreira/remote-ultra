@@ -22,6 +22,7 @@
 
 // local includes
 #include "src/confighttp.h"
+#include "src/entry_handler.h"
 #include "src/logging.h"
 #include "src/network.h"
 #include "src/nvhttp.h"
@@ -126,9 +127,9 @@ namespace remote_ultra::stock {
   }  // namespace
 
   int blocks_start() {
-    // As platf::restart() tells them apart: a service has no console. Only a service competes with stock's from boot on,
-    // before either has opened its ports.
-    if (GetConsoleWindow() == nullptr && is_service_active()) {
+    // Only a service competes with stock's from boot on, before either has opened its ports. A service has no console;
+    // other programs may start us without one too, such as a test on ports of its own.
+    if (GetConsoleWindow() == nullptr && service_ctrl::is_service_running() && is_service_active()) {
       BOOST_LOG(fatal) << SERVICE_IN_CHARGE;
       return ERROR_SHUTDOWN_IN_PROGRESS;
     }

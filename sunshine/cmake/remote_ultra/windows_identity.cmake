@@ -52,6 +52,8 @@ set(CPACK_WIX_PROGRAM_MENU_FOLDER "@_brand_name@")
 set(CPACK_WIX_PRODUCT_URL "@_brand_homepage@")
 set(CPACK_WIX_HELP_LINK "@_brand_homepage@")
 set(CPACK_WIX_EXTRA_SOURCES "@_identity_dir@/installer.wxs")
-# Upstream's .exe bundle would replace stock Sunshine's: it needs ids of its own before anybody builds it.
-file(WRITE "@CMAKE_BINARY_DIR@/wix_packaging/sunshine-bundle.wxs" "<Wix><?error This bundle still has the upgrade code of stock Sunshine?></Wix>")
 ]])
+# Upstream's .exe bundle would replace stock Sunshine's: it needs ids of its own before anybody builds it.
+# Deferred, because upstream writes this file after us.
+cmake_language(DEFER CALL file WRITE "${CMAKE_BINARY_DIR}/wix_packaging/sunshine-bundle.wxs"
+        "<Wix><?error This bundle still has the upgrade code of stock Sunshine?></Wix>")

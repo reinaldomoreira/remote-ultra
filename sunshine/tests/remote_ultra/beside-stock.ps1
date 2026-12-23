@@ -92,6 +92,9 @@ try {
     Start-Service $ourService
     Wait-For 'the client is still paired, with the same host' { (Get-HostInfo) -eq $info }
     Assert ((Get-RunningHost) -eq "$ourDir\sunshine.exe") 'it is ours that answers'
+    $second = Start-Process "$ourDir\sunshine.exe" -WindowStyle Hidden -PassThru
+    Assert ($second.WaitForExit(30000) -and $second.ExitCode -ne 0) 'a second copy does not start'
+    Assert ((Get-HostInfo) -eq $info) 'the first goes on'
     $version = (Get-Item "$ourDir\sunshine.exe").VersionInfo
     Assert ($version.FileDescription -eq $brand.name -and $version.CompanyName -eq $brand.publisher) 'the program has our name'
 
@@ -121,6 +124,12 @@ try {
     Restart-Service $ourService
     Wait-For 'ours works, and knows the client' { (Get-HostInfo) -eq $info }
     Assert ((Get-RunningHost) -eq "$ourDir\sunshine.exe") 'it is ours that answers'
+
+    Write-Host 'Stock that Windows has yet to start'
+    New-Service $stockService -BinaryPathName "$ourDir\tools\sunshinesvc.exe" -StartupType Automatic | Out-Null
+    Restart-Service $ourService
+    Wait-For 'our service leaves it the ports' { (Get-State $ourService) -eq 'Stopped' }
+    sc.exe delete $stockService | Out-Null
     Write-Host 'All passed'
 } catch {
     foreach ($log in "$ourDir\config\sunshine.log", "$stockDir\config\sunshine.log") {

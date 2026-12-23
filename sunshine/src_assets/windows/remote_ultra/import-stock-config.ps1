@@ -10,6 +10,8 @@ param(
     [string]$Source
 )
 $ErrorActionPreference = 'Stop'
+# Started from PowerShell 7 through a .bat file, Windows PowerShell inherits a path to modules that it can't load.
+if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = "$PSHOME\Modules" }
 
 function Find-Stock {
     $service = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\SunshineService' -ErrorAction SilentlyContinue
@@ -21,17 +23,27 @@ function Test-Link([string]$Path) {
     [bool]([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint)
 }
 
-function Assert-AdministratorsOnly([string]$Path) {
+# WriteData, AppendData, DeleteSubdirectoriesAndFiles, Delete, ChangePermissions, TakeOwnership, and the generic all and write
+function Assert-AdministratorsOnly([string]$Path, [int]$Rights = 0x500D0046) {
     if (-not $checkWriters) { return }
     $acl = Get-Acl -LiteralPath $Path
     $sid = [Security.Principal.SecurityIdentifier]
-    # WriteData, AppendData, DeleteSubdirectoriesAndFiles, Delete, ChangePermissions, TakeOwnership, and the generic all and write
-    $write = 0x500D0046
     $writers = @($acl.GetOwner($sid)) + @($acl.GetAccessRules($true, $true, $sid) | Where-Object {
-        $_.AccessControlType -eq 'Allow' -and ([int]$_.FileSystemRights -band $write) -and $_.PropagationFlags -notmatch 'InheritOnly'
+        $_.AccessControlType -eq 'Allow' -and ([int]$_.FileSystemRights -band $Rights) -and $_.PropagationFlags -notmatch 'InheritOnly'
     } | ForEach-Object IdentityReference)
     foreach ($writer in $writers) {
-        if ($writer.Value -notin $administrators) { throw "ordinary users ($writer) can change $Path.$vouch" }
+        # S-1-15 are sandboxed apps, which never may more than their user
+        if ($writer.Value -notin $administrators -and $writer.Value -notlike 'S-1-15-*') { throw "ordinary users ($writer) can change $Path.$vouch" }
+    }
+}
+
+# Nor may they swap the folder: by a link, or by renaming a folder above it. New files up there do no harm.
+function Assert-FolderStays([string]$Path) {
+    if (-not $checkWriters) { return }
+    Assert-AdministratorsOnly $Path
+    for ($folder = $Path; $folder -and $folder -ne [IO.Path]::GetPathRoot($folder); $folder = [IO.Path]::GetDirectoryName($folder)) {
+        if (Test-Link $folder) { throw "$folder is a link.$vouch" }
+        Assert-AdministratorsOnly $folder 0x500D0040
     }
 }
 
@@ -74,7 +86,7 @@ function Copy-OutsideFiles([string]$Text, [string]$StockConfig, [string]$Staging
         # Sunshine creates these two when it needs them. The others hold pairings: without them the copy fails.
         elseif ($key -notin 'credentials_file', 'file_apps' -or [IO.File]::Exists($file)) {
             if (Test-Link $file) { throw "$file is a link" }
-            Assert-AdministratorsOnly (Split-Path -Parent $file)  # or somebody could swap the file
+            Assert-FolderStays (Split-Path -Parent $file)
             Copy-File $file (Join-Path $Staging $ours)
         }
         $Text = $Text.Remove($match.Index, $match.Length).Insert($match.Index, "$key = $ours")
@@ -108,7 +120,7 @@ try {
     if (-not (Test-Path -LiteralPath $stockConfig -PathType Container)) { Write-Output 'No settings of stock Sunshine found'; exit 0 }
     if (Test-Link $stockConfig) { throw "$stockConfig is a link" }
 
-    Assert-AdministratorsOnly $Source
+    Assert-FolderStays $Source
     New-CredentialsFolder "$staging\credentials"
     Copy-Folder $stockConfig $staging
 
@@ -134,5 +146,6 @@ try {
     exit 0
 } catch {
     Write-Output "Couldn't copy the settings of stock Sunshine: $_"
+    try { [IO.Directory]::Delete($staging, $true) } catch { Write-Verbose "Nothing to clean up: $_" }
     exit 1
 }

@@ -105,7 +105,8 @@ try {
         Write-File "$outside\key.pem" 'key'
         Write-File "$found\config\sunshine.conf" "pkey = $outside\key.pem"
         function Import-Found([string]$Target) {
-            Write-Host "  $(powershell -NoProfile -ExecutionPolicy Bypass -File $script -Target $Target)"
+            $script:output = powershell -NoProfile -ExecutionPolicy Bypass -File $script -Target $Target
+            Write-Host "  $output"
             $LASTEXITCODE
         }
         try {
@@ -113,16 +114,25 @@ try {
             Assert ((Import-Found "$root\from-found") -eq 0) 'exit code'
             Assert ([IO.File]::Exists("$root\from-found\config\credentials\pkey-key.pem")) 'files'
 
-            foreach ($path in $found, "$found\config", "$found\config\sunshine.conf", $outside, "$outside\key.pem") {
-                Write-Host "refuses what others can change: $path"
-                icacls $path /grant '*S-1-5-11:(M)' | Out-Null
+            function Test-Refusal([string]$Path) {
+                Write-Host "refuses what others can change: $Path"
                 $refused = "$root\refused"
                 Assert ((Import-Found $refused) -eq 1) 'exit code'
-                Assert (-not (Test-Path "$refused\config")) 'nothing copied'
-                Assert ((Import $refused $found) -eq 0) 'copied when the source is given'
+                Assert "$output".Contains("can change $Path.") 'reason'
+                Assert (-not (Test-Path "$refused\config*")) 'nothing copied'
+                Assert ("$output" -match 'as administrator: (.+)$') 'command'
+                cmd /c $Matches[1] | Out-Null
+                Assert ($LASTEXITCODE -eq 0 -and [IO.File]::Exists("$refused\config\sunshine.conf")) 'the command copies'
                 [IO.Directory]::Delete($refused, $true)
+            }
+            foreach ($path in "$root\programs", $found, "$found\config", "$found\config\sunshine.conf", $outside, "$outside\key.pem") {
+                icacls $path /grant '*S-1-5-11:(M)' | Out-Null
+                Test-Refusal $path
                 icacls $path /remove:g '*S-1-5-11' | Out-Null
             }
+            icacls "$found\config\sunshine.conf" /setowner '*S-1-5-32-545' | Out-Null
+            if ($LASTEXITCODE) { Write-Host 'skipped, as it needs an administrator: a file that belongs to others' }
+            else { Test-Refusal "$found\config\sunshine.conf" }
         } finally { $env:ProgramW6432 = $programFiles }
     }
 
