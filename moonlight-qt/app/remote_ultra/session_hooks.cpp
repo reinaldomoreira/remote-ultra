@@ -175,10 +175,8 @@ void Session::saveWindow()
 
 bool Session::handleMenuEvent(const SDL_Event& event)
 {
-    if (event.type == SDL_USEREVENT && event.user.code == SDL_CODE_MICROPHONE) {
-        return true; // it only had to wake the event loop
-    }
-
+    // The event only makes an open menu show the new state, and wakes updateMicrophone()
+    const bool microphoneEvent = event.type == SDL_USEREVENT && event.user.code == SDL_CODE_MICROPHONE;
     if (m_Microphone) {
         m_Menu->setMicrophone(m_Microphone->state());
     }
@@ -192,7 +190,7 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         m_MenuOpen = true;
         m_MenuNotice = false;
 
-        QByteArray text = m_Menu->text().toUtf8();
+        QByteArray text = (m_Menu->text() + microphoneLine()).toUtf8();
         bool changed = text != m_OverlayManager.getOverlayText(Overlay::OverlayStatusUpdate);
         if (changed) {
             m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
@@ -224,15 +222,21 @@ bool Session::handleMenuEvent(const SDL_Event& event)
     case StreamMenu::Action::SetBitrate:
         relaunch(m_App, result.bitrateKbps);
         break;
-    case StreamMenu::Action::ToggleMicrophone:
-        m_Microphone->toggle();
+    case StreamMenu::Action::SetMicrophone:
+        m_Microphone->setWanted(result.microphoneOn);
         break;
     case StreamMenu::Action::Quit:
         pushQuitEvent();
         break;
     }
 
-    return result.consumed;
+    return result.consumed || microphoneEvent;
+}
+
+// Added to what covers the indicator
+QString Session::microphoneLine() const
+{
+    return m_Microphone && m_Microphone->state() == MicrophoneData::State::On ? "\nMicrophone on" : QString();
 }
 
 // What names an app on the command line: the title of a monitor changes, its id doesn't
@@ -247,7 +251,8 @@ void Session::relaunch(const NvApp& app, int bitrateKbps)
         // Stays until the next key or click
         m_MenuOpen = true;
         m_MenuNotice = true;
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "This monitor is already open in another window");
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
+                                           ("This monitor is already open in another window" + microphoneLine()).toUtf8().constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         return;
     }

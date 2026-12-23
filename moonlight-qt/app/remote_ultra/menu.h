@@ -19,7 +19,7 @@ public:
         None,
         SwitchMonitor, // to Result::monitor
         SetBitrate,    // to Result::bitrateKbps
-        ToggleMicrophone,
+        SetMicrophone, // to Result::microphoneOn
         Quit,
     };
 
@@ -29,6 +29,7 @@ public:
         Action action = Action::None;
         QString monitor;
         int bitrateKbps = 0;
+        bool microphoneOn = false;
     };
 
     // monitors: app names of the host's monitors, empty on a stock host.

@@ -153,7 +153,9 @@ private slots:
         menu.handleEvent(combo());
         QCOMPARE(menu.text(), QString("> Quality\n  Turn microphone on\n  Quit"));
 
-        QCOMPARE(press(menu, { SDLK_DOWN, SDLK_RETURN }).action, Action::ToggleMicrophone);
+        const StreamMenu::Result result = press(menu, { SDLK_DOWN, SDLK_RETURN });
+        QCOMPARE(result.action, Action::SetMicrophone);
+        QVERIFY(result.microphoneOn);
         QVERIFY(!menu.isOpen());
     }
 
@@ -164,7 +166,9 @@ private slots:
         menu.handleEvent(combo());
 
         QCOMPARE(menu.text(), QString("> Turn microphone off\n  Quit"));
-        QCOMPARE(press(menu, { SDLK_RETURN }).action, Action::ToggleMicrophone);
+        const StreamMenu::Result result = press(menu, { SDLK_RETURN });
+        QCOMPARE(result.action, Action::SetMicrophone);
+        QVERIFY(!result.microphoneOn);
     }
 
     void escapeGoesBackThenCloses()

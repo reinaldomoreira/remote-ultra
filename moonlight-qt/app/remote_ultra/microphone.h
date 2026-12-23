@@ -64,9 +64,7 @@ public:
     ~MicrophoneWorker();
 
     void start();
-    void toggle();
-
-    int m_TimeoutMs = 5000; // changed only by the tests
+    void setWanted(bool wanted);
 
 signals:
     // notice: for the user, may be empty
@@ -80,7 +78,7 @@ private:
     void release();
     void closeSource();
     void send(const QByteArray& sound);
-    QNetworkReply* request(const QByteArray& verb);
+    QNetworkReply* request(const QByteArray& verb, int timeoutMs);
 
     QUrl m_Url;
     QSslConfiguration m_SslConfig;
@@ -101,7 +99,7 @@ private:
     bool m_On = false;
 };
 
-// The microphone of one stream, off until toggle(). Used on the main thread only.
+// The microphone of one stream, off until setWanted(). Used on the main thread only.
 class Microphone
 {
 public:
@@ -111,7 +109,7 @@ public:
     ~Microphone();
     Q_DISABLE_COPY(Microphone)
 
-    void toggle();
+    void setWanted(bool wanted);
     MicrophoneData::State state();
 
     // Shown for NOTICE_MS from now on

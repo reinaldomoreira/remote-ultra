@@ -225,7 +225,8 @@ StreamMenu::Result StreamMenu::choose()
             open(Page::Quality);
             return result;
         }
-        result.action = item == "Quit" ? Action::Quit : Action::ToggleMicrophone;
+        result.action = item == "Quit" ? Action::Quit : Action::SetMicrophone;
+        result.microphoneOn = m_Microphone == MicrophoneData::State::Off;
     }
     else if (m_Selected != currentItem()) { // reconnecting to the same thing would only interrupt the stream
         if (m_Page == Page::Monitor) {

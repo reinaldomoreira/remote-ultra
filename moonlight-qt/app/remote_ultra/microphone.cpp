@@ -22,16 +22,20 @@
 #define MAX_OPUS_BYTES 1275 // the largest Opus frame
 #define TAG_BYTES 16
 
+#define ASK_TIMEOUT_MS 30000 // the host may have to install its virtual microphone first
+#define RELEASE_TIMEOUT_MS 5000
+
+#define MAX_ERROR_BYTES 4096
 #define MAX_ERROR_LENGTH 300
 #define MAX_DEVICE_LENGTH 100
 #define MAX_DEVICE_HEADER_BYTES 300
 
 #ifdef Q_OS_MACOS
-bool microphoneIsBlocked(); // microphone_macos.mm
+QString microphoneProblem(); // microphone_macos.mm
 #else
-static bool microphoneIsBlocked()
+static QString microphoneProblem()
 {
-    return false; // opening it fails
+    return QString(); // opening it fails
 }
 #endif
 
@@ -106,8 +110,9 @@ MicrophoneSource MicrophoneData::systemSource()
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
     };
     source.open = [capture](std::function<void(const QByteArray&)> deliver) -> QString {
-        if (microphoneIsBlocked()) {
-            return "This computer blocks the microphone. Allow it for Moonlight in the privacy settings.";
+        const QString problem = microphoneProblem();
+        if (!problem.isEmpty()) {
+            return problem;
         }
         if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_InitSubSystem(SDL_INIT_AUDIO) failed: %s", SDL_GetError());
@@ -181,9 +186,12 @@ void MicrophoneWorker::start()
     });
 }
 
-void MicrophoneWorker::toggle()
+void MicrophoneWorker::setWanted(bool wanted)
 {
-    m_Wanted = !m_Wanted;
+    if (wanted == m_Wanted) {
+        return;
+    }
+    m_Wanted = wanted;
     if (m_Wanted) {
         emit changed(State::Starting, QString());
         if (!m_Busy) {
@@ -208,7 +216,12 @@ void MicrophoneWorker::ask()
     }
 
     m_Busy = true;
-    QNetworkReply* reply = request("POST");
+    QNetworkReply* reply = request("POST", ASK_TIMEOUT_MS);
+    connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received) {
+        if (received > MAX_ERROR_BYTES) {
+            reply->abort();
+        }
+    });
     connect(reply, &QNetworkReply::finished, this, [this, reply]() { answered(reply); });
 }
 
@@ -219,11 +232,10 @@ void MicrophoneWorker::answered(QNetworkReply* reply)
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (status != 204) {
-        m_Lock.unlock();
         if (m_Wanted) {
             QString notice;
             if (status == 403 || status == 409 || status == 501) {
-                notice = MicrophoneData::forOverlay(QString::fromUtf8(reply->read(4096)), MAX_ERROR_LENGTH);
+                notice = MicrophoneData::forOverlay(QString::fromUtf8(reply->read(MAX_ERROR_BYTES)), MAX_ERROR_LENGTH);
             }
             if (notice.isEmpty()) {
                 notice = status == 0 ? "The host did not answer about the microphone" :
@@ -231,6 +243,12 @@ void MicrophoneWorker::answered(QNetworkReply* reply)
                                          "The host does not accept a microphone";
             }
             giveUp(notice);
+        }
+        if (status == 0) {
+            release(); // the host may have accepted meanwhile
+        }
+        else {
+            m_Lock.unlock();
         }
         return;
     }
@@ -285,7 +303,7 @@ void MicrophoneWorker::giveUp(const QString& notice)
 void MicrophoneWorker::release()
 {
     m_Busy = true;
-    QNetworkReply* reply = request("DELETE");
+    QNetworkReply* reply = request("DELETE", RELEASE_TIMEOUT_MS);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         m_Busy = false;
         reply->deleteLater();
@@ -327,14 +345,14 @@ void MicrophoneWorker::send(const QByteArray& sound)
     }
 }
 
-QNetworkReply* MicrophoneWorker::request(const QByteArray& verb)
+QNetworkReply* MicrophoneWorker::request(const QByteArray& verb, int timeoutMs)
 {
     QNetworkRequest request(m_Url);
     request.setSslConfiguration(m_SslConfig);
     request.setRawHeader("X-Remote-Ultra-Session", m_Token);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    request.setTransferTimeout(m_TimeoutMs);
+    request.setTransferTimeout(timeoutMs);
 #endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
@@ -381,9 +399,9 @@ Microphone::~Microphone()
     m_Thread.wait();
 }
 
-void Microphone::toggle()
+void Microphone::setWanted(bool wanted)
 {
-    QMetaObject::invokeMethod(m_Worker, [worker = m_Worker]() { worker->toggle(); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(m_Worker, [worker = m_Worker, wanted]() { worker->setWanted(wanted); }, Qt::QueuedConnection);
 }
 
 MicrophoneData::State Microphone::state()

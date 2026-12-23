@@ -203,6 +203,7 @@ private:
     bool isStatusOverlayTaken() const;
     void redrawOverlay();
     void refreshStatusOverlay();
+    QString microphoneLine() const;
     void updateMicrophone();
     void stopMicrophone();
     void finishHooks();

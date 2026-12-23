@@ -180,7 +180,7 @@ private slots:
         host.answers << host.accept("X-Remote-Ultra-Microphone-Device: CABLE%20Output\r\n");
         Window window(host);
 
-        window.worker->toggle();
+        window.worker->setWanted(true);
         QTRY_COMPARE(window.state(), State::On);
         window.deliver(PACKET_SOUND.left(500));
         window.deliver(PACKET_SOUND + PACKET_SOUND.mid(500));
@@ -197,17 +197,19 @@ private slots:
         FakeHost host;
         host.answers << host.accept() << host.accept();
         Window window(host);
-        window.worker->toggle();
+        window.worker->setWanted(true);
         QTRY_COMPARE(window.state(), State::On);
         window.deliver(PACKET_SOUND);
         QCOMPARE(host.receive(), quint64(1));
 
         const auto late = window.deliver;
-        window.worker->toggle();
+        window.worker->setWanted(false);
         QCOMPARE(window.state(), State::Off);
         QVERIFY(!window.deliver);
-        late(PACKET_SOUND); // must not be sent
-        window.worker->toggle();
+        late(PACKET_SOUND);
+        QTRY_COMPARE(host.requests.size(), 2);
+        QVERIFY(!host.audio.hasPendingDatagrams());
+        window.worker->setWanted(true);
         QTRY_COMPARE(window.state(), State::On);
         window.deliver(PACKET_SOUND);
 
@@ -226,7 +228,7 @@ private slots:
         QTest::newRow("no permission") << FakeHost::refuse("403 Forbidden", "Not\x1B allowed") << "Not allowed";
         QTest::newRow("in use, no text") << FakeHost::refuse("409 Conflict", "")
                                          << "Another client is using the microphone of the host";
-        QTest::newRow("long text") << FakeHost::refuse("501 Not Implemented", QByteArray(5000, 'a')) << QString(300, 'a');
+        QTest::newRow("long text") << FakeHost::refuse("501 Not Implemented", QByteArray(4000, 'a')) << QString(300, 'a');
         QTest::newRow("stock host") << FakeHost::refuse("404 Not Found", "<root/>") << none;
         QTest::newRow("no port") << QByteArray("204 No Content\r\n\r\n") << none;
         QTest::newRow("bad port") << QByteArray("204 No Content\r\nX-Remote-Ultra-Microphone: 65536\r\n\r\n") << none;
@@ -241,7 +243,7 @@ private slots:
         host.answers << answer;
         Window window(host);
 
-        window.worker->toggle();
+        window.worker->setWanted(true);
         QTRY_COMPARE(window.state(), State::Off);
 
         QCOMPARE(window.notice, notice);
@@ -255,7 +257,7 @@ private slots:
         Window window(host);
         window.problem = "No microphone";
 
-        window.worker->toggle();
+        window.worker->setWanted(true);
 
         QTRY_COMPARE(host.requests.size(), 2);
         QCOMPARE(host.requests.last(), QByteArray("DELETE /remote-ultra/microphone"));
@@ -267,10 +269,10 @@ private slots:
     {
         FakeHost host;
         Window window(host);
-        window.worker->toggle();
+        window.worker->setWanted(true);
         QTRY_VERIFY(host.held);
 
-        window.worker->toggle();
+        window.worker->setWanted(false);
         FakeHost::answer(host.held, host.accept());
 
         QTRY_COMPARE(host.requests.size(), 2);
@@ -285,14 +287,38 @@ private slots:
         host.answers << host.accept();
         Window first(host);
         Window second(host);
-        first.worker->toggle();
+        first.worker->setWanted(true);
         QTRY_COMPARE(first.state(), State::On);
 
-        second.worker->toggle();
+        second.worker->setWanted(true);
 
-        QCOMPARE(second.state(), State::Off);
+        QCOMPARE(second.states, (QList<State> { State::Starting, State::Off }));
         QCOMPARE(second.notice, QString("The microphone is on in another window"));
-        QCOMPARE(host.requests.size(), 1);
+        first.worker->setWanted(false);
+        QTRY_COMPARE(host.requests.size(), 2);
+        QCOMPARE(host.requests.last(), QByteArray("DELETE /remote-ultra/microphone"));
+    }
+
+    void hostThatDoesNotAnswerIsToldToStop()
+    {
+        FakeHost host;
+        host.answers << "\r\n";
+        Window window(host);
+
+        window.worker->setWanted(true);
+
+        QTRY_COMPARE(host.requests.size(), 2);
+        QCOMPARE(host.requests.last(), QByteArray("DELETE /remote-ultra/microphone"));
+    }
+
+    void askingForTheStateItHasChangesNothing()
+    {
+        FakeHost host;
+        Window window(host);
+
+        window.worker->setWanted(false);
+
+        QVERIFY(window.states.isEmpty());
     }
 
     void overlayShowsANoticeForAWhile()
@@ -315,13 +341,13 @@ private slots:
         const MicrophoneSource source { [](std::function<void(const QByteArray&)>) { return QString(); }, []() {} };
         Microphone microphone(new MicrophoneWorker(url, QSslConfiguration(), QSslCertificate(), RIKEY, "overlay", source));
 
-        microphone.toggle();
+        microphone.setWanted(true);
         QTRY_COMPARE(microphone.state(), State::On);
 
         QVERIFY(microphone.overlayText(0).startsWith("Microphone on\n"));
         QVERIFY(microphone.overlayText(0).endsWith("Cable"));
         QCOMPARE(microphone.overlayText(Microphone::NOTICE_MS), QString("Microphone on"));
-        microphone.toggle();
+        microphone.setWanted(false);
         QTRY_COMPARE(microphone.state(), State::Off);
         QCOMPARE(microphone.overlayText(0), QString());
     }
