@@ -37,6 +37,7 @@ namespace remote_ultra::desktop_layout {
 #ifdef SUNSHINE_BUILD_WAYLAND
   // standard includes
   #include <algorithm>
+  #include <atomic>
   #include <chrono>
   #include <cstdint>
   #include <cstring>
@@ -61,11 +62,7 @@ namespace remote_ultra::desktop_layout {
   namespace {
     std::mutex mutex;
     auto &current = *new layout_t;  ///< Guarded by `mutex`. Never destroyed.
-
-    void publish(layout_t layout) {
-      const std::scoped_lock lock {mutex};
-      current = std::move(layout);
-    }
+    std::atomic_uint revisions;
 
     /**
      * @brief The outputs of the session. Only the thread in watch() uses it.
@@ -237,10 +234,25 @@ namespace remote_ultra::desktop_layout {
     apply(port, current);
   }
 
-  bool turned(const std::string_view output_name, const int transform) {
+  bool outdated(const platf::touch_port_t &monitor, const unsigned since) {
+    if (monitor.logical_width <= 0) {
+      return revision() != since;
+    }
     const std::scoped_lock lock {mutex};
-    const auto monitor = current.monitors.find(output_name);
-    return monitor != current.monitors.end() && monitor->second.transform != transform;
+    const auto now = current.monitors.find(monitor.output_name);
+    return now != current.monitors.end() && now->second.transform != monitor.transform;
+  }
+
+  void publish(layout_t layout) {
+    const std::scoped_lock lock {mutex};
+    current = std::move(layout);
+    if (!current.monitors.empty()) {
+      ++revisions;
+    }
+  }
+
+  unsigned revision() {
+    return revisions;
   }
 }  // namespace remote_ultra::desktop_layout
 
@@ -253,8 +265,12 @@ namespace remote_ultra::desktop_layout {
   void follow(input::touch_port_t &) {
   }
 
-  bool turned(std::string_view, int) {
+  bool outdated(const platf::touch_port_t &, unsigned) {
     return false;
+  }
+
+  unsigned revision() {
+    return 0;
   }
 }  // namespace remote_ultra::desktop_layout
 #endif
