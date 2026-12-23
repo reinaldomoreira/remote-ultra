@@ -260,12 +260,15 @@ export async function stream({
     const inBuild = { cwd: dirname(hostExe) };
     const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
-    host = start('host', hostExe, [conf], inBuild);
-    await until('the host answers', 60, async () => {
-      if (gone(host)) throw new Error('the host stopped at startup');
-      return api('GET', 'clients/list').catch(() => null);
-    });
-    console.log('host: running');
+    const startHost = async () => {
+      host = start('host', hostExe, [conf], inBuild);
+      await until('the host answers', 60, async () => {
+        if (gone(host)) throw new Error('the host stopped at startup');
+        return api('GET', 'clients/list').catch(() => null);
+      });
+      console.log('host: running');
+    };
+    await startHost();
 
     if (!clientPath) {
       const result = await run({ address, api, hostLog });
@@ -331,7 +334,7 @@ export async function stream({
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy });
+      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy, startHost, killHost: () => stop(host) });
       passed = true;
       return result;
     }
