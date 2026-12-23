@@ -53,6 +53,7 @@ protected:
     if (!std::getenv("REMOTE_ULTRA_TEST_GNOME")) {
       GTEST_SKIP() << "REMOTE_ULTRA_TEST_GNOME is not set";
     }
+    std::filesystem::create_directories(platf::appdata());  // as the host does when it starts
     ASSERT_TRUE(clipboard_portal::forget(platf::appdata()));
   }
 
