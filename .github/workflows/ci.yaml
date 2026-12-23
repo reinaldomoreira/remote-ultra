@@ -14,6 +14,8 @@ on:
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
     - cron: '17 5 * * *'
+  push: # TEMPORARY
+    branches: [wt/account-e2e]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
