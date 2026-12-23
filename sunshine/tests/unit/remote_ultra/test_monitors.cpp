@@ -91,22 +91,30 @@ TEST(RemoteUltraMonitorsTest, MonitorReportedTwiceIsListedOnce) {
 }
 
 TEST(RemoteUltraMonitorsTest, SingleMonitorIsNotOfferedToAClientThatNeverOpenedIt) {
-  EXPECT_TRUE(offered(entries({PRIMARY}, {}), [](const auto &) {
+  EXPECT_TRUE(offered(entries({PRIMARY}, {}), false, [](const auto &) {
                 return false;
               }).empty());
 }
 
 TEST(RemoteUltraMonitorsTest, SingleMonitorStaysForTheClientThatOpenedItUnderTheSameId) {
   const auto before = entries({PRIMARY, {"{other}", "LG", 2560, 0, 1920, 1080, false}}, {});
-  const auto left = offered(entries({PRIMARY}, {}), [](const auto &device_id) {
+  const auto left = offered(entries({PRIMARY}, {}), false, [](const auto &device_id) {
     return device_id == "{main}";
   });
   ASSERT_EQ(left.size(), 1);
   EXPECT_EQ(left[0].appid, before[0].appid);
 }
 
+TEST(RemoteUltraMonitorsTest, SingleMonitorIsOfferedBesideAVirtualOne) {
+  const auto list = offered(entries({PRIMARY}, {}), true, [](const auto &) {
+    return false;
+  });
+  ASSERT_EQ(list.size(), 1);
+  EXPECT_EQ(list[0].device_id, "{main}");
+}
+
 TEST(RemoteUltraMonitorsTest, SeveralMonitorsAreOfferedToEveryClient) {
-  const auto list = offered({{1, "Monitor 1", "a"}, {2, "Monitor 2", "b"}}, [](const auto &) {
+  const auto list = offered({{1, "Monitor 1", "a"}, {2, "Monitor 2", "b"}}, false, [](const auto &) {
     return false;
   });
   EXPECT_EQ(list.size(), 2);

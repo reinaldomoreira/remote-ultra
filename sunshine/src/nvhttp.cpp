@@ -685,10 +685,10 @@ namespace nvhttp {
     return pair_session_insert_e::ADDED;
   }
 
-  bool evict_abandoned_pair_session(const std::string &unique_id) {
+  bool evict_abandoned_pair_session(const std::string &unique_id, const std::string &address) {
     std::scoped_lock lock {map_id_sess_mutex()};
     const auto sess_it = map_id_sess.find(unique_id);
-    if (sess_it == map_id_sess.end() || sess_it->second.last_phase == PAIR_PHASE::NONE) {
+    if (sess_it == map_id_sess.end() || sess_it->second.last_phase == PAIR_PHASE::NONE || remote_ultra::pairing::source(sess_it->second.async_insert_pin.address) != remote_ultra::pairing::source(address)) {
       return false;
     }
 
@@ -1070,7 +1070,7 @@ namespace nvhttp {
 
     std::string pairing_id;
     auto insert_result = insert_pair_session(make_session(), pairing_id);
-    if (insert_result == pair_session_insert_e::ALREADY_EXISTS && evict_abandoned_pair_session(unique_id)) {
+    if (insert_result == pair_session_insert_e::ALREADY_EXISTS && evict_abandoned_pair_session(unique_id, net::addr_to_normalized_string(request->remote_endpoint().address()))) {
       // The previous handshake was abandoned mid-flight; the old session cannot resume,
       // so replace it with a fresh one and retry the insert once.
       insert_result = insert_pair_session(make_session(), pairing_id);
@@ -1143,11 +1143,10 @@ namespace nvhttp {
       response->close_connection_after_response = true;
     });
 
-    // Only a web page sends an origin.
-    if (request->header.contains("origin")) {
+    if (remote_ultra::pairing::is_web_page(request->header, remote_ultra::pairing::is_this_computer(request->remote_endpoint().address()), platf::get_host_name())) {
       tree.put("root.paired", 0);
       tree.put("root.<xmlattr>.status_code", 403);
-      tree.put("root.<xmlattr>.status_message", "Web pages cannot pair with this computer");
+      tree.put("root.<xmlattr>.status_message", "Web pages cannot pair with this computer. On the computer itself, add it as localhost or by its IP address.");
       return;
     }
     if (remote_ultra::reachability::refuse_pairing(request->remote_endpoint().address(), request->local_endpoint().address(), tree)) {
@@ -1180,7 +1179,8 @@ namespace nvhttp {
     std::scoped_lock lock {map_id_sess_mutex()};
     expire_pair_sessions_unlocked(std::chrono::steady_clock::now());
     auto sess_it = map_id_sess.find(uniqID);
-    if (sess_it == std::end(map_id_sess)) {
+    // Clients share one uniqueid, so anyone could end the session of another device.
+    if (sess_it == std::end(map_id_sess) || remote_ultra::pairing::source(sess_it->second.async_insert_pin.address) != remote_ultra::pairing::source(net::addr_to_normalized_string(request->remote_endpoint().address()))) {
       tree.put("root.<xmlattr>.status_code", 400);
       tree.put("root.<xmlattr>.status_message", "Invalid uniqueid");
 
@@ -1444,7 +1444,7 @@ namespace nvhttp {
    * @return False beside other app sessions, or when the settings could turn off a virtual monitor in use.
    */
   bool may_configure_display(const rtsp_stream::launch_session_t &session) {
-    return !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed();
+    return !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed() && !remote_ultra::virtual_display::leased();
   }
 
   /**

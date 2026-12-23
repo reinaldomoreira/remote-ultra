@@ -231,9 +231,10 @@ namespace nvhttp {
    * consumed when PIN approval advances the session past the certificate phase.
    *
    * @param unique_id Client-provided pairing-session identifier.
+   * @param address Normalized address of the client. Another one cannot evict the session.
    * @return `true` when an in-progress session was evicted.
    */
-  bool evict_abandoned_pair_session(const std::string &unique_id);
+  bool evict_abandoned_pair_session(const std::string &unique_id, const std::string &address);
 
   /**
    * @brief Remove pairing sessions whose completion deadline has passed.

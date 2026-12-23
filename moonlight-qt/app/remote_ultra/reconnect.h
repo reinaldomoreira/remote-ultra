@@ -20,6 +20,9 @@ namespace Reconnect
     constexpr quint32 NO_VIDEO_AFTER_MS = 2000;
     constexpr quint32 OUTAGE_MS = 8000; // common-c takes 10 s without an answer to notice that the network is gone
 
+    // The host's reason to end a stream that must connect again. Same as REOPEN_REASON in sunshine/src/stream.cpp.
+    constexpr int HOST_ASKS_TO_REOPEN = (int)0xA0520001;
+
     // A process that exists to bring back a lost stream
     struct Attempt
     {

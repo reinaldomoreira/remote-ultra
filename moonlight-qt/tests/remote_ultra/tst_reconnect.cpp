@@ -50,6 +50,7 @@ private slots:
         QTest::newRow("early termination") << ML_ERROR_UNEXPECTED_EARLY_TERMINATION << false << true << false;
         QTest::newRow("protected content") << ML_ERROR_PROTECTED_CONTENT << true << true << false;
         QTest::newRow("frame conversion") << ML_ERROR_FRAME_CONVERSION << true << true << false;
+        QTest::newRow("host asks to reopen") << Reconnect::HOST_ASKS_TO_REOPEN << true << false << true;
         QTest::newRow("another reason from the host") << (int)0x800e9999 << true << true << false;
     }
 
@@ -86,6 +87,7 @@ private slots:
         QTest::newRow("reason from an old GFE") << 0x0200 << 50u << true;
         QTest::newRow("network down while video flowed") << UNREACHABLE << 50u << false;
         // Left to afterTermination()
+        QTest::newRow("host asks to reopen while audio flows") << Reconnect::HOST_ASKS_TO_REOPEN << 50u << false;
         QTest::newRow("no whole frame") << ML_ERROR_NO_VIDEO_FRAME << 50u << false;
     }
 

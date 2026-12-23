@@ -215,6 +215,17 @@ TEST_F(VirtualDisplayTest, SelectorsNameTheMonitorsThatExist) {
   EXPECT_EQ(manager->selectors(), std::vector {asked.output_name});
 }
 
+TEST_F(VirtualDisplayTest, IsLeasedFromTheLaunchUntilTheSessionEnds) {
+  EXPECT_FALSE(manager->leased());
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  EXPECT_TRUE(manager->leased());
+
+  asked.display_lease.reset();
+  EXPECT_FALSE(manager->leased());
+  EXPECT_TRUE(manager->in_use());
+}
+
 TEST_F(VirtualDisplayTest, MissingClientModeFallsBackTo1080p60) {
   auto asked = session("a");
   asked.width = asked.height = asked.fps = 0;

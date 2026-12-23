@@ -9,15 +9,16 @@
 // standard includes
 #include <chrono>
 #include <cstdint>
-#include <functional>
 #include <future>
 #include <memory>
 #include <optional>
 #include <random>
+#include <thread>
 #include <utility>
 #include <vector>
 
 // local includes
+#include <src/config.h>
 #include <src/globals.h>
 #include <src/remote_ultra/adaptive_bitrate.h>
 #include <src/video.h>
@@ -36,11 +37,10 @@ namespace {
   constexpr int HEIGHT = 240;
 
   /**
-   * @brief Black image that reports when the encode loop is done with it.
+   * @brief Black image.
    */
   struct cpu_img_t: platf::img_t {
-    explicit cpu_img_t(std::function<void()> on_release = {}):
-        on_release {std::move(on_release)} {
+    cpu_img_t() {
       data = pixels.data();
       width = WIDTH;
       height = HEIGHT;
@@ -48,14 +48,7 @@ namespace {
       row_pitch = WIDTH * pixel_pitch;
     }
 
-    ~cpu_img_t() override {
-      if (on_release) {
-        on_release();
-      }
-    }
-
     std::vector<std::uint8_t> pixels = std::vector<std::uint8_t>(WIDTH * HEIGHT * 4);
-    std::function<void()> on_release;
   };
 
   class cpu_display_t: public platf::display_t {
@@ -127,51 +120,92 @@ namespace {
     void TearDown() override {
       video::software.h264.capabilities = h264_capabilities;
       video::software.mpeg2.capabilities = mpeg2_capabilities;
+      config::video.minimum_fps_target = minimum_fps_target;
     }
 
     /**
-     * @brief Run the encode loop over nine images, with a new bitrate after the third and a new encoder that is ready after the sixth.
+     * @brief Encode loop on a thread of its own, fed one image at a time.
+     */
+    struct stream_t {
+      /**
+       * @brief Start the encode loop.
+       *
+       * @param config Video configuration, whose bitrate the loop changes.
+       * @param devices How many encode devices the display can make.
+       */
+      stream_t(video::config_t &config, int devices):
+          config {config} {
+        display->devices = devices;
+        while (packets->peek()) {
+          packets->pop();
+        }
+        loop = std::jthread {[this] {
+          auto device = video::make_encode_device(*display, video::software, this->config);
+          int frame_nr = 1;
+          video::encode_run(frame_nr, mail, images, this->config, replacements, display, std::move(device), reinit_event, video::software, nullptr);
+        }};
+      }
+
+      ~stream_t() {
+        stop();
+      }
+
+      void stop() {
+        images->stop();
+        if (loop.joinable()) {
+          loop.join();
+        }
+      }
+
+      /**
+       * @brief Wait for the next frame.
+       *
+       * @return Its number and whether it is an IDR frame, or zero after ten seconds, which only keep a broken loop from hanging the test.
+       */
+      std::pair<std::int64_t, bool> next_frame() {
+        const auto packet = packets->pop(10s);
+        return packet ? std::pair {packet->frame_index(), packet->is_idr()} : std::pair {std::int64_t {}, false};
+      }
+
+      /**
+       * @brief Let the display make the device of the new encoder, and wait for that encoder.
+       */
+      void finish_replacement() {
+        display->replacement_allowed.set_value();
+        EXPECT_EQ(display->replacement_done.get_future().wait_for(10s), std::future_status::ready);
+      }
+
+      video::config_t &config;
+      std::shared_ptr<cpu_display_t> display = std::make_shared<cpu_display_t>();
+      safe::mail_t mail = std::make_shared<safe::mail_raw_t>();
+      safe::mail_raw_t::event_t<int> bitrate_events = mail->event<int>(mail::ru_bitrate);
+      safe::mail_raw_t::queue_t<video::packet_t> packets = mail::man->queue<video::packet_t>(mail::video_packets);
+      video::img_event_t images = std::make_shared<video::img_event_t::element_type>();
+      remote_ultra::adaptive_bitrate::replacements_t replacements {config.bitrate};
+      safe::signal_t reinit_event;
+      std::jthread loop;
+    };
+
+    /**
+     * @brief Run the encode loop over eight images, with a new bitrate after the third and a new encoder that is ready after the sixth.
      *
      * @param devices How many encode devices the display can make.
      * @return Number of each frame and whether it is an IDR frame.
      */
     std::vector<std::pair<std::int64_t, bool>> run(int devices) {
-      const auto display = std::make_shared<cpu_display_t>();
-      display->devices = devices;
-      const auto mail = std::make_shared<safe::mail_raw_t>();
-      const auto bitrate_events = mail->event<int>(mail::ru_bitrate);
-      const auto packets = mail::man->queue<video::packet_t>(mail::video_packets);
-      const auto images = std::make_shared<video::img_event_t::element_type>();
-
-      // Each image supplies the next one, so the loop never waits
-      int shown = 0;
-      std::function<void()> next = [&] {
+      // No frame without a new image
+      config::video.minimum_fps_target = 0.01;
+      stream_t stream {config, devices};
+      std::vector<std::pair<std::int64_t, bool>> frames;
+      for (int shown = 1; shown <= 8; ++shown) {
+        stream.images->raise(std::make_shared<cpu_img_t>());
+        frames.emplace_back(stream.next_frame());
         if (shown == 3) {
-          bitrate_events->raise(1000);
+          stream.bitrate_events->raise(1000);
         }
         if (shown == 6) {
-          display->replacement_allowed.set_value();
-          EXPECT_EQ(display->replacement_done.get_future().wait_for(10s), std::future_status::ready);
+          stream.finish_replacement();
         }
-        if (++shown > 9) {
-          images->stop();
-        } else {
-          images->raise(std::make_shared<cpu_img_t>(next));
-        }
-      };
-      next();
-
-      auto device = video::make_encode_device(*display, video::software, config);
-      EXPECT_TRUE(device);
-      remote_ultra::adaptive_bitrate::replacements_t replacements {config.bitrate};
-      safe::signal_t reinit_event;
-      int frame_nr = 1;
-      video::encode_run(frame_nr, mail, images, config, replacements, display, std::move(device), reinit_event, video::software, nullptr);
-
-      std::vector<std::pair<std::int64_t, bool>> frames;
-      while (packets->peek()) {
-        const auto packet = packets->pop();
-        frames.emplace_back(packet->frame_index(), packet->is_idr());
       }
       return frames;
     }
@@ -181,6 +215,7 @@ namespace {
   private:
     decltype(video::software.h264.capabilities) h264_capabilities = video::software.h264.capabilities;
     decltype(video::software.mpeg2.capabilities) mpeg2_capabilities = video::software.mpeg2.capabilities;
+    double minimum_fps_target = config::video.minimum_fps_target;
   };
 
   using frames_t = std::vector<std::pair<std::int64_t, bool>>;
@@ -234,6 +269,40 @@ TEST_F(SoftwareEncoderTest, X264FollowsANewBitrateWithoutAnIdrFrame) {
 
 TEST_F(SoftwareEncoderTest, Mpeg2KeepsEncodingUntilTheNewEncoderIsReady) {
   EXPECT_EQ(run(2), (frames_t {{1, true}, {2, false}, {3, false}, {4, false}, {5, false}, {6, false}, {7, true}, {8, false}}));
+}
+
+#if defined(_WIN32) || defined(__APPLE__)
+TEST_F(SoftwareEncoderTest, Mpeg2ReplacesTheEncoderOnAStaticScreen) {
+  config::video.minimum_fps_target = 20;
+  stream_t stream {config, 2};
+  stream.images->raise(std::make_shared<cpu_img_t>());
+  EXPECT_TRUE(stream.next_frame().second);
+
+  stream.bitrate_events->raise(1000);
+  stream.finish_replacement();
+
+  // The old encoder may repeat the image a few times first
+  std::pair<std::int64_t, bool> frame;
+  do {
+    frame = stream.next_frame();
+  } while (frame.first && !frame.second);
+  EXPECT_TRUE(frame.second);
+  EXPECT_LT(frame.first, 600) << "an IDR frame of the old encoder";
+}
+#endif
+
+TEST_F(SoftwareEncoderTest, Mpeg2ReleasesTheImageAndTheDisplayWhenTheStreamEnds) {
+  config::video.minimum_fps_target = 20;
+  stream_t stream {config, 2};
+  auto image = std::make_shared<cpu_img_t>();
+  stream.images->raise(image);
+  stream.next_frame();
+  stream.bitrate_events->raise(1000);
+  stream.finish_replacement();
+  stream.stop();
+
+  EXPECT_EQ(image.use_count(), 1);
+  EXPECT_EQ(stream.display.use_count(), 1);
 }
 
 TEST_F(SoftwareEncoderTest, Mpeg2KeepsTheOldEncoderWhenANewOneFails) {

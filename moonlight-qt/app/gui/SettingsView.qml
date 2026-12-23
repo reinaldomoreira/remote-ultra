@@ -1011,7 +1011,6 @@ Flickable {
                     width: parent.width
                     text: qsTr("Share clipboard with the host PC")
                     font.pointSize: 12
-                    visible: Qt.platform.os === "windows" || Qt.platform.os === "osx"
                     checked: StreamingPreferences.shareClipboard
                     onCheckedChanged: {
                         StreamingPreferences.shareClipboard = checked
@@ -1021,6 +1020,7 @@ Flickable {
                     ToolTip.timeout: 5000
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Text and images you copy on this device are sent to the host when you focus the stream, and what is copied on the host arrives here. Content marked as sensitive by a password manager is not sent.")
+                                  + (Qt.platform.os === "linux" ? " " + qsTr("On Linux it needs SDL3.") : "")
                 }
             }
         }
