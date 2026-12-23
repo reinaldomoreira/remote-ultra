@@ -11,7 +11,9 @@
 #include "SDL_compat.h"
 
 #include <QDateTime>
+#include <QNetworkProxy>
 #include <QStringList>
+#include <QUdpSocket>
 
 #include <algorithm>
 
@@ -74,6 +76,7 @@ static bool isNetworkDown(int errorCode)
     case EHOSTDOWN:
     case EHOSTUNREACH:
     case EADDRNOTAVAIL:
+    case EPERM: // a local firewall
 #endif
         return true;
     default:
@@ -97,11 +100,18 @@ quint32 Reconnect::silentMs(const QList<quint32>& signsOfLife, quint32 now)
     return silent.value_or(0);
 }
 
-bool Reconnect::endedByHost(int errorCode, quint32 silentMs)
+bool Reconnect::endedByHost(int errorCode, quint32 silentMs, bool canSend)
 {
     // The other positive codes don't tell: a refused packet follows the host's goodbye on Linux, and old
     // versions of GFE give their own reasons as positive numbers.
-    return errorCode >= -1 && silentMs < OUTAGE_MS && !isNetworkDown(errorCode);
+    return canSend && errorCode >= -1 && silentMs < OUTAGE_MS && !isNetworkDown(errorCode);
+}
+
+bool Reconnect::canSend(const QHostAddress& host, quint16 port)
+{
+    QUdpSocket socket;
+    socket.setProxy(QNetworkProxy::NoProxy);
+    return socket.writeDatagram(QByteArray(1, '\0'), host, port) != -1;
 }
 
 std::optional<Reconnect::Retry> Reconnect::afterTermination(const std::optional<Attempt>& current, int errorCode,

@@ -364,6 +364,7 @@ private:
     std::atomic<bool> m_Terminated { false };
     Reconnect::Retry m_TerminationRetry; // valid once m_Terminated is set
     QHostAddress m_LocalAddress; // of the route to the host
+    QHostAddress m_HostAddress;
     Uint32 m_LastAddressCheckTicks = 0;
 
     static CONNECTION_LISTENER_CALLBACKS k_ConnCallbacks;

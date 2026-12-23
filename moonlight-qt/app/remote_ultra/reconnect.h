@@ -55,7 +55,11 @@ namespace Reconnect
     // disconnect, which common-c reports like a lost network.
     // silentMs: since the last video or audio, or since the connection if there was none. A host without a
     // picture to send, for example with its monitor off, may still send audio.
-    bool endedByHost(int errorCode, quint32 silentMs);
+    // canSend: see below. common-c often reports a failure to send as it does a disconnect.
+    bool endedByHost(int errorCode, quint32 silentMs, bool canSend);
+
+    // Whether packets to the host leave this computer, which a local firewall may prevent. Sends one, which the host ignores.
+    bool canSend(const QHostAddress& host, quint16 port);
 
     // current: the attempt this process is, if any.
     // errorCode: what common-c passed to connectionTerminated.
