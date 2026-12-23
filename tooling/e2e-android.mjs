@@ -536,7 +536,8 @@ async function main() {
         shell('wm density reset');
       }
       if (process.env.SPLIT) { // TEMPORARY
-        shell('wm set-ignore-orientation-request true');
+        shell('wm density 160; settings put system accelerometer_rotation 0; settings put system user_rotation 1'); // as on a tablet, whose navigation bar is at the bottom
+        await sleep(5000);
         try {
           shell(`am force-stop ${opt.package}`);
           await sleep(3000);
