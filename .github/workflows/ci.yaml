@@ -76,7 +76,7 @@ jobs:
         run: |
           node --test "tooling/*.test.mjs"
           node tooling/upstream.mjs check
-          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/nat-lab/run.sh
+          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/cross-os.sh tooling/nat-lab/run.sh
 
   sunshine-windows:
     needs: changes
@@ -733,13 +733,14 @@ jobs:
 
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
-    needs: [changes, sunshine-windows, moonlight]
+    needs: [changes, sunshine-windows, moonlight, sunshine-linux, moonlight-linux] # the last two for the stream between both systems
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
-    timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
+      LINUX_BUILT: ${{ needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success' }}
+    timeout-minutes: 75 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
         shell: bash
@@ -790,6 +791,15 @@ jobs:
       - name: Files during a stream
         if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
         run: node tooling/e2e-files.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
+      - uses: actions/download-artifact@v8
+        if: env.BOTH_BUILT == 'true' && env.LINUX_BUILT == 'true'
+        with:
+          pattern: installer-*-linux
+          path: built
+      - name: Between Windows and Linux
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true' && env.LINUX_BUILT == 'true'
+        timeout-minutes: 12
+        run: tooling/cross-os.sh built/host-windows built/client-windows built/installer-sunshine-linux/*.deb built/installer-moonlight-linux/*.AppImage
       - name: Speed against stock
         env:
           BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}

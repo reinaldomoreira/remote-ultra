@@ -1,5 +1,6 @@
 # Runs a program on a separate Windows desktop: it gets a real window and GPU, but nobody sees it and it can't take the focus.
 #   powershell -File tooling/hidden-desktop.ps1 <program> [arguments]
+# With REMOTE_ULTRA_TEST_VISIBLE=1 it uses the user's own desktop: a program can't get the keyboard on a hidden one.
 # It ends with the last process that the program started. Killing this script kills them all.
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -43,8 +44,11 @@ public static class HiddenDesktop {
     public static int Run(string commandLine) {
         const uint GenericAll = 0x10000000, Suspended = 0x4, KillOnJobClose = 0x2000;
         const int UseStdHandles = 0x100, ExtendedLimits = 9;
-        string name = "remote-ultra-" + System.Diagnostics.Process.GetCurrentProcess().Id;
-        Check(CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, GenericAll, IntPtr.Zero) != IntPtr.Zero);
+        string name = null;
+        if (Environment.GetEnvironmentVariable("REMOTE_ULTRA_TEST_VISIBLE") != "1") {
+            name = "remote-ultra-" + System.Diagnostics.Process.GetCurrentProcess().Id;
+            Check(CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, GenericAll, IntPtr.Zero) != IntPtr.Zero);
+        }
 
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
         Check(job != IntPtr.Zero);

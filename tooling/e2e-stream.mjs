@@ -4,13 +4,17 @@
 //   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
 //   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to. It
 //   fails when the link is slower than the bitrate and the host never lowered it, so keep something moving on the screen.
+//   --wsl host|client runs that program in the default WSL distribution, and so between two systems over WSL's network:
+//   give it as a path in Linux. The other one runs on this Windows, whose firewall must let both
+//   programs be reached, as their installers arrange. With the host in Linux, Linux must have no default route: this PC
+//   would be its router, and a host doesn't pair with one.
 // macOS needs --host and --client: the programs inside the .app folders. So does Linux: the installed host, and AppRun of
 // the unpacked AppImage; run it under xvfb-run there, or the client's window shows.
 // Safe on a machine in use: own ports and settings, input off, and the client runs muted, on Windows
 // on a hidden desktop (on macOS its window shows). It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -19,6 +23,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { LISTEN, options as networkOptions, startProxy } from './bad-network.mjs';
+import { inLinux, kill, linuxPath, linuxSide } from './wsl.mjs';
 
 // The numbers of the "Global video stats" block Moonlight logs when a stream ends, or null without one.
 export function videoStats(log) {
@@ -159,6 +164,7 @@ async function main() {
       'stock-host': { type: 'boolean', default: false },
       'stock-client': { type: 'boolean', default: false },
       'pair-with': { type: 'string' },
+      wsl: { type: 'string' },
     },
   });
   const { hostLog, ...report } = await stream({
@@ -171,21 +177,31 @@ async function main() {
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
+// `wsl`: 'host' or 'client', the one that runs in Linux while the other runs on this Windows.
 // With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith,
+  stockHost = false, stockClient = false, pairWith, wsl,
 }) {
-  const hostExe = resolve(hostPath);
-  const clientExe = clientPath && resolve(clientPath);
+  if (![undefined, 'host', 'client'].includes(wsl)) throw new Error(`--wsl: expected host or client, got ${wsl}`);
+  if (wsl && (network !== undefined || pairWith)) throw new Error('--wsl does not go with --network or --pair-with');
+  const linux = wsl && linuxSide();
+  const hostInLinux = wsl === 'host';
+  const clientInLinux = wsl === 'client';
+  const hostAddress = hostInLinux ? linux.address : linux?.windowsAddress ?? '127.0.0.1';
+  const clientPlatform = clientInLinux ? 'linux' : process.platform;
+  const hostExe = hostInLinux ? hostPath : resolve(hostPath);
+  const clientExe = clientInLinux ? clientPath : clientPath && resolve(clientPath);
   const port = await freePort();
   const badNetwork = network !== undefined;
   if (badNetwork) bitrateKbps ??= 10_000; // the client's own default for this resolution, needed to judge the host
   const conditions = badNetwork && networkOptions(['--port', String(port), ...network.split(/\s+/).filter(Boolean)]);
-  const address = `${badNetwork ? LISTEN : '127.0.0.1'}:${port}`;
+  const address = `${badNetwork ? LISTEN : hostAddress}:${port}`;
   const password = randomBytes(12).toString('hex');
-  const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
+  const made = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
+  const dir = wsl ? realpathSync.native(made) : made; // Linux doesn't know the short name of a folder
+  const forHost = (file) => (hostInLinux ? linuxPath(join(dir, file)) : join(dir, file));
   const children = [];
 
   const start = (name, exe, args, options) => {
@@ -194,6 +210,14 @@ export async function stream({
     closeSync(log);
     child.on('error', (error) => { child.failure = error; });
     children.push(child);
+    return child;
+  };
+  // `pattern`: how the command lines of the program and of its successors begin
+  const startInLinux = (name, pattern, exe, args, options) => {
+    // A stream that reconnects goes on in a new process, which writes to the same output: it closes with this child
+    const untilTheLast = ['-c', '"$@"; while pgrep -f "^$0" > /dev/null; do sleep 0.2; done', pattern, exe, ...args];
+    const child = start(name, ...inLinux('sh', untilTheLast, options));
+    child.kill = (signal) => kill(pattern, signal);
     return child;
   };
   const gone = (child) => child.failure || child.exitCode !== null || child.signalCode !== null;
@@ -205,7 +229,7 @@ export async function stream({
   };
   const api = (method, path, body) => new Promise((done, fail) => {
     const req = request({
-      host: '127.0.0.1', port: port + 1, method, path: `/api/${path}`, timeout: 30_000, // the host answers a refused PIN only after 10 s
+      host: hostAddress, port: port + 1, method, path: `/api/${path}`, timeout: 30_000, // the host answers a refused PIN only after 10 s
       auth: `e2e:${password}`, rejectUnauthorized: false, // the host signs its own certificate
       headers: { 'Content-Type': 'application/json' },
     }, (res) => {
@@ -236,13 +260,13 @@ export async function stream({
     const conf = join(dir, 'sunshine.conf');
     writeFileSync(conf, Object.entries({
       port,
-      file_apps: join(dir, 'apps.json'),
-      file_state: join(dir, 'state.json'),
-      credentials_file: join(dir, 'state.json'),
-      pkey: join(dir, 'key.pem'),
-      cert: join(dir, 'cert.pem'),
-      log_path: join(dir, 'sunshine.log'),
-      bind_address: '127.0.0.1',
+      file_apps: forHost('apps.json'),
+      file_state: forHost('state.json'),
+      credentials_file: forHost('state.json'),
+      pkey: forHost('key.pem'),
+      cert: forHost('cert.pem'),
+      log_path: forHost('sunshine.log'),
+      bind_address: hostAddress,
       system_tray: 'disabled',
       install_steam_audio_drivers: 'disabled',
       keyboard: 'disabled',
@@ -254,13 +278,17 @@ export async function stream({
       ...hostSettings,
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
     const brand = JSON.parse(readFileSync(join(root, 'packaging/brand.json'), 'utf8'));
-    const pairingSettings = settingsFile(stockClient || pairWith ? null : brand, process.platform); // of the client that pairs
+    const pairingSettings = settingsFile(stockClient || pairWith ? null : brand, clientPlatform); // of the client that pairs
 
     // Sunshine finds its assets relative to the working directory
-    const inBuild = { cwd: dirname(hostExe) };
-    const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
+    const inBuild = { cwd: hostInLinux ? dir : dirname(hostExe) };
+    const setLogin = [hostExe, [forHost('sunshine.conf'), '--creds', 'e2e', password], inBuild];
+    const [exe, args, options] = hostInLinux ? inLinux(...setLogin) : setLogin;
+    const creds = spawnSync(exe, args, { ...options, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
-    host = start('host', hostExe, [conf], inBuild);
+    host = hostInLinux
+      ? startInLinux('host', hostExe, hostExe, [forHost('sunshine.conf')], inBuild)
+      : start('host', hostExe, [conf], inBuild);
     await until('the host answers', 60, async () => {
       if (gone(host)) throw new Error('the host stopped at startup');
       return api('GET', 'clients/list').catch(() => null);
@@ -274,10 +302,9 @@ export async function stream({
     }
 
     const startIn = (home, name, args, exe = clientExe) => {
-      const hidden = {
-        cwd: home,
-        env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
-      };
+      const env = { SDL_AUDIODRIVER: 'dummy', ...clientEnv };
+      if (clientInLinux) return startInLinux(name, dirname(exe), exe, args, { cwd: home, env });
+      const hidden = { cwd: home, env: { ...process.env, ...env } };
       // Only Windows has hidden desktops: elsewhere the client's window shows
       return process.platform === 'win32'
         ? start(name, 'powershell', [
@@ -296,7 +323,7 @@ export async function stream({
         // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
         // attempt: a client that already knows the host may miss it (see below).
         writeFileSync(settings, '[General]\nrichpresence=false\nmdns=false\n');
-        pairing = startIn(home, `pair-${name}`, ['pair', address, '--pin', pin], resolve(pairWith ?? clientPath));
+        pairing = startIn(home, `pair-${name}`, ['pair', address, '--pin', pin], pairWith ? resolve(pairWith) : clientExe);
         const pending = await until('the client asks to pair', 60, async () => {
           if (gone(pairing)) throw new Error('the client stopped before pairing');
           return (await api('GET', 'pin')).pairings[0];
@@ -331,7 +358,7 @@ export async function stream({
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy });
+      const result = await run({ dir, address, api, startClient, startIn, pairClient, hostLog, gone, proxy, linux });
       passed = true;
       return result;
     }

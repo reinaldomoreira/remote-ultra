@@ -4,8 +4,13 @@ shared: &shared
   - '.github/workflows/ci.yaml'
   - '.github/actions/**'
   - '.github/path-filters.yaml'
+cross-os: &cross-os # needs all the programs, so it counts as a part of both forks
+  - 'tooling/e2e-cross-os.mjs'
+  - 'tooling/cross-os.sh'
+  - 'tooling/wsl.mjs'
 sunshine:
   - *shared
+  - *cross-os
   - 'packaging/brand.json'
   - 'packaging/macos/**'
   - 'packaging/linux/icon.svg'
@@ -14,6 +19,7 @@ sunshine:
   - &version 'moonlight-qt/app/version.txt'
 moonlight:
   - *shared
+  - *cross-os
   - 'packaging/brand.json'
   - 'packaging/*update*'
   - 'packaging/macos/**'
@@ -36,6 +42,7 @@ stream: # the unattended stream between host and client
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/e2e-sessions.mjs'
   - 'tooling/e2e-files.mjs'
+  - *cross-os
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
