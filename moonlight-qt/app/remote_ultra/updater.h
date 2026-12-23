@@ -39,7 +39,7 @@ public:
         std::function<bool()> isOpenElsewhere;
         std::function<bool()> isHostRunning;
         std::function<bool()> updated; // once in the new version, while nobody streams; again later if it returns false
-        std::function<QString()> problem; // what the user can do about a failure
+        std::function<QString()> problem = [] { return QString(); }; // what the user can do if prepare or start failed
         bool canInstall = true;
 
         static Config ours();
@@ -57,10 +57,11 @@ public:
     bool canInstall() const;
     QString version() const;
     int percent() const;
-    // What the user can do about the failure, or empty
+    // What the user can do about the last failure, or empty
     QString problem() const;
 
-    // Ends the last update if that is still to do, then looks for a newer version if the user allows it, the last look was a day ago and this computer is in no stream
+    // Ends the last update if that is still to do, then looks for a newer version if the user allows it, the last look was
+    // a day ago and this computer is in no stream
     Q_INVOKABLE void check();
     // Whether macOS will forget, with this update, that the host here may record the screen and control the Mac
     Q_INVOKABLE bool resetsHostPermissions() const;
@@ -87,7 +88,7 @@ private:
     void askForStreams(std::function<void(bool streaming)> done);
     void look();
     void start();
-    void fail(bool streaming = false);
+    void fail(bool streaming = false, const QString& problem = QString());
 
     const Config m_Config;
     QNetworkAccessManager m_Network;
@@ -96,6 +97,7 @@ private:
     QPointer<QNetworkReply> m_Download;
     std::unique_ptr<QThread> m_Preparation;
     bool m_Prepared = false;
+    QString m_Problem;
     int m_Percent = 0;
     bool m_Busy = false;
     bool m_Canceled = false;

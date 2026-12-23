@@ -40,7 +40,7 @@ Item {
         }
         function onFailed(streaming) {
             failedDialog.streaming = streaming
-            failedDialog.problem = streaming ? "" : Updater.problem
+            failedDialog.problem = Updater.problem
             progressDialog.failed = true
             progressDialog.close()
         }

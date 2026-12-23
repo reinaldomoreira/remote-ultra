@@ -176,7 +176,7 @@ QString Updater::version() const
 
 QString Updater::problem() const
 {
-    return m_Config.problem ? m_Config.problem() : QString();
+    return m_Problem;
 }
 
 quint16 Updater::hostPort(const QString& settings)
@@ -288,7 +288,7 @@ void Updater::install()
                 return;
             }
             m_Preparation.reset(QThread::create([this] { m_Prepared = m_Config.prepare(m_File.fileName(), *m_Update); }));
-            connect(m_Preparation.get(), &QThread::finished, this, [this] { m_Prepared ? start() : fail(); });
+            connect(m_Preparation.get(), &QThread::finished, this, [this] { m_Prepared ? start() : fail(false, m_Config.problem()); });
             m_Preparation->start();
         });
     });
@@ -298,8 +298,12 @@ void Updater::start()
 {
     // A stream may have begun meanwhile
     askForStreams([this](bool streaming) {
-        if (streaming || m_Canceled || !m_Config.start(m_File.fileName(), *m_Update)) {
+        if (streaming || m_Canceled) {
             fail(streaming);
+            return;
+        }
+        if (!m_Config.start(m_File.fileName(), *m_Update)) {
+            fail(false, m_Config.problem());
             return;
         }
         emit started();
@@ -314,8 +318,9 @@ void Updater::cancel()
     }
 }
 
-void Updater::fail(bool streaming)
+void Updater::fail(bool streaming, const QString& problem)
 {
+    m_Problem = problem;
     m_File.remove();
     m_Busy = false;
     if (!m_Canceled) {

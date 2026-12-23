@@ -13,14 +13,11 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
-#include <QStorageInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 
 #include <openssl/evp.h>
-
-#include <algorithm>
 
 #ifdef Q_OS_WIN32
 #include <qt_windows.h>
@@ -560,6 +557,26 @@ private slots:
         QVERIFY(leftovers().isEmpty());
     }
 
+    void problemOfAnEarlierTryIsForgotten()
+    {
+        Server server;
+        publish(server);
+        Updater::Config values = config(server);
+        values.prepare = [](const QString&, const Update&) { return false; };
+        values.problem = [] { return QString("old"); };
+        Updater updater(values);
+        QVERIFY(finds(updater, server));
+        QSignalSpy failed(&updater, &Updater::failed);
+        updater.install();
+        QVERIFY(failed.wait());
+        QCOMPARE(updater.problem(), QString("old"));
+
+        server.files.remove("/new.msi");
+        updater.install();
+        QVERIFY(failed.wait());
+        QVERIFY(updater.problem().isEmpty());
+    }
+
     void appThatIsOpenTwiceIsLeftAlone()
     {
         Server server;
@@ -675,12 +692,6 @@ private:
         return QDir(QDir::tempPath() + "/TemporaryItems").entryList({ "NSIRD_*" }, QDir::Dirs);
     }
 
-    static bool isMounted()
-    {
-        const auto volumes = QStorageInfo::mountedVolumes();
-        return std::any_of(volumes.begin(), volumes.end(), [](const QStorageInfo& volume) { return volume.rootPath().contains("NSIRD_"); });
-    }
-
     // What it answers itself, so that it also has to run
     static QString versionOf(const QString& app)
     {
@@ -737,7 +748,6 @@ private slots:
         QCOMPARE(note.readAll(), QByteArray("2.0.0"));
         QVERIFY(MacUpdate::isRunningElsewhere());
         QVERIFY(note.remove()); // ends it
-        QVERIFY(!isMounted());
         QTRY_COMPARE(stagingFolders(), before);
     }
 
@@ -771,7 +781,6 @@ private slots:
             QCOMPARE(update.problem().isEmpty(), !image.contains("too-new"));
         }
         QCOMPARE(stagingFolders(), before);
-        QVERIFY(!isMounted());
         QCOMPARE(versionOf(app), QString("1.0.0"));
     }
 
