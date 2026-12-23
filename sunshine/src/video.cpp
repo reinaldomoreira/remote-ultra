@@ -1806,11 +1806,26 @@ namespace video {
     do {
       stays_on = claims.monitor(encoder, worker);
       refresh_displays(dev_type, display_names, display_index, stays_on, source);
-    } while (!claims.select(encoder, worker, stays_on, request, display_names, display_index, applied_generation));
-    if (display_index < 0) {
+    } while (!claims.select(encoder, worker, stays_on, request, display_names, display_index, applied_generation, source.now()));
+    if (claims.ended(encoder, worker)) {
       BOOST_LOG(warning) << "Every display is captured for another stream, so the streams that lost theirs must connect again"sv;
     }
     return stays_on;
+  }
+
+  /**
+   * @brief Wait before looking again for a display that no other worker holds.
+   *
+   * @param encoder Encoder of the worker.
+   * @param worker Number of the worker.
+   * @return False when the worker must end instead.
+   */
+  bool wait_for_free_display(const encoder_t *encoder, int worker) {
+    if (capture_display_claims().ended(encoder, worker)) {
+      return false;
+    }
+    std::this_thread::sleep_for(200ms);
+    return true;
   }
 
   /**
@@ -1935,15 +1950,23 @@ namespace video {
     std::vector<std::string> display_names;
     int display_p = -1;
     auto display_config = capture_ctxs.front().config;
-    display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
-    if (display_p < 0) {
-      return;
+    while (true) {
+      display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
+      if (display_p >= 0) {
+        break;
+      }
+      // Makes the sessions sleep while they wait
+      reinit_event.raise(true);
+      if (!wait_for_free_display(&encoder, worker) || !capture_ctx_queue->running()) {
+        return;
+      }
     }
     auto disp = open_display(encoder.platform_formats->dev_type, display_names[display_p], display_config);
     if (!disp) {
       return;
     }
     display_wp = disp;
+    reinit_event.reset();
 
     constexpr auto capture_buffer_size = 12;
     std::list<std::shared_ptr<platf::img_t>> imgs(capture_buffer_size);
@@ -2136,7 +2159,10 @@ namespace video {
               // and process any pending display switch with the new list of displays
               display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
               if (display_p < 0) {
-                return;
+                if (!wait_for_free_display(&encoder, worker)) {
+                  return;
+                }
+                continue;
               }
               listen_when_free(switches, &encoder, worker, applied_display_generation);
 
@@ -2905,6 +2931,12 @@ namespace video {
     const auto replacement_policy = replace_off_thread ? std::launch::async : std::launch::deferred;
     std::future<std::unique_ptr<encode_session_t>> next_session;
     // A new encoder has no previous image to repeat, and a static screen doesn't supply one
+#if defined(_WIN32) || defined(__APPLE__)
+    const bool keep_latest_img = replace_off_thread;
+#else
+    // Images here may hold a buffer of the compositor, or point to one that capture overwrites or frees
+    const bool keep_latest_img = false;
+#endif
     std::shared_ptr<platf::img_t> latest_img;
     int next_bitrate = 0;
     std::future<void> closing_session;
@@ -2997,7 +3029,7 @@ namespace video {
       if (latest_img && config.bitrate != encoder_bitrate && !next_session.valid() && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
         next_bitrate = config.bitrate;
         // The first image an encoder converts takes several times longer than the next ones, so do that off this thread too
-        next_session = std::async(replacement_policy, [disp, &encoder, config, first_img = replace_off_thread ? latest_img : nullptr]() -> std::unique_ptr<encode_session_t> {
+        next_session = std::async(replacement_policy, [disp, &encoder, config, first_img = device_type == platf::mem_type_e::dxgi ? latest_img : nullptr]() -> std::unique_ptr<encode_session_t> {
           auto device = make_encode_device(*disp, encoder, config);
           auto made = device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(device)) : nullptr;
           if (made && first_img && made->convert(*first_img)) {
@@ -3007,7 +3039,7 @@ namespace video {
         });
       }
 
-      if (next_session.valid() && next_session.wait_for(0s) != std::future_status::timeout) {
+      if (latest_img && next_session.valid() && next_session.wait_for(0s) != std::future_status::timeout) {
         const auto start = std::chrono::steady_clock::now();
         if (auto new_session = next_session.get()) {
           // A frame left inside would be lost, and the client would ask for another IDR frame
@@ -3031,8 +3063,7 @@ namespace video {
         BOOST_LOG(error) << "Could not convert image"sv;
         return;
       }
-      if (!replace_off_thread) {
-        // These images may hold a buffer of the compositor
+      if (!keep_latest_img) {
         latest_img.reset();
       }
 
@@ -3277,6 +3308,9 @@ namespace video {
       auto display_config = synced_session_ctxs.front()->config;
       display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
       if (display_p < 0) {
+        if (wait_for_free_display(&encoder, worker)) {
+          continue;
+        }
         // Before the shutdown event, which makes other threads stop the sessions too
         for (const auto &session_ctx : synced_session_ctxs) {
           stream::session::reopen(*session_ctx->channel_data);

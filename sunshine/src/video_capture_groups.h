@@ -6,6 +6,7 @@
 
 // standard includes
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -34,6 +35,7 @@ namespace video {
     std::function<std::string(const std::string &)> map_output_name = display_device::map_output_name;  ///< Display name of a configured output, empty while missing.
     std::function<std::vector<std::string>(platf::mem_type_e)> display_names = platf::display_names;  ///< Displays that can be captured.
     std::function<std::shared_ptr<platf::display_t>(const platf::mem_type_e &, const std::string &, const config_t &)> display = platf::display;  ///< Opens a display for capture.
+    std::function<std::chrono::steady_clock::time_point()> now = std::chrono::steady_clock::now;  ///< Current time.
   };
 
   /**
@@ -203,6 +205,8 @@ namespace video {
    */
   class display_claims_t {
   public:
+    static constexpr std::chrono::seconds MISSING_TIMEOUT {5};  ///< How long a worker waits for a display; a UAC prompt or a mode change hides one for a moment.
+
     /**
      * @brief Find a running worker that suits a session, whatever its display.
      *
@@ -272,11 +276,12 @@ namespace video {
      * @param stays_on Monitor, from monitor(), for which `display_names` was refreshed.
      * @param request Latest monitor switch.
      * @param display_names Refreshed list of displays.
-     * @param display_index Selected display, or -1 when other workers hold every one and this worker must end.
+     * @param display_index Selected display, or -1 while other workers hold every one; see ended().
      * @param applied_generation Last switch applied by this worker.
+     * @param now Current time.
      * @return False when `stays_on` is outdated and the displays must be refreshed again.
      */
-    bool select(const encoder_t *encoder, int worker, const std::string &stays_on, const display_switch_state_t::request_t &request, const std::vector<std::string> &display_names, int &display_index, std::uint64_t &applied_generation) {
+    bool select(const encoder_t *encoder, int worker, const std::string &stays_on, const display_switch_state_t::request_t &request, const std::vector<std::string> &display_names, int &display_index, std::uint64_t &applied_generation, std::chrono::steady_clock::time_point now) {
       std::lock_guard lock {mutex_};
       const std::pair own {encoder, worker};
       auto &claim = claims_[own];
@@ -289,6 +294,11 @@ namespace video {
           return other.first != own && other.second.display == name && (other.first.first == own.first || !other.second.monitor.expired());
         });
       };
+      if (claim.missing_since) {
+        // The index was lost with the display
+        const auto own = std::ranges::find(display_names, claim.display);
+        display_index = own != display_names.end() ? static_cast<int>(own - display_names.begin()) : std::max(display_index, 0);
+      }
       const auto previous = display_index;
       request.apply(display_index, display_names.size(), applied_generation);
       if (stays_on.empty() && taken(display_names[display_index])) {
@@ -300,20 +310,27 @@ namespace video {
 #ifdef _WIN32
           // Other platforms can capture the same display twice
           else {
-            claim.display.clear();
-            claim.ended = true;
+            // The claim keeps the display, so that a session asking for it still joins this worker
+            if (!claim.missing_since) {
+              claim.missing_since = now;
+            }
+            if (now - *claim.missing_since >= MISSING_TIMEOUT) {
+              claim.display.clear();
+              claim.ended = true;
+            }
             display_index = -1;
             return true;
           }
 #endif
         }
       }
+      claim.missing_since.reset();
       claim.display = display_names[display_index];
       return true;
     }
 
     /**
-     * @brief Check whether a worker ended because other workers hold every display.
+     * @brief Check whether a worker ended because other workers held every display for too long.
      *
      * @param encoder Encoder of the worker.
      * @param worker Number of the worker.
@@ -356,6 +373,7 @@ namespace video {
     struct claim_t {
       std::string display;  ///< Display in use; empty while missing.
       std::weak_ptr<const std::string> monitor;  ///< Monitor its sessions asked for; expires when the last of them leaves.
+      std::optional<std::chrono::steady_clock::time_point> missing_since;  ///< When other workers were first seen to hold every display.
       bool ended = false;  ///< Takes no new session; the claim stays until the last one leaves.
 
       std::string wanted() const {
@@ -406,7 +424,7 @@ namespace video {
    * @param worker Number of the worker.
    * @param request Latest monitor switch.
    * @param display_names List of display names to repopulate.
-   * @param display_index Selected display, or -1 if not yet known. Returns -1 when the worker must end.
+   * @param display_index Selected display, or -1 if not yet known. Returns -1 while other workers hold every one.
    * @param applied_generation Last switch applied by this worker.
    * @param source Displays of this host.
    * @return Monitor the worker must stay on, for open_display(); empty when any display will do.

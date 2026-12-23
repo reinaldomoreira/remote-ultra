@@ -7,6 +7,7 @@
 
 // standard includes
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -270,7 +271,7 @@ namespace {
     /**
      * @brief Refresh and select the display of a worker, as its thread does.
      *
-     * @return Display the worker captures, or "none" when it must end.
+     * @return Display the worker captures, or "none" while other workers hold every one.
      */
     std::string run_worker(int worker, std::vector<std::string> &names, int &index, std::optional<int> hotkey = {}) {
       std::uint64_t applied = 0;
@@ -284,6 +285,7 @@ namespace {
     std::map<std::string, std::string> outputs {{"id-1", "D1"}, {"id-2", "D2"}};
     std::vector<std::string> available {"D1", "D2"};
     std::vector<std::string> opened;
+    std::chrono::steady_clock::time_point now;  ///< Time that passes only when a test says so.
     std::string stays_on;  ///< Monitor the last worker that ran must stay on.
     video::display_source_t source {
       [this](const std::string &id) {
@@ -296,6 +298,9 @@ namespace {
       [this](const platf::mem_type_e &, const std::string &name, const video::config_t &) {
         opened.push_back(name);
         return std::shared_ptr<platf::display_t> {};
+      },
+      [this]() {
+        return now;
       },
     };
 
@@ -430,7 +435,7 @@ TEST_F(CaptureDisplaysTest, SelectionIsRepeatedWhenASessionJoinsDuringTheRefresh
   ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
   std::uint64_t applied = 0;
   const auto pinned = join("id-1");
-  EXPECT_FALSE(claims.select(&encoder, desktop.worker, "", {1, 1}, names, index, applied));
+  EXPECT_FALSE(claims.select(&encoder, desktop.worker, "", {1, 1}, names, index, applied, now));
   EXPECT_EQ(index, 0);
   EXPECT_EQ(applied, 0);
 }
@@ -478,6 +483,58 @@ TEST_F(CaptureDisplaysTest, UnpinnedWorkerThatLostItsMonitorAvoidsPinnedOnes) {
 }
 
 #ifdef _WIN32
+TEST_F(CaptureDisplaysTest, UnpinnedWorkerKeepsItsDisplayWhenItIsMissingForAMoment) {
+  config::video.output_name = "id-2";
+  std::vector<std::string> names;
+  int index = -1;
+  available = {"D1", "D2", "D3"};
+  const auto desktop = join("");
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "D2");
+  outputs["id-3"] = "D3";
+  const auto pinned = join("id-3");
+  config::video.output_name.clear();
+
+  available = {"D3"};
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "none");
+  now += video::display_claims_t::MISSING_TIMEOUT / 2;
+  available = {"D1", "D2", "D3"};
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "D2");
+
+  // A later loss gets the whole time again
+  now += video::display_claims_t::MISSING_TIMEOUT;
+  available = {"D3"};
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "none");
+  EXPECT_FALSE(claims.ended(&encoder, desktop.worker));
+}
+
+TEST_F(CaptureDisplaysTest, UnpinnedWorkerWithoutADisplaySurvivesAnEmptyList) {
+  std::vector<std::string> names;
+  int index = -1;
+  const auto pinned = join("id-2");
+  const auto desktop = join("");
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
+  available = {"D2"};
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "none");
+  available.clear();
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "none");
+}
+
+TEST_F(CaptureDisplaysTest, MonitorSessionJoinsTheWorkerThatWaitsForItsDisplay) {
+  std::vector<std::string> names;
+  int index = -1;
+  const auto pinned = join("id-2");
+  const auto desktop = join("");
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
+  available = {"D2"};
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "none");
+
+  const auto joined = join("id-1");
+  EXPECT_EQ(joined.worker, desktop.worker);
+  now += video::display_claims_t::MISSING_TIMEOUT;
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "D1");
+  EXPECT_FALSE(claims.ended(&encoder, desktop.worker));
+}
+
 TEST_F(CaptureDisplaysTest, UnpinnedWorkerWithoutAFreeDisplayEndsAndItsSessionsJoinTheOneLeft) {
   std::vector<std::string> names;
   int index = -1;
@@ -485,6 +542,9 @@ TEST_F(CaptureDisplaysTest, UnpinnedWorkerWithoutAFreeDisplayEndsAndItsSessionsJ
   const auto desktop = join("");
   ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
   available = {"D2"};
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "none");
+  EXPECT_FALSE(claims.ended(&encoder, desktop.worker));
+  now += video::display_claims_t::MISSING_TIMEOUT;
   EXPECT_EQ(run_worker(desktop.worker, names, index), "none");
   EXPECT_TRUE(claims.ended(&encoder, desktop.worker));
   EXPECT_EQ(join("").worker, pinned.worker);
