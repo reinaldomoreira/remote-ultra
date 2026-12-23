@@ -8,14 +8,16 @@ sunshine:
   - *shared
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
-# TEMPORARY, taken back by the last commit of wt/files-host: only the host is built.
 moonlight:
+  - *shared
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 android:
   - *shared
   - 'moonlight-android/**'
 stream: # the unattended stream between host and client
+  - *shared
+  - 'sunshine/**'
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/perf.mjs'
