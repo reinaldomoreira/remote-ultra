@@ -213,6 +213,7 @@ public:
     BrandTranslator translator;
     QObject* account = nullptr;
     QStringList warnings; // about our pages
+    QStringList all;
     QQmlApplicationEngine engine;
     QQuickWindow* window = nullptr;
 
@@ -222,6 +223,7 @@ private:
         engine.setOutputWarningsToStandardError(false);
         QObject::connect(&engine, &QQmlEngine::warnings, [this](const QList<QQmlError>& errors) {
             for (const QQmlError& error : errors) {
+                all.append(error.toString());
                 if (error.url().fileName().startsWith("Account") || error.description().contains("Account")) {
                     warnings.append(error.toString());
                 }
@@ -232,7 +234,7 @@ private:
         engine.load(QUrl("qrc:/gui/main.qml"));
         window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         if (!window) {
-            qFatal("main.qml did not load");
+            qFatal("main.qml did not load: %s", qPrintable(all.join('\n')));
         }
         QVERIFY(QTest::qWaitForWindowActive(window));
         settle();
