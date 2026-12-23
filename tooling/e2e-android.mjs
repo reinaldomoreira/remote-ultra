@@ -98,6 +98,7 @@ async function main() {
       // Leaving this screen earlier would drop the new host
       await until('the phone adds the host', 60, () => !/ResumedActivity.*AddComputerManually/.test(shell('dumpsys activity activities')));
       shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+      await sleep(3000); // until this screen settles: when it restarts, it closes the question for the PIN
       await tap('the host', 60, ({ text }) => text === HOST_NAME);
       const { text } = await find('the PIN', 60, (node) => /PIN on the target PC: \d{4}/.test(node.text));
       const pending = await until('the phone asks to pair', 20, async () => (await api('GET', 'pin')).pairings[0]);

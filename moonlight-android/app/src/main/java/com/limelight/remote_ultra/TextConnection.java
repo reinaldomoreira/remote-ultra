@@ -17,6 +17,7 @@ final class TextConnection extends BaseInputConnection {
     private final Keyboard keyboard;
     private final TextMirror mirror;
     private int batches;
+    private boolean closed;
 
     TextConnection(View view, Keyboard keyboard, TextMirror mirror, EditorInfo info) {
         super(view, true);
@@ -50,13 +51,12 @@ final class TextConnection extends BaseInputConnection {
     }
 
     private boolean sync() {
-        // Android closes the old connection while it restarts, which ends a batch
-        if (batches > 0 || !keyboard.isCurrent(this)) {
+        if (batches > 0 || closed) {
             return true;
         }
         final Editable text = getEditable();
         final int cursor = Math.max(0, Selection.getSelectionEnd(text));
-        if (keyboard.typed(mirror, text.toString(), cursor)) {
+        if (keyboard.typed(this, mirror, text.toString(), cursor)) {
             manager().restartInput(view);
         }
         else {
@@ -64,6 +64,13 @@ final class TextConnection extends BaseInputConnection {
                     getComposingSpanStart(text), getComposingSpanEnd(text));
         }
         return true;
+    }
+
+    /** Android closes the old connection inside restartInput, and that ends a batch. */
+    @Override
+    public void closeConnection() {
+        closed = true;
+        super.closeConnection();
     }
 
     @Override

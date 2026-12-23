@@ -47,7 +47,7 @@ public class Keyboard {
         }
     });
 
-    private TextConnection connection;
+    private TextConnection connection; // the last one that typed
     private KeyBar bar;
     private boolean barWanted;
     private boolean barAlone; // asked for, so it stays without the on-screen keyboard
@@ -225,16 +225,12 @@ public class Keyboard {
             return null;
         }
         keyboard.sender.releaseHolder(KeySender.SOFT); // the old connection can't any more
-        keyboard.connection = new TextConnection(view, keyboard, new TextMirror(keyboard.sender), outAttrs);
-        return keyboard.connection;
-    }
-
-    boolean isCurrent(TextConnection other) {
-        return connection == other;
+        return new TextConnection(view, keyboard, new TextMirror(keyboard.sender), outAttrs);
     }
 
     /** True when nobody knows any more what the host's text is. */
-    boolean typed(TextMirror mirror, String text, int cursor) {
+    boolean typed(TextConnection typing, TextMirror mirror, String text, int cursor) {
+        connection = typing; // not when it is created: Android also creates some that it never uses
         final boolean shortcut = sender.isShortcut();
         mirror.update(text, cursor, host());
         return !mirror.isEmpty() && (shortcut || text.contains("\n") || text.contains("\t")); // the cursor may be elsewhere now
