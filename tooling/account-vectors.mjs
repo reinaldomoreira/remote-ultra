@@ -106,6 +106,10 @@ function lists() {
       judge('a forged link after a good one', member('K1', 'V5'), make('STRANGER', content(9, 'K1', everyone('K1'), { links: [link('K1', 'K2A'), { ...link('STRANGER', 'STRANGER'), from: publicKey('K2A').toString('hex') }] })), 'unknown_key'),
       judge('links in a circle', member('K1', 'V5'), make('K3', content(6, 'K3', everyone('K3'), { links: [link('K1', 'K2A'), link('K2A', 'K1')] })), 'unknown_key'),
       edited('unknown fields are ignored', (list) => { list.color = { deep: [1] }; list.devices[0].icon = 'x'; }, 'accepted'),
+      edited('half a surrogate pair in an unknown field', (list) => { list.color = { deep: ['\ud800'] }; }),
+      edited('half a surrogate pair in the name of an unknown field', (list) => { list['\udc00'] = 1; }),
+      edited('a whole surrogate pair in an unknown field', (list) => { list.color = '\ud83d\ude00'; }, 'accepted'),
+      judge('a number that overflows in an unknown field', member('K1', 'V5'), signText('K1', text(V6).replace('{', '{"color":[1e999],')), 'malformed'),
       edited('unknown kind of device', (list) => { list.devices.push({ kind: 'watch', key: keyOf('watch') }); }, 'accepted'),
       edited('no device at all', (list) => { list.devices = []; }, 'accepted'),
       edited('newer format', (list) => { list.format = 2; }, 'newer_format'),
@@ -368,6 +372,8 @@ function hosts() {
   ];
 }
 
+// The same certificate, but encoding it again gives other bytes
+const LONG_LENGTH = ((der) => Buffer.concat([Buffer.of(0x30, 0x83, 0), der.subarray(2)]))(Buffer.from(CERTIFICATES.tablet, 'base64')).toString('base64');
 const CODE = '7KQM-4XWT-9RBC-2HNP-VD5E';
 function joins() {
   const keys = account.joinKeys(CODE);
@@ -418,6 +424,7 @@ function joins() {
       run('unknown kind of device', [step('join', join('tablet', { ...device('tablet'), kind: 'watch' }), refused)]),
       run('host without an address', [step('join', join('desk', device('desk')).replace('"kind":"client"', '"kind":"host"'), refused)]),
       run('certificate that is none', [step('join', join('tablet', { ...device('tablet'), certificate: 'AAAA' }), refused)]),
+      run('certificate with a longer length field than needed', [step('join', join('tablet', { ...device('tablet'), certificate: LONG_LENGTH }), refused)]),
       run('certificate followed by other bytes', [step('join', join('tablet', { ...device('tablet'), certificate: Buffer.concat([Buffer.from(CERTIFICATES.tablet, 'base64'), Buffer.alloc(3)]).toString('base64') }), refused)]),
     ],
     answer: [

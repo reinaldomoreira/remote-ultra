@@ -131,14 +131,16 @@ const isHex = (value, bytes) => typeof value === 'string' && value.length === by
 const isCount = (value, max) => Number.isInteger(value) && value >= 1 && value <= max;
 const isArray = (value, max) => Array.isArray(value) && value.length <= max;
 const isBase64 = (value, max) => typeof value === 'string' && value !== '' && Buffer.from(value, 'base64').toString('base64') === value && Buffer.from(value, 'base64').length <= max;
-const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]|\p{Cs}/u;
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
 const isName = (value) => typeof value === 'string' && value !== '' && !INVISIBLE.test(value) && Buffer.byteLength(value) <= MAX.name;
 const unique = (values) => new Set(values).size === values.length;
 const fingerprint = (certificate) => sha256(Buffer.from(certificate, 'base64')).toString('hex');
 
+// Half a surrogate pair or a number that overflows, in any field: other JSON libraries refuse the whole text
+const isPlain = (value) => (typeof value === 'string' ? value.isWellFormed() : typeof value !== 'number' || Number.isFinite(value));
 export function parse(bytes) {
   try {
-    const value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+    const value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), (key, item) => (isPlain(key) && isPlain(item) ? item : refuse('malformed')));
     if (isObject(value)) return value;
   } catch {}
   return refuse('malformed');
