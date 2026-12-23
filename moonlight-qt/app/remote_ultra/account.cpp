@@ -241,7 +241,7 @@ bool Account::begin(bool member, bool contacts)
     }
     m_Busy = true;
     emit changed();
-    return true;
+    return m_Busy; // whoever heard of it may have left
 }
 
 void Account::finish(const QString& code)
@@ -323,7 +323,13 @@ void Account::erase(const QString& code)
     m_Generation++;
     QSettings settings;
     settings.sync();
-    if (settings.value(m_Config.setting).toByteArray() == m_Saved) { // not what another window of this app has now
+    const Secret saved = settings.value(m_Config.setting).toByteArray();
+    bool ours = saved == m_Saved;
+    try {
+        ours = ours || parse(saved)["device"] == hex(m_State.device); // another window of this app changed it
+    } catch (const Refusal&) {
+    }
+    if (ours) { // and not an account that another window has joined since
         settings.remove(m_Config.setting);
         settings.sync();
     }
@@ -698,7 +704,10 @@ void Account::makeKeys(const Secret& words, const Secret& theirWords, const Secr
             }
             for (auto it = others.begin(); it != others.end() && keys.host.isEmpty(); ++it) {
                 keys.theirs = mergeKey(key, keys.mine, state.device, keys.theirWords, it->list);
-                keys.host = keys.theirs.isEmpty() ? QString() : it.key();
+                if (!keys.theirs.isEmpty()) {
+                    keys.host = it.key();
+                    keys.theirList = it->list.list;
+                }
             }
             keys.next = keys.nextSeed == state.seed ? keys.mine : accountKey(keys.nextWords, keys.nextSeed);
         } catch (const Refusal& refusal) {
@@ -706,7 +715,7 @@ void Account::makeKeys(const Secret& words, const Secret& theirWords, const Secr
         }
         return keys;
     }, [this, then](const Keys& keys) {
-        if (m_Others.contains(keys.host)) {
+        if (m_Others.contains(keys.host) && m_Others[keys.host].list.list == keys.theirList) {
             m_Others[keys.host].trusted = true;
         }
         const QString error = !keys.error.isEmpty() ? keys.error : m_State.list != keys.before ? "list_changed" : QString();
@@ -730,14 +739,17 @@ void Account::edit(const QString& typed, KeyChange keyChange, bool gathered, Cha
             finish(m_State.seed.isEmpty() ? "rejoin" : "merge_first");
             return;
         }
-        makeKeys(words, words, keyChange == KeyChange::NewWords ? newWords() : words, keyChange == KeyChange::None ? m_State.seed : Secret(randomBytes(16)),
-                 [=](const Keys& keys) {
-            if (keyChange != KeyChange::NewWords || !keys.host.isEmpty()) {
-                apply(keys, keyChange, change, done);
+        const Secret nextWords = keyChange == KeyChange::NewWords ? newWords() : words;
+        const Secret nextSeed = keyChange == KeyChange::None ? m_State.seed : Secret(randomBytes(16));
+        const auto conclude = [=](const Keys& keys) { apply(keys, keyChange, change, done); };
+        makeKeys(words, words, nextWords, nextSeed, [=](const Keys& keys) {
+            if (keyChange != KeyChange::NewWords || !trustedOther().isEmpty()) {
+                conclude(keys); // which refuses to edit if there is something to merge
                 return;
             }
-            m_Pending = [=]() { apply(keys, keyChange, change, done); };
-            emit sheetMade(QString::fromLatin1(keys.nextWords), recoveryCode(keys.nextSeed));
+            // Makes the keys again, so that they don't wait in memory
+            m_Pending = [=]() { makeKeys(words, words, nextWords, nextSeed, conclude); };
+            emit sheetMade(QString::fromLatin1(nextWords), recoveryCode(nextSeed));
         });
     };
     if (gathered) {
@@ -983,7 +995,7 @@ void Account::merge(const QString& typed, const QString& typedTheirs)
 // shown: the person has the new words, if there are any
 void Account::applyMerge(const Keys& keys, bool shown)
 {
-    if (m_State.list != keys.before || !m_Others.contains(keys.host)) {
+    if (m_State.list != keys.before || !m_Others.contains(keys.host) || m_Others[keys.host].list.list != keys.theirList) {
         finish(keys.host.isEmpty() ? "no_match" : "list_changed"); // no_match: other words, or a list that a computer made up
         return;
     }
@@ -997,8 +1009,13 @@ void Account::applyMerge(const Keys& keys, bool shown)
         const QJsonObject theirs = readList(other.list.list);
         Merged merged = mergeLists(list(), theirs, m_Answered == other.list.list ? m_Answers : QMap<QString, bool>());
         const bool newWords = merged.signer == "new" && keys.nextWords != keys.words;
+        if (shown && !newWords) {
+            throw Refusal { "list_changed" }; // the words that the person wrote down would be wrong
+        }
         if (newWords && !shown) {
-            m_Pending = [=]() { applyMerge(keys, true); };
+            m_Pending = [this, words = keys.words, theirWords = keys.theirWords, nextWords = keys.nextWords, nextSeed = keys.nextSeed]() {
+                makeKeys(words, theirWords, nextWords, nextSeed, [this](const Keys& keys) { applyMerge(keys, true); });
+            };
             emit sheetMade(QString::fromLatin1(keys.nextWords), recoveryCode(keys.nextSeed));
             return;
         }

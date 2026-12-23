@@ -154,6 +154,7 @@ private:
         Secret words, theirWords, nextWords, nextSeed;
         Secret mine, theirs, next;
         QString host; // of the first list that the words fit, which theirs signed
+        QByteArray theirList; // that list: the host may have sent another one since
         QByteArray before; // the list that all this is for
     };
 

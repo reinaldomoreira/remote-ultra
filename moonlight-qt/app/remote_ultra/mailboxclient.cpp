@@ -147,6 +147,9 @@ void MailboxListener::greet()
 
 void MailboxListener::read()
 {
+    if (m_Socket.state() != QAbstractSocket::ConnectedState) {
+        return; // it is closing
+    }
     m_Received += m_Socket.readAll();
     if (!m_Since.isValid()) {
         const auto end = m_Received.indexOf("\r\n\r\n");
@@ -240,6 +243,9 @@ void MailboxListener::send(Code code, QByteArray payload)
         payload[i] = char(payload[i] ^ mask[i % 4]);
     }
     m_Socket.write(frame + mask + payload);
+    if (m_Socket.bytesToWrite() + m_Socket.encryptedBytesToWrite() > 2 * MAX_FRAME) {
+        m_Socket.abort(); // it asks without reading the answers
+    }
 }
 
 void MailboxListener::closed()

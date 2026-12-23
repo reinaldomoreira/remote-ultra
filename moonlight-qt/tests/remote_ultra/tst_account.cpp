@@ -63,14 +63,16 @@ public:
     bool pins = true; // whether the computers' certificates are the ones known
 
     QString words, code; // of the last sheet
-    bool keepsWords = true;
+    bool answersSheet = true, keepsWords = true;
 
     Client(const QUrl& mailbox, const QString& name) : Account(config(mailbox, name, &added, &pins)), m_Name(name)
     {
         connect(this, &Account::sheetMade, this, [this](const QString& newWords, const QString& newCode) {
             words = newWords.isEmpty() ? words : newWords;
             code = newCode;
-            confirmWords(keepsWords);
+            if (answersSheet) {
+                confirmWords(keepsWords);
+            }
         });
     }
 
@@ -893,6 +895,36 @@ private slots:
         QTRY_VERIFY(agree(*both.laptop, *both.attic) && agree(*both.laptop, *both.desk));
         refresh(*both.phone);
         QTRY_VERIFY(agree(*both.phone, *both.desk));
+    }
+
+    // The words prove one list, and then the host sends another one
+    void provenListCantBeSwapped()
+    {
+        const Fork both = fork([](Fork& fork) { QCOMPARE(fork.laptop->run([&]() { fork.laptop->changeWords(fork.laptop->words); }), QString()); },
+                               [](Fork& fork) { QCOMPARE(fork.phone->run([&]() { fork.phone->changeWords(fork.phone->words); }), QString()); });
+        QJsonObject list = readList(both.attic->list);
+        list["version"] = list["version"].toInt() + 1;
+        const Signed forged = signList(list, randomBytes(32));
+        refresh(*both.laptop);
+        QTRY_VERIFY(both.laptop->conflict());
+        const QByteArray before = both.laptop->list();
+        both.laptop->answersSheet = false;
+        QSignalSpy sheet(both.laptop.get(), &Account::sheetMade);
+        QSignalSpy finished(both.laptop.get(), &Account::finished);
+        both.laptop->merge(QString(both.laptop->words), both.phone->words);
+        QVERIFY(sheet.wait(30000));
+
+        both.attic->instead = [&](const QJsonObject& request) {
+            return QJsonObject { { "code", request["type"] == "ring" ? "ring_ok" : "swapped" }, { "list_version", list["version"] },
+                                 { "list", QString::fromLatin1(forged.list.toBase64()) }, { "signature", hex(forged.signature) } };
+        };
+        refresh(*both.laptop);
+        QTRY_COMPARE(deviceNamed(*both.laptop, "attic")["code"].toString(), QString("swapped"));
+        both.laptop->confirmWords(true);
+
+        QVERIFY(finished.wait(30000));
+        QCOMPARE(finished.last()[0].toString(), QString("no_match"));
+        QCOMPARE(both.laptop->list(), before);
     }
 
     void removalOfTheOtherSideIsAsked_data()
