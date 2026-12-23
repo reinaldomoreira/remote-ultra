@@ -256,6 +256,8 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
         this->macAddress.clear();
         this->localAddress = this->remoteAddress = this->ipv6Address = NvAddress();
         this->hostNetwork.clear();
+        this->remoteUltraPlatform.clear();
+        this->displayModes.clear();
     }
 }
 
@@ -584,6 +586,11 @@ bool NvComputer::update(const NvComputer& that)
 
     // Server identity may not change once established
     Q_ASSERT(this->serverId.isEmpty() || that.serverId.isEmpty() || this->serverId == that.serverId);
+
+    // The host was paired while this answer was on its way over HTTP
+    if (!this->serverCert.isNull() && that.serverCert.isNull() && !that.isCaTrustedIdentity()) {
+        return false;
+    }
 
 #define ASSIGN_IF_CHANGED(field)       \
     if (this->field != that.field) {   \

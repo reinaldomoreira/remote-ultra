@@ -124,7 +124,8 @@ namespace
         return "<root status_code=\"200\"><PairStatus>1</PairStatus><appversion>7.1.431.0</appversion>"
                "<hostname>" + name + "</hostname><mac>02:00:00:00:00:0" + id + "</mac><LocalIP>192.0.2." + id + "</LocalIP>"
                "<ExternalIP>198.51.100." + id + "</ExternalIP><ExternalPort>4000" + id + "</ExternalPort>"
-               "<HttpsPort>5000" + id + "</HttpsPort><RuIPv6>2001:db8::" + id + "</RuIPv6><RuNetwork>network " + id + "</RuNetwork></root>";
+               "<HttpsPort>5000" + id + "</HttpsPort><RuIPv6>2001:db8::" + id + "</RuIPv6><RuNetwork>network " + id + "</RuNetwork>"
+               "<RemoteUltraPlatform>platform " + id + "</RemoteUltraPlatform></root>";
     }
 
     struct Client : NvHTTP
@@ -316,9 +317,21 @@ private slots:
         QCOMPARE(host.remoteAddress.address(), QString("198.51.100." + id));
         QCOMPARE(host.ipv6Address.address(), QString("2001:db8::" + id));
         QCOMPARE(host.hostNetwork, QString("network " + id));
+        QCOMPARE(host.remoteUltraPlatform, QString("platform " + id));
         QCOMPARE(int(host.activeHttpsPort), overHttps.contains("401") && pinned ? int(https.serverPort()) : ("5000" + id).toInt());
         host.setRemoteAddress(QHostAddress("198.51.100.9"));
         QCOMPARE(int(host.remoteAddress.port()), ("4000" + id).toInt());
+    }
+
+    void ignoresAnAnswerFromBeforePairing()
+    {
+        const NvAddress address(QHostAddress(QHostAddress::LocalHost), 47989);
+        NvHTTP before(address, 0, QSslCertificate(), true);
+        NvHTTP after(address, 0, certificate(newKeyPair(), 1), true);
+
+        NvComputer host(after, serverInfo("known", "1"));
+        QVERIFY(!host.update(NvComputer(before, serverInfo("http", "3"))));
+        QCOMPARE(host.name, QString("known"));
     }
 
     void readsServerInfo()

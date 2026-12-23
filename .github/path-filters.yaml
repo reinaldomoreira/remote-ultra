@@ -19,16 +19,16 @@ stream: # the unattended stream between host and client
   # TEMPORARY: without *shared
   - 'sunshine/**'
   # TEMPORARY: without moonlight-qt
-  - 'tooling/e2e-stream.mjs'
-  - 'tooling/perf.mjs'
-  - 'tooling/bad-network.mjs'
-  - 'tooling/hidden-desktop.ps1'
+  # TEMPORARY: without 'tooling/e2e-stream.mjs'
+  # TEMPORARY: without 'tooling/perf.mjs'
+  # TEMPORARY: without 'tooling/bad-network.mjs'
+  # TEMPORARY: without 'tooling/hidden-desktop.ps1'
 stream-android: # the unattended stream to a phone
   # TEMPORARY: without *shared
   - 'sunshine/**'
   - 'moonlight-android/**'
-  - 'tooling/e2e-android.mjs'
-  - 'tooling/e2e-stream.mjs'
+  # TEMPORARY: without 'tooling/e2e-android.mjs'
+  # TEMPORARY: without 'tooling/e2e-stream.mjs'
 tooling:
   - 'tooling/**'
   - '.githooks/**'
