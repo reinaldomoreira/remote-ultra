@@ -89,6 +89,7 @@ func front(_ app: NSRunningApplication?) {
 // In the middle of the program's window, which makes the client capture the system's keys
 func click(_ pid: pid_t) {
   let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+  print("windows: \(windows.map { "\($0[kCGWindowOwnerName as String] ?? "") \($0[kCGWindowName as String] ?? "") \($0[kCGWindowLayer as String]!) \(($0[kCGWindowBounds as String] as! [String: Any]).values.map { "\($0)" })" })")
   guard let window = windows.first(where: { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }),
     let area = CGRect(dictionaryRepresentation: window[kCGWindowBounds as String] as! CFDictionary) else { fatalError("the program has no window") }
   for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
