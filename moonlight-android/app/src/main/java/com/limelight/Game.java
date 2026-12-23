@@ -699,7 +699,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void adjustUiStateForPip(boolean isPip) {
-        remoteUltra.menu.onPictureInPicture(isPip);
+        remoteUltra.onPictureInPicture(isPip);
 
         if (isPip) {
             isHidingOverlays = true;
@@ -1099,6 +1099,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onPause() {
+        remoteUltra.onPause(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode());
+
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {
@@ -2482,6 +2484,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 // The activity state could have changed before our runnable was scheduled
                 if (isFinishing() || isDestroyed()) {
+                    // onStop() found nothing to stop, and the next stream waits for the end of this one
+                    stopConnection();
                     return;
                 }
 

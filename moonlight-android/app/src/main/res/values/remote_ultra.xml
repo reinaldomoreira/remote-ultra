@@ -4,4 +4,9 @@
     <string name="remote_ultra_about">About Remote Ultra</string>
     <string name="remote_ultra_credit_title">Built on Moonlight for Android</string>
     <string name="remote_ultra_credit">Remote Ultra is a modified version of Moonlight for Android, by the Moonlight contributors, and is not affiliated with them. Both are free software under the GNU General Public License v3, without any warranty. Tap for the source code and the licence.</string>
+    <string name="remote_ultra_reopening_title">Reconnecting</string>
+    <string name="remote_ultra_reopening">Looking for %1$s…</string>
+    <string name="remote_ultra_app_ended">%1$s is no longer running on %2$s.</string>
+    <string name="remote_ultra_other_app">Another app is running on %1$s.</string>
+    <string name="remote_ultra_quality_lowered">Quality lowered: slow network</string>
 </resources>

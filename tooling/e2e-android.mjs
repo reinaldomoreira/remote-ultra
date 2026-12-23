@@ -1,8 +1,10 @@
 // Moonlight for Android in an emulator against a host on this machine: pairs, checks the app list, streams, counts the
 // frames Android showed and compares the colour of the picture. For CI (Linux with KVM); starts neither emulator nor screen.
-//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20]
+//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--reopen]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
+// `--reopen` (our app only) then checks that Desktop comes back after an outage and on return to the app, and stays closed
+// once its user or the host ended it.
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +53,7 @@ async function main() {
       entries: { type: 'string', default: 'Desktop' },
       entry: { type: 'string', default: 'Desktop' },
       seconds: { type: 'string', default: '20' },
+      reopen: { type: 'boolean', default: false },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -81,6 +84,75 @@ async function main() {
   const tap = async (...args) => {
     const { x, y } = await find(...args);
     shell(`input tap ${x} ${y}`);
+  };
+
+  // Our app on the host's Desktop entry, from the screen of the entry streamed before
+  const reopening = async (hostLog, api, port) => {
+    const started = () => hostLog().split('New streaming session started').length - 1;
+    const sends = (what, seconds) => {
+      const before = hostReport(hostLog()).sent;
+      return until(what, seconds, () => hostReport(hostLog()).sent > before + 60);
+    };
+    const silent = (what) => until(what, 30, async () => {
+      const before = hostReport(hostLog()).sent;
+      await sleep(2000);
+      return hostReport(hostLog()).sent === before;
+    });
+    const open = async () => {
+      const before = started();
+      await tap('the entry Desktop', 30, ({ text }) => text === 'Desktop');
+      return until('the Desktop stream starts', 60, () => started() > before);
+    };
+    const comesBack = async (what, act) => {
+      const before = started();
+      await act();
+      await until(`the stream comes back ${what}`, 90, () => started() > before);
+      await sends(`the stream runs ${what}`, 30);
+      console.log('phone: came back', what);
+    };
+    const staysClosed = async (what, act) => {
+      const before = started();
+      await act();
+      await silent(`the stream ends ${what}`);
+      await sleep(20_000); // longer than the 10 s between two attempts
+      if (started() !== before) throw new Error(`the stream came back ${what}`);
+      console.log('phone: stayed closed', what);
+    };
+    const home = () => shell('input keyevent HOME');
+    const back = () => shell('input keyevent BACK');
+    const launcher = () => shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
+    const network = (flag) => {
+      for (const rule of ['OUTPUT -d 10.0.2.2 -p udp', 'INPUT -s 10.0.2.2 -p udp', ...[port - 5, port, port + 21].map((p) => `OUTPUT -d 10.0.2.2 -p tcp --dport ${p}`)]) shell(`iptables ${flag} ${rule} -j DROP`);
+    };
+
+    back();
+    await silent('the first stream ends');
+    await open();
+    await sends('Desktop streams', 30);
+    await comesBack('after an outage', async () => {
+      network('-A');
+      await find('the search for the host', 40, ({ text }) => text === `Looking for ${HOST_NAME}…`);
+      network('-D');
+    });
+    await comesBack('on return to the app', async () => {
+      home();
+      await silent('the stream ends in the background');
+      launcher();
+    });
+    await staysClosed('after its user closed it', async () => {
+      back();
+      await silent('the stream ends');
+      home();
+      await sleep(2000);
+      launcher();
+    });
+    await comesBack('after its user left while it connected', async () => {
+      await tap('the entry Desktop', 30, ({ text }) => text === 'Desktop');
+      home();
+      await silent('nothing streams in the background');
+      launcher();
+    });
+    await staysClosed('after the host ended it', () => api('POST', 'apps/close', {}));
   };
 
   const seconds = Number(opt.seconds);
@@ -121,6 +193,7 @@ async function main() {
       // Android and the video each shift colours a little
       if (!measured.color.every((value, i) => Math.abs(value - wanted[i]) <= 40)) problems.push(`the picture is ${measured.color}, not ${wanted}`);
       if (problems.length) throw new Error(problems.join('; '));
+      if (opt.reopen) await reopening(hostLog, api, Number(address.split(':')[1]));
       return measured;
     },
   });

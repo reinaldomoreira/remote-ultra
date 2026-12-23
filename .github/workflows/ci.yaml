@@ -768,7 +768,7 @@ jobs:
     needs: [changes, sunshine-linux, android]
     if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -818,7 +818,7 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --reopen
       - name: Logs
         if: failure()
         run: |

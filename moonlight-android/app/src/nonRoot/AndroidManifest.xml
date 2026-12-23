@@ -10,6 +10,12 @@
         tools:replace="android:icon,android:banner">
 
         <!-- remote_ultra: reconnection -->
+        <activity
+            android:name="com.limelight.remote_ultra.ReopenActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:enableOnBackInvokedCallback="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection" />
 
         <!-- remote_ultra: clipboard -->
 

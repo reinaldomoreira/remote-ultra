@@ -35,6 +35,17 @@ public class GameHooks {
         keyboard.onWindowFocusChanged(hasFocus);
     }
 
+    /** UI thread. */
+    public void onPictureInPicture(boolean isPip) {
+        reconnect.onPictureInPicture(isPip);
+        menu.onPictureInPicture(isPip);
+    }
+
+    /** UI thread. */
+    public void onPause(boolean inPictureInPicture) {
+        reconnect.onPause(inPictureInPicture);
+    }
+
     /** UI thread: the stream runs. */
     public void onConnected() {
         reconnect.onConnected();
