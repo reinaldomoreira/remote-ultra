@@ -17,6 +17,7 @@
 
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <QuartzCore/QuartzCore.h>
 
 // local includes
 #include "src/logging.h"
@@ -30,37 +31,25 @@ namespace remote_ultra::virtual_display {
 
   namespace {
     /**
-     * @brief Run a block where AppKit allows windows, and wait for it.
-     *
-     * @return Whether it ran; not when the main thread is busy for seconds, as while it waits for the caller. It may
-     *         still run later, so the block must own what it uses.
-     */
-    bool on_main_thread(void (^block)()) {
-      if ([NSThread isMainThread]) {
-        block();
-        return true;
-      }
-      const auto done = dispatch_semaphore_create(0);
-      dispatch_async(dispatch_get_main_queue(), ^{
-        block();
-        dispatch_semaphore_signal(done);
-      });
-      const bool ran = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0;
-      dispatch_release(done);
-      return ran;
-    }
-
-    /**
-     * @brief Black windows over some displays.
+     * @brief Black windows over some displays. Not for the main thread, which has to be free to make them.
      */
     class cover_t {
     public:
-      explicit cover_t(const std::set<std::uint32_t> display_ids) {
+      explicit cover_t(const std::set<std::uint32_t> &display_ids) {
+        // A mirror has no screen of its own: it shows the one it mirrors.
+        std::set<std::uint32_t> shown;
+        for (const auto id : display_ids) {
+          const auto source = CGDisplayMirrorsDisplay(id);
+          shown.insert(source == kCGNullDirectDisplay ? id : source);
+        }
+
+        // The block can still run after the wait below gave up, so it owns what it uses.
         NSMutableArray<NSWindow *> *windows = windows_;
-        const bool ran = on_main_thread(^{
+        const auto done = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_main_queue(), ^{
           [NSApplication sharedApplication];
           for (NSScreen *screen in [NSScreen screens]) {
-            if (!display_ids.contains([screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue])) {
+            if (!shown.contains([screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue])) {
               continue;
             }
             NSWindow *window = [[NSWindow alloc] initWithContentRect:screen.frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
@@ -69,23 +58,26 @@ namespace remote_ultra::virtual_display {
             window.level = CGShieldingWindowLevel();
             window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorFullScreenAuxiliary;
             [window orderFrontRegardless];
+            [window display];
             [windows addObject:window];
             [window release];
           }
+          // Now, not when this thread gets to it: the caller uncovers the displays next.
+          [CATransaction flush];
+          dispatch_semaphore_signal(done);
         });
-        // A mirror has no screen of its own: it shows the covered one.
-        const auto screens = std::ranges::count_if(display_ids, [](const CGDirectDisplayID id) {
-          return CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay;
-        });
-        complete_ = ran && std::cmp_equal(windows.count, screens);
+        complete_ = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0 && windows.count == shown.size();
+        dispatch_release(done);
       }
 
       ~cover_t() {
         NSMutableArray<NSWindow *> *windows = windows_;
-        on_main_thread(^{
+        dispatch_async(dispatch_get_main_queue(), ^{
           for (NSWindow *window in windows) {
             [window close];
           }
+          // Here, because windows must not end on another thread.
+          [windows removeAllObjects];
         });
         [windows_ release];
       }
