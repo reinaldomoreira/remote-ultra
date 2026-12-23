@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <random>
@@ -29,6 +30,8 @@ namespace video {
 }  // namespace video
 
 namespace {
+  using namespace std::chrono_literals;
+
   constexpr int WIDTH = 320;
   constexpr int HEIGHT = 240;
 
@@ -75,10 +78,19 @@ namespace {
     }
 
     std::unique_ptr<platf::avcodec_encode_device_t> make_avcodec_encode_device(platf::pix_fmt_e) override {
+      if (replacing) {
+        // The deadline only keeps a broken encode loop from hanging the test
+        EXPECT_EQ(replacement_allowed.get_future().wait_for(10s), std::future_status::ready);
+        replacement_done.set_value_at_thread_exit();
+      }
+      replacing = true;
       return devices-- > 0 ? std::make_unique<platf::avcodec_encode_device_t>() : nullptr;
     }
 
     int devices = 2;  ///< How many encode devices can still be made.
+    bool replacing = false;  ///< Whether the next device is for a new encoder.
+    std::promise<void> replacement_allowed;  ///< Holds back the device of the new encoder.
+    std::promise<void> replacement_done;  ///< Set when the thread that makes the new encoder ends.
   };
 
   video::config_t client_config(int video_format) {
@@ -118,7 +130,7 @@ namespace {
     }
 
     /**
-     * @brief Run the encode loop over six images, with a new bitrate after the third.
+     * @brief Run the encode loop over nine images, with a new bitrate after the third and a new encoder that is ready after the sixth.
      *
      * @param devices How many encode devices the display can make.
      * @return Number of each frame and whether it is an IDR frame.
@@ -131,13 +143,17 @@ namespace {
       const auto packets = mail::man->queue<video::packet_t>(mail::video_packets);
       const auto images = std::make_shared<video::img_event_t::element_type>();
 
-      // Each image supplies the next one, so everything happens on this thread
+      // Each image supplies the next one, so the loop never waits
       int shown = 0;
       std::function<void()> next = [&] {
         if (shown == 3) {
           bitrate_events->raise(1000);
         }
-        if (++shown > 6) {
+        if (shown == 6) {
+          display->replacement_allowed.set_value();
+          EXPECT_EQ(display->replacement_done.get_future().wait_for(10s), std::future_status::ready);
+        }
+        if (++shown > 9) {
           images->stop();
         } else {
           images->raise(std::make_shared<cpu_img_t>(next));
@@ -216,12 +232,12 @@ TEST_F(SoftwareEncoderTest, X264FollowsANewBitrateWithoutAnIdrFrame) {
   EXPECT_EQ(idr_frames, 1);
 }
 
-TEST_F(SoftwareEncoderTest, Mpeg2ContinuesTheFrameNumbersWithAnIdrFrame) {
-  EXPECT_EQ(run(2), (frames_t {{1, true}, {2, false}, {3, false}, {4, true}, {5, false}}));
+TEST_F(SoftwareEncoderTest, Mpeg2KeepsEncodingUntilTheNewEncoderIsReady) {
+  EXPECT_EQ(run(2), (frames_t {{1, true}, {2, false}, {3, false}, {4, false}, {5, false}, {6, false}, {7, true}, {8, false}}));
 }
 
 TEST_F(SoftwareEncoderTest, Mpeg2KeepsTheOldEncoderWhenANewOneFails) {
-  EXPECT_EQ(run(1), (frames_t {{1, true}, {2, false}, {3, false}, {4, false}, {5, false}}));
+  EXPECT_EQ(run(1), (frames_t {{1, true}, {2, false}, {3, false}, {4, false}, {5, false}, {6, false}, {7, false}, {8, false}}));
 }
 
 TEST_F(SoftwareEncoderTest, Mpeg2KeepsTheNewBitrateForTheNextDisplay) {
