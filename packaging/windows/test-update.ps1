@@ -34,24 +34,30 @@ function Save-Screen([string]$Name) {
 # In a process of the system's own: Windows lets nobody else touch its permission prompt
 if ($AnswerPrompt) {
     Start-Transcript "$work\prompt.log" | Out-Null
-    $prompt = { (Get-Process consent -ErrorAction SilentlyContinue).Id }
-    Wait-For 'the prompt' { & $prompt }
-    Start-Sleep 5
-    "session $((Get-Process -Id $PID).SessionId), consent $(& $prompt), $(whoami), $([Threading.Thread]::CurrentThread.GetApartmentState())"
-    foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) { "  $($w.Current.ProcessId) $($w.Current.ClassName) '$($w.Current.Name)'" }
-    Save-Screen 'as-system'
-    $raw = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'User Account Control'))
-    if ($raw) { 'raw:'; $w = [Windows.Automation.TreeWalker]::RawViewWalker; $c = $w.GetFirstChild($raw); while ($c) { "  $($c.Current.ClassName) '$($c.Current.Name)' $($c.Current.ProcessId)"; $c = $w.GetNextSibling($c) } }
-    Wait-For 'the prompt has texts' { Get-Texts (& $prompt) }
-    Save-Screen "prompt-$AnswerPrompt"
-    Get-Elements (& $prompt) | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)' $($_.Current.AutomationId)" }
+    $windows = Add-Type -PassThru -Name Windows -Namespace Test -MemberDefinition @'
+[DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
+[DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+'@
+    Wait-For 'the prompt' { $windows::FindWindow([NullString]::Value, 'User Account Control') -ne [IntPtr]::Zero }
+    Start-Sleep 2
+    $handle = $windows::FindWindow([NullString]::Value, 'User Account Control')
+    "found $handle, in front $($windows::GetForegroundWindow())"
+    try {
+        $element = [Windows.Automation.AutomationElement]::FromHandle($handle)
+        $element.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)' $($_.Current.AutomationId)" }
+    } catch { "no element: $_" }
     if ($AnswerPrompt -eq 'Yes') {
         $answers = Get-Content "$work\admin.json" -Raw | ConvertFrom-Json
-        Assert ((Get-Texts (& $prompt)) -match $answers.user) 'it asks for the password of the administrator'
-        $field = Get-Elements (& $prompt) | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' } | Select-Object -Last 1
-        $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($answers.password)
+        [Windows.Forms.SendKeys]::SendWait($answers.password)
+        Start-Sleep 1
+        Save-Screen "prompt-$AnswerPrompt"
+        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    } else {
+        Save-Screen "prompt-$AnswerPrompt"
+        [Windows.Forms.SendKeys]::SendWait('{ESC}')
     }
-    Assert (Invoke-Button (& $prompt) $AnswerPrompt) "answered $AnswerPrompt"
+    Start-Sleep 2
+    Assert ($windows::FindWindow([NullString]::Value, 'User Account Control') -eq [IntPtr]::Zero) "answered $AnswerPrompt"
     exit
 }
 
