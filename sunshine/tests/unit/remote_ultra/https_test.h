@@ -13,7 +13,9 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 // lib includes
@@ -26,7 +28,7 @@
 #include <src/uuid.h>
 
 /**
- * @brief Server and client on one event loop, so that every step is under the test's control. Clients "a" and "b" are paired.
+ * @brief Server and clients on one event loop, so that every step is under the test's control. Clients "a" and "b" are paired.
  */
 struct HttpsTest: BaseTest {
   using server_t = SimpleWeb::ServerBase<nvhttp::SunshineHTTPS>;  ///< Server of the features.
@@ -38,9 +40,28 @@ struct HttpsTest: BaseTest {
    */
   virtual std::shared_ptr<void> mount_on(server_t &server) = 0;
 
+  /**
+   * @brief Get the certificate of a client.
+   * @param name "a" or "b".
+   * @return PEM certificate.
+   */
+  static const std::string &cert_of(const std::string &name) {
+    return credentials_of(name).x509;
+  }
+
+  /**
+   * @brief Get the client that sends a request.
+   * @param token Token of the request.
+   * @return The sender chosen by the test, or the client that owns the stream, or "a" when no stream has the token.
+   */
+  SimpleWeb::Client<SimpleWeb::HTTPS> &client_for(const std::string &token) {
+    const auto owner = owners.find(token);
+    return *clients.at(sender.value_or(owner == owners.end() ? "a" : owner->second));
+  }
+
   void SetUp() override {
     BaseTest::SetUp();
-    remote_ultra::access::sync({{"a", "", "", true, {}}, {"b", "", "", true, {}}});
+    remote_ultra::access::sync({{cert_of("a"), "", "", true, {}}, {cert_of("b"), "", "", true, {}}});
     const auto credentials = crypto::gen_creds("HTTPS test", 2048);
     const auto prefix = "https-" + uuid_util::uuid_t::generate().string();
     certificate_file = std::filesystem::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-cert.pem");
@@ -59,13 +80,18 @@ struct HttpsTest: BaseTest {
     });
     io->poll();
     ASSERT_NE(port, 0);
-    client = std::make_unique<SimpleWeb::Client<SimpleWeb::HTTPS>>(std::format("127.0.0.1:{}", port), false);
-    client->io_service = io;
+    for (const auto *const name : {"a", "b"}) {
+      std::ofstream {certificate_file} << cert_of(name);
+      std::ofstream {private_key_file} << credentials_of(name).pkey;
+      auto &client = clients[name];
+      client = std::make_unique<SimpleWeb::Client<SimpleWeb::HTTPS>>(std::format("127.0.0.1:{}", port), false, certificate_file.string(), private_key_file.string());
+      client->io_service = io;
+    }
   }
 
   void TearDown() override {
-    // The server's TLS shutdown waits for its peer, so the client goes first.
-    client.reset();
+    // The server's TLS shutdown waits for its peer, so the clients go first.
+    clients.clear();
     mounted.reset();
     if (server) {
       server->stop();
@@ -93,8 +119,16 @@ struct HttpsTest: BaseTest {
   std::shared_ptr<boost::asio::io_context> io = std::make_shared<boost::asio::io_context>();  ///< Loop shared by both ends.
   std::shared_ptr<SimpleWeb::ScopeRunner> handler_scope;  ///< Unused guard of the server.
   std::unique_ptr<server_t> server;  ///< Server under test.
-  std::unique_ptr<SimpleWeb::Client<SimpleWeb::HTTPS>> client;  ///< Client of every stream.
+  std::map<std::string, std::unique_ptr<SimpleWeb::Client<SimpleWeb::HTTPS>>> clients;  ///< Clients by name, each with its certificate.
+  std::map<std::string, std::string> owners;  ///< Name of the client of each stream, by token.
+  std::optional<std::string> sender;  ///< Client that sends every request, whoever owns the stream.
   std::shared_ptr<void> mounted;  ///< Guard returned by mount_on().
   std::filesystem::path certificate_file;  ///< Generated server certificate.
   std::filesystem::path private_key_file;  ///< Generated server private key.
+
+private:
+  static const crypto::creds_t &credentials_of(const std::string &name) {
+    static const std::map<std::string, crypto::creds_t> credentials {{"a", crypto::gen_creds("Client a", 2048)}, {"b", crypto::gen_creds("Client b", 2048)}};
+    return credentials.at(name);
+  }
 };

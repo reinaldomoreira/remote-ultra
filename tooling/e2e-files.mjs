@@ -87,6 +87,8 @@ function copy(paths) {
         const board = $.NSPasteboard.generalPasteboard;
         board.clearContents;
         if (!board.writeObjects($(paths.map((path) => $.NSURL.fileURLWithPath(path))))) throw new Error('not copied');
+        // Leaving at once loses some of the files, or all
+        $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(1));
       }`, ...paths]);
   } else {
     // It stays in the background to answer, and would keep the output open
@@ -321,8 +323,7 @@ async function main() {
     encoder: 'software',
     network: `--kbps ${LINK_KBPS}`,
     // Files need the keyboard's permission; the clipboard of the host is read by the tray's application
-    // On CI's macOS the host hangs in starting to capture sound, and ends itself when such a stream closes
-    hostSettings: { keyboard: 'enabled', system_tray: 'enabled', ...(process.platform === 'darwin' && { stream_audio: 'disabled' }) },
+    hostSettings: { keyboard: 'enabled', system_tray: 'enabled' },
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {
       const problems = await filesTest(rig, { megabytes: Number(opt.megabytes) });

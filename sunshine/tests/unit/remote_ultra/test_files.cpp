@@ -111,7 +111,7 @@ namespace {
       answer_t answer;
       bool done = false;
       headers.emplace("X-Remote-Ultra-Session", token);
-      client->request(method, "/remote-ultra/files" + query, body, headers, [&answer, &done](auto response, const auto &ec) {
+      client_for(token).request(method, "/remote-ultra/files" + query, body, headers, [&answer, &done](auto response, const auto &ec) {
         done = true;
         if (ec) {
           return;
@@ -198,16 +198,17 @@ namespace {
     /**
      * @brief Start a stream.
      * @param key First byte of its key.
-     * @param cert Certificate of its client.
+     * @param name Its client.
      */
-    void start_stream(std::uint8_t key, std::string cert) {
+    void start_stream(std::uint8_t key, const std::string &name) {
       const crypto::aes_t rikey(16, key);
       token = stream_access::session_token(rikey);
+      owners[token] = name;
       stream = stream_access::track([this]() {
         return running && (checks_left < 0 || (checks_left > 0 && checks_left--));
       },
                                     rikey,
-                                    std::move(cert));
+                                    cert_of(name));
     }
 
     void SetUp() override {
@@ -442,7 +443,7 @@ TEST_F(FilesTest, LimitedGuestsNeitherSendNorListNorFetch) {
   const std::string offer = list()["offer"];
   clipboard_reads = 0;
   for (const auto level : {level_e::view, level_e::gamepad}) {
-    remote_ultra::access::sync({{"a", "", "", true, {level}}});
+    remote_ultra::access::sync({{cert_of("a"), "", "", true, {level}}});
     EXPECT_EQ(post("abcdef", {}).status, "403");
     EXPECT_EQ(ask("GET", "", "", {}).status, "403");
     EXPECT_EQ(fetch(offer).status, "403");
@@ -454,9 +455,32 @@ TEST_F(FilesTest, LimitedGuestsNeitherSendNorListNorFetch) {
 TEST_F(FilesTest, LoweredAccessStopsATransferAndLeavesNothing) {
   post("abc", {});
   ASSERT_EQ(received().size(), 1);
-  remote_ultra::access::sync({{"a", "", "", true, {remote_ultra::access::level_e::view}}});
+  remote_ultra::access::sync({{cert_of("a"), "", "", true, {remote_ultra::access::level_e::view}}});
   EXPECT_EQ(post("def", {.offset = "3"}).status, "403");
   EXPECT_TRUE(received().empty());
+}
+
+TEST_F(FilesTest, TokenOfAnotherClientIsAnsweredAsAWrongOne) {
+  copy_file("abc");
+  const std::string offer = list()["offer"];
+  post("abc", {});
+  const auto kept = received();
+  clipboard_reads = 0;
+  sender = "b";
+  const auto stolen = token;
+  const auto answers = [&](const std::string &used) {
+    token = used;
+    std::string all;
+    for (const auto &answer : {post("def", {.offset = "3"}), get(), fetch(offer)}) {
+      all += answer.status + '/' + answer.stored + '/' + answer.name + '/' + answer.body + ' ';
+    }
+    return all;
+  };
+  const auto refused = answers(stolen);
+  EXPECT_EQ(refused, "403/0// 403/0// 403/0// ");
+  EXPECT_EQ(refused, answers(stream_access::session_token(crypto::aes_t(16, 9))));
+  EXPECT_EQ(clipboard_reads, 0);
+  EXPECT_EQ(received(), kept);
 }
 
 TEST_F(FilesTest, UnfinishedFileOutlivesItsStream) {
