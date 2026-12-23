@@ -10,7 +10,6 @@
 // standard includes
 #include <map>
 #include <string>
-#include <string_view>
 
 // local includes
 #include "src/input.h"
@@ -46,11 +45,25 @@ namespace remote_ultra::desktop_layout {
   void follow(input::touch_port_t &port);
 
   /**
-   * @brief Check whether a monitor was turned since its capture started, for a capture whose picture does not show it.
+   * @brief Check whether a capture must start again to take the layout, for a capture whose picture does not show it.
    *
-   * @param output_name Name of the monitor.
-   * @param transform Wayland output transform when the capture started.
-   * @return `false` while the layout or the monitor is unknown.
+   * @param monitor Its monitor when it started; without a logical size if no compositor was reachable.
+   * @param since revision() before the capture asked for the layout.
+   * @return `true` once a compositor sends the missing layout, or when the monitor was turned.
    */
-  bool turned(std::string_view output_name, int transform);
+  bool outdated(const platf::touch_port_t &monitor, unsigned since);
+
+  /**
+   * @brief Set the current layout and count it, unless it is empty.
+   *
+   * @param layout The new layout; an empty one while no compositor runs.
+   */
+  void publish(layout_t layout);
+
+  /**
+   * @brief Count the layouts seen so far.
+   *
+   * @return A number that only a compositor can change, so a capture that waits for it does not restart without one.
+   */
+  unsigned revision();
 }  // namespace remote_ultra::desktop_layout

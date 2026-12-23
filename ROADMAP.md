@@ -30,11 +30,11 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 ## Phase 2: Virtual monitors
 
 - **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection. *[Tested on Windows Server 2025 in CI, and on 2022 while the test was made, in software: the stream shows the new monitor, which goes away after the client closes or dies and after the host is killed; two clients at once. Not tried on Windows 11 or with a GPU]*
-- **2.2** macOS: `CGVirtualDisplay`. *[Built]*
+- **2.2** macOS: `CGVirtualDisplay`. *[Tested on macOS 15 and 26 in CI, in software: the stream shows the new monitor, which goes away after the client leaves or dies and after the host quits or is killed. Not tried on a real Mac or with its GPU]*
 - **2.3** Linux: one desktop environment first. *[Tested: KDE Plasma 6.7, 720p on a 75 Hz monitor, 50 to 74 fps in CI and in software]*
-- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Tested on Windows in CI: 720p at 60 and 120 Hz, 900p at 30, 1080p and 1440p at 60; and on KDE Plasma 6.7, 720p at 75 Hz. Built on macOS]*
-- **2.5** A host without a monitor gets a virtual one automatically. *[Built: tested on KDE Plasma 6.7, as 2.3; on Windows, in CI, with the only screen turned off while another client streams a virtual one, not a host that starts without any screen]*
-- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version. Tested on KDE Plasma 6.7, as 2.3; the lock only without privacy mode]*
+- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Tested on Windows in CI: 720p at 60 and 120 Hz, 900p at 30, 1080p and 1440p at 60; and on KDE Plasma 6.7, 720p at 75 Hz; and on macOS in CI: 1600x900 and 3024x1964 at 60 Hz, 1440p at 120 Hz, not 4K, which the CI machines refuse]*
+- **2.5** A host without a monitor gets a virtual one automatically. *[Built: tested on KDE Plasma 6.7, as 2.3; on Windows, in CI, with the only screen turned off while another client streams a virtual one, not a host that starts without any screen; on macOS, in CI, with the only screen disconnected]*
+- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version. Tested on KDE Plasma 6.7, as 2.3; the lock only without privacy mode. On macOS, tested in CI: the screen is black during the stream, comes back afterwards and after the host is killed, and shows no desktop before the lock screen]*
 
 ## Phase 3: Work and sharing
 

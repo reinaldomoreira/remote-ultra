@@ -10,4 +10,4 @@ CPMAddPackage(
         EXCLUDE_FROM_ALL YES
         SYSTEM YES
 )
-list(APPEND SUNSHINE_EXTERNAL_LIBRARIES libvirtualdisplay::driver)
+list(APPEND SUNSHINE_EXTERNAL_LIBRARIES libvirtualdisplay::driver "-framework QuartzCore")

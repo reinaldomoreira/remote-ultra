@@ -4,9 +4,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.HostHttpResponseException;
 import com.limelight.nvstream.http.NvHTTP;
 
 import java.io.IOException;
+import java.io.StringReader;
 
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
@@ -29,10 +31,14 @@ public class ServerInfoTest {
     }
 
     private static <T> T ask(String httpsPort, String externalPort, Question<T> question) throws Exception {
+        return ask("<root status_code=\"200\"><hostname>office</hostname>" +
+                "<HttpsPort>" + httpsPort + "</HttpsPort><ExternalPort>" + externalPort + "</ExternalPort>" +
+                "<ExternalIP>203.0.113.2</ExternalIP><PairStatus>0</PairStatus><state>FREE</state></root>", question);
+    }
+
+    private static <T> T ask(String answer, Question<T> question) throws Exception {
         try (MockWebServer server = new MockWebServer()) {
-            server.enqueue(new MockResponse.Builder().body("<root status_code=\"200\"><hostname>office</hostname>" +
-                    "<HttpsPort>" + httpsPort + "</HttpsPort><ExternalPort>" + externalPort + "</ExternalPort>" +
-                    "<ExternalIP>203.0.113.2</ExternalIP><PairStatus>0</PairStatus><state>FREE</state></root>").build());
+            server.enqueue(new MockResponse.Builder().body(answer).build());
             server.start();
             return question.ask(new NvHTTP(new ComputerDetails.AddressTuple("127.0.0.1", server.getPort()), 0, null, null,
                     new HostTrustTest.NoClientCertificate()));
@@ -72,5 +78,87 @@ public class ServerInfoTest {
     @Test
     public void streamFromAHostWithAnExternalPortThatIsNoNumber_fails() {
         assertThrows(IOException.class, () -> ask("47984", "x", http -> http.getComputerDetails(http.getServerInfo(true))));
+    }
+
+    private static int runningApp(String id) throws Exception {
+        return ask("<root status_code=\"200\"><state>SUNSHINE_SERVER_BUSY</state><currentgame>" + id + "</currentgame></root>",
+                http -> http.getCurrentGame(http.getServerInfo(true)));
+    }
+
+    @Test
+    public void runningApp_isRead() throws Exception {
+        assertEquals(7, runningApp("7"));
+    }
+
+    @Test
+    public void runningAppThatIsNoNumber_isAnUnreadableAnswer() {
+        assertThrows(IOException.class, () -> runningApp("x"));
+    }
+
+    @Test
+    public void runningAppBeyondAnInt_isAnUnreadableAnswer() {
+        assertThrows(IOException.class, () -> runningApp("4294967296"));
+    }
+
+    private static long codecs(String field) throws Exception {
+        return ask("<root status_code=\"200\"><hostname>office</hostname>" + field + "</root>",
+                http -> http.getServerCodecModeSupport(http.getServerInfo(true)));
+    }
+
+    @Test
+    public void codecsThatAreNoNumber_areAnUnreadableAnswer() {
+        assertThrows(IOException.class, () -> codecs("<ServerCodecModeSupport>x</ServerCodecModeSupport>"));
+    }
+
+    @Test
+    public void codecsOfAnOlderHostThatNamesNone_areZero() throws Exception {
+        assertEquals(0, codecs(""));
+    }
+
+    private static String version(String status) throws Exception {
+        return ask("<root" + status + "><appversion>7.1.431.-1</appversion></root>",
+                http -> http.getServerVersion(http.getServerInfo(true)));
+    }
+
+    @Test
+    public void statusThatIsNoNumber_isAnUnreadableAnswer() {
+        assertThrows(IOException.class, () -> version(" status_code=\"x\""));
+    }
+
+    @Test
+    public void answerWithoutAStatus_isUnreadable() {
+        assertThrows(IOException.class, () -> version(""));
+    }
+
+    @Test
+    public void statusBeyondAnInt_isStillTheErrorOfTheHost() {
+        assertEquals(-1, assertThrows(HostHttpResponseException.class, () -> version(" status_code=\"4294967295\"")).getErrorCode());
+    }
+
+    @Test
+    public void appWithAnIdThatIsNoNumber_isLeftOut() throws Exception {
+        assertEquals(1, NvHTTP.getAppListByReader(new StringReader("<root status_code=\"200\">" +
+                "<App><AppTitle>Desktop</AppTitle><ID>1</ID></App><App><AppTitle>Game</AppTitle><ID>x</ID></App></root>")).size());
+    }
+
+    @Test
+    public void textBeforeTheFirstApp_isSkipped() throws Exception {
+        assertEquals(1, NvHTTP.getAppListByReader(new StringReader("<root status_code=\"200\">\n" +
+                "<App><AppTitle>Desktop</AppTitle><ID>1</ID></App></root>")).size());
+    }
+
+    private static int majorVersion(String version) throws Exception {
+        return ask("<root status_code=\"200\"><appversion>" + version + "</appversion></root>",
+                http -> http.getServerMajorVersion(http.getServerInfo(true)));
+    }
+
+    @Test
+    public void versionOfTheHost_isRead() throws Exception {
+        assertEquals(7, majorVersion("7.1.431.-1"));
+    }
+
+    @Test
+    public void versionThatIsNone_isAnUnreadableAnswer() {
+        assertThrows(IOException.class, () -> majorVersion("7"));
     }
 }

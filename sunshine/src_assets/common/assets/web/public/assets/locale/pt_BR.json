@@ -505,7 +505,7 @@
     "virtualhid_development_title": "Construção de Desenvolvimento do Driver Virtual HID",
     "gamepad_driver_choice_desc": "Escolha se o Sunshine pode usar todos os drivers disponíveis, apenas o Virtual HID, ou apenas o ViGEmBus. O Virtual HID Driver é uma atualização paga opcional. O ViGEmBus tem recursos limitados e chegou ao fim da vida.",
     "gamepad_driver_choice_title": "Escolher Drivers do Windows Gamepad",
-    "vigembus_missing_desc": "Os jogos deste computador não veem nenhum controle até você instalar o ViGEmBus, um driver gratuito. O link para baixar está em Solução de problemas.",
+    "vigembus_missing_desc": "Os jogos deste computador não veem nenhum controle até você instalar o ViGEmBus, um driver gratuito. O link para baixar está em Solução de problemas. Depois de instalar, conecte o controle de novo.",
     "vigembus_not_installed_desc": "ViGEmBus está selecionado, mas não está instalado ou em execução. Instale o ViGEmBus ou escolha um driver de controle diferente antes de usar a entrada do gamepad",
     "vigembus_outdated_desc": "ViGEmBus está selecionado, mas a versão instalada (v{version}) não é suportada. Versões suportadas: {supported_versions}.",
     "vigembus_required_title": "ViGEmBus está indisponível",

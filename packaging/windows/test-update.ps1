@@ -356,6 +356,13 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Wait-For 'the host runs again, with its pairing' { (Get-State $ourService) -eq 'Running' -and (Get-HostInfo) -eq $info }
     Assert ((Get-Service $ourService).StartType -eq 'Automatic' -and (Get-RunningHost) -eq "$ourDir\sunshine.exe") 'it is ours, and starts with Windows'
     Assert ((Get-Hashes $ourDir) -eq $config) "the host's settings are the same"
+
+    Write-Host 'The same version, downloaded by hand, removes and adds a part'
+    Invoke-Msi '/i' $installer 'REMOVE=Host'
+    Wait-For 'the host is gone' { -not (Get-Service $ourService -ErrorAction Ignore) }
+    Invoke-Msi '/i' $installer 'ADDLOCAL=Host'
+    Wait-For 'the host is back' { (Get-State $ourService) -eq 'Running' }
+    Assert-Version $Newer
     Write-Host 'All passed'
 } catch {
     Save-Screen
