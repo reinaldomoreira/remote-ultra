@@ -535,11 +535,6 @@ jobs:
         run: xvfb-run -a bash tests/remote_ultra/run.sh
       - name: Tests without the change (TEMPORARY)
         run: |
-          git fetch --depth 1 origin wt/client-trust
-          git checkout FETCH_HEAD -- app
-          if xvfb-run -a bash tests/remote_ultra/run.sh > "$RUNNER_TEMP/without.txt" 2>&1; then echo "passed without the change"; exit 1; fi
-          grep -aE 'FAIL|Actual|Expected|Totals|error:' "$RUNNER_TEMP/without.txt"
-          git checkout HEAD -- app
           sed -i 's/if (!file.setPermissions(file.permissions() & owner))/if (false \&\& owner)/' app/remote_ultra/settingsfile.cpp
           git diff --exit-code -- app && exit 1
           if xvfb-run -a bash tests/remote_ultra/run.sh > "$RUNNER_TEMP/without.txt" 2>&1; then echo "passed without the permissions"; exit 1; fi
@@ -552,11 +547,19 @@ jobs:
           umask 022
           export HOME="$RUNNER_TEMP/home" XDG_CONFIG_HOME="$RUNNER_TEMP/home/.config"
           mkdir -p "$HOME"
-          for start in new old; do
-            timeout 30 xvfb-run -a build/installer-release/Moonlight-*.AppImage list 127.0.0.1 2>&1 | grep -iE 'credential|settings file' || true
-            find "$XDG_CONFIG_HOME" -name '*.conf' -printf "$start: %m %f\n"
-            find "$XDG_CONFIG_HOME" -name '*.conf' -exec grep -c '^key=' {} \; -exec chmod 644 {} \;
-          done
+          look() {
+            timeout 30 xvfb-run -a "$1" list 127.0.0.1 2>&1 | grep -iE 'credential|settings file' || true
+            find "$XDG_CONFIG_HOME" -name '*.conf' -printf "$2: %m %P\n" -exec grep -c '^key=' {} \;
+          }
+          ours=$(echo "$PWD"/build/installer-release/Moonlight-*.AppImage)
+          look "$ours" "ours, new"
+          find "$XDG_CONFIG_HOME" -name '*.conf' -exec chmod 644 {} \;
+          look "$ours" "ours, was 644"
+          rm -rf "$XDG_CONFIG_HOME"
+          wget -q https://github.com/moonlight-stream/moonlight-qt/releases/download/v6.2.0/Moonlight-6.2.0-x86_64.AppImage -O "$RUNNER_TEMP/stock.AppImage"
+          echo "787b0dcbd42ae90620e76fb8d77d7c441ba6473a91c2d7fc3a0fc2466f992437 *$RUNNER_TEMP/stock.AppImage" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/stock.AppImage"
+          look "$RUNNER_TEMP/stock.AppImage" "stock 6.2.0, new"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
