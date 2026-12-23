@@ -31,7 +31,9 @@ install -m 755 "$client" "$work/client"
 mkdir -p "$root/opt"
 mv "$work/squashfs-root" "$root/opt/$slug"
 chmod -R u+rwX,go+rX,go-w "$root/opt"
-ln -s "/opt/$slug/AppRun" "$root/usr/bin/$slug"
+# Not a link: AppRun looks for its files beside the path it was called by
+printf '#!/bin/sh\nexec "/opt/%s/AppRun" "$@"\n' "$slug" > "$root/usr/bin/$slug"
+chmod 755 "$root/usr/bin/$slug"
 install -Dm 644 "$here/icon.svg" "$share/icons/hicolor/scalable/apps/$id.svg"
 sed -e "s|@name@|$name|" -e "s|@slug@|$slug|" -e "s|@id@|$id|" "$here/app.desktop" > "$share/applications/$id.desktop"
 
