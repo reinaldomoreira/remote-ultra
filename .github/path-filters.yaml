@@ -71,6 +71,7 @@ packaging-windows: # the Windows installer with host and client
   - 'sunshine/tests/remote_ultra/stock.ps1'
 tooling:
   - 'tooling/**'
+  - 'mailbox/**'
   - '.githooks/**'
   - 'packaging/**'
   - *version
