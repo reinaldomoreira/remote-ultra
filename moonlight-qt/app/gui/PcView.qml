@@ -222,6 +222,13 @@ CenteredGridView {
                     }
                     visible: StreamingPreferences.contactInternet
                 }
+                NavigableMenuItem {
+                    text: qsTr("Copy Network Report")
+                    onTriggered: {
+                        networkReportDialog.text = qsTr("Copied. It covers all your computers, and nothing was sent.") + "\n\n" + computerModel.copyNetworkReport()
+                        networkReportDialog.open()
+                    }
+                }
 
                 NavigableMenuItem {
                     text: qsTr("Rename PC")
@@ -435,6 +442,12 @@ CenteredGridView {
                 }
             }
         }
+    }
+
+    NavigableMessageDialog {
+        id: networkReportDialog
+        imageSrc: "qrc:/res/baseline-help_outline-24px.svg"
+        standardButtons: Dialog.Ok
     }
 
     NavigableMessageDialog {

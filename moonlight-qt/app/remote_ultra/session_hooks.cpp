@@ -112,6 +112,15 @@ bool Session::acquireLaunchLocks()
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "Another launch is taking too long; launching anyway");
     }
+
+    {
+        QReadLocker lock(&m_Computer->lock);
+        m_Attempt.path = m_Computer->connectionPath.kind;
+        m_Attempt.hostNetwork = m_Computer->hostNetwork;
+    }
+    m_Attempt.time = QDateTime::currentSecsSinceEpoch();
+    m_Attempt.continued = Launcher::isContinuedStream();
+    m_AttemptTicks = qMax<Uint32>(1, SDL_GetTicks());
     return true;
 }
 
@@ -369,6 +378,17 @@ void Session::pushQuitEvent()
 
 void Session::finishHooks()
 {
+    if (m_AttemptTicks != 0) {
+        const Uint32 firstFrame = m_FirstFrameTicks;
+        if (firstFrame != 0) {
+            m_Attempt.firstFrameMs = firstFrame - m_AttemptTicks;
+        }
+        const auto attempt = NetworkReport::finished(m_Attempt, SDL_GetTicks() - m_AttemptTicks);
+        if (attempt && !NetworkReport::add(NetworkReport::filePath(), *attempt)) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Unable to write the network report");
+        }
+    }
+
     Updater::markStreaming(Launcher::isLaunchedProcess());
     m_AudioTurn.reset();
     m_LaunchLock.reset();
@@ -424,6 +444,15 @@ int Session::launchTimeLimit() const
     return attempt ? attempt->timeLeft(QDateTime::currentMSecsSinceEpoch()) : INT_MAX;
 }
 
+// Called in the thread of startConnectionAsync() and later, once that ended, in the main one
+void Session::attemptFailed(const QString& stage, int error)
+{
+    // The user's request to stop also ends in an error
+    if (!m_Interrupted && m_FirstFrameTicks == 0) {
+        m_Attempt.fail(stage, error);
+    }
+}
+
 // Called in the thread of startConnectionAsync(). True if the user needs no message about the failure.
 bool Session::retryLaunch()
 {
@@ -442,6 +471,8 @@ bool Session::retryLaunch()
 // checkConnection(), which runs next, knows whether the user quit first.
 bool Session::connectionLost(int errorCode, Uint32 lostTicks)
 {
+    attemptFailed("waiting for video", errorCode);
+
     // Read before the current time, or the difference could wrap
     const QList<quint32> signsOfLife { m_LastFrameTicks, m_LastAudioTicks, m_ConnectedTicks };
     const quint32 now = SDL_GetTicks();

@@ -56,6 +56,12 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 
 - **Client:** its settings, the list of your computers with their addresses, its key, box art, and its last logs in the
   system's temporary folder. On Windows, a crash also leaves a file there with part of the program's memory.
+- **Client, the record of connections:** for each of the last 500 attempts to stream, when it was, the kind of path (local
+  network, IPv4, IPv6 or VPN), how the host says its router is set up, whether it continued another stream, and how long
+  the video took or where it failed. It holds no name, address or identifier of a computer or network. It is the file
+  `network-report.jsonl` in `%LOCALAPPDATA%\Remote Ultra\Remote Ultra` on Windows, `~/Library/Application Support/Remote Ultra/Remote Ultra`
+  on macOS and `~/.local/share/Remote Ultra/Remote Ultra` on Linux. The app never sends it: *Copy Network Report* puts a
+  summary on the clipboard, for you to paste where you want. Delete the file whenever you like.
 - **Android app:** its settings, the list of your computers with their addresses, its key, the names of their apps with
   box art, and for each computer the time of the last copy it sent there. An image copied on the host is kept in memory, and
   passes through a file that is deleted at once when an app pastes it. When you set up a new phone from the old one, Android

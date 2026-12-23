@@ -33,6 +33,9 @@ Limits of this check:
 - A VPN that runs on the router, not on the client, looks like a direct connection.
 - It does not test the stream. A network can answer and still block the video, which uses UDP.
 
+*Copy Network Report*, in the menu of a computer, copies how often your streams worked over each kind of path and where they
+failed. It covers all your computers and [names none](../PRIVACY.md#what-stays-on-your-computers).
+
 ## If a paired host stays offline
 
 The client recognizes a host by its key, not by its name, and never opens one whose key changed. Paired hosts with
