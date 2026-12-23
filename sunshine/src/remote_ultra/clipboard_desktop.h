@@ -42,8 +42,9 @@ namespace remote_ultra::clipboard {
    * @brief Replace the desktop clipboard. Callable from any thread.
    *
    * @param content Item to write.
+   * @return False when there is no clipboard to write to.
    */
-  void desktop_write(content_t content);
+  bool desktop_write(content_t content);
 
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
   /**

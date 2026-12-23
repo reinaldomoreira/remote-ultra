@@ -108,13 +108,24 @@ namespace remote_ultra::clipboard {
       if (!encode || is_sensitive()) {
         return;
       }
-      worker->clear();
-      worker->start([encode = std::move(encode), on_change, current]() {
-        // An image can take seconds to encode; it must not replace what was copied or received meanwhile.
-        if (auto content = encode(); generation == current) {
-          on_change(std::move(content));
+      // On X11 the formats and the content are separate requests, so the content may be the password of an app that
+      // copied after the formats were checked. The notice of that is already waiting, and comes before a timer.
+      auto *const timer = new QTimer(QCoreApplication::instance());
+      timer->setSingleShot(true);
+      QObject::connect(timer, &QTimer::timeout, timer, [timer, encode = std::move(encode), on_change, current]() {
+        timer->deleteLater();
+        if (generation != current) {
+          return;
         }
+        worker->clear();
+        worker->start([encode, on_change, current]() {
+          // An image can take seconds to encode; it must not replace what was copied or received meanwhile.
+          if (auto content = encode(); generation == current) {
+            on_change(std::move(content));
+          }
+        });
       });
+      timer->start(0);
     }
   }  // namespace
 
@@ -236,12 +247,16 @@ namespace remote_ultra::clipboard {
     return started.wait_for(std::chrono::seconds {0}) == std::future_status::ready && started.get();
   }
 
-  void desktop_write(content_t content) {
+  bool desktop_write(content_t content) {
   #if !defined(_WIN32) && !defined(__APPLE__)
     if (wayland::write(content)) {
-      return;
+      return true;
     }
   #endif
+    // Without a tray there is no Qt application, and a lost Wayland session leads here.
+    if (!QCoreApplication::instance()) {
+      return false;
+    }
     static auto *const worker = make_worker();
     ++generation;
     worker->clear();
@@ -251,6 +266,9 @@ namespace remote_ultra::clipboard {
         return;
       }
       auto *const app = QCoreApplication::instance();
+      if (!app) {
+        return;
+      }
       mime->moveToThread(app->thread());
       // Blocking, so that at most one decoded image is waiting for the clipboard.
       QMetaObject::invokeMethod(
@@ -265,6 +283,7 @@ namespace remote_ultra::clipboard {
         Qt::BlockingQueuedConnection
       );
     });
+    return true;
   }
 }  // namespace remote_ultra::clipboard
 
@@ -275,7 +294,8 @@ namespace remote_ultra::clipboard {
     return false;
   }
 
-  void desktop_write(content_t) {
+  bool desktop_write(content_t) {
+    return false;
   }
 }  // namespace remote_ultra::clipboard
 

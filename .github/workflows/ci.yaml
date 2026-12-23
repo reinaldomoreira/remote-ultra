@@ -281,6 +281,8 @@ jobs:
       - name: Test
         timeout-minutes: 15
         working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15

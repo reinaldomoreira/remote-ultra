@@ -6,6 +6,9 @@
 #include "../../tests_common.h"
 
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
+  // standard includes
+  #include <cstdlib>
+
   // lib includes
   #include <QBuffer>
   #include <QColorSpace>
@@ -124,5 +127,13 @@ TEST(ClipboardDesktopTest, ComposedImageHasNoColorProfileOrText) {
 
 TEST(ClipboardDesktopTest, UndecodableImageIsNotComposed) {
   EXPECT_FALSE(compose({png_type, "\x89PNG"}));
+}
+
+TEST(ClipboardDesktopTest, WriteWithoutADesktopIsRefused) {
+  // In a new process: other tests create a Qt application in this one.
+  const auto style = GTEST_FLAG_GET(death_test_style);
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  EXPECT_EXIT(std::_Exit(desktop_write({text_type, "text"}) ? 1 : 0), testing::ExitedWithCode(0), "");
+  GTEST_FLAG_SET(death_test_style, style);
 }
 #endif
