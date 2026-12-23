@@ -39,6 +39,9 @@ extern "C" {
 #include "platform/virtualhid_input.h"
 #include "thread_pool.h"
 #include "utility.h"
+#ifdef __linux__
+  #include "remote_ultra/linux/desktop_layout.h"
+#endif
 
 // Win32 WHEEL_DELTA constant
 #ifndef WHEEL_DELTA
@@ -813,6 +816,9 @@ namespace input {
     if (touch_port_event->peek()) {
       input->touch_port = *touch_port_event->pop();
     }
+#ifdef __linux__
+    remote_ultra::desktop_layout::follow(input->touch_port);
+#endif
   }
 
   /**
@@ -2625,6 +2631,9 @@ namespace input {
    */
   [[nodiscard]] std::unique_ptr<platf::deinit_t> init() {
     platf_input = platf::input();
+#ifdef __linux__
+    remote_ultra::desktop_layout::start();
+#endif
 
     return std::make_unique<deinit_t>();
   }

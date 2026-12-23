@@ -545,7 +545,13 @@ namespace platf::virtualhid {
   }
 
   void input_context_t::refresh_mouse() {
+#ifdef __linux__
+    // Large enough for the device to pass on any desktop's positions: abs_mouse() gives them as a part of the desktop.
+    const lvh::PointerViewport any_desktop {.width = 65536, .height = 65536};
+    refresh_mouse(any_desktop, any_desktop);
+#else
     refresh_mouse({}, {});
+#endif
   }
 
   void input_context_t::refresh_mouse(const lvh::PointerViewport &desktop, const lvh::PointerViewport &viewport) {
@@ -577,10 +583,16 @@ namespace platf::virtualhid {
     }
 
 #ifdef __linux__
-    // A new device releases held buttons and misses the next event, so one that covers the desktop serves every monitor.
-    if (!mouse || !pointer_viewports_equal(mouse_desktop, desktop)) {
-      refresh_mouse(desktop, desktop);
+    // A new device releases held buttons and misses the next event, so one serves every monitor and desktop size.
+    // Without uinput, which also gives the touchscreen, the mouse goes through XTest and needs the desktop in pixels.
+    if (runtime && !runtime->capabilities().supports_touchscreen) {
+      if (!mouse || !pointer_viewports_equal(mouse_desktop, desktop)) {
+        refresh_mouse(desktop, desktop);
+      }
+    } else if (!mouse) {
+      refresh_mouse();
     }
+    mouse_desktop = desktop;
     mouse_viewport = viewport;
 #else
     refresh_mouse(desktop, viewport);
@@ -971,7 +983,7 @@ namespace platf::virtualhid {
     }
 
 #ifdef __linux__
-    // Scales into the streamed monitor, then undoes the scaling of a device that covers the desktop.
+    // Keeps the pointer inside the streamed monitor, but lets it reach the far edge of the desktop.
     const auto on_desktop = [](float position, int offset, int size, int desktop_offset, int desktop_size) {
       const auto pixel = std::clamp(position - static_cast<float>(offset), 0.0F, static_cast<float>(size)) * static_cast<float>(size - 1) / static_cast<float>(std::max(size, 1));
       return (static_cast<float>(offset - desktop_offset) + pixel) * static_cast<float>(desktop_size) / static_cast<float>(std::max(desktop_size - 1, 1));

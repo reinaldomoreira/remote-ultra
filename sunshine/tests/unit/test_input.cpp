@@ -1113,7 +1113,11 @@ TEST_F(InputGamepadSessionTest, RetargetsRelativeMouseFromLatestStreamGeometry) 
   session_mail->event<input::touch_port_t>(mail::touch_port)->raise(left_viewport);
   input::testing::send_relative_mouse_packet(stream_input, 12, -7);
   const auto left_mouse_id = context().mouse->device_id();
+#ifdef __linux__  // one mouse serves every monitor
+  EXPECT_EQ(left_mouse_id, initial_mouse_id);
+#else
   EXPECT_NE(left_mouse_id, initial_mouse_id);
+#endif
   auto mouse_event = context().mouse->last_submitted_event();
   EXPECT_EQ(mouse_event.kind, lvh::MouseEventKind::relative_motion);
   EXPECT_EQ(mouse_event.x, 12);

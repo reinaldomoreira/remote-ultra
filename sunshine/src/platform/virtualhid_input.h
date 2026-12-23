@@ -73,7 +73,7 @@ namespace platf::virtualhid {
     void update_mouse_viewport(const touch_port_t &touch_port);
 
     /**
-     * @brief Retarget the mouse ahead of the only stream's input, as a Linux compositor misses what a new device sends before it is opened.
+     * @brief Retarget the mouse ahead of the only stream's input, where a new viewport takes a new device.
      *
      * @param touch_port Desktop and viewport geometry for pointer input.
      */
@@ -82,7 +82,7 @@ namespace platf::virtualhid {
     std::unique_ptr<lvh::Runtime> runtime;  ///< libvirtualhid runtime.
     std::unique_ptr<lvh::Keyboard> keyboard;  ///< Shared virtual keyboard.
     std::unique_ptr<lvh::Mouse> mouse;  ///< Shared virtual mouse.
-    lvh::PointerViewport mouse_desktop;  ///< Virtual-desktop bounds used to create the shared mouse.
+    lvh::PointerViewport mouse_desktop;  ///< Virtual-desktop bounds for the shared mouse.
     lvh::PointerViewport mouse_viewport;  ///< Streamed display bounds for the shared mouse.
     std::vector<std::shared_ptr<struct gamepad_context_t>> gamepads {static_cast<std::size_t>(MAX_GAMEPADS)};  ///< Virtual gamepad slots.
 
