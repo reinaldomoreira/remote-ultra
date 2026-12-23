@@ -1,4 +1,5 @@
 #include "identitymanager.h"
+#include "remote_ultra/settingsfile.h"
 #include "utils.h"
 
 #include <Limelight.h>
@@ -93,6 +94,7 @@ void IdentityManager::createCredentials(QSettings& settings)
 IdentityManager::IdentityManager()
 {
     QSettings settings;
+    SettingsFile::limitToOwner(settings);
 
     m_CachedPemCert = settings.value(SER_CERT).toByteArray();
     m_CachedPrivateKey = settings.value(SER_KEY).toByteArray();
