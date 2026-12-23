@@ -209,9 +209,9 @@ namespace remote_ultra::files {
     bool is_part(const fs::path &name) {
       std::string text;
       for (const auto unit : name.native()) {
-        text += unit > 0 && unit < 0x80 ? static_cast<char>(unit) : '?';
+        text += static_cast<char>(unit);
       }
-      return text.size() == 1 + hash_length + part_suffix.size() && text.starts_with('.') && text.ends_with(part_suffix) && is_hash(std::string_view {text}.substr(1, hash_length));
+      return text.size() == 1 + hash_length + part_suffix.size() && text.starts_with('.') && text.ends_with(part_suffix) && is_hash(std::string_view {text}.substr(1, hash_length)) && name == fs::path {text};
     }
 
     /**
