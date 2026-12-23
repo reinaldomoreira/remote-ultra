@@ -25,6 +25,10 @@ public:
     // What changed last, once. Empty if it must stay here.
     std::optional<ClipboardItem> takeItem();
 
+    // Names the content behind the latest changeCount() for every process of this login: an HMAC, whose key goes
+    // away with the login, so that what is kept of it on disk says nothing about the content.
+    QByteArray identity() const;
+
     // Images need their PNG
     void write(const ClipboardItem& item);
 

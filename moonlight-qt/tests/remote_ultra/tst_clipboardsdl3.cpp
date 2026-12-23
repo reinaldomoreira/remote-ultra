@@ -10,6 +10,7 @@
 
 #include <QBuffer>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QProcess>
 
 #include <memory>
@@ -108,6 +109,22 @@ private slots:
         copyInOtherApp({ "--copy-secret", "password" });
         QVERIFY(waitForChange());
         QVERIFY(!m_Clipboard->takeItem());
+    }
+
+    void identityFollowsTheContentInEveryWindow()
+    {
+        copyInOtherApp({ "--copy", "first" });
+        QVERIFY(waitForChange());
+        const QByteArray first = m_Clipboard->identity();
+        Sdl3Clipboard otherWindow([]() {});
+        otherWindow.changeCount();
+        QVERIFY(!first.isEmpty());
+        QCOMPARE(otherWindow.identity(), first);
+        QVERIFY(first != QCryptographicHash::hash("first", QCryptographicHash::Sha256).toHex());
+
+        copyInOtherApp({ "--copy", "second" });
+        QVERIFY(waitForChange());
+        QVERIFY(m_Clipboard->identity() != first);
     }
 
     void writtenTextIsPastedAndNotTakenBack()

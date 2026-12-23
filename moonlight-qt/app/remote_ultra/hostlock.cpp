@@ -8,19 +8,17 @@
 
 #define RETRY_INTERVAL_MS 100
 
-static QString lockPath(const QString& hostUuid, HostLock::Purpose purpose, int appId)
+QString hostFilePath(const QString& hostUuid, const QString& name)
 {
     QDir dir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
     dir.mkpath("locks");
 
     // The host chooses its uuid, so it must not be able to name a path
-    return dir.filePath(QString("locks/%1-%2-%3.lock").arg(
-        QString::number((int)purpose), QString::number(appId),
-        QString::fromLatin1(QUrl::toPercentEncoding(hostUuid))));
+    return dir.filePath("locks/" + name + "-" + QString::fromLatin1(QUrl::toPercentEncoding(hostUuid)));
 }
 
 HostLock::HostLock(const QString& hostUuid, Purpose purpose, int appId)
-    : m_File(lockPath(hostUuid, purpose, appId))
+    : m_File(hostFilePath(hostUuid, QString("%1-%2").arg((int)purpose).arg(appId)) + ".lock")
 {
     // By default a lock held for over 30 seconds may be taken from its owner
     m_File.setStaleLockTime(0);

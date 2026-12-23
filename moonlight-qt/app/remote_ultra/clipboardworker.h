@@ -9,7 +9,6 @@
 #include <QSslConfiguration>
 #include <QUrl>
 
-#include <functional>
 #include <optional>
 
 struct ClipboardItem
@@ -25,6 +24,7 @@ namespace ClipboardData
 {
     constexpr auto MARKER_FORMAT = "application/x-remote-ultra"; // carried by everything we write
     constexpr qint64 MAX_BODY_BYTES = 16 * 1024 * 1024;
+    constexpr qint64 MAX_BACKGROUND_BYTES = 1024 * 1024; // larger ones wait until the window has focus
     constexpr qint64 MAX_PIXELS = 36 * 1000 * 1000; // above 8K
 
     // Ties the requests to one stream. rikey: the 16 bytes of its remote input key.
@@ -54,27 +54,35 @@ class ClipboardWorker : public QObject
     Q_OBJECT
 
 public:
-    // tryReceive: whether this process is the one that receives; asked again until it returns true.
     ClipboardWorker(const QUrl& hostUrl, const QSslConfiguration& sslConfig, const QSslCertificate& serverCert,
-                    const QByteArray& token, std::function<bool()> tryReceive);
+                    const QByteArray& token);
 
     void start();
-    void send(const ClipboardItem& item);
+    // identity: what sent() reports once the host has the item
+    void send(const ClipboardItem& item, const QByteArray& identity);
+
+    // A window in the background skips the content of large items, so that several windows don't download
+    // the same one at once. fetch() asks for the item that was skipped.
+    void setFocused(bool focused);
+    void fetch(quint64 seq);
 
     // Changed only by the tests
     int m_RetryMs = 5000;
     int m_IdleTimeoutMs = 60000;
+    decltype(&ClipboardData::encode) m_Encode = &ClipboardData::encode;
 
 signals:
     void ready(); // the host shares its clipboard
-    void received(const ClipboardItem& item);
+    void arriving(quint64 seq); // the host has a new item; received() follows unless it is skipped
+    void received(quint64 seq, const ClipboardItem& item);
+    void sent(const QByteArray& identity);
     void stopped(); // it does not, or no longer
 
 private:
     void probe();
     void poll();
-    void waitForTurn();
     void stop();
+    void post(const QByteArray& body, const char* contentType, const QByteArray& identity);
     QNetworkReply* request(const QString& query, const QByteArray& body = {}, const char* contentType = nullptr);
 
     // HTTP status, or 0 if there was no answer. Stops the worker if the host does not share its clipboard.
@@ -84,12 +92,14 @@ private:
     QSslConfiguration m_SslConfig;
     QSslCertificate m_ServerCert;
     QByteArray m_Token;
-    std::function<bool()> m_TryReceive;
 
     QNetworkAccessManager* m_Nam = nullptr;
     QPointer<QNetworkReply> m_Get;
     QPointer<QNetworkReply> m_Post;
-    qulonglong m_Seq = 0;
+    quint64 m_Seq = 0;
+    quint64 m_SkippedSeq = 0;
+    int m_Sends = 0;
+    bool m_Focused = false;
     bool m_Ready = false;
     bool m_Stopped = false;
 };

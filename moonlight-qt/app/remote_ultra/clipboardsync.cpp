@@ -8,7 +8,6 @@
 #include <QClipboard>
 #include <QGuiApplication>
 
-#include <memory>
 #include <utility>
 
 #if defined(Q_OS_WIN32)
@@ -23,27 +22,40 @@ static bool clipboardIsConcealed()
 {
     return false; // ClipboardData::isSensitive() sees the Windows formats
 }
+
+// Unlike the session id, not reused by the next login
+static QByteArray loginSession()
+{
+    TOKEN_STATISTICS statistics = {};
+    HANDLE token;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        DWORD size;
+        GetTokenInformation(token, TokenStatistics, &statistics, sizeof(statistics), &size);
+        CloseHandle(token);
+    }
+    return QByteArray::number(qint64(statistics.AuthenticationId.HighPart) << 32 |
+                              statistics.AuthenticationId.LowPart);
+}
 #elif defined(Q_OS_MACOS)
 // clipboardsync_macos.mm
 qint64 clipboardChangeCount();
 bool clipboardIsConcealed();
+
+static QByteArray loginSession()
+{
+    return QSysInfo::bootUniqueId();
+}
 #endif
 
 #if defined(Q_OS_WIN32) || defined(Q_OS_MACOS)
-qint64 ClipboardSync::changeCount() const
-{
-    return clipboardChangeCount();
-}
-
-std::optional<ClipboardItem> ClipboardSync::read()
+static std::optional<ClipboardItem> readClipboard()
 {
     const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
     if (mime == nullptr || clipboardIsConcealed()) {
         return std::nullopt;
     }
     const auto item = ClipboardData::fromMime(*mime);
-    // Checked again: it may have changed while it was being read. Not by its change count, which on Windows
-    // also grows when an app renders its content on demand.
+    // Checked again: it may have changed while it was being read
     mime = QGuiApplication::clipboard()->mimeData();
     if (mime == nullptr || ClipboardData::isSensitive(*mime) || clipboardIsConcealed()) {
         return std::nullopt;
@@ -51,26 +63,35 @@ std::optional<ClipboardItem> ClipboardSync::read()
     return item;
 }
 
-void ClipboardSync::write(const ClipboardItem& item)
+LocalClipboard ClipboardSync::localClipboard()
 {
-    QGuiApplication::clipboard()->setMimeData(ClipboardData::toMime(item));
+    return {
+        clipboardChangeCount,
+        readClipboard,
+        [](const ClipboardItem& item) { QGuiApplication::clipboard()->setMimeData(ClipboardData::toMime(item)); },
+        // The system counts the changes for every process, but starts over at each login
+        []() { return loginSession() + " " + QByteArray::number(clipboardChangeCount()); },
+    };
 }
 #else
-qint64 ClipboardSync::changeCount() const
+LocalClipboard ClipboardSync::localClipboard()
 {
-    return m_Sdl3->changeCount();
-}
-
-std::optional<ClipboardItem> ClipboardSync::read()
-{
-    return m_Sdl3->takeItem();
-}
-
-void ClipboardSync::write(const ClipboardItem& item)
-{
-    m_Sdl3->write(item);
+    return {
+        [this]() { return m_Sdl3->changeCount(); },
+        [this]() { return m_Sdl3->takeItem(); },
+        [this](const ClipboardItem& item) { m_Sdl3->write(item); },
+        [this]() { return m_Sdl3->identity(); },
+    };
 }
 #endif
+
+static void pushClipboardEvent()
+{
+    SDL_Event event = {};
+    event.type = SDL_USEREVENT;
+    event.user.code = SDL_CODE_CLIPBOARD;
+    SDL_PushEvent(&event);
+}
 
 ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabled)
 {
@@ -78,53 +99,49 @@ ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabl
         return;
     }
 
-    auto pushEvent = []() {
-        SDL_Event event = {};
-        event.type = SDL_USEREVENT;
-        event.user.code = SDL_CODE_CLIPBOARD;
-        SDL_PushEvent(&event);
-    };
-
 #if !defined(Q_OS_WIN32) && !defined(Q_OS_MACOS)
     if (!Sdl3Clipboard::isSupported()) {
         return;
     }
-    m_Sdl3 = std::make_unique<Sdl3Clipboard>(pushEvent);
+    m_Sdl3 = std::make_unique<Sdl3Clipboard>(pushClipboardEvent);
 #endif
 
     NvHTTP http(computer);
-    auto lock = std::make_shared<HostLock>(computer->uuid, HostLock::Purpose::Clipboard);
     m_Worker = new ClipboardWorker(http.m_BaseUrlHttps, IdentityManager::get()->getSslConfig(), http.serverCert(),
-                                   ClipboardData::sessionToken(QByteArray(rikey, 16)),
-                                   [lock]() { return lock->tryLock(); });
+                                   ClipboardData::sessionToken(QByteArray(rikey, 16)));
     m_Worker->moveToThread(&m_Thread);
     QObject::connect(&m_Thread, &QThread::started, m_Worker, &ClipboardWorker::start);
     QObject::connect(&m_Thread, &QThread::finished, m_Worker, &QObject::deleteLater);
 
+    const SentRecord sent(hostFilePath(computer->uuid, "clipboard"));
+    m_Window = std::make_unique<ClipboardWindow>(localClipboard(), sent,
+        [worker = m_Worker](const ClipboardItem& item, const QByteArray& identity) {
+            QMetaObject::invokeMethod(worker, [=]() { worker->send(item, identity); }, Qt::QueuedConnection);
+        },
+        [worker = m_Worker](quint64 seq) {
+            QMetaObject::invokeMethod(worker, [=]() { worker->fetch(seq); }, Qt::QueuedConnection);
+        });
+
     // These run on the worker thread
+    auto pushEvent = [this](std::function<void(ClipboardWindow&)> apply) {
+        {
+            QMutexLocker locker(&m_EventsLock);
+            m_Events.push_back(std::move(apply));
+        }
+        pushClipboardEvent();
+    };
     QObject::connect(m_Worker, &ClipboardWorker::ready, [this, pushEvent]() {
         m_Ready = true;
-        pushEvent();
+        pushEvent([](ClipboardWindow&) {});
     });
     QObject::connect(m_Worker, &ClipboardWorker::stopped, [this]() { m_Ready = false; });
-    QObject::connect(m_Worker, &ClipboardWorker::received, [this, pushEvent](const ClipboardItem& item) {
-        ClipboardItem received = item;
-#if !defined(Q_OS_WIN32) && !defined(Q_OS_MACOS)
-        if (!received.isText()) {
-            // Encoded again, so that no other app ever decodes remote data
-            received.png = ClipboardData::encode(item).value_or(QByteArray());
-            received.image = QImage();
-            if (received.png.isEmpty()) {
-                return;
-            }
-        }
-#endif
-        {
-            QMutexLocker locker(&m_ReceivedLock);
-            m_Received = received;
-        }
-        pushEvent();
+    QObject::connect(m_Worker, &ClipboardWorker::arriving, [pushEvent](quint64 seq) {
+        pushEvent([seq](ClipboardWindow& window) { window.arriving(seq); });
     });
+    QObject::connect(m_Worker, &ClipboardWorker::received, [pushEvent](quint64 seq, const ClipboardItem& item) {
+        pushEvent([seq, item](ClipboardWindow& window) { window.received(seq, item); });
+    });
+    QObject::connect(m_Worker, &ClipboardWorker::sent, [sent](const QByteArray& identity) { sent.set(identity); });
 
     m_Thread.start(QThread::LowPriority);
 }
@@ -137,42 +154,29 @@ ClipboardSync::~ClipboardSync()
 
 void ClipboardSync::onFocusGained()
 {
-    if (!m_Ready && !m_Pending) {
-        return; // reading the clipboard can take a while on Linux
+    if (m_Window) {
+        QMetaObject::invokeMethod(m_Worker, [worker = m_Worker]() { worker->setFocused(true); }, Qt::QueuedConnection);
+        m_Window->focused(m_Ready); // handleEvent() comes back here once it is
     }
+}
 
-    const qint64 change = changeCount();
-    if (const auto item = std::exchange(m_Pending, std::nullopt); item && change == m_PendingChange) {
-        write(*item);
-        m_SeenChange = changeCount();
-        return;
-    }
-
-    if (!m_Ready) {
-        return; // handleEvent() comes back here once it is
-    }
-    if (change == m_SeenChange) {
-        return;
-    }
-    m_SeenChange = change;
-
-    if (const auto item = read()) {
-        QMetaObject::invokeMethod(m_Worker, [worker = m_Worker, item = *item]() { worker->send(item); },
-                                  Qt::QueuedConnection);
+void ClipboardSync::onFocusLost()
+{
+    if (m_Window) {
+        QMetaObject::invokeMethod(m_Worker, [worker = m_Worker]() { worker->setFocused(false); }, Qt::QueuedConnection);
     }
 }
 
 void ClipboardSync::handleEvent()
 {
-    std::optional<ClipboardItem> item;
+    std::vector<std::function<void(ClipboardWindow&)>> events;
     {
-        QMutexLocker locker(&m_ReceivedLock);
-        item.swap(m_Received);
+        QMutexLocker locker(&m_EventsLock);
+        events.swap(m_Events);
     }
 
-    if (item) {
-        m_Pending = std::move(item);
-        m_PendingChange = changeCount();
+    for (const auto& apply : events) {
+        apply(*m_Window);
     }
     if (SDL_GetKeyboardFocus() != nullptr) {
         onFocusGained();

@@ -6,6 +6,11 @@
 
 #include <QCryptographicHash>
 #include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QMessageAuthenticationCode>
+#include <QRandomGenerator>
+#include <QStandardPaths>
 
 #include <dlfcn.h>
 #include <string.h>
@@ -54,6 +59,26 @@ namespace
     {
         static const Sdl3 functions;
         return functions;
+    }
+
+    // Random, in a directory of the user that the system empties when the login ends. Empty if there is none.
+    QByteArray loginSecret()
+    {
+        constexpr int SIZE = 32;
+        const QString directory = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+        if (directory.isEmpty()) {
+            return QByteArray();
+        }
+
+        QFile file(QDir(directory).filePath("moonlight-clipboard-key"));
+        if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            QByteArray secret(SIZE, Qt::Uninitialized);
+            QRandomGenerator::system()->generate(secret.begin(), secret.end());
+            file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+            return file.write(secret) == SIZE && file.flush() ? secret : QByteArray();
+        }
+        const QByteArray secret = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        return secret.size() == SIZE ? secret : QByteArray();
     }
 
     // What SDL asks for when another app pastes
@@ -155,6 +180,14 @@ qint64 Sdl3Clipboard::changeCount()
 std::optional<ClipboardItem> Sdl3Clipboard::takeItem()
 {
     return std::exchange(m_Item, std::nullopt);
+}
+
+QByteArray Sdl3Clipboard::identity() const
+{
+    static const QByteArray secret = loginSecret();
+    return secret.isEmpty() || m_Hash.isEmpty()
+               ? QByteArray()
+               : QMessageAuthenticationCode::hash(m_Hash, secret, QCryptographicHash::Sha256).toHex();
 }
 
 void Sdl3Clipboard::write(const ClipboardItem& item)
