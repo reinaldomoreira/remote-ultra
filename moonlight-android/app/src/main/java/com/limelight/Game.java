@@ -30,6 +30,7 @@ import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.remote_ultra.GameHooks;
+import com.limelight.remote_ultra.Internet;
 import com.limelight.remote_ultra.Monitors;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
@@ -113,7 +114,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private static final int THREE_FINGER_TAP_THRESHOLD = 300;
 
     private ControllerHandler controllerHandler;
-    private KeyboardTranslator keyboardTranslator;
+    public KeyboardTranslator keyboardTranslator;
     private VirtualController virtualController;
 
     private PreferenceConfiguration prefConfig;
@@ -135,7 +136,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private float desiredRefreshRate;
 
     private InputCaptureProvider inputCaptureProvider;
-    private int modifierFlags = 0;
+    public int modifierFlags = 0;
     private boolean grabbedInput = true;
     private boolean cursorVisible = false;
     private boolean waitingForAllModifiersUp = false;
@@ -699,7 +700,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void adjustUiStateForPip(boolean isPip) {
-        remoteUltra.menu.onPictureInPicture(isPip);
+        remoteUltra.onPictureInPicture(isPip);
 
         if (isPip) {
             isHidingOverlays = true;
@@ -767,6 +768,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             enterPictureInPictureMode(getPictureInPictureParams(false));
         }
         return true;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        remoteUltra.menu.onNewIntent(intent);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (!remoteUltra.menu.open()) {
+            super.onBackPressed();
+        }
     }
 
     @Override
@@ -1099,6 +1113,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onPause() {
+        remoteUltra.onPause();
+
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {
@@ -1204,11 +1220,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         setMetaKeyCaptureState(grab);
 
         grabbedInput = grab;
+        remoteUltra.gestures.cancel(); // ungrabbed input never sees the finger go up
     }
 
     private final Runnable toggleGrab = new Runnable() {
         @Override
         public void run() {
+            remoteUltra.keyboard.releaseAll();
             setInputGrabState(!grabbedInput);
         }
     };
@@ -1266,6 +1284,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         }
                         break;
 
+                    // Stream menu, as in the desktop client
+                    case KeyEvent.KEYCODE_O:
+                        runOnUiThread(remoteUltra.menu::open);
+                        break;
+
                     // Quit
                     case KeyEvent.KEYCODE_Q:
                         finish();
@@ -1300,6 +1323,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 (down && nonModifierKeyCode != KeyEvent.KEYCODE_UNKNOWN)) {
             switch (androidKeyCode) {
                 case KeyEvent.KEYCODE_Z:
+                case KeyEvent.KEYCODE_O:
                 case KeyEvent.KEYCODE_Q:
                 case KeyEvent.KEYCODE_C:
                     // Remember that a special key combo was activated, so we can consume all key
@@ -2314,7 +2338,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
+        final int portTestResult = Internet.testClientConnectivity(this, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
@@ -2359,7 +2383,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER,443, portFlags);
+        final int portTestResult = Internet.testClientConnectivity(this, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
@@ -2482,6 +2506,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 // The activity state could have changed before our runnable was scheduled
                 if (isFinishing() || isDestroyed()) {
+                    // onStop() found nothing to stop, and the next stream waits for the end of this one
+                    stopConnection();
                     return;
                 }
 

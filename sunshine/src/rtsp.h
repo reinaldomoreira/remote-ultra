@@ -133,6 +133,13 @@ namespace rtsp_stream {
   int session_count();
 
   /**
+   * @brief Check whether a client that launched has yet to start its stream.
+   *
+   * @return True while the host waits for it.
+   */
+  bool launch_pending();
+
+  /**
    * @brief Get the number of active sessions that depend on the app, so not those that show a monitor.
    * @return Count of active app sessions.
    */

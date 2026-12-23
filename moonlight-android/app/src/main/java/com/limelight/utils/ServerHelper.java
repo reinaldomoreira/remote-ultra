@@ -15,6 +15,7 @@ import com.limelight.nvstream.http.HostHttpResponseException;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.remote_ultra.Internet;
 import com.limelight.remote_ultra.Monitors;
 
 import org.xmlpull.v1.XmlPullParserException;
@@ -96,7 +97,7 @@ public class ServerHelper {
                         parent.getResources().getString(R.string.nettest_text_waiting),
                         false);
 
-                int ret = MoonBridge.testClientConnectivity(CONNECTION_TEST_SERVER, 443, MoonBridge.ML_PORT_FLAG_ALL);
+                int ret = Internet.testClientConnectivity(parent, MoonBridge.ML_PORT_FLAG_ALL);
                 spinnerDialog.dismiss();
 
                 String dialogSummary;

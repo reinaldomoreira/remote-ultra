@@ -29,6 +29,7 @@
 #include "logging.h"
 #include "nvhttp.h"
 #include "platform/common.h"
+#include "remote_ultra/windows/stock.h"
 #include "rtsp.h"
 #include "sunshine/update_defaults.h"
 #include "utility.h"
@@ -870,6 +871,7 @@ namespace config {
     true,  // always send scancodes
     true,  // high resolution scrolling
     true,  // native pen/touch support
+    true,  // file_transfer
   };
 
   sunshine_t::updates_t::updates_t():
@@ -2009,6 +2011,7 @@ namespace config {
 
     bool_f(vars, "high_resolution_scrolling", input.high_resolution_scrolling);
     bool_f(vars, "native_pen_touch", input.native_pen_touch);
+    bool_f(vars, "file_transfer", input.file_transfer);
 
     // Both flags can affect which release gets installed. Keep legacy numeric shorthand out of update decisions.
     const auto update_flag = [](std::string &value) {
@@ -2238,6 +2241,9 @@ namespace config {
     }
     if (shortcut_launch) {
       if (!service_ctrl::is_service_running()) {
+        if (remote_ultra::stock::warn_user()) {
+          return 1;
+        }
         // If the service isn't running, relaunch ourselves as admin to start it
         std::array<WCHAR, MAX_PATH> executable;
         GetModuleFileNameW(nullptr, executable.data(), executable.size());

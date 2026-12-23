@@ -13,6 +13,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.remote_ultra.MonitorSections;
 import com.limelight.remote_ultra.Monitors;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
@@ -43,6 +44,7 @@ import android.view.ContextMenu.ContextMenuInfo;
 import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.AdapterView.OnItemClickListener;
+import android.widget.GridView;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -58,6 +60,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     private ComputerDetails computer;
     private ComputerManagerService.ApplistPoller poller;
     private SpinnerDialog blockingLoadSpinner;
+    private AppObject contextMenuApp;
     private String lastRawApplist;
     private int lastRunningAppId;
     private boolean suspendGridUpdates;
@@ -394,11 +397,18 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         super.onCreateContextMenu(menu, v, menuInfo);
 
         AdapterContextMenuInfo info = (AdapterContextMenuInfo) menuInfo;
-        AppObject selectedApp = (AppObject) appGridAdapter.getItem(info.position);
+        AppObject selectedApp = (AppObject) ((AdapterView<?>) v).getItemAtPosition(info.position);
+        contextMenuApp = selectedApp;
+        if (selectedApp == null) {
+            return; // the key was held on a heading
+        }
 
         menu.setHeaderTitle(selectedApp.app.getAppName());
 
-        if (lastRunningAppId != 0) {
+        if (Monitors.opensBesideRunningApp(selectedApp.app)) {
+            menu.add(Menu.NONE, START_OR_RESUME_ID, 1, getResources().getString(R.string.remote_ultra_open_monitor));
+        }
+        else if (lastRunningAppId != 0) {
             if (lastRunningAppId == selectedApp.app.getAppId()) {
                 menu.add(Menu.NONE, START_OR_RESUME_ID, 1, getResources().getString(R.string.applist_menu_resume));
                 menu.add(Menu.NONE, QUIT_ID, 2, getResources().getString(R.string.applist_menu_quit));
@@ -439,7 +449,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     @Override
     public boolean onContextItemSelected(MenuItem item) {
         AdapterContextMenuInfo info = (AdapterContextMenuInfo) item.getMenuInfo();
-        final AppObject app = (AppObject) appGridAdapter.getItem(info.position);
+        final AppObject app = contextMenuApp;
         switch (item.getItemId()) {
             case START_WITH_QUIT:
                 // Display a confirmation dialog first
@@ -629,12 +639,16 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
     @Override
     public void receiveAbsListView(AbsListView listView) {
-        listView.setAdapter(appGridAdapter);
+        // Null when Android restores this screen after it ended the app: the grid is made again once there is one
+        listView.setAdapter(appGridAdapter == null ? null : new MonitorSections((GridView) listView, appGridAdapter));
         listView.setOnItemClickListener(new OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> arg0, View arg1, int pos,
                                     long id) {
-                AppObject app = (AppObject) appGridAdapter.getItem(pos);
+                AppObject app = (AppObject) arg0.getItemAtPosition(pos);
+                if (app == null) {
+                    return; // the grid lets keys press a heading
+                }
 
                 // Only open the context menu if something is running, otherwise start it
                 if (lastRunningAppId != 0 && !Monitors.opensBesideRunningApp(app.app)) {

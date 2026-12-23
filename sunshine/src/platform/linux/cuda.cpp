@@ -1899,8 +1899,9 @@ namespace cuda {
        *
        * @return Capture status reported to the streaming pipeline.
        */
-      int dummy_img(platf::img_t *) override {
-        return 0;
+      int dummy_img(platf::img_t *img) override {
+        // A stream that starts before the first capture sends this image, and its memory may hold an older one
+        return ((cuda::img_t *) img)->tex.clear(height, img->row_pitch);
       }
 
       std::chrono::nanoseconds delay;  ///< Delay before the timer task becomes eligible to run.

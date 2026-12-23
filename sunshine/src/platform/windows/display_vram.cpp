@@ -502,6 +502,39 @@ namespace platf::dxgi {
       }
 
       auto &img = (img_d3d_t &) img_base;
+      auto draw = [&](auto &input, auto &y_or_yuv_viewports, auto &uv_viewport) {
+        device_ctx->PSSetShaderResources(0, 1, &input);
+
+        // Draw Y/YUV
+        device_ctx->OMSetRenderTargets(1, &out_Y_or_YUV_rtv, nullptr);
+        device_ctx->VSSetShader(convert_Y_or_YUV_vs.get(), nullptr, 0);
+        device_ctx->PSSetShader(img.format == DXGI_FORMAT_R16G16B16A16_FLOAT ? convert_Y_or_YUV_fp16_ps.get() : convert_Y_or_YUV_ps.get(), nullptr, 0);
+        auto viewport_count = (format == DXGI_FORMAT_R16_UINT) ? 3 : 1;
+        assert(viewport_count <= y_or_yuv_viewports.size());
+        device_ctx->RSSetViewports(viewport_count, y_or_yuv_viewports.data());
+        device_ctx->Draw(3 * viewport_count, 0);  // vertex shader will spread vertices across viewports
+
+        // Draw UV if needed
+        if (out_UV_rtv) {
+          assert(format == DXGI_FORMAT_NV12 || format == DXGI_FORMAT_P010);
+          device_ctx->OMSetRenderTargets(1, &out_UV_rtv, nullptr);
+          device_ctx->VSSetShader(convert_UV_vs.get(), nullptr, 0);
+          device_ctx->PSSetShader(img.format == DXGI_FORMAT_R16G16B16A16_FLOAT ? convert_UV_fp16_ps.get() : convert_UV_ps.get(), nullptr, 0);
+          device_ctx->RSSetViewports(1, &uv_viewport);
+          device_ctx->Draw(3, 0);
+        }
+      };
+
+      // Clear render target view(s) once so that the aspect ratio mismatch "bars" appear black,
+      // before the first image too: the texture may hold an older picture
+      if (!rtvs_cleared) {
+        auto black = create_black_texture_for_rtv_clear();
+        if (black) {
+          draw(black, out_Y_or_YUV_viewports_for_clear, out_UV_viewport_for_clear);
+        }
+        rtvs_cleared = true;
+      }
+
       if (!img.blank) {
         auto &img_ctx = img_ctx_map[img.id];
 
@@ -515,38 +548,6 @@ namespace platf::dxgi {
         if (status != S_OK) {
           BOOST_LOG(error) << "Failed to acquire encoder mutex [0x"sv << util::hex(status).to_string_view() << ']';
           return -1;
-        }
-
-        auto draw = [&](auto &input, auto &y_or_yuv_viewports, auto &uv_viewport) {
-          device_ctx->PSSetShaderResources(0, 1, &input);
-
-          // Draw Y/YUV
-          device_ctx->OMSetRenderTargets(1, &out_Y_or_YUV_rtv, nullptr);
-          device_ctx->VSSetShader(convert_Y_or_YUV_vs.get(), nullptr, 0);
-          device_ctx->PSSetShader(img.format == DXGI_FORMAT_R16G16B16A16_FLOAT ? convert_Y_or_YUV_fp16_ps.get() : convert_Y_or_YUV_ps.get(), nullptr, 0);
-          auto viewport_count = (format == DXGI_FORMAT_R16_UINT) ? 3 : 1;
-          assert(viewport_count <= y_or_yuv_viewports.size());
-          device_ctx->RSSetViewports(viewport_count, y_or_yuv_viewports.data());
-          device_ctx->Draw(3 * viewport_count, 0);  // vertex shader will spread vertices across viewports
-
-          // Draw UV if needed
-          if (out_UV_rtv) {
-            assert(format == DXGI_FORMAT_NV12 || format == DXGI_FORMAT_P010);
-            device_ctx->OMSetRenderTargets(1, &out_UV_rtv, nullptr);
-            device_ctx->VSSetShader(convert_UV_vs.get(), nullptr, 0);
-            device_ctx->PSSetShader(img.format == DXGI_FORMAT_R16G16B16A16_FLOAT ? convert_UV_fp16_ps.get() : convert_UV_ps.get(), nullptr, 0);
-            device_ctx->RSSetViewports(1, &uv_viewport);
-            device_ctx->Draw(3, 0);
-          }
-        };
-
-        // Clear render target view(s) once so that the aspect ratio mismatch "bars" appear black
-        if (!rtvs_cleared) {
-          auto black = create_black_texture_for_rtv_clear();
-          if (black) {
-            draw(black, out_Y_or_YUV_viewports_for_clear, out_UV_viewport_for_clear);
-          }
-          rtvs_cleared = true;
         }
 
         // Draw captured frame
@@ -1736,20 +1737,14 @@ namespace platf::dxgi {
             return capture_e::interrupted;
           }
 
-          // Clear the image if it has been used as a dummy.
-          // It can have the mouse cursor blended onto it.
-          auto old_d3d_img = (img_d3d_t *) img_out.get();
-          bool reclear_dummy = !old_d3d_img->blank && old_d3d_img->capture_texture;
-
           auto [d3d_img, lock] = get_locked_d3d_img(img_out, true);
           if (!d3d_img) {
             return capture_e::capture_error;
           }
 
-          if (reclear_dummy) {
-            const std::array<float, 4> rgb_black = {0.0f, 0.0f, 0.0f, 0.0f};
-            device_ctx->ClearRenderTargetView(d3d_img->capture_rt.get(), rgb_black.data());
-          }
+          // A new texture may hold an older picture, a used one the mouse cursor
+          const std::array<float, 4> rgb_black = {0.0f, 0.0f, 0.0f, 0.0f};
+          device_ctx->ClearRenderTargetView(d3d_img->capture_rt.get(), rgb_black.data());
 
           if (blend_mouse_cursor_flag) {
             blend_cursor(*d3d_img);

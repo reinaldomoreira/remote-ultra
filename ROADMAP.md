@@ -38,12 +38,12 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 3: Work and sharing
 
-- **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase. *[Open]*
+- **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase. *[Built: a stock client gets no notice when its input is refused]*
 - **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland), so GNOME on Wayland waits for a portal version; the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built: the GNOME gap on Wayland is accepted for this version]*
-- **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Open]*
+- **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: only our desktop client tells a guest that their time ended; others show the host as unpaired]*
 - **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts, accepted for this version]*
-- **3.5** File transfer. *[Open]*
-- **3.6** Client microphone on the host. *[Open]*
+- **3.5** File transfer, without folders; Wayland hosts receive files but do not offer them. *[Built, not yet measured during a stream on real hardware]*
+- **3.6** Client microphone on the host. *[Built: not tried with a real microphone or call app yet]*
 
 ## Phase 4: Away from home
 
@@ -58,12 +58,12 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 5: Product
 
-- **5.1** One installer and one app, with host and client together. *[Open]*
-- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Open]*
+- **5.1** One installer and one app, with host and client together. *[Partial: one app on macOS, not tried on a real Mac yet; the client opens the page of the host on the same computer]*
+- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the Windows host and the desktop client have their own name and settings, the host also its service and installer; the macOS app has its own name and ids; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md) written]*
 
 ## Phase 6: Own mobile app
 
-- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon, without new features; design approved]*
+- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon; monitors have their own section in the app list, and a menu over the stream switches between them, shows the quality, opens the keyboard and disconnects, the clipboard is shared, fingers have work gestures and a local zoom, hardware and on-screen keyboards type with a bar of extra keys, and a lost stream comes back, also on return to the app; tested on emulated Android 11 and 15 against a Linux host, not on a real phone; login open]*
 - **6.2** The same for iOS. *[Open]*
 
 Until then the stock apps work with PIN pairing and an address or VPN, without the account.
@@ -72,6 +72,7 @@ Until then the stock apps work with PIN pairing and an address or VPN, without t
 
 - **Multiple monitors use multiple connections,** one client process each, because the client protocol library supports one connection per process. This keeps stock Moonlight compatible at the cost of more GPU and bandwidth. Measure it before promising three or more monitors.
 - **No relay server.** Video goes directly between the machines. Some networks (carrier-grade NAT on both sides, corporate) will not connect without a VPN, and VPNs such as Tailscale may relay traffic themselves. Review only if the failure rate measured in 4A.1 is high.
+- **The microphone needs a driver we don't ship** on Windows (Steam's or VB-CABLE, both closed but free) and macOS (BlackHole). No free and open Windows driver has the signature Windows asks for. Review with 5.2.
 - **Third-party virtual display driver on Windows,** because our own would need Microsoft's signature. The host installer ships Virtual Display Driver 26.12.3 (MIT, signed by SignPath Foundation), x64 only: ARM64 Windows rejects it. Windows asks once whether to trust the publisher; without that, as in a silent install, everything else works. An upgrade keeps the installed driver, even when it cannot ask about a newer one.
 - **Private addresses that may belong to a stranger are encrypted by default,** such as another subnet, WireGuard or a router that hides where a connection came from. It adds about 0.35 ms per frame (0.4).
 - **Private API on macOS** for virtual monitors, as there is no public one. A system update can break it, and the app can't ship on the App Store.
