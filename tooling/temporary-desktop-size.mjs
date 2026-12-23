@@ -30,6 +30,7 @@ const said = async (pattern) => {
     if (closed) break;
     await sleep(100);
   }
+  if (!closed) console.log(spawnSync('sudo', ['gdb', '-batch', '-p', String(host.pid), '-ex', 'thread apply all bt 25'], { encoding: 'utf8', timeout: 120000 }).stdout?.split('\n').filter((l) => /^(#|Thread)/.test(l)).map((l) => l.slice(0, 200)).join('\n'));
   hostLog();
   console.log(output.slice(-6000), 'ended with', closed);
   host.kill('SIGKILL');
