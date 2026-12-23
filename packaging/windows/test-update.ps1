@@ -142,7 +142,11 @@ function Get-Client { Get-Process Moonlight -ErrorAction SilentlyContinue | Wher
 function Open-Client {
     Remove-ItemProperty $settings lastupdatecheck -ErrorAction Ignore
     Set-Content $requests ''
-    Start-Process $client -Credential $visitor -LoadUserProfile -WorkingDirectory (Split-Path $client)
+    # Without them the client would look for its folders in our profile
+    Start-Process $client -Credential $visitor -LoadUserProfile -WorkingDirectory (Split-Path $client) -Environment @{
+        USERNAME = $name; USERPROFILE = $profileDir; APPDATA = "$profileDir\AppData\Roaming"; LOCALAPPDATA = "$profileDir\AppData\Local"
+        TEMP = "$profileDir\AppData\Local\Temp"; TMP = "$profileDir\AppData\Local\Temp"
+    }
 }
 function Close-Client {
     Get-Client | Stop-Process -Force
@@ -169,12 +173,13 @@ function Test-NoOffer([string]$What) {
     Close-Client
     Assert-Unchanged
 }
-function Test-Failure([string]$What) {
+function Test-Failure([string]$What, [bool]$Downloads = $true) {
     Write-Host $What
     Open-Client
     Wait-Offer
     Assert (Invoke-Button (Get-Client).Id 'Yes') 'the user says yes'
     Wait-For 'the client says that it failed' { (Get-Texts (Get-Client).Id) -match 'The update could not be installed' }
+    Assert (((Get-Content $requests -Raw) -match '\.msi') -eq $Downloads) "a download was $(if (-not $Downloads) { 'not ' })begun"
     Assert (-not (Get-Process consent -ErrorAction SilentlyContinue)) 'Windows was not asked'
     Close-Client
     Assert-Unchanged
@@ -209,7 +214,8 @@ try {
     $sid = (Get-LocalUser $name).SID.Value
     $settings = "Registry::HKEY_USERS\$sid\Software\$($brand.name)\$($brand.name)"
     Wait-For 'the user has a profile' { Test-Path "Registry::HKEY_USERS\$sid\Software" }
-    $downloads = "$env:SystemDrive\Users\$name\AppData\Local\$($brand.name)\$($brand.name)\updates"
+    $profileDir = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+    $downloads = "$profileDir\AppData\Local\$($brand.name)\$($brand.name)\updates"
 
     $newVersion = (Get-Content "$PSScriptRoot\..\..\moonlight-qt\app\version.txt" -Raw).Trim()
     $server = Start-Site
@@ -249,7 +255,7 @@ try {
     Copy-Item $Newer $installer
 
     icacls $downloads /deny "${name}:(WD,AD)" | Out-Null
-    Test-Failure 'A folder in which the user must not write'
+    Test-Failure 'A folder in which the user must not write' $false
     icacls $downloads /remove:d $name | Out-Null
 
     "create vdisk file=`"$work\small.vhd`" maximum=16", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick', "assign mount=`"$downloads`"" |
@@ -338,7 +344,7 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Write-Host '== windows'
     Get-Elements @(Get-Process Moonlight, consent, msiexec -ErrorAction SilentlyContinue | ForEach-Object Id) |
         ForEach-Object { "$($_.Current.ProcessId) $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" } | Write-Host
-    foreach ($log in @("$work\prompt.log", $requests) + @(Get-ChildItem "C:\Users\$name\AppData\Local\Temp", $env:TEMP -Filter "$($brand.name)-*.log" -ErrorAction Ignore | ForEach-Object FullName)) {
+    foreach ($log in @("$work\prompt.log", $requests) + @(Get-ChildItem "$profileDir\AppData\Local\Temp", $env:TEMP -Filter "$($brand.name)-*.log" -ErrorAction Ignore | ForEach-Object FullName)) {
         Write-Host "== $log"
         Get-Content $log -Tail 60 -ErrorAction SilentlyContinue
     }
