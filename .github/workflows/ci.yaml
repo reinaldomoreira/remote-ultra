@@ -10,63 +10,7 @@ permissions:
   contents: read
   pull-requests: read
 jobs:
-  sunshine-macos:
-    runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
-    timeout-minutes: 90
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '15.0' # the minimum the prebuilt macOS dependencies need
-    defaults:
-      run:
-        working-directory: sunshine
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Give the host the exact version
-        if: inputs.release # other builds add the commit to it
-        shell: bash
-        working-directory: .
-        run: printf '%s\n' BRANCH=release "BUILD_VERSION=$(cat moonlight-qt/app/version.txt)" "COMMIT=$GITHUB_SHA" >> "$GITHUB_ENV"
-      - name: Install dependencies
-        timeout-minutes: 10
-        run: brew install --force boost cmake node pkgconf miniupnpc openssl@4 opus qtbase qtsvg
-      - uses: ./.github/actions/ccache-restore
-        with:
-          name: sunshine-macos
-          compiler: clang
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Sync Python tools
-        run: uv sync --locked --python 3.14 --no-python-downloads --no-install-project
-      - name: Build
-        run: |
-          cmake -B build -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=Release \
-            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@4)" -DOpus_ROOT_DIR="$(brew --prefix opus)" \
-            -DQt6_DIR="$(brew --prefix qtbase)/lib/cmake/Qt6" -DQt6Svg_DIR="$(brew --prefix qtsvg)/lib/cmake/Qt6Svg"
-          cmake --build build -j "$(sysctl -n hw.ncpu)" -- -k
-      - uses: ./.github/actions/ccache-save
-        if: ${{ !cancelled() }}
-      # Without an answer to the permission prompt, each AudioTest case waits 3 minutes. As upstream's ci-homebrew.yml.
-      # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
-      - name: Test
-        timeout-minutes: 30
-        working-directory: sunshine/build/tests
-        run: ./test_sunshine --gtest_color=yes --gtest_filter='MacVirtual*:VirtualDisplay*'
-      # tar keeps the links and permissions an artifact drops
-      - name: Package for the stream test
-        run: |
-          cmake --install build --prefix "$PWD/dist"
-          tar -cf host.tar -C dist Sunshine.app
-      - uses: actions/upload-artifact@v7
-        with:
-          name: host-macos
-          path: sunshine/host.tar
-          retention-days: 7
-
   trial:
-    needs: sunshine-macos
     strategy:
       fail-fast: false
       matrix:
@@ -88,24 +32,16 @@ jobs:
         with:
           name: host-macos
           path: built
+          run-id: 51366551030
+          github-token: ${{ github.token }}
       - run: |
-          for app in /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh \
-            /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh; do
-            sql="INSERT OR IGNORE INTO access VALUES('kTCCServiceAudioCapture','$app',1,2,4,1,NULL,NULL,NULL,'UNUSED',NULL,0,0,NULL,NULL,'UNUSED',0);"
-            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
-            sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
-          done
-          sysadminctl -screenLock status || true
-          password=$(uuidgen)
-          sudo dscl . -passwd /Users/$USER "$password" || true
-          sysadminctl -screenLock immediate -password "$password" || true
-          sysadminctl -screenLock status || true
           for app in built/*.tar; do tar -xf "$app" -C built; done
           sw_vers
       - name: Virtual monitors
         env:
           VULKAN_IS_SLOW: '1'
-        run: node tooling/e2e-virtual-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
+          SHOTS: ${{ runner.temp }}
+        run: node tooling/e2e-virtual-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight modes quit privacy locktest
       - name: Logs
         if: failure()
         run: |
@@ -114,3 +50,11 @@ jobs:
             echo "== $log"
             grep -vE ': (Verbose|Debug):|Sent Frame' "$log" | tail -n 250 || true
           done
+      - run: log show --last 1m --style compact --predicate 'process == "loginwindow"' | grep -i lock | tail -60
+        if: always()
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: ${{ runner.temp }}/*.png
+          retention-days: 1

@@ -61,7 +61,9 @@ async function main() {
   const only = (now) => now.displays.length === 1 && now.displays[0].id === physical.id;
 
   const rig = (hostSettings, run) => stream({
-    host: opt.host, client: opt.client, codec: 'H.264', encoder: 'software', hostSettings,
+    host: opt.host, client: opt.client, codec: 'H.264', encoder: 'software',
+    // Nobody answers the prompt for the sound of a Mac, and a session waits for that before it ends
+    hostSettings: { stream_audio: 'disabled', ...hostSettings },
     run: (rigged) => run(rigged).finally(() => console.log(rigged.hostLog().split('\n').filter((line) => /irtual (display|monitor) |Terminate|Fatal|physical|lock the host|DISCONN/.test(line)).join('\n'))),
   });
   const runs = (rigged) => {
@@ -88,6 +90,7 @@ async function main() {
         const paint = keep('paint', id, VIRTUAL);
         const shown = await until('the client shows the virtual monitor', 20, async () => {
           const found = color('window', client.pid);
+          console.log(`client shows ${found}`);
           return near(found, VIRTUAL) && found;
         }).catch(() => null);
         console.log(`${name}:`, { asked: `${size}@${fps}`, ...display, shown });
@@ -107,6 +110,7 @@ async function main() {
   };
 
   const tests = {
+    locktest: async () => { const x = spawnSync(tool, ['lock'], { encoding: 'utf8' }); console.log(x.stderr, x.stdout); },
     modes: () => rig({}, async (rigged) => {
       const { open, closeApp, hostPid } = runs(rigged);
       let session = await open(ENTRY, '1600x900', 60);

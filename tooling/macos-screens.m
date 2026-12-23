@@ -111,6 +111,10 @@ static int color(BOOL of_window, uint32_t number) {
   if (!image) {
     return fail(problem);
   }
+  if (getenv("SHOTS")) {  // TEMPORARY
+    NSString *path = [NSString stringWithFormat:@"%s/%lld-%s-%u.png", getenv("SHOTS"), (long long) (NSDate.date.timeIntervalSince1970 * 1000), of_window ? "window" : "display", number];
+    [[[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+  }
   // The middle fifth, drawn onto a single pixel
   const CGFloat width = CGImageGetWidth(image), height = CGImageGetHeight(image);
   CGImageRef middle = CGImageCreateWithImageInRect(image, CGRectMake(width * 0.4, height * 0.4, width * 0.2, height * 0.2));
@@ -158,6 +162,14 @@ int main(int argc, char *argv[]) {
     if ([command isEqual:@"state"]) return state();
     if ([command isEqual:@"paint"] && argc == 4) return paint(strtoul(argv[2], NULL, 10), strtoul(argv[3], NULL, 16));
     if ([command isEqual:@"color"] && argc == 4) return color(strcmp(argv[2], "window") == 0, strtoul(argv[3], NULL, 10));
+    if ([command isEqual:@"lock"]) {  // TEMPORARY
+      void *library = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY);
+      int (*lock)(void) = library ? dlsym(library, "SACLockScreenImmediate") : NULL;
+      fprintf(stderr, "lock: %p returned %d\n", lock, lock ? lock() : -1);
+      sleep(8);
+      NSLog(@"session %@", CFBridgingRelease(CGSessionCopyCurrentDictionary()));
+      return state();
+    }
     if ([command isEqual:@"disable"] && argc == 3) return disable(strtoul(argv[2], NULL, 10));
     return fail(@"unknown command");
   }
