@@ -126,7 +126,7 @@ function streamTools({ dir, api, gone, hostLog }) {
     async refused({ launch }, log, computer, reason) {
       const before = started();
       const launcher = launch(log, [...STREAM, computer, 'Desktop']);
-      await until(`${log} fails because it ${reason}`, 60, () => {
+      await until(`${log} fails with "${reason}"`, 60, () => {
         if (output(log).includes('Received first video packet')) throw new Error(`${log} streamed`);
         if (gone(launcher)) throw new Error(`${log} stopped without a reason`);
         return output(log).includes(reason);
@@ -223,8 +223,10 @@ async function accountTest(rig, program, clients) {
   // The host restarts with the certificate of another computer: what answers at its address is not what the list has
   const [key, cert] = ['key.pem', 'cert.pem'].map((name) => join(dir, name));
   const own = [key, cert].map((file) => readFileSync(file));
-  const certify = (...how) => execFileSync('openssl', ['req', '-x509', ...how, '-out', cert, '-days', '3650', '-subj', '/CN=another'], { stdio: 'pipe' });
-  await crashHost(() => certify('-newkey', 'rsa:2048', '-nodes', '-keyout', key));
+  const certify = () => execFileSync('openssl', [
+    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '3650', '-subj', '/CN=another',
+  ], { stdio: 'pipe' });
+  await crashHost(certify);
   assert((await hostListens()).problems.includes('certificate'), 'the host sees that its certificate is not in the list');
   const three = await client('three');
   assert.equal(await three.result('recover', firstSheet, words), 'offline', 'the sheet from before the removal');
@@ -252,14 +254,14 @@ async function accountTest(rig, program, clients) {
   await streams.stream({ home: dir, launch: startClient }, 'pin-stream', address);
   console.log('leaving: only the client paired by PIN can connect');
 
-  // A new certificate for the same key: still the same computer, whose pinned certificate only a person may replace
-  await crashHost(() => certify('-key', key));
+  // It joins again with a new key: for a client that is another computer, and the one it knows keeps its certificate
+  await crashHost(certify);
   await one.open();
-  const again = (await hostJoins(one, words)).devices.find((device) => device.this).certificate_sha256;
-  assert.notEqual(again, certificate);
+  const renewed = (await hostJoins(one, words)).devices.find((device) => device.this).certificate_sha256;
+  assert.notEqual(renewed, certificate);
   one.call('refresh');
-  await one.wait('the notice about the other certificate', ({ devices }) => devices.some(({ otherCertificate }) => otherCertificate));
-  assert.deepEqual(one.state.computers.map((computer) => computer.certificate), [certificate], 'the certificate that stays pinned');
+  await one.computer('the computer with the new certificate', (computer) => computer.certificate === renewed && trusts(computer));
+  await one.computer('the old computer, not trusted', (computer) => computer.id === id && computer.certificate === certificate && computer.state === 'offline');
   await one.close();
   console.log('certificates: one that is pinned is not replaced');
 }
