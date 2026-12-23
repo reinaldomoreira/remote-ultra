@@ -7,9 +7,9 @@
 // standard includes
 #include <atomic>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 // lib includes
@@ -58,7 +58,15 @@ namespace remote_ultra::virtual_display {
     virtual bool release(std::uint32_t display_id) = 0;
 
     /**
-     * @brief Ask macOS to lock the session, which it does a moment later.
+     * @brief Hide monitors behind black windows, which the lock screen can still cover.
+     *
+     * @param display_ids The monitors.
+     * @return Keeps them hidden while it lives; null if one of them couldn't be hidden.
+     */
+    virtual std::shared_ptr<void> cover(const std::set<std::uint32_t> &display_ids) = 0;
+
+    /**
+     * @brief Ask macOS to lock the session, which it does a moment later, but never while a monitor is captured.
      *
      * @return Whether it could be asked.
      */
@@ -68,15 +76,6 @@ namespace remote_ultra::virtual_display {
      * @brief Wait a moment between two checks of the same state.
      */
     virtual void pause() = 0;
-
-    /**
-     * @brief Run the removal of the last monitors when the host quits.
-     *
-     * The main event loop has ended by then, and without one macOS never tells this process that they are gone.
-     *
-     * @param removal Waits until they are.
-     */
-    virtual void finish(const std::function<void()> &removal) = 0;
   };
 
   /**

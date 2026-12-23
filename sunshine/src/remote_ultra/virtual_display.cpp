@@ -20,6 +20,9 @@
 #include "src/thread_pool.h"
 #include "src/video.h"
 #include "access.h"
+#ifdef __APPLE__
+  #include "macos/host_hooks.h"
+#endif
 #include "virtual_display_manager.h"
 
 using namespace std::literals;
@@ -427,8 +430,15 @@ namespace remote_ultra::virtual_display {
   }
 
   void shutdown() {
-    worker().stop();
-    worker().join();
-    manager().shutdown();
+    const auto remove = []() {
+      worker().stop();
+      worker().join();
+      manager().shutdown();
+    };
+#ifdef __APPLE__
+    serve_events_during(remove);
+#else
+    remove();
+#endif
   }
 }  // namespace remote_ultra::virtual_display
