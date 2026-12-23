@@ -83,7 +83,7 @@ jobs:
   sunshine-windows:
     needs: changes
     if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true'
-    runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
+    runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }} # ViGEmBus refuses Windows Server 2022
     timeout-minutes: 90
     defaults:
       run:
@@ -140,6 +140,27 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           shell: msys2 {0}
+      # An update of a library must not bring back files that are not under an open license. Qt's headers offer both.
+      - name: Check the licenses of the compiled files
+        working-directory: sunshine/build
+        run: |
+          ninja -t deps | tr -d '\r' | sed -n 's/^    //p' | grep -v '\.cmake$' | sort -u > compiled-files.txt
+          grep -q '/windows_backend\.cpp$' compiled-files.txt
+          # With its errors: a file that can't be read must fail this too.
+          tr '\n' '\0' < compiled-files.txt | xargs -0 grep -H 'LicenseRef-' 2>&1 | grep -v 'LicenseRef-Qt-Commercial OR ' | tee not-open.txt || true
+          test ! -s not-open.txt
+      - name: Install the gamepad driver for the tests
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        working-directory: .
+        timeout-minutes: 5
+        run: |
+          $setup = "$env:RUNNER_TEMP\ViGEmBus.exe"
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A') { throw 'Not the pinned ViGEmBus' }
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/exenoui /qn /norestart'
+          if ($p.ExitCode -notin 0, 3010) { throw "The ViGEmBus setup exited with $($p.ExitCode)" }
+          'REMOTE_ULTRA_TEST_VIGEMBUS=1' >> $env:GITHUB_ENV
       # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
       - name: Test
         timeout-minutes: 15

@@ -413,10 +413,10 @@ describe('gamepad input configuration', () => {
     })
   }
 
-  it.each(['freebsd', 'linux', 'macos', 'windows'])('offers all profiles and automatic detection on %s', platform => {
-    const wrapper = mountInputs(platform, platform === 'windows' ? 'virtualhid' : '')
+  it.each(['freebsd', 'linux', 'macos'])('offers all profiles and automatic detection on %s', platform => {
+    const wrapper = mountInputs(platform)
 
-    expect(wrapper.find('#gamepad_driver').exists()).toBe(platform === 'windows' || platform === 'macos')
+    expect(wrapper.find('#gamepad_driver').exists()).toBe(platform === 'macos')
     expect(wrapper.get('#gamepad').findAll('option').map(option => option.attributes('value'))).toEqual([
       'auto', 'generic', 'x360', 'xone', 'xseries', 'ds4', 'ds5', 'switch',
     ])
@@ -454,10 +454,18 @@ describe('gamepad input configuration', () => {
     expect(wrapper.find('#mouse').exists()).toBe(true)
   })
 
-  it('limits Windows ViGEmBus to Xbox 360 and DualShock 4', async () => {
-    const wrapper = mountInputs('windows', 'virtualhid', 'xone')
+  it.each(['', 'all', 'virtualhid'])('shows and saves ViGEmBus on Windows when the setting is "%s"', configured => {
+    const wrapper = mountInputs('windows', configured)
 
-    await wrapper.get('#gamepad_driver').setValue('vigembus')
+    const backend = wrapper.get('#gamepad_driver')
+    expect(backend.element.value).toBe('vigembus')
+    expect(backend.findAll('option').map(option => option.attributes('value'))).toEqual(['vigembus', 'none'])
+    expect(wrapper.props('config').gamepad_driver).toBe('vigembus')
+    expect(wrapper.text()).not.toMatch(/virtualhid|_all/)
+  })
+
+  it('limits Windows ViGEmBus to Xbox 360 and DualShock 4', () => {
+    const wrapper = mountInputs('windows', 'virtualhid', 'xone')
 
     expect(wrapper.get('#gamepad').findAll('option').map(option => option.attributes('value'))).toEqual([
       'auto', 'x360', 'ds4',

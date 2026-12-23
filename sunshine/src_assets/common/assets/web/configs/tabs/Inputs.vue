@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import Checkbox from "../../Checkbox.vue";
 import VirtualKeyCodeSelect from '../VirtualKeyCodeSelect.vue'
 import { isValidVirtualKeyCode } from '../virtual_key_codes.js'
+import { gamepadDriver as driverInUse } from '../../remote_ultra/gamepads.js'
 import {
   ArrowRight,
   ExternalLink,
@@ -70,6 +71,7 @@ const props = defineProps({
 })
 
 const config = ref(props.config)
+config.value.gamepad_driver = driverInUse(props.platform, config.value.gamepad_driver)
 const keybindingPairs = ref(parseKeybindings(config.value.keybindings))
 
 const vigembusGamepads = new Set(['auto', 'x360', 'ds4'])
@@ -110,6 +112,7 @@ watch(
       config.value.gamepad = 'auto'
     }
   },
+  { immediate: true },
 )
 </script>
 
@@ -127,13 +130,11 @@ watch(
     <div class="mb-3" v-if="platform === 'windows' || platform === 'macos'">
       <label for="gamepad_driver" class="form-label">{{ $t('config.gamepad_driver') }}</label>
       <select id="gamepad_driver" class="form-select" v-model="gamepadDriverSelection" required>
-        <option v-if="platform === 'windows'" value="" disabled>{{ $t('config.gamepad_driver_select') }}</option>
-        <option v-if="platform === 'windows'" value="all">{{ $t('config.gamepad_driver_all') }}</option>
-        <option value="virtualhid">{{ $t('config.gamepad_driver_virtualhid') }}</option>
+        <option v-if="platform !== 'windows'" value="virtualhid">{{ $t('config.gamepad_driver_virtualhid') }}</option>
         <option v-if="platform === 'windows'" value="vigembus">{{ $t('config.gamepad_driver_vigembus') }}</option>
         <option value="none">{{ $t('config.gamepad_driver_none') }}</option>
       </select>
-      <div class="form-text">{{ $t(platform === 'macos' ? 'config.gamepad_driver_macos_desc' : 'config.gamepad_driver_desc') }}</div>
+      <div class="form-text">{{ $t(platform === 'macos' ? 'config.gamepad_driver_macos_desc' : 'config.gamepad_driver_windows_desc') }}</div>
     </div>
 
     <!-- Emulated Gamepad Type -->
