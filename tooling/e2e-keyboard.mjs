@@ -67,8 +67,7 @@ const TYPED = {
     ['dead keys', 'Quote KeyA ShiftLeft+Quote KeyE BracketLeft KeyI ShiftLeft+BracketLeft KeyA ShiftLeft+Digit6 KeyU', 'ãêíàü'],
     ['/ and ? beside the right Shift', 'IntlRo ShiftLeft+IntlRo', '/?'],
     ['\\ and | beside the left Shift', 'IntlBackslash ShiftLeft+IntlBackslash', '\\|'],
-    // SDL's X11 driver takes this key for the one below, so a Linux client can't send it
-    ...(OS === 'linux' ? [] : [['the dot of the numeric keypad', 'NumpadComma', '.']]),
+    ['the dot of the numeric keypad', 'NumpadComma', '.'],
     ['the comma of the numeric keypad', OS === 'macos' ? 'NumpadDecimal' : 'NumLock NumpadDecimal NumLock', ','],
     ['AltGr', 'AltRight+Digit1 AltRight+KeyQ', '¹/'],
   ],

@@ -1212,6 +1212,12 @@ jobs:
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
           if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Reconnect after a local firewall, not after the host's end
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb xdotool > /dev/null
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs reconnect --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Files during a stream
         if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
         run: |

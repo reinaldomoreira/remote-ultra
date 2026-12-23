@@ -511,6 +511,7 @@ void Session::launchFinished()
         socket.connectToHost(m_Computer->activeAddress.address(), m_Computer->activeAddress.port());
         if (socket.waitForConnected(1000)) {
             m_LocalAddress = socket.localAddress();
+            m_HostAddress = socket.peerAddress();
         }
     }
 }
@@ -555,7 +556,9 @@ bool Session::connectionLost(int errorCode, Uint32 lostTicks)
     const quint32 now = SDL_GetTicks();
     const quint32 silentMs = Reconnect::silentMs(signsOfLife, now);
     const quint32 delayMs = now - lostTicks;
-    if (Reconnect::endedByHost(errorCode, silentMs - qMin(silentMs, delayMs))) {
+    // To the port of the control stream, the one whose failure ends a stream
+    const bool canSend = m_HostAddress.isNull() || Reconnect::canSend(m_HostAddress, m_Computer->activeAddress.port() + 10);
+    if (Reconnect::endedByHost(errorCode, silentMs - qMin(silentMs, delayMs), canSend)) {
         return false;
     }
 
