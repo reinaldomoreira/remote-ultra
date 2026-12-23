@@ -16,6 +16,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.wol.WakeOnLanSender;
+import com.limelight.remote_ultra.Monitors;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
@@ -127,7 +128,7 @@ public class ShortcutTrampoline extends Activity {
                                             
                                             // Launch game if provided app ID, otherwise launch app view
                                             if (app != null) {
-                                                if (details.runningGameId == 0 || details.runningGameId == app.getAppId()) {
+                                                if (details.runningGameId == 0 || details.runningGameId == app.getAppId() || Monitors.opensBesideRunningApp(app)) {
                                                     intentStack.add(ServerHelper.createStartIntent(ShortcutTrampoline.this, app, details, managerBinder));
 
                                                     // Close this activity
@@ -301,6 +302,7 @@ public class ShortcutTrampoline extends Activity {
             app = new NvApp(getIntent().getStringExtra(Game.EXTRA_APP_NAME),
                     Integer.parseInt(appIdString),
                     getIntent().getBooleanExtra(Game.EXTRA_APP_HDR, false));
+            Monitors.readExtras(getIntent(), app);
         }
         else if (appNameString != null && !appNameString.isEmpty()) {
             // Use appNameString to find the corresponding AppId
@@ -335,6 +337,7 @@ public class ShortcutTrampoline extends Activity {
                         appNameString,
                         appId,
                         getIntent().getBooleanExtra(Game.EXTRA_APP_HDR, false));
+                Monitors.readExtras(getIntent(), app);
             } catch (IOException | XmlPullParserException e) {
                 Dialog.displayDialog(ShortcutTrampoline.this,
                         getResources().getString(R.string.conn_error_title),

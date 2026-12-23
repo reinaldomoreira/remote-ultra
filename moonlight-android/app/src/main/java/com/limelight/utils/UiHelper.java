@@ -121,7 +121,8 @@ public class UiHelper {
                     return windowInsets;
                 }
             });
-            view.requestApplyInsets();
+            // Posted, because a request from a view without a parent, as in StreamSettings, is lost
+            view.post(view::requestApplyInsets);
         }
     }
 

@@ -12,6 +12,5 @@ public class Clipboard {
 
     void onStop() {}
 
-    /** May run before {@link GameHooks#onCreate}. */
-    public void onWindowFocusChanged(boolean hasFocus) {}
+    void onWindowFocusChanged(boolean hasFocus) {}
 }

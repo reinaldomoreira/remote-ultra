@@ -4,7 +4,7 @@ import com.limelight.Game;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.ui.StreamView;
 
-/** Our side of one {@link Game} screen. Game calls the parts directly; each part is one feature in its own file. */
+/** Our side of one {@link Game} screen; each part is one feature in its own file. Views reach it through their context, the Game. */
 public class GameHooks {
     public final Game game;
     /** Null until {@link #onCreate}, and for good when Game has nothing to open. */
@@ -25,7 +25,14 @@ public class GameHooks {
     public void onCreate(NvConnection conn, StreamView streamView) {
         this.conn = conn;
         this.streamView = streamView;
+        keyboard.onCreate();
         menu.onCreate();
+    }
+
+    /** UI thread. May run before {@link #onCreate}. */
+    public void onWindowFocusChanged(boolean hasFocus) {
+        clipboard.onWindowFocusChanged(hasFocus);
+        keyboard.onWindowFocusChanged(hasFocus);
     }
 
     /** UI thread: the stream runs. */
@@ -38,5 +45,7 @@ public class GameHooks {
     public void onStop() {
         reconnect.onStop();
         clipboard.onStop();
+        keyboard.onStop();
+        gestures.onStop();
     }
 }

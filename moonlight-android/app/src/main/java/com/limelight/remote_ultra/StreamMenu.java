@@ -10,6 +10,9 @@ public class StreamMenu {
 
     void onCreate() {}
 
+    /** In picture-in-picture nothing of ours may cover the small picture. */
+    public void onPictureInPicture(boolean active) {}
+
     /** Not on the UI thread, about once a second while pictures arrive. */
     public void onVideoStats(int width, int height, float shownFps, int framesLost, int framesTotal) {}
 }

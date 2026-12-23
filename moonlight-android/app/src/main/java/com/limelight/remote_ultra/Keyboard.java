@@ -14,6 +14,13 @@ public class Keyboard {
         this.hooks = hooks;
     }
 
+    void onCreate() {}
+
+    void onStop() {}
+
+    /** On a change upstream forgets which modifiers are down. */
+    void onWindowFocusChanged(boolean hasFocus) {}
+
     /** Key down, repeat or up, before upstream translates it. True: we sent it or dropped it. */
     public boolean onKey(KeyEvent event, byte modifiers) {
         return false;

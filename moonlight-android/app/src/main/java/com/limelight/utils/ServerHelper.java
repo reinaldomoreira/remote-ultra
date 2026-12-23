@@ -49,6 +49,7 @@ public class ServerHelper {
         i.putExtra(Game.EXTRA_APP_NAME, app.getAppName());
         i.putExtra(Game.EXTRA_APP_ID, ""+app.getAppId());
         i.putExtra(Game.EXTRA_APP_HDR, app.isHdrSupported());
+        Monitors.putExtras(i, app);
         i.setAction(Intent.ACTION_DEFAULT);
         return i;
     }

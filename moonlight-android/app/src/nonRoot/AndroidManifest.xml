@@ -7,5 +7,11 @@
     <application android:label="@string/app_label"
         android:icon="@drawable/remote_ultra_icon"
         android:banner="@drawable/remote_ultra_banner"
-        tools:replace="android:icon,android:banner" />
+        tools:replace="android:icon,android:banner">
+
+        <!-- remote_ultra: reconnection -->
+
+        <!-- remote_ultra: clipboard -->
+
+    </application>
 </manifest>

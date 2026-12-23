@@ -582,7 +582,7 @@ public class NvHTTP {
         }
     }
 
-    // Presents our certificate and accepts only the paired host's
+    // Presents our certificate; accepts the paired host's, or one that a public CA issued for this address
     public OkHttpClient getPinnedClient() {
         return performAndroidTlsHack(httpClientLongConnectTimeout);
     }

@@ -11,7 +11,9 @@ public class Gestures {
         this.hooks = hooks;
     }
 
-    /** Fingers only, no mouse or pen. True: upstream's touch handling does not see the event. */
+    void onStop() {}
+
+    /** Fingers only, no mouse or pen; also their hover events, for which the view may be null. True: upstream's touch handling does not see the event. */
     public boolean onTouch(View view, MotionEvent event) {
         return false;
     }

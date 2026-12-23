@@ -120,7 +120,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private SharedPreferences tombstonePrefs;
 
     private NvConnection conn;
-    private final GameHooks remoteUltra = new GameHooks(this);
+    public final GameHooks remoteUltra = new GameHooks(this);
     private SpinnerDialog spinner;
     private boolean displayedFailureDialog = false;
     private boolean connecting = false;
@@ -326,6 +326,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         app = new NvApp(appName != null ? appName : "app", appId, appSupportsHdr);
         Monitors.readExtras(getIntent(), app);
+        remoteUltra.reconnect.readExtras(getIntent(), prefConfig);
 
         X509Certificate serverCert = null;
         try {
@@ -698,6 +699,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void adjustUiStateForPip(boolean isPip) {
+        remoteUltra.menu.onPictureInPicture(isPip);
+
         if (isPip) {
             isHidingOverlays = true;
 
@@ -778,7 +781,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // so it must be requested again when focus is regained.
         inputCaptureProvider.onWindowFocusChanged(hasFocus);
 
-        remoteUltra.clipboard.onWindowFocusChanged(hasFocus);
+        remoteUltra.onWindowFocusChanged(hasFocus);
     }
 
     private boolean isRefreshRateEqualMatch(float refreshRate) {
@@ -1603,8 +1606,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // For the containing background view, we must subtract the origin
         // of the StreamView to get video-relative coordinates.
         if (view != streamView) {
-            normalizedX -= streamView.getX();
-            normalizedY -= streamView.getY();
+            normalizedX = remoteUltra.gestures.toStreamX(normalizedX);
+            normalizedY = remoteUltra.gestures.toStreamY(normalizedY);
         }
 
         normalizedX = Math.max(normalizedX, 0.0f);
@@ -2305,6 +2308,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void stageFailed(final String stage, final int portFlags, final int errorCode) {
+        if (remoteUltra.reconnect.onStageFailed(errorCode)) {
+            return;
+        }
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
