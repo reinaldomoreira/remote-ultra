@@ -28,8 +28,9 @@ A host with two or more monitors shows each one as a tile next to its apps. A ti
 *Open All Monitors*, above the tiles or in a monitor's context menu, opens the rest. Each window remembers its place.
 
 A monitor window never moves to another monitor: if its own is unplugged, the picture freezes until it returns. A Desktop
-session showing that same monitor shares its capture, so it freezes too and can't switch monitors with
-Ctrl+Alt+Shift+F1 to F12 until it reconnects without the window open.
+session showing that same monitor shares its capture: while the window is open, it can't switch monitors with
+Ctrl+Alt+Shift+F1 to F12, and it freezes too if the monitor is unplugged. Once the window closes, it can switch again, and
+it moves to another monitor if its own is gone.
 
 A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that can create one: macOS, Linux with KDE
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;

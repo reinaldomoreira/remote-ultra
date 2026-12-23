@@ -743,6 +743,7 @@ namespace video {
     const encoder_t *encoder_p;  ///< Encoder selected for this stream's video format.
     int frame_nr;  ///< Next capture-frame number assigned to encoded packets.
     stream::session_t *channel_data;  ///< Stream session forwarded to packet senders.
+    capture_group_t group;  ///< Place in the capture group, given up when the worker drops this context.
   };
 
   /**
@@ -769,6 +770,7 @@ namespace video {
     img_event_t images;  ///< Queue of captured images waiting for encode.
     config_t config;  ///< Stream or encoder configuration captured for the worker.
     const encoder_t *encoder_p;  ///< Encoder selected for this stream's video format.
+    int worker;  ///< Number of the capture worker among those of the encoder.
   };
 
   /**
@@ -823,53 +825,49 @@ namespace video {
      * @tparam Context Capture worker context.
      * @tparam Start Callback starting one worker.
      * @tparam Stop Callback stopping one worker.
-     * @param pinned Whether the workers capture a fixed monitor and so take no part in monitor switches.
      * @return Pool of capture workers for the specified context type.
      */
     template<class Context, int (*Start)(Context &), void (*Stop)(Context &)>
-    capture_group_pool_t<Context> &capture_groups(bool pinned) {
-      static capture_group_pool_t<Context> pinned_groups {Start, Stop, &capture_display_claims()};
-      if (pinned) {
-        return pinned_groups;
-      }
-
-      auto &switches = capture_display_switches();
-      static capture_group_pool_t<Context> groups {
-        [&switches](Context &context) {
-          switches.start_worker();
-          const auto status = Start(context);
-          if (status != 0) {
-            switches.stop_worker();
-          }
-          return status;
-        },
-        [&switches](Context &context) {
-          Stop(context);
-          switches.stop_worker();
-        },
-        &capture_display_claims(),
-      };
+    capture_group_pool_t<Context> &capture_groups() {
+      static capture_group_pool_t<Context> groups {Start, Stop, &capture_display_claims()};
       return groups;
     }
 
     /**
      * @brief Join the capture group of a session, starting its worker when needed.
      *
-     * @param config Session configuration; `output_name` becomes the monitor of the group.
+     * @param output_name Monitor the session asks for; empty when unpinned.
      * @param encoder Encoder selected for the stream.
-     * @return Handle keeping the worker alive.
+     * @return Handle keeping the worker alive, and the place of the session.
      */
     template<class Context, int (*Start)(Context &), void (*Stop)(Context &)>
-    auto join_capture_group(config_t &config, const encoder_t *encoder) {
-      auto &claims = capture_display_claims();
-      const auto wanted = config.output_name;
+    auto join_capture_group(const std::string &output_name, const encoder_t *encoder) {
+      const auto select = [&output_name, encoder]() {
+        return select_capture_group(capture_display_claims(), encoder, encoder->platform_formats->dev_type, output_name);
+      };
+      auto group = select();
       while (true) {
-        config.output_name = capture_group_output(claims, encoder, encoder->platform_formats->dev_type, wanted);
-        auto ref = capture_groups<Context, Start, Stop>(!config.output_name.empty()).ref(encoder, config.output_name);
+        auto ref = capture_groups<Context, Start, Stop>().ref(encoder, group.worker);
         // The worker may have stopped or switched monitors before the handle kept it alive
-        if (!ref || capture_group_output(claims, encoder, encoder->platform_formats->dev_type, wanted) == config.output_name) {
-          return ref;
+        const auto expected = std::exchange(group, select()).worker;
+        if (!ref || group.worker == expected) {
+          return std::pair {std::move(ref), std::move(group)};
         }
+      }
+    }
+
+    /**
+     * @brief Follow monitor switches from now on if no session keeps the worker on its monitor any more.
+     *
+     * @param switches Switches seen by the worker.
+     * @param encoder Encoder of the worker.
+     * @param worker Number of the worker.
+     * @param applied_generation Last switch applied by the worker; earlier ones are skipped.
+     */
+    void listen_when_free(display_switch_listener_t &switches, const encoder_t *encoder, int worker, std::uint64_t &applied_generation) {
+      if (!switches.listening() && capture_display_claims().monitor(encoder, worker).empty()) {
+        switches.listen();
+        applied_generation = switches.poll().generation;
       }
     }
   }  // namespace
@@ -1783,26 +1781,31 @@ namespace video {
     return claims;
   }
 
-  std::string capture_group_output(display_claims_t &claims, const encoder_t *encoder, platf::mem_type_e dev_type, const std::string &output_name, const display_source_t &source) {
-    // Without pinned workers nothing can hold the display of an unpinned session
-    if (claims.active(encoder, output_name) || (output_name.empty() && !claims.any_pinned())) {
-      return output_name;
-    }
+  capture_group_t select_capture_group(display_claims_t &claims, const encoder_t *encoder, platf::mem_type_e dev_type, const std::string &output_name, const display_source_t &source) {
     if (!output_name.empty()) {
       return claims.route(encoder, output_name, source.map_output_name(output_name));
     }
+    if (auto group = claims.find(encoder, output_name)) {
+      return *group;
+    }
+#if !defined(_WIN32) && !defined(__APPLE__)
+    // Listing displays can open a permission prompt, and two workers can capture the same display here
+    if (!claims.held_by_pinned()) {
+      return claims.route(encoder, output_name, source.map_output_name(config::video.output_name));
+    }
+#endif
     std::vector<std::string> display_names;
     int display_index = -1;
     refresh_displays(dev_type, display_names, display_index, {}, source);
     return claims.route(encoder, output_name, display_names[display_index]);
   }
 
-  std::string update_display(display_claims_t &claims, const encoder_t *encoder, platf::mem_type_e dev_type, const std::string &output_name, const display_switch_state_t::request_t &request, std::vector<std::string> &display_names, int &display_index, std::uint64_t &applied_generation, const display_source_t &source) {
+  std::string update_display(display_claims_t &claims, const encoder_t *encoder, platf::mem_type_e dev_type, int worker, const display_switch_state_t::request_t &request, std::vector<std::string> &display_names, int &display_index, std::uint64_t &applied_generation, const display_source_t &source) {
     std::string stays_on;
     do {
-      stays_on = claims.monitor(encoder, output_name);
+      stays_on = claims.monitor(encoder, worker);
       refresh_displays(dev_type, display_names, display_index, stays_on, source);
-    } while (!claims.select(encoder, output_name, stays_on, request, display_names, display_index, applied_generation));
+    } while (!claims.select(encoder, worker, stays_on, request, display_names, display_index, applied_generation));
     return stays_on;
   }
 
@@ -1915,17 +1918,22 @@ namespace video {
     }
     capture_ctxs.emplace_back(std::move(*initial_capture_ctx));
     const auto &encoder = *capture_ctxs.front().encoder_p;
-    const auto pinned_output = capture_ctxs.front().config.output_name;
+    const auto worker = capture_ctxs.front().worker;
 
     // A pinned worker must not consume the switches meant for the unpinned ones
-    auto switch_display_event = pinned_output.empty() ? mail::man->event<int>(mail::switch_display) : nullptr;
+    display_switch_listener_t switches {capture_display_switches(), []() {
+                                          return mail::man->event<int>(mail::switch_display);
+                                        }};
+    if (capture_display_claims().monitor(&encoder, worker).empty()) {
+      switches.listen();
+    }
 
     // Get all the monitor names now, rather than at boot, to
     // get the most up-to-date list available monitors
     std::vector<std::string> display_names;
     int display_p = -1;
     auto display_config = capture_ctxs.front().config;
-    display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, pinned_output, capture_display_switches().poll(switch_display_event), display_names, display_p, applied_display_generation);
+    display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
     auto disp = open_display(encoder.platform_formats->dev_type, display_names[display_p], display_config);
     if (!disp) {
       return;
@@ -2036,10 +2044,11 @@ namespace video {
     while (capture_ctx_queue->running()) {
       bool artificial_reinit = false;
 
-      auto push_captured_image_callback = [&capture_ctxs, &capture_ctx_queue, &switch_display_event, &applied_display_generation, &artificial_reinit](std::shared_ptr<platf::img_t> &&img, bool frame_captured) {
+      auto push_captured_image_callback = [&capture_ctxs, &capture_ctx_queue, &switches, &encoder, worker, &applied_display_generation, &artificial_reinit](std::shared_ptr<platf::img_t> &&img, bool frame_captured) {
         KITTY_WHILE_LOOP(auto capture_ctx = std::begin(capture_ctxs), capture_ctx != std::end(capture_ctxs), {
           if (!capture_ctx->images->running()) {
             capture_ctx = capture_ctxs.erase(capture_ctx);
+            listen_when_free(switches, &encoder, worker, applied_display_generation);
 
             continue;
           }
@@ -2059,7 +2068,7 @@ namespace video {
           capture_ctxs.emplace_back(std::move(*capture_ctx_queue->pop()));
         }
 
-        if (capture_display_switches().poll(switch_display_event).generation != applied_display_generation) {
+        if (switches.poll().generation != applied_display_generation) {
           artificial_reinit = true;
           return false;
         }
@@ -2120,7 +2129,8 @@ namespace video {
 
               // Refresh display names since a display removal might have caused the reinitialization,
               // and process any pending display switch with the new list of displays
-              display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, pinned_output, capture_display_switches().poll(switch_display_event), display_names, display_p, applied_display_generation);
+              display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
+              listen_when_free(switches, &encoder, worker, applied_display_generation);
 
               // reset_display() will sleep between retries
               reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], display_config);
@@ -3190,6 +3200,7 @@ namespace video {
    * @param display_names Cached display names.
    * @param display_p Active display index.
    * @param applied_display_generation Last monitor switch applied by this worker.
+   * @param switches Monitor switches seen by this worker.
    * @return Encoder loop result.
    */
   encode_e encode_run_sync(
@@ -3197,7 +3208,8 @@ namespace video {
     encode_session_ctx_queue_t &encode_session_ctx_queue,
     std::vector<std::string> &display_names,
     int &display_p,
-    std::uint64_t &applied_display_generation
+    std::uint64_t &applied_display_generation,
+    display_switch_listener_t &switches
   ) {
     std::shared_ptr<platf::display_t> disp;
 
@@ -3211,13 +3223,15 @@ namespace video {
     }
 
     const auto &encoder = *synced_session_ctxs.front()->encoder_p;
-    const auto pinned_output = synced_session_ctxs.front()->config.output_name;
+    const auto worker = synced_session_ctxs.front()->group.worker;
 
     // A pinned worker must not consume the switches meant for the unpinned ones
-    auto switch_display_event = pinned_output.empty() ? mail::man->event<int>(mail::switch_display) : nullptr;
+    if (display_p < 0 && capture_display_claims().monitor(&encoder, worker).empty()) {
+      switches.listen();
+    }
 
     while (encode_session_ctx_queue.running()) {
-      if (!capture_display_claims().monitor(&encoder, pinned_output).empty()) {
+      if (!capture_display_claims().monitor(&encoder, worker).empty()) {
         // An unplugged monitor may never return, so let its sessions end while waiting for it
         while (encode_session_ctx_queue.peek()) {
           if (auto ctx = encode_session_ctx_queue.pop()) {
@@ -3239,7 +3253,8 @@ namespace video {
       // Refresh display names since a display removal might have caused the reinitialization,
       // and process any pending display switch with the new list of displays
       auto display_config = synced_session_ctxs.front()->config;
-      display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, pinned_output, capture_display_switches().poll(switch_display_event), display_names, display_p, applied_display_generation);
+      display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
+      listen_when_free(switches, &encoder, worker, applied_display_generation);
 
       // reset_display() will sleep between retries
       reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], display_config);
@@ -3301,6 +3316,7 @@ namespace video {
             if (synced_sessions.empty()) {
               return false;
             }
+            listen_when_free(switches, &encoder, worker, applied_display_generation);
 
             continue;
           }
@@ -3334,7 +3350,7 @@ namespace video {
           ++pos;
         })
 
-        if (capture_display_switches().poll(switch_display_event).generation != applied_display_generation) {
+        if (switches.poll().generation != applied_display_generation) {
           ec = platf::capture_e::reinit;
           return false;
         }
@@ -3392,7 +3408,10 @@ namespace video {
     std::vector<std::string> display_names;
     int display_p = -1;
     std::uint64_t applied_display_generation = 0;
-    while (encode_run_sync(synced_session_ctxs, ctx, display_names, display_p, applied_display_generation) == encode_e::reinit) {}
+    display_switch_listener_t switches {capture_display_switches(), []() {
+                                          return mail::man->event<int>(mail::switch_display);
+                                        }};
+    while (encode_run_sync(synced_session_ctxs, ctx, display_names, display_p, applied_display_generation, switches) == encode_e::reinit) {}
   }
 
   /**
@@ -3417,12 +3436,13 @@ namespace video {
       shutdown_event->raise(true);
     });
 
-    auto ref = join_capture_group<capture_thread_async_ctx_t, start_capture_async, end_capture_async>(config, &encoder);
+    // Must follow the guard that stops the images: the worker expects the place to be given up when it drops the session
+    auto [ref, group] = join_capture_group<capture_thread_async_ctx_t, start_capture_async, end_capture_async>(config.output_name, &encoder);
     if (!ref) {
       return;
     }
 
-    ref->capture_ctx_queue->raise(capture_ctx_t {images, config, &encoder});
+    ref->capture_ctx_queue->raise(capture_ctx_t {images, config, &encoder, group.worker});
 
     if (!ref->capture_ctx_queue->running()) {
       return;
@@ -3515,7 +3535,7 @@ namespace video {
       capture_async(std::move(mail), config, *encoder, channel_data);
     } else {
       safe::signal_t join_event;
-      auto ref = join_capture_group<capture_thread_sync_ctx_t, start_capture_sync, end_capture_sync>(config, encoder);
+      auto [ref, group] = join_capture_group<capture_thread_sync_ctx_t, start_capture_sync, end_capture_sync>(config.output_name, encoder);
       if (!ref) {
         return;
       }
@@ -3530,6 +3550,7 @@ namespace video {
         encoder,
         1,
         channel_data,
+        std::move(group),
       });
 
       // Wait for join signal
