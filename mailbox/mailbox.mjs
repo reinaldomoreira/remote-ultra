@@ -7,6 +7,7 @@ export const PER_MINUTE = { source: 120, sourceAndTopic: 60, topic: 600 };
 const TAG = 16;
 const MAX_FRAME = TAG + MAX_ENVELOPE;
 const MAX_HELD = 64 * 2 ** 20; // bytes of all waiting requests of one topic: a Durable Object dies at 128 MiB, with all its listeners
+const MAX_UNREAD = 2 ** 20; // bytes queued for one listener: a dead or hostile one would collect every request
 
 const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
@@ -65,7 +66,7 @@ async function within(ms, promise) {
   }
 }
 
-// One address. listeners: returns its open WebSockets, oldest first, each with send(bytes) and close(code, reason)
+// One address. listeners: returns its open WebSockets, oldest first, each with send(bytes), close(code, reason) and bufferedAmount
 export class Topic {
   #listeners;
   #answerMs;
@@ -152,6 +153,7 @@ export class Topic {
   #send(frame) {
     let sent = 0;
     for (const listener of this.#listeners()) {
+      if (listener.bufferedAmount > MAX_UNREAD) continue;
       try {
         listener.send(frame);
         sent++;

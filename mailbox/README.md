@@ -40,8 +40,10 @@ The tests run the Worker's code with stand-ins for Cloudflare. On the real one, 
 - The 33rd listener closes the first with code 4000.
 - The 61st request within a minute from one address to one topic gets 429, also over IPv6.
 - A body of 196,608 bytes passes both ways.
+- A listener that stops reading gets nothing more after about 1 MiB. This needs `bufferedAmount` of the platform's
+  WebSocket, which its documentation doesn't name; without it the unread messages fill the object's memory (128 MiB), and
+  all listeners of that topic have to connect again.
 
 Known limits there: Cloudflare counts the 120 requests a minute of one address for each of its locations, and only roughly.
 The counts of a topic start again when its object hibernates, which it does after some seconds without a request: keeping
-them would mean writing addresses to a disk. Who listens at a topic of their own can waste that object's memory, and any
-address can use up the free plan (section 9 of the format).
+them would mean writing addresses to a disk. Any address can use up the free plan (section 9 of the format).

@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { connect } from 'node:net';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Limits, MAX_ENVELOPE, PER_MINUTE, REPLACED, Topic, sourceOf, topicOf } from './mailbox.mjs';
@@ -123,6 +124,26 @@ test('a listener that left is not asked', async (t) => {
   socket.close();
   await once(socket, 'close');
   assert.equal((await send(url)).status, 404);
+});
+
+test('a listener that leaves during the handshake is not asked', async (t) => {
+  const url = await mailbox(t);
+  for (let i = 0; i < 20; i++) {
+    const socket = connect(new URL(url).port, '127.0.0.1');
+    const headers = Object.entries({ host: 'x', ...HANDSHAKE, ...LISTEN, upgrade: 'websocket' }).map(([name, value]) => `${name}: ${value}\r\n`);
+    socket.end(`GET ${PATH} HTTP/1.1\r\n${headers.join('')}\r\n`).resume();
+    await once(socket, 'close');
+  }
+  assert.equal((await send(url)).status, 404);
+});
+
+test('a listener that does not read gets no more', async () => {
+  const stalled = { sent: 0, bufferedAmount: 0, send(bytes) { this.sent++; this.bufferedAmount += bytes.byteLength; } };
+  const room = new Topic({ now: () => 0, answerMs: 1, listeners: () => [stalled] });
+  const post = () => room.request({ method: 'POST', headers: {}, source: 'a', body: [new Uint8Array(MAX_ENVELOPE)].values() });
+  for (let i = 0; i < 6; i++) assert.equal((await post()).status, 504);
+  assert.equal((await post()).status, 404);
+  assert.equal(stalled.sent, 6);
 });
 
 test('no answer in time is 504', async (t) => {

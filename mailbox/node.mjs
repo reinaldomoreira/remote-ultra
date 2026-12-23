@@ -37,6 +37,9 @@ class Listener {
   send(bytes) {
     this.#socket.write(frame(BINARY, bytes));
   }
+  get bufferedAmount() {
+    return this.#socket.writableLength;
+  }
   close(code, reason) {
     this.#end(Buffer.concat([Buffer.of(code >> 8, code & 255), Buffer.from(reason)]));
   }
@@ -112,6 +115,7 @@ export async function startMailbox({ port = 0, answerMs, now = () => performance
   server.on('upgrade', async (request, socket, head) => {
     socket.on('error', () => {});
     const { entry, ...result } = await handle(request);
+    if (socket.destroyed || socket.readableEnded) return socket.destroy(); // it left meanwhile
     const key = request.headers['sec-websocket-key'];
     if (result.status !== 101 || !key || request.headers['sec-websocket-version'] !== '13') {
       const response = new ServerResponse(request);
