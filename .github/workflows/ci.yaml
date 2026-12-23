@@ -36,6 +36,7 @@ jobs:
       android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
       stream: ${{ inputs.release || steps.filter.outputs.stream }}
       microphone: ${{ inputs.release || steps.filter.outputs.microphone }}
+      kde: ${{ inputs.release || steps.filter.outputs.kde }}
       stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
       nat-lab: ${{ steps.filter.outputs.nat-lab }}
       packaging: ${{ steps.filter.outputs.packaging }}
@@ -76,7 +77,7 @@ jobs:
         run: |
           node --test "tooling/*.test.mjs"
           node tooling/upstream.mjs check
-          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/nat-lab/run.sh
+          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/kde-session.sh tooling/nat-lab/run.sh
 
   sunshine-windows:
     needs: changes
@@ -278,7 +279,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -469,7 +470,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -1094,10 +1095,24 @@ jobs:
           pactl set-default-source tone-microphone
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs \
             --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+      - name: Virtual monitors, privacy mode and the clipboard of a KDE host
+        if: runner.environment == 'github-hosted' && needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 8
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb pipewire-bin x11-apps x11-utils xclip xdotool > /dev/null
+          sudo modprobe vkms # a monitor that KWin can turn off
+          # The host creates a mouse, and KWin reads it, without a login that would allow both
+          sudo chmod 666 /dev/uinput
+          echo 'SUBSYSTEM=="input", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kde.rules
+          sudo udevadm control --reload
+          trap 'docker rm -f remote-ultra-kde > /dev/null' EXIT
+          bash tooling/kde-session.sh "$RUNNER_TEMP/kde"
+          xvfb-run -a -s '-screen 0 1600x900x24' node tooling/e2e-kde.mjs --session "$RUNNER_TEMP/kde" \
+            --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Logs
         if: failure()
         run: |
-          for log in sway.log /tmp/remote-ultra-e2e-*/*.out; do
+          for log in sway.log "$RUNNER_TEMP/kde/kwin.log" /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
