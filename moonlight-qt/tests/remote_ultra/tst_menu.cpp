@@ -146,6 +146,41 @@ private slots:
         QCOMPARE(menu.text(), QString("> Monitor\n  Quality\n  Quit"));
     }
 
+    void microphoneIsOfferedOnceItHasAState()
+    {
+        StreamMenu menu({}, QString(), 30000);
+        menu.setMicrophone(MicrophoneData::State::Off);
+        menu.handleEvent(combo());
+        QCOMPARE(menu.text(), QString("> Quality\n  Turn microphone on\n  Quit"));
+
+        const StreamMenu::Result result = press(menu, { SDLK_DOWN, SDLK_RETURN });
+        QCOMPARE(result.action, Action::SetMicrophone);
+        QVERIFY(result.microphoneOn);
+        QVERIFY(!menu.isOpen());
+    }
+
+    void microphoneComesBeforeTheFiles()
+    {
+        StreamMenu menu({}, QString(), 30000);
+        menu.setMicrophone(MicrophoneData::State::Off);
+        menu.setFiles(true, false);
+        menu.handleEvent(combo());
+        QCOMPARE(menu.text(), QString("> Quality\n  Turn microphone on\n  Send copied files\n  Save copied files\n  Quit"));
+        QCOMPARE(press(menu, { SDLK_DOWN, SDLK_DOWN, SDLK_RETURN }).action, Action::SendFiles);
+    }
+
+    void microphoneThatIsOnCanBeTurnedOff()
+    {
+        StreamMenu menu({}, QString(), 30000, false);
+        menu.setMicrophone(MicrophoneData::State::On);
+        menu.handleEvent(combo());
+
+        QCOMPARE(menu.text(), QString("> Turn microphone off\n  Quit"));
+        const StreamMenu::Result result = press(menu, { SDLK_RETURN });
+        QCOMPARE(result.action, Action::SetMicrophone);
+        QVERIFY(!result.microphoneOn);
+    }
+
     void escapeGoesBackThenCloses()
     {
         StreamMenu menu(MONITORS, "Monitor 1", 30000);
@@ -231,6 +266,53 @@ private slots:
 
         QCOMPARE(result.action, Action::Quit);
         QVERIFY(!menu.isOpen());
+    }
+
+    void fileChoicesCloseTheMenu_data()
+    {
+        QTest::addColumn<int>("steps");
+        QTest::addColumn<int>("action");
+        QTest::newRow("send") << 1 << (int)Action::SendFiles;
+        QTest::newRow("save") << 2 << (int)Action::SaveFiles;
+        QTest::newRow("cancel") << 3 << (int)Action::CancelFiles;
+        QTest::newRow("quit") << 4 << (int)Action::Quit;
+    }
+
+    void fileChoicesCloseTheMenu()
+    {
+        QFETCH(int, steps);
+        QFETCH(int, action);
+        StreamMenu menu({}, QString(), 20000);
+        menu.setFiles(true, true);
+        menu.handleEvent(combo());
+        QCOMPARE(menu.text(), QString("> Quality\n  Send copied files\n  Save copied files\n  Cancel file transfer\n  Quit"));
+
+        for (int i = 0; i < steps; i++) {
+            press(menu, { SDLK_DOWN });
+        }
+
+        QCOMPARE((int)press(menu, { SDLK_RETURN }).action, action);
+        QVERIFY(!menu.isOpen());
+    }
+
+    void nothingToCancelWithoutATransfer()
+    {
+        StreamMenu menu({}, QString(), 20000);
+        menu.setFiles(true, false);
+        menu.handleEvent(combo());
+        QCOMPARE(menu.text(), QString("> Quality\n  Send copied files\n  Save copied files\n  Quit"));
+    }
+
+    void transferThatEndsKeepsAnOpenMenu()
+    {
+        StreamMenu menu({}, QString(), 20000);
+        menu.setFiles(true, true);
+        menu.handleEvent(combo());
+        const QString text = menu.text();
+
+        menu.setFiles(true, false);
+
+        QCOMPARE(menu.text(), text);
     }
 
     void relaunch_data()

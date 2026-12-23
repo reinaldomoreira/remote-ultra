@@ -21,10 +21,10 @@ import en from '../../src_assets/common/assets/web/public/assets/locale/en.json'
  */
 async function mountTroubleshooting(platform, gamepadDriver, licenseStatus = {}, permissions = [], i18n = null) {
   vi.stubGlobal('fetch', vi.fn(async (url) => {
-    if (url === '/api/config') {
+    if (url === './api/config') {
       return { json: async () => ({ platform, gamepad_driver: gamepadDriver }) }
     }
-    if (url === '/api/virtual-input/status') {
+    if (url === './api/virtual-input/status') {
       return {
         json: async () => ({
           virtualhid: {
@@ -37,7 +37,7 @@ async function mountTroubleshooting(platform, gamepadDriver, licenseStatus = {},
         }),
       }
     }
-    if (url === '/api/virtual-input/license') {
+    if (url === './api/virtual-input/license') {
       return { ok: true, json: async () => ({ service_available: true, state: 'licensed', licensed: true, ...licenseStatus }) }
     }
     if (url === './api/permissions') {
@@ -48,6 +48,9 @@ async function mountTroubleshooting(platform, gamepadDriver, licenseStatus = {},
     }
     if (url === './api/logs') {
       return { text: async () => '' }
+    }
+    if (url === './api/connections') {
+      return { ok: true, json: async () => ({ connections: [] }) }
     }
     if (url === './api/clients/list') {
       return { json: async () => ({ status: true, named_certs: [] }) }
@@ -72,6 +75,19 @@ async function mountTroubleshooting(platform, gamepadDriver, licenseStatus = {},
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+describe('paired devices', () => {
+  it('says when a change was not saved and reads the connections again', async () => {
+    const wrapper = await mountTroubleshooting()
+    const host = fetch.getMockImplementation()
+    fetch.mockImplementation(async (url, options) => options?.method === 'POST' ? { ok: true, json: async () => ({ status: false }) } : host(url))
+    fetch.mockClear()
+    wrapper.vm.toggleClient('u', false)
+    await flushPromises()
+    expect(wrapper.text()).toContain('remote_ultra.access_failed')
+    expect(fetch.mock.calls.filter(([url]) => url === './api/connections')).toHaveLength(1)
+  })
 })
 
 describe('virtual input troubleshooting', () => {
@@ -243,7 +259,7 @@ describe('virtual input troubleshooting', () => {
     expect(status.attributes('title')).toBe('troubleshooting.driver_status_compatible')
     expect(status.attributes('role')).toBeUndefined()
     expect(status.attributes('tabindex')).toBeUndefined()
-    expect(fetch).toHaveBeenCalledWith('/api/virtual-input/status')
+    expect(fetch).toHaveBeenCalledWith('./api/virtual-input/status')
     wrapper.unmount()
   })
 
@@ -292,6 +308,18 @@ describe('virtual input troubleshooting', () => {
       'troubleshooting.permissions_status_not_determined',
     ])
     expect(wrapper.findAll('.permission-table-shell tbody button')).toHaveLength(2)
+    wrapper.unmount()
+  })
+})
+
+describe('contact with GitHub', () => {
+  it('waits for the refresh button', async () => {
+    const wrapper = await mountTroubleshooting('windows', 'virtualhid')
+    expect(fetch.mock.calls.filter(([url]) => !url.startsWith('./'))).toEqual([])
+    expect(wrapper.find('.driver-release-state').exists()).toBe(false)
+
+    await wrapper.get('.driver-refresh-button').trigger('click')
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('github.com'), expect.anything())
     wrapper.unmount()
   })
 })

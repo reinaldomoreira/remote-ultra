@@ -7,13 +7,16 @@
 
 #include <Limelight.h>
 #include <opus_multistream.h>
+#include "backend/nvcomputer.h"
 #include "settings/streamingpreferences.h"
 #include "input/input.h"
 #include "video/decoder.h"
 #include "audio/renderers/renderer.h"
 #include "video/overlaymanager.h"
+#include "remote_ultra/filetransfer.h"
 #include "remote_ultra/hostlock.h"
 #include "remote_ultra/menu.h"
+#include "remote_ultra/microphone.h"
 #include "remote_ultra/reconnect.h"
 
 #include <atomic>
@@ -106,7 +109,7 @@ class Session : public QObject
     friend class AsyncConnectionStartThread;
 
 public:
-    explicit Session(NvComputer* computer, NvApp& app, StreamingPreferences *preferences = nullptr);
+    explicit Session(QSharedPointer<NvComputer> computer, NvApp& app, StreamingPreferences *preferences = nullptr);
     virtual ~Session();
 
     Q_INVOKABLE bool initialize(QQuickWindow* qtWindow);
@@ -148,13 +151,14 @@ signals:
 
     void sessionFinished(int portTestResult);
 
-    // Emitted after sessionFinished() when the session is ready to be destroyed
-    void readyForDeletion();
-
     void launchWarningsChanged();
 
 private:
     void exec();
+
+    void handleConnectionTerminated(int errorCode);
+
+    void dispatchDeferredCleanup();
 
     bool startConnectionAsync();
 
@@ -188,13 +192,16 @@ private:
     bool shouldPlayAudio();
     void restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags);
     void saveWindow();
+    void startFiles();
+    void stopFiles();
+    void showFilesStatus();
     bool handleMenuEvent(const SDL_Event& event);
     void relaunch(const NvApp& app, int bitrateKbps);
     void pushQuitEvent();
     void launchFinished();
     int launchTimeLimit() const;
     bool retryLaunch();
-    bool connectionLost(int errorCode);
+    bool connectionLost(int errorCode, Uint32 lostTicks);
     bool checkConnection();
     std::optional<Reconnect::Retry> planReconnect(int errorCode) const;
     void reconnect(const Reconnect::Retry& retry);
@@ -202,6 +209,9 @@ private:
     bool isStatusOverlayTaken() const;
     void redrawOverlay();
     void refreshStatusOverlay();
+    QString microphoneLine() const;
+    void updateMicrophone();
+    void stopMicrophone();
     void finishHooks();
 
     enum class DecoderAvailability {
@@ -279,7 +289,7 @@ private:
     STREAM_CONFIGURATION m_StreamConfig;
     DECODER_RENDERER_CALLBACKS m_VideoCallbacks;
     AUDIO_RENDERER_CALLBACKS m_AudioCallbacks;
-    NvComputer* m_Computer;
+    QSharedPointer<NvComputer> m_Computer;
     NvApp m_App;
     SDL_Window* m_Window;
     IVideoDecoder* m_VideoDecoder;
@@ -288,6 +298,7 @@ private:
     Uint32 m_FullScreenFlag;
     QQuickWindow* m_QtWindow;
     bool m_UnexpectedTermination;
+    int m_TerminationErrorCode;
     SdlInputHandler* m_InputHandler;
     int m_MouseEmulationRefCount;
     int m_FlushingWindowEventsRef;
@@ -319,6 +330,16 @@ private:
     std::unique_ptr<AudioTurn> m_AudioTurn; // null: always our turn
     std::unique_ptr<HostLock> m_LaunchLock;
     std::unique_ptr<HostLock> m_WindowLock;
+    std::unique_ptr<Microphone> m_Microphone; // null on a stock host
+    QString m_MicrophoneText; // in the status overlay
+    std::atomic<bool> m_MicrophoneShown { false }; // that text is not empty
+    bool m_MicrophoneCutOff = false; // the stream ended with it on, and the user was not told yet
+    std::unique_ptr<FileTransfer> m_Files;
+    int m_FilesChanges = 0; // FileTransfer::Status::changes on the overlay
+    Uint32 m_FilesChangeTicks = 0;
+    QByteArray m_FilesText;
+    std::atomic<bool> m_FilesNotice { false }; // the status overlay is about files
+    int m_RelaunchAppId = 0;
     QStringList m_RelaunchArguments; // not empty: reopen the stream when this one ends
     QString m_ReconnectAttempt; // for the process that they start, empty if the user asked for it
 

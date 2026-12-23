@@ -204,6 +204,11 @@
             android:title="@string/title_checkbox_host_audio"
             android:summary="@string/summary_checkbox_host_audio"
             android:defaultValue="false" />
+        <CheckBoxPreference
+            android:key="remote_ultra_clipboard"
+            android:title="@string/remote_ultra_clipboard_title"
+            android:summary="@string/remote_ultra_clipboard_summary"
+            android:defaultValue="true" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_ui_settings"
         android:key="category_ui_settings">
@@ -268,6 +273,11 @@
             android:title="@string/title_enable_post_stream_toast"
             android:summary="@string/summary_enable_post_stream_toast"
             android:defaultValue="false"/>
+        <CheckBoxPreference
+            android:key="remote_ultra_contact_internet"
+            android:title="@string/remote_ultra_contact_internet_title"
+            android:summary="@string/remote_ultra_contact_internet_summary"
+            android:defaultValue="true" />
     </PreferenceCategory>
     <!--PreferenceCategory android:title="@string/category_help"
         android:key="category_help">

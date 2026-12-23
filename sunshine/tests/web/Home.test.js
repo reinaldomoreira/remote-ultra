@@ -10,10 +10,18 @@ vi.mock('../../src_assets/common/assets/web/ResourceCard.vue', () => ({
 
 import Home from '../../src_assets/common/assets/web/Home.vue'
 
-async function mountHome(platform, { developmentVersion = true, licensed = true, serviceAvailable = true, gamepadDriver = 'virtualhid', permissions = [] } = {}) {
+async function mountHome(platform, {
+  controller,
+  notifyPreReleases,
+  developmentVersion = true,
+  licensed = true,
+  serviceAvailable = true,
+  gamepadDriver = 'virtualhid',
+  permissions = [],
+} = {}) {
   vi.stubGlobal('fetch', vi.fn(async url => {
     if (url === './api/config') {
-      return { json: async () => ({ platform, controller: 'enabled', gamepad_driver: gamepadDriver, version: '2026.927.1200' }) }
+      return { json: async () => ({ platform, controller, notify_pre_releases: notifyPreReleases, gamepad_driver: gamepadDriver, version: '2026.927.1200' }) }
     }
     if (url === './api/virtual-input/status') {
       return {
@@ -55,6 +63,15 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('never offers a release of upstream', async () => {
+  const wrapper = await mountHome('windows', { notifyPreReleases: 'enabled' })
+  expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining('github.com'))
+  expect(wrapper.text()).toContain('Version 2026.927.1200')
+  expect(wrapper.text()).not.toContain('index.version_latest')
+  expect(wrapper.find('.btn-success').exists()).toBe(false)
+  wrapper.unmount()
+})
+
 describe('development broker home notice', () => {
   it('links to permission controls when macOS is missing required access', async () => {
     const wrapper = await mountHome('macos', { permissions: [
@@ -72,6 +89,12 @@ describe('development broker home notice', () => {
       { id: 'config_directory', status: 'denied', required: true, verifiable: true },
     ] })
     expect(wrapper.text()).toContain('index.permissions_missing_title')
+    wrapper.unmount()
+  })
+
+  it.each([['disabled', false], ['enabled', true]])('interprets %s pre-release notifications', async (setting, expected) => {
+    const wrapper = await mountHome('windows', { notifyPreReleases: setting })
+    expect(wrapper.vm.notifyPreReleases).toBe(expected)
     wrapper.unmount()
   })
 
@@ -107,9 +130,28 @@ describe('development broker home notice', () => {
     wrapper.unmount()
   })
 
+  it.each(['disabled', 'disable', 'false', 'no', 'OFF', '0', false, 0])('skips broker checks with controller set to %j', async controller => {
+    const wrapper = await mountHome('windows', { controller, licensed: false })
+
+    expect(wrapper.find('.alert.my-4').exists()).toBe(false)
+    expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/status')
+    expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/license')
+    expect(fetch).toHaveBeenCalledWith('./api/logs')
+    wrapper.unmount()
+  })
+
+  it.each([undefined, 'enabled', 'yes', '1'])('shows the Windows license warning with controller set to %s', async controller => {
+    const wrapper = await mountHome('windows', { controller, licensed: false })
+
+    expect(wrapper.get('.alert.my-4').text()).toContain('index.virtualhid_license_invalid_desc')
+    wrapper.unmount()
+  })
+
   it('does not show a broker card when gamepads are disabled', async () => {
     const wrapper = await mountHome('macos', { gamepadDriver: 'none' })
 
+    expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/status')
+    expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/license')
     expect(wrapper.find('.alert.my-4').exists()).toBe(false)
     wrapper.unmount()
   })

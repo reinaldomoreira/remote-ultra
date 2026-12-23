@@ -22,6 +22,7 @@ struct GamepadState {
 
     SDL_TimerID mouseEmulationTimer;
     uint32_t lastStartDownTime;
+    uint32_t emulatedMouseButtons;
 
     bool clickpadButtonEmulationEnabled;
     bool emulatedClickpadButtonDown;
@@ -85,6 +86,8 @@ struct DualSenseOutputReport{
 #define GAMEPAD_HAPTIC_SIMPLE_HIFREQ_MOTOR_WEIGHT 0.33
 #define GAMEPAD_HAPTIC_SIMPLE_LOWFREQ_MOTOR_WEIGHT 0.8
 
+#define SDL_CODE_MOUSE_EMULATION_TICK 200
+
 class SdlInputHandler
 {
 public:
@@ -137,9 +140,13 @@ public:
 
     void handleTouchFingerEvent(SDL_TouchFingerEvent* event);
 
+    void handleMouseEmulationTick(int slot);
+
     int getAttachedGamepadMask();
 
     void raiseAllKeys();
+
+    void releaseAllEmulatedMouseButtons();
 
     void notifyMouseLeave();
 
@@ -192,6 +199,8 @@ private:
     void disableTouchFeedback();
 
     void handleRelativeFingerEvent(SDL_TouchFingerEvent* event);
+
+    void releasePendingMouseCapture();
 
     void performSpecialKeyCombo(KeyCombo combo);
 

@@ -58,9 +58,11 @@
 #include "platform/common.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/connection_log.h"
 #include "remote_ultra/first_run.h"
 #include "remote_ultra/reachability.h"
 #include "rtsp.h"
+#include "sunshine/update_defaults.h"
 #include "system_tray.h"
 #include "utility.h"
 #include "uuid.h"
@@ -624,6 +626,80 @@ namespace confighttp {
     response->write(code, tree.dump(), headers);
   }
 
+  std::string_view web_ui_base_path_of(const std::string_view request_path) {
+    const std::string_view base_path = config::sunshine.web_ui_base_path;
+    if (base_path.empty() || !request_path.starts_with(base_path)) {
+      return {};
+    }
+    if (request_path.size() == base_path.size() || request_path[base_path.size()] == '/') {
+      return base_path;
+    }
+    return {};
+  }
+
+  std::string_view strip_web_ui_base_path(const std::string_view request_path) {
+    const auto relative_path = request_path.substr(web_ui_base_path_of(request_path).size());
+    return relative_path.empty() ? "/"sv : relative_path;
+  }
+
+  std::string web_ui_route(const std::string_view pattern) {
+    const std::string_view base_path = config::sunshine.web_ui_base_path;
+    if (base_path.empty() || !pattern.starts_with("^/"sv)) {
+      return std::string {pattern};
+    }
+
+    // normalize_web_ui_base_path() only accepts letters, digits and "-._~/", so '.' is the only regex metacharacter
+    std::string escaped;
+    for (const char ch : base_path) {
+      if (ch == '.') {
+        escaped += '\\';
+      }
+      escaped += ch;
+    }
+    // Either consume the base path, or require that the request is not under it. A request under the base path is
+    // thus dispatched by its path relative to the base path only, even when that whole path also matches the route
+    // directly, such as "/welcome/" for the "^/welcome/?$" route with the base path "/welcome".
+    return std::format("^(?:{0}|(?!{0}(?:/|$))){1}", escaped, pattern.substr(1));
+  }
+
+  std::string web_ui_page_content(std::string content, const std::string_view base_path) {
+    constexpr auto root_base_element = R"(<base href="/" />)"sv;
+    if (base_path.empty()) {
+      return content;
+    }
+
+    const auto position = content.find(root_base_element);
+    if (position == std::string::npos) {
+      BOOST_LOG(warning) << "Web UI: the entry document has no root base element, so web_ui_base_path cannot be applied"sv;
+      return content;
+    }
+
+    std::string href;
+    for (const char ch : std::format("{}/", base_path)) {
+      switch (ch) {
+        case '&':
+          href += "&amp;";
+          break;
+        case '<':
+          href += "&lt;";
+          break;
+        case '>':
+          href += "&gt;";
+          break;
+        case '"':
+          href += "&quot;";
+          break;
+        case '\'':
+          href += "&#39;";
+          break;
+        default:
+          href += ch;
+      }
+    }
+    content.replace(position, root_base_element.size(), std::format(R"(<base href="{}" />)", href));
+    return content;
+  }
+
   /**
    * @brief Send a redirect response.
    * @param response The HTTP response object.
@@ -633,8 +709,9 @@ namespace confighttp {
   void send_redirect(const resp_https_t &response, const req_https_t &request, const char *path) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
     BOOST_LOG(info) << "Web UI: ["sv << address << "] -- not authorized"sv;
+    const auto location = std::format("{}{}", web_ui_base_path_of(request->path), path);
     const SimpleWeb::CaseInsensitiveMultimap headers {
-      {"Location", path},
+      {"Location", location},
       {"X-Frame-Options", "DENY"},
       {"Content-Security-Policy", "frame-ancestors 'none';"}
     };
@@ -939,7 +1016,7 @@ namespace confighttp {
 
     print_req(request);
 
-    const std::string content = file_handler::read_file(WEB_DIR "index.html");
+    const std::string content = web_ui_page_content(file_handler::read_file(WEB_DIR "index.html"), web_ui_base_path_of(request->path));
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "text/html; charset=utf-8");
 
@@ -951,7 +1028,7 @@ namespace confighttp {
   }
 
   void getFallbackPage(const resp_https_t &response, const req_https_t &request) {
-    const std::string_view path = request->path;
+    const std::string_view path = strip_web_ui_base_path(request->path);
     const auto has_server_prefix = [path](const std::string_view prefix) {
       return path == prefix || (path.starts_with(prefix) && path.length() > prefix.length() && path[prefix.length()] == '/');
     };
@@ -1022,7 +1099,7 @@ namespace confighttp {
     fs::path nodeModulesPath(webDirPath / "assets");
 
     // .relative_path is needed to shed any leading slash that might exist in the request path
-    auto filePath = fs::weakly_canonical(webDirPath / fs::path(request->path).relative_path());
+    auto filePath = fs::weakly_canonical(webDirPath / fs::path(strip_web_ui_base_path(request->path)).relative_path());
 
     // Don't do anything if the file does not exist or is outside the assets directory
     if (!isChildPath(filePath, nodeModulesPath)) {
@@ -1431,16 +1508,48 @@ namespace confighttp {
   }
 
   /**
-   * @brief Enable or disable a client.
+   * @brief Get the record of approvals, access changes and streams of the paired clients.
+   * @param response The HTTP response object.
+   * @param request The HTTP request object.
+   *
+   * @api_examples{/api/connections|:| GET|:| null}
+   */
+  void getConnections(const resp_https_t &response, const req_https_t &request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    send_response(response, {{"status", true}, {"connections", remote_ultra::connection_log::read(config::nvhttp.file_state, remote_ultra::access::now().utc)}});
+  }
+
+  /**
+   * @brief Check whether an app must keep running when a client is disabled or removed.
+   *
+   * @param cert Certificate of the client.
+   * @return True for a guest: a client with limited or temporary access.
+   */
+  bool keeps_app(const std::string &cert) {
+    const auto client = nvhttp::find_client(cert);
+    return client && (client->grant.level != remote_ultra::access::level_e::full || client->grant.expires_at != 0);
+  }
+
+  /**
+   * @brief Enable or disable a client, or change what it may do.
    * @param response The HTTP response object.
    * @param request The HTTP request object.
    * The body for the POST request should be JSON serialized in the following format:
    * @code{.json}
    * {
    *   "uuid": "<uuid>",
-   *   "enabled": true
+   *   "enabled": true,
+   *   "access": "view",
+   *   "expires_in": 7200
    * }
    * @endcode
+   * `access` is `view`, `gamepad` or `full`. `expires_in` counts seconds from now; 0 means no end.
+   * What the body leaves out stays as it is.
    *
    * @api_examples{/api/clients/update|:| POST|:| {"uuid":"<uuid>","enabled":true}}
    */
@@ -1464,22 +1573,30 @@ namespace confighttp {
       nlohmann::json input_tree = nlohmann::json::parse(ss.str());
       nlohmann::json output_tree;
       std::string uuid = input_tree.value("uuid", "");
+      const auto choice = remote_ultra::access::read_choice(input_tree);
+      const bool has_enabled = input_tree.contains("enabled");
       bool enabled = input_tree.value("enabled", true);
-      output_tree["status"] = nvhttp::set_client_enabled(uuid, enabled);
+      bool updated = has_enabled || choice.level || choice.expires_in;
+      // The access first, so that a client is never enabled with more than it should have
+      if (choice.level || choice.expires_in) {
+        updated = nvhttp::set_client_access(uuid, choice.level, choice.expires_in);
+      }
+      if (has_enabled && (updated || !enabled)) {
+        updated = nvhttp::set_client_enabled(uuid, enabled) && updated;
+      }
+      output_tree["status"] = updated;
 
-      if (!enabled && output_tree["status"]) {
-        auto cert = nvhttp::get_cert_by_uuid(uuid);
-        if (!cert.empty()) {
-          rtsp_stream::terminate_sessions_by_cert(cert);
-        }
+      // Also when the change could not be saved
+      if (const auto cert = nvhttp::get_cert_by_uuid(uuid); !enabled && !cert.empty()) {
+        rtsp_stream::terminate_sessions_by_cert(cert);
 
-        if (rtsp_stream::session_count() == 0 && proc::proc.running() > 0) {
+        if (rtsp_stream::session_count() == 0 && proc::proc.running() > 0 && !keeps_app(cert)) {
           proc::proc.terminate();
         }
       }
 
       send_response(response, output_tree);
-    } catch (nlohmann::json::exception &e) {
+    } catch (std::exception &e) {
       BOOST_LOG(warning) << "Update Client: "sv << e.what();
       bad_request(response, e.what());
     }
@@ -1522,14 +1639,16 @@ namespace confighttp {
       const nlohmann::json input_tree = nlohmann::json::parse(ss);
       const std::string uuid = input_tree.value("uuid", "");
       const std::string cert = nvhttp::get_cert_by_uuid(uuid);
+      const bool keep_app = keeps_app(cert);
       const bool removed = nvhttp::unpair_client(uuid);
       output_tree["status"] = removed;
 
-      if (removed && !cert.empty()) {
+      // Also when the removal could not be saved
+      if (!cert.empty()) {
         rtsp_stream::terminate_sessions_by_cert(cert);
       }
 
-      if (removed && nvhttp::get_all_clients().empty()) {
+      if (!cert.empty() && !keep_app && nvhttp::get_all_clients().empty()) {
         proc::proc.terminate();
       }
 
@@ -1559,13 +1678,40 @@ namespace confighttp {
 
     print_req(request);
 
-    nvhttp::erase_all_clients();
+    const bool erased = nvhttp::erase_all_clients();
     // Monitor sessions outlive the app
     rtsp_stream::terminate_sessions();
     proc::proc.terminate();
 
     nlohmann::json output_tree;
-    output_tree["status"] = true;
+    output_tree["status"] = erased;
+    send_response(response, output_tree);
+  }
+
+  /**
+   * @brief List detected audio sink identifiers and display names for the configuration page.
+   *
+   * @param response The HTTP response object.
+   * @param request The HTTP request object.
+   *
+   * On success, `sinks` maps suggested `audio_sink` values to display names for detected devices.
+   * On Windows, the same device IDs are also valid for `virtual_sink`. Other values can still be entered manually.
+   * An empty map means no devices were detected. When discovery fails, `status` is false and `sinks` is omitted.
+   *
+   * @api_examples{/api/audio-sinks|:| GET|:| null}
+   */
+  void getAudioSinks(const resp_https_t &response, const req_https_t &request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+    const auto sinks = platf::audio_sinks();
+    nlohmann::json output_tree;
+    output_tree["status"] = sinks.has_value();
+    if (sinks) {
+      output_tree["sinks"] = *sinks;
+    }
     send_response(response, output_tree);
   }
 
@@ -1594,6 +1740,12 @@ namespace confighttp {
       output_tree[name] = std::move(value);
     }
 
+    // Prebuilt Web UI assets can be shared by packages with different update defaults.
+    output_tree["update_defaults"] = {
+      {"source", config::update_defaults::source},
+      {"check_command", config::update_defaults::check_command},
+      {"command", config::update_defaults::command}
+    };
     send_response(response, output_tree);
   }
 
@@ -1653,7 +1805,7 @@ namespace confighttp {
       nlohmann::json output_tree;
       nlohmann::json input_tree = nlohmann::json::parse(ss);
       for (const auto &[k, v] : input_tree.items()) {
-        if (v.is_null() || (v.is_string() && v.get<std::string>().empty())) {
+        if (k == "update_defaults" || v.is_null() || (v.is_string() && v.get<std::string>().empty())) {
           continue;
         }
 
@@ -1846,7 +1998,8 @@ namespace confighttp {
     if (!config::sunshine.username.empty() && !authenticate(response, request)) {
       return;
     }
-    if (config::sunshine.username.empty() && !remote_ultra::first_run::is_from_host(request->remote_endpoint().address(), request->local_endpoint().address(), request->header)) {
+    // Whatever arrives under the base path came through a proxy, which hides where it really came from.
+    if (config::sunshine.username.empty() && (!web_ui_base_path_of(request->path).empty() || !remote_ultra::first_run::is_from_host(request->remote_endpoint().address(), request->local_endpoint().address(), request->header))) {
       BOOST_LOG(warning) << "Web UI: ["sv << net::addr_to_normalized_string(request->remote_endpoint().address()) << "] -- refused to create the first credentials from another computer"sv;
       constexpr auto code = SimpleWeb::StatusCode::client_error_forbidden;
       nlohmann::json tree;
@@ -1998,9 +2151,13 @@ namespace confighttp {
    * {
    *   "pairing_id": "<pairing_id>",
    *   "pin": "<pin>",
-   *   "name": "Friendly Client Name"
+   *   "name": "Friendly Client Name",
+   *   "access": "view",
+   *   "expires_in": 7200
    * }
    * @endcode
+   * `access` (`view`, `gamepad` or `full`) and `expires_in` (seconds from now, 0 for no end) are optional: without both,
+   * a client that was paired before keeps its access and a new one gets full access with no end.
    *
    * @api_examples{/api/pin|:| POST|:| {"pairing_id":"0123456789abcdef0123456789abcdef","pin":"1234","name":"My PC"}}
    */
@@ -2040,11 +2197,42 @@ namespace confighttp {
         return;
       }
 
-      output_tree["status"] = nvhttp::pin(pairing_id, pin, name);
+      const auto choice = remote_ultra::access::read_choice(input_tree);
+      std::optional<remote_ultra::access::grant_t> grant;
+      if (choice.level || choice.expires_in) {
+        grant = remote_ultra::access::make_grant(choice.level.value_or(remote_ultra::access::level_e::full), choice.expires_in.value_or(0));
+      }
+
+      output_tree["status"] = nvhttp::pin(pairing_id, pin, name, grant);
       send_response(response, output_tree);
     } catch (std::exception &e) {
       BOOST_LOG(warning) << "SavePin: "sv << e.what();
       bad_request(response, e.what());
+    }
+  }
+
+  /**
+   * @brief List detected display selectors and their labels for the output_name setting.
+   *
+   * @param response The HTTP response object.
+   * @param request The HTTP request object.
+   *
+   * Returns a `displays` object mapping each suggested `output_name` value to a label.
+   * An empty object means no outputs were detected. If a name cannot be encoded as JSON, `status` is false.
+   *
+   * @api_examples{/api/displays|:| GET|:| null}
+   */
+  void getDisplays(const resp_https_t &response, const req_https_t &request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+    try {
+      send_response(response, {{"status", true}, {"displays", display_device::output_options()}});
+    } catch (const nlohmann::json::type_error &e) {
+      BOOST_LOG(warning) << "Could not encode display names: "sv << e.what();
+      send_response(response, {{"status", false}});
     }
   }
 
@@ -2569,18 +2757,7 @@ namespace confighttp {
     }
   }
 
-  /**
-   * @brief Start the HTTPS configuration server.
-   */
-  void start() {
-    platf::set_thread_name("confighttp");
-    const auto shutdown_event = mail::man->event<bool>(mail::shutdown);
-
-    const auto port_https = net::map_port(PORT_HTTPS);
-    const auto address_family = net::af_from_enum_string(config::sunshine.address_family);
-
-    https_server_t server {config::nvhttp.cert, config::nvhttp.pkey};
-
+  void register_web_ui_routes(https_server_t &server) {
     // Helper to create SPA entry handlers without repeating the signature
     auto page_handler = [](bool require_auth = true, bool redirect_if_username = false) {
       return [require_auth, redirect_if_username](const resp_https_t &response, const req_https_t &request) {
@@ -2600,48 +2777,66 @@ namespace confighttp {
     server.default_resource["GET"] = getFallbackPage;
 
     // Public SPA routes with authentication behavior that differs from the default fallback
-    server.resource["^/logout/?$"]["GET"] = page_handler(false);
-    server.resource["^/welcome/?$"]["GET"] = page_handler(false, true);
+    server.resource[web_ui_route("^/logout/?$")]["GET"] = page_handler(false);
+    server.resource[web_ui_route("^/welcome/?$")]["GET"] = page_handler(false, true);
 
     // rest api
-    server.resource["^/api/browse$"]["GET"] = browseDirectory;
-    server.resource["^/api/apps$"]["GET"] = getApps;
-    server.resource["^/api/apps$"]["POST"] = saveApp;
-    server.resource["^/api/apps/([0-9]+)$"]["DELETE"] = deleteApp;
-    server.resource["^/api/apps/close$"]["POST"] = closeApp;
-    server.resource["^/api/clients/list$"]["GET"] = getClients;
-    server.resource["^/api/clients/unpair$"]["POST"] = unpair;
-    server.resource["^/api/clients/unpair-all$"]["POST"] = unpairAll;
-    server.resource["^/api/clients/update$"]["POST"] = updateClient;
-    server.resource["^/api/config$"]["GET"] = getConfig;
-    server.resource["^/api/config$"]["POST"] = saveConfig;
-    server.resource["^/api/configLocale$"]["GET"] = getLocale;
-    server.resource["^/api/covers/([0-9]+)$"]["GET"] = getCover;
-    server.resource["^/api/covers/upload$"]["POST"] = uploadCover;
-    server.resource["^/api/csrf-token$"]["GET"] = getCSRFToken;
-    server.resource["^/api/password$"]["POST"] = savePassword;
-    server.resource["^/api/pin$"]["DELETE"] = cancelPairing;
-    server.resource["^/api/pin$"]["GET"] = getPendingPairings;
-    server.resource["^/api/pin$"]["POST"] = savePin;
-    server.resource["^/api/logs$"]["GET"] = getLogs;
-    server.resource["^/api/reset-display-device-persistence$"]["POST"] = resetDisplayDevicePersistence;
-    server.resource["^/api/reset-portal-token$"]["POST"] = resetPortalToken;
-    server.resource["^/api/restart$"]["POST"] = restart;
-    server.resource["^/api/permissions$"]["GET"] = getPermissions;
-    server.resource["^/api/permissions/request$"]["POST"] = requestPermission;
-    server.resource["^/api/virtual-input/license$"]["GET"] = getVirtualInputLicense;
-    server.resource["^/api/virtual-input/license$"]["POST"] = updateVirtualInputLicense;
-    server.resource["^/api/virtual-input/status$"]["GET"] = getVirtualInputStatus;
-    server.resource["^/api/remote-ultra/network$"]["GET"] = [](const resp_https_t &response, const req_https_t &request) {
+    server.resource[web_ui_route("^/api/browse$")]["GET"] = browseDirectory;
+    server.resource[web_ui_route("^/api/apps$")]["GET"] = getApps;
+    server.resource[web_ui_route("^/api/apps$")]["POST"] = saveApp;
+    server.resource[web_ui_route("^/api/apps/([0-9]+)$")]["DELETE"] = deleteApp;
+    server.resource[web_ui_route("^/api/apps/close$")]["POST"] = closeApp;
+    server.resource[web_ui_route("^/api/clients/list$")]["GET"] = getClients;
+    server.resource[web_ui_route("^/api/clients/unpair$")]["POST"] = unpair;
+    server.resource[web_ui_route("^/api/clients/unpair-all$")]["POST"] = unpairAll;
+    server.resource[web_ui_route("^/api/clients/update$")]["POST"] = updateClient;
+    server.resource[web_ui_route("^/api/audio-sinks$")]["GET"] = getAudioSinks;
+    server.resource[web_ui_route("^/api/connections$")]["GET"] = getConnections;
+    server.resource[web_ui_route("^/api/config$")]["GET"] = getConfig;
+    server.resource[web_ui_route("^/api/config$")]["POST"] = saveConfig;
+    server.resource[web_ui_route("^/api/configLocale$")]["GET"] = getLocale;
+    server.resource[web_ui_route("^/api/covers/([0-9]+)$")]["GET"] = getCover;
+    server.resource[web_ui_route("^/api/covers/upload$")]["POST"] = uploadCover;
+    server.resource[web_ui_route("^/api/csrf-token$")]["GET"] = getCSRFToken;
+    server.resource[web_ui_route("^/api/displays$")]["GET"] = getDisplays;
+    server.resource[web_ui_route("^/api/password$")]["POST"] = savePassword;
+    server.resource[web_ui_route("^/api/pin$")]["DELETE"] = cancelPairing;
+    server.resource[web_ui_route("^/api/pin$")]["GET"] = getPendingPairings;
+    server.resource[web_ui_route("^/api/pin$")]["POST"] = savePin;
+    server.resource[web_ui_route("^/api/logs$")]["GET"] = getLogs;
+    server.resource[web_ui_route("^/api/reset-display-device-persistence$")]["POST"] = resetDisplayDevicePersistence;
+    server.resource[web_ui_route("^/api/reset-portal-token$")]["POST"] = resetPortalToken;
+    server.resource[web_ui_route("^/api/restart$")]["POST"] = restart;
+    server.resource[web_ui_route("^/api/permissions$")]["GET"] = getPermissions;
+    server.resource[web_ui_route("^/api/permissions/request$")]["POST"] = requestPermission;
+    server.resource[web_ui_route("^/api/virtual-input/license$")]["GET"] = getVirtualInputLicense;
+    server.resource[web_ui_route("^/api/virtual-input/license$")]["POST"] = updateVirtualInputLicense;
+    server.resource[web_ui_route("^/api/virtual-input/status$")]["GET"] = getVirtualInputStatus;
+    server.resource[web_ui_route("^/api/remote-ultra/network$")]["GET"] = [](const resp_https_t &response, const req_https_t &request) {
       if (authenticate(response, request)) {
         send_response(response, remote_ultra::reachability::status());
       }
     };
 
     // static/dynamic resources
-    server.resource["^/images/sunshine.ico$"]["GET"] = getFaviconImage;
-    server.resource["^/images/logo-sunshine-45.png$"]["GET"] = getSunshineLogoImage;
-    server.resource["^/assets\\/.+$"]["GET"] = getAsset;
+    server.resource[web_ui_route("^/images/sunshine.ico$")]["GET"] = getFaviconImage;
+    server.resource[web_ui_route("^/images/logo-sunshine-45.png$")]["GET"] = getSunshineLogoImage;
+    server.resource[web_ui_route("^/assets\\/.+$")]["GET"] = getAsset;
+  }
+
+  /**
+   * @brief Start the HTTPS configuration server.
+   */
+  void start() {
+    platf::set_thread_name("confighttp");
+    const auto shutdown_event = mail::man->event<bool>(mail::shutdown);
+
+    const auto port_https = net::map_port(PORT_HTTPS);
+    const auto address_family = net::af_from_enum_string(config::sunshine.address_family);
+
+    https_server_t server {config::nvhttp.cert, config::nvhttp.pkey};
+
+    register_web_ui_routes(server);
 
     server.config.reuse_address = true;
     server.config.address = net::get_bind_address(address_family);

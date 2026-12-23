@@ -24,6 +24,7 @@
 
 // local includes
 #include "crypto.h"
+#include "remote_ultra/access.h"
 
 /**
  * @brief Contains all the functions and variables related to the nvhttp (GameStream) server.
@@ -40,7 +41,7 @@ namespace nvhttp {
   /**
    * @brief The GFE version we are replicating.
    */
-  constexpr auto GFE_VERSION = "3.23.0.74";
+  constexpr auto GFE_VERSION = "3.23.0.74";  // NOSONAR(cpp:S1313): This dotted number is the advertised GeForce Experience version.
 
   /**
    * @brief The HTTP port, as a difference from the config port.
@@ -139,6 +140,7 @@ namespace nvhttp {
       std::string uniqueID = {};  ///< Client-provided pairing-session identifier.
       std::string cert = {};  ///< Client certificate bytes exchanged during pairing.
       std::string name = {};  ///< Client name recorded after successful pairing.
+      std::optional<remote_ultra::access::grant_t> grant = {};  ///< Access chosen by the operator, if any.
     } client;  ///< Client object or client certificate data owned by this state..
 
     std::unique_ptr<crypto::aes_t> cipher_key = {};  ///< Cipher key.
@@ -332,13 +334,14 @@ namespace nvhttp {
    * @param pairing_id Unguessable identifier of the pairing request to approve.
    * @param pin The user supplied pin.
    * @param name The user supplied name.
+   * @param grant Access to give. Without one, a known device keeps its access and a new one gets full control.
    * @return `true` if Moonlight proves the PIN by completing the handshake, `false` otherwise.
    * @note The handshake wait uses the configured `ping_timeout` and never exceeds the pairing session deadline.
    * @examples
    * bool pin_status = nvhttp::pin("0123456789abcdef0123456789abcdef", "1234", "laptop");
    * @examples_end
    */
-  bool pin(std::string_view pairing_id, const std::string &pin, std::string name);
+  bool pin(std::string_view pairing_id, const std::string &pin, std::string name, std::optional<remote_ultra::access::grant_t> grant = {});
 
   /**
    * @brief Remove single client.
@@ -347,7 +350,7 @@ namespace nvhttp {
    * nvhttp::unpair_client("4D7BB2DD-5704-A405-B41C-891A022932E1");
    * @examples_end
    *
-   * @return True when the client entry was found and removed.
+   * @return True when the client entry was found and its removal saved. Unsaved, it lasts until a restart.
    */
   bool unpair_client(std::string_view uuid);
 
@@ -355,9 +358,28 @@ namespace nvhttp {
    * @brief Enable or disable a client.
    * @param uuid The UUID of the client.
    * @param enabled Whether the client should be enabled.
-   * @return true if the client was found and updated.
+   * @return true if the client was found and the change saved. Unsaved, it lasts until a restart.
    */
   bool set_client_enabled(std::string_view uuid, bool enabled);
+
+  /**
+   * @brief Change what a client may do and until when.
+   *
+   * @param uuid The UUID of the client.
+   * @param level New level, or nothing to keep it.
+   * @param expires_in Seconds of access from now, 0 for no end, or nothing to keep the end it has.
+   * @return true if the client was found and the change saved. Unsaved, it lasts until a restart.
+   */
+  bool set_client_access(std::string_view uuid, std::optional<remote_ultra::access::level_e> level, std::optional<std::int64_t> expires_in);
+
+  /**
+   * @brief Find a paired client by its certificate.
+   *
+   * @param cert Canonical PEM certificate.
+   * @return The client, or nothing when it is unknown.
+   */
+  std::optional<remote_ultra::access::device_t> find_client(std::string_view cert);
+
   /**
    * @brief Get cert by UUID.
    *
@@ -388,8 +410,10 @@ namespace nvhttp {
    * @examples
    * nvhttp::erase_all_clients();
    * @examples_end
+   *
+   * @return True when their removal was saved. Unsaved, it lasts until a restart.
    */
-  void erase_all_clients();
+  bool erase_all_clients();
 
   /**
    * @brief Get codec mode flags.

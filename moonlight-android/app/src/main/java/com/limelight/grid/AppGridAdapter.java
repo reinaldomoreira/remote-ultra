@@ -154,6 +154,13 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         }
     }
 
+    @Override
+    public void notifyDataSetChanged() {
+        // A monitor's name changes with the arrangement of the host's screens
+        sortList(itemList);
+        super.notifyDataSetChanged();
+    }
+
     public void removeApp(AppView.AppObject app) {
         itemList.remove(app);
         allApps.remove(app);

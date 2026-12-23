@@ -281,6 +281,12 @@ public class NvHTTP {
         }
     }
 
+    // A paired host is known by its certificate, whoever else the system trusts. Its own, or one renewed with the same key.
+    private static boolean isPinnedCert(Certificate[] chain, X509Certificate pinnedCert) {
+        return chain.length > 0 &&
+                (chain[0].equals(pinnedCert) || (chain.length == 1 && certMatchesPinnedSpki(chain[0], pinnedCert)));
+    }
+
     private void initializeHttpState(final LimelightCryptoProvider cryptoProvider) {
         keyManager = new X509KeyManager() {
             public String chooseClientAlias(String[] keyTypes,
@@ -306,40 +312,30 @@ public class NvHTTP {
                 throw new IllegalStateException("Should never be called");
             }
             public void checkServerTrusted(X509Certificate[] certs, String authType) throws CertificateException {
-                try {
-                    // Try the default trust manager first to allow pairing with certificates
-                    // that chain up to a trusted root CA. This will raise CertificateException
-                    // if the certificate is not trusted (expected for GFE's self-signed certs).
+                X509Certificate pinnedCert = NvHTTP.this.serverCert;
+                if (pinnedCert == null) {
+                    // Allows pairing with certificates that chain up to a trusted root CA
                     defaultTrustManager.checkServerTrusted(certs, authType);
-                } catch (CertificateException e) {
-                    // Check the server certificate/SPKI if we've paired to this host
-                    if (certs.length == 1 && NvHTTP.this.serverCert != null) {
-                        if (!certMatchesPinnedSpki(certs[0], NvHTTP.this.serverCert)) {
-                            throw new CertificateException("Certificate mismatch");
-                        }
-                    }
-                    else {
-                        // The cert chain doesn't look like a self-signed cert or we don't have
-                        // a certificate pinned, so re-throw the original validation error.
-                        throw e;
-                    }
+                }
+                else if (!isPinnedCert(certs, pinnedCert)) {
+                    throw new CertificateException("Certificate mismatch");
                 }
             }
         };
 
         HostnameVerifier hv = new HostnameVerifier() {
             public boolean verify(String hostname, SSLSession session) {
-                try {
-                    Certificate[] certificates = session.getPeerCertificates();
-                    if (certificates.length == 1 && certMatchesPinnedSpki(certificates[0], NvHTTP.this.serverCert)) {
-                        // Allow any hostname if it matches our pinned cert or SPKI
-                        return true;
+                X509Certificate pinnedCert = NvHTTP.this.serverCert;
+                if (pinnedCert != null) {
+                    try {
+                        // Any hostname will do for the pinned certificate
+                        return isPinnedCert(session.getPeerCertificates(), pinnedCert);
+                    } catch (SSLPeerUnverifiedException e) {
+                        e.printStackTrace();
+                        return false;
                     }
-                } catch (SSLPeerUnverifiedException e) {
-                    e.printStackTrace();
                 }
 
-                // Fall back to default HostnameVerifier for validating CA-issued certs
                 return HttpsURLConnection.getDefaultHostnameVerifier().verify(hostname, session);
             }
         };
@@ -557,6 +553,7 @@ public class NvHTTP {
 
         // The MJOLNIR codename was used by GFE but never by any third-party server
         details.nvidiaServer = getXmlString(serverInfo, "state", true).contains("MJOLNIR");
+        details.remoteUltraPlatform = getXmlString(serverInfo, "RemoteUltraPlatform", false);
 
         // We could reach it so it's online
         details.state = ComputerDetails.State.ONLINE;
@@ -582,7 +579,7 @@ public class NvHTTP {
         }
     }
 
-    // Presents our certificate; accepts the paired host's, or one that a public CA issued for this address
+    // Presents our certificate; accepts the paired host's, or without one what the system trusts for this address
     public OkHttpClient getPinnedClient() {
         return performAndroidTlsHack(httpClientLongConnectTimeout);
     }
@@ -647,7 +644,7 @@ public class NvHTTP {
         }
         
         if (response.code() == 404) {
-            throw new FileNotFoundException(completeUrl.toString());
+            throw new FileNotFoundException(completeUrl.encodedPath());
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());
@@ -674,13 +671,13 @@ public class NvHTTP {
             byte[] respBytes = resp.bytes();
 
             if (verbose && !isServerInfo) {
-                LimeLog.info(completeUrl + " -> " + new String(respBytes, StandardCharsets.UTF_8));
+                LimeLog.info(path + " -> " + new String(respBytes, StandardCharsets.UTF_8));
             }
 
             return respBytes;
         } catch (IOException e) {
             if (verbose && !isServerInfo) {
-                LimeLog.warning(completeUrl + " -> " + e.getMessage());
+                LimeLog.warning(path + " -> " + e.getMessage());
                 e.printStackTrace();
             }
 
@@ -699,13 +696,13 @@ public class NvHTTP {
             resp.close();
 
             if (verbose && !path.equals("serverinfo")) {
-                LimeLog.info(getCompleteUrl(baseUrl, path, query)+" -> "+respString);
+                LimeLog.info(path+" -> "+respString);
             }
 
             return respString;
         } catch (IOException e) {
             if (verbose && !path.equals("serverinfo")) {
-                LimeLog.warning(getCompleteUrl(baseUrl, path, query)+" -> "+e.getMessage());
+                LimeLog.warning(path+" -> "+e.getMessage());
                 e.printStackTrace();
             }
             

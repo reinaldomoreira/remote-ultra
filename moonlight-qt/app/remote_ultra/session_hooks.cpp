@@ -8,6 +8,9 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QNetworkInterface>
 #include <QNetworkProxy>
 #include <QReadLocker>
@@ -25,6 +28,15 @@
 #define ADDRESS_CHECK_INTERVAL_MS 500
 
 #define LOWERED_NOTICE_MS 10000
+
+// Tells a process that continues a stream that the microphone was on
+#define MICROPHONE_VARIABLE "REMOTE_ULTRA_MICROPHONE_CUT_OFF"
+
+// How long the outcome of a file transfer stays
+#define FILES_NOTICE_MS 10000
+
+// Drawing the text takes time from the stream, and small files change it often
+#define FILES_PROGRESS_INTERVAL_MS 500
 
 void Session::startHooks()
 {
@@ -46,6 +58,16 @@ void Session::startHooks()
                                                GlobalCommandLineParser::NormalStartRequested);
     m_Menu = std::make_unique<StreamMenu>(names, m_App.isMonitor ? m_App.name : QString(),
                                           m_Preferences->bitrateKbps, m_CanReopen);
+
+    m_MicrophoneCutOff = qEnvironmentVariableIsSet(MICROPHONE_VARIABLE);
+    qunsetenv(MICROPHONE_VARIABLE); // not for the processes that this one starts
+    if (!m_Computer->remoteUltraPlatform.isEmpty()) {
+        NvHTTP http(m_Computer.data());
+        m_Microphone = std::make_unique<Microphone>(new MicrophoneWorker(
+            http.m_BaseUrlHttps, NvHTTP::getSslConfig(http.serverCert()), http.serverCert(),
+            QByteArray(m_StreamConfig.remoteInputAesKey, sizeof(m_StreamConfig.remoteInputAesKey)),
+            m_Computer->uuid, MicrophoneData::systemSource()));
+    }
 
     // Other hosts have a single window, which needs no coordination
     if (m_App.isMonitor || !m_Monitors.isEmpty()) {
@@ -160,9 +182,85 @@ void Session::saveWindow()
                         (flags & SDL_WINDOW_MAXIMIZED) != 0, m_Preferences->windowMode, QRect() });
 }
 
+// What a stream leaves for the process that continues it in the window of this app
+static QString pendingFilesPath(const QString& hostUuid, int appId)
+{
+    return hostFilePath(hostUuid, QString("files-%1").arg(appId));
+}
+
+void Session::startFiles()
+{
+    m_Files = std::make_unique<FileTransfer>(m_Computer.data(), m_StreamConfig.remoteInputAesKey);
+
+    QFile record(pendingFilesPath(m_Computer->uuid, m_App.id));
+    if (record.open(QIODevice::ReadOnly)) {
+        const QStringList pending = QJsonDocument::fromJson(record.readAll()).toVariant().toStringList();
+        record.remove();
+        if (Launcher::isContinuedStream()) {
+            m_Files->resume(pending);
+        }
+    }
+}
+
+// Before the connection ends: the transfer measures it. Not on the main thread: a slow disk can hold it.
+void Session::stopFiles()
+{
+    if (!m_Files) {
+        return; // the stream never started: what an earlier one left stays for the next try
+    }
+    if (!m_RelaunchArguments.isEmpty()) {
+        QFile record(pendingFilesPath(m_Computer->uuid, m_RelaunchAppId));
+        if (record.open(QIODevice::WriteOnly)) { // even if empty, over what a failed launch may have left
+            record.write(QJsonDocument(QJsonArray::fromStringList(m_Files->finish())).toJson(QJsonDocument::Compact));
+        }
+    }
+    m_Files.reset();
+}
+
+// Called on each pass of the event loop
+void Session::showFilesStatus()
+{
+    const FileTransfer::Status status = m_Files->status();
+    const Uint32 now = SDL_GetTicks();
+    if (status.changes != m_FilesChanges) {
+        if (status.busy && m_FilesNotice && now - m_FilesChangeTicks < FILES_PROGRESS_INTERVAL_MS) {
+            return;
+        }
+        m_FilesChanges = status.changes;
+        m_FilesChangeTicks = now;
+        m_FilesText = status.text.toUtf8();
+    }
+    else if (m_FilesNotice && !status.busy && now - m_FilesChangeTicks >= FILES_NOTICE_MS) {
+        m_FilesText.clear();
+    }
+    else {
+        return;
+    }
+
+    m_FilesNotice = !m_FilesText.isEmpty();
+    if (!m_MenuOpen) {
+        refreshStatusOverlay();
+    }
+}
+
 bool Session::handleMenuEvent(const SDL_Event& event)
 {
+    if (event.type == SDL_DROPFILE) {
+        m_Files->send({ QString::fromUtf8(event.drop.file) });
+        SDL_free(event.drop.file);
+        return true;
+    }
+
+    const FileTransfer::Status files = m_Files->status();
+    m_Menu->setFiles(files.available, files.busy);
+
+    // The event only makes an open menu show the new state, and wakes updateMicrophone()
+    const bool microphoneEvent = event.type == SDL_USEREVENT && event.user.code == SDL_CODE_MICROPHONE;
     StreamMenu::Result result = m_Menu->handleEvent(event);
+    if (m_Microphone) {
+        // After the event, which was a choice between the items last drawn
+        m_Menu->setMicrophone(m_Microphone->state());
+    }
     bool open = m_Menu->isOpen();
 
     if (open) {
@@ -172,7 +270,7 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         m_MenuOpen = true;
         m_MenuNotice = false;
 
-        QByteArray text = m_Menu->text().toUtf8();
+        QByteArray text = (m_Menu->text() + microphoneLine()).toUtf8();
         bool changed = text != m_OverlayManager.getOverlayText(Overlay::OverlayStatusUpdate);
         if (changed) {
             m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
@@ -182,7 +280,7 @@ bool Session::handleMenuEvent(const SDL_Event& event)
             redrawOverlay();
         }
     }
-    else if (m_MenuOpen && (!m_MenuNotice || event.type == SDL_MOUSEBUTTONDOWN ||
+    else if (m_MenuOpen && (!m_MenuNotice || microphoneEvent || event.type == SDL_MOUSEBUTTONDOWN ||
                             (event.type == SDL_KEYDOWN && !event.key.repeat))) {
         m_MenuOpen = false;
         m_MenuNotice = false;
@@ -204,12 +302,30 @@ bool Session::handleMenuEvent(const SDL_Event& event)
     case StreamMenu::Action::SetBitrate:
         relaunch(m_App, result.bitrateKbps);
         break;
+    case StreamMenu::Action::SetMicrophone:
+        m_Microphone->setWanted(result.microphoneOn);
+        break;
+    case StreamMenu::Action::SendFiles:
+        m_Files->sendCopied();
+        break;
+    case StreamMenu::Action::SaveFiles:
+        m_Files->save();
+        break;
+    case StreamMenu::Action::CancelFiles:
+        m_Files->cancel();
+        break;
     case StreamMenu::Action::Quit:
         pushQuitEvent();
         break;
     }
 
-    return result.consumed;
+    return result.consumed || microphoneEvent;
+}
+
+// Added to what covers the indicator
+QString Session::microphoneLine() const
+{
+    return m_Microphone && m_Microphone->state() == MicrophoneData::State::On ? "\nMicrophone on" : QString();
 }
 
 // What names an app on the command line: the title of a monitor changes, its id doesn't
@@ -224,7 +340,8 @@ void Session::relaunch(const NvApp& app, int bitrateKbps)
         // Stays until the next key or click
         m_MenuOpen = true;
         m_MenuNotice = true;
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "This monitor is already open in another window");
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
+                                           ("This monitor is already open in another window" + microphoneLine()).toUtf8().constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         return;
     }
@@ -236,6 +353,7 @@ void Session::relaunch(const NvApp& app, int bitrateKbps)
     }
     m_RelaunchArguments = StreamMenu::relaunchArguments(QCoreApplication::arguments().mid(1), m_Computer->uuid,
                                                         appArgument(app), bitrateKbps, newOptions);
+    m_RelaunchAppId = app.id;
     pushQuitEvent();
 }
 
@@ -257,9 +375,13 @@ void Session::finishHooks()
         // After releasing the locks, which the new process needs. Queued to the main thread because it
         // stops running events once the user closes the app, and then nothing may open.
         QMetaObject::invokeMethod(this, [this]() {
+            if (m_MicrophoneCutOff) {
+                qputenv(MICROPHONE_VARIABLE, "1");
+            }
             if (!m_Interrupted && !Launcher::start(m_RelaunchArguments, m_ReconnectAttempt, true)) {
                 emit displayLaunchError(tr("Unable to reopen the stream."));
             }
+            qunsetenv(MICROPHONE_VARIABLE);
             emit sessionFinished(m_PortTestResults);
         }, Qt::QueuedConnection);
     }
@@ -313,13 +435,16 @@ bool Session::retryLaunch()
     return retry.has_value();
 }
 
-// Called in a thread of common-c. It only records the loss: the event loop, which sees it within a second,
-// knows whether the user quit first.
-bool Session::connectionLost(int errorCode)
+// lostTicks: when it was lost, which the event loop may see much later. It only records the loss:
+// checkConnection(), which runs next, knows whether the user quit first.
+bool Session::connectionLost(int errorCode, Uint32 lostTicks)
 {
     // Read before the current time, or the difference could wrap
     const QList<quint32> signsOfLife { m_LastFrameTicks, m_LastAudioTicks, m_ConnectedTicks };
-    if (Reconnect::endedByHost(errorCode, Reconnect::silentMs(signsOfLife, SDL_GetTicks()))) {
+    const quint32 now = SDL_GetTicks();
+    const quint32 silentMs = Reconnect::silentMs(signsOfLife, now);
+    const quint32 delayMs = now - lostTicks;
+    if (Reconnect::endedByHost(errorCode, silentMs - qMin(silentMs, delayMs))) {
         return false;
     }
 
@@ -349,6 +474,9 @@ std::optional<Reconnect::Retry> Session::planReconnect(int errorCode) const
 // Called on each pass of the event loop. True if the stream must end now, to be opened again.
 bool Session::checkConnection()
 {
+    updateMicrophone();
+    showFilesStatus();
+
     const Uint32 lastFrame = m_LastFrameTicks; // read before the current time, or the difference could wrap
     const Uint32 now = SDL_GetTicks();
     const bool noVideo = m_Terminated || (lastFrame != 0 && now - lastFrame >= Reconnect::NO_VIDEO_AFTER_MS);
@@ -397,6 +525,7 @@ void Session::reconnect(const Reconnect::Retry& retry)
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Reopening the stream");
     m_RelaunchArguments = StreamMenu::relaunchArguments(QCoreApplication::arguments().mid(1), m_Computer->uuid,
                                                         appArgument(m_App), retry.bitrateKbps);
+    m_RelaunchAppId = m_App.id;
     m_ReconnectAttempt = retry.attempt.encode();
 }
 
@@ -410,7 +539,38 @@ int Session::fullBitrateKbps() const
 // Whether something more important than a warning uses the status overlay
 bool Session::isStatusOverlayTaken() const
 {
-    return m_MenuOpen || m_NoVideo || m_LoweredNotice;
+    return m_MenuOpen || m_NoVideo || m_LoweredNotice || m_MicrophoneShown || m_FilesNotice;
+}
+
+// Called on each pass of the event loop: keeps what the overlay says about the microphone up to date
+void Session::updateMicrophone()
+{
+    if (!m_Microphone) {
+        return;
+    }
+
+    if (m_MicrophoneCutOff && m_FirstFrameTicks != 0) {
+        m_MicrophoneCutOff = false;
+        m_Microphone->setNotice("The microphone was turned off: the stream opened again");
+    }
+
+    const QString text = m_Microphone->overlayText(SDL_GetTicks());
+    if (text != m_MicrophoneText) {
+        m_MicrophoneText = text;
+        m_MicrophoneShown = !text.isEmpty();
+        if (!m_MenuOpen) {
+            refreshStatusOverlay();
+        }
+    }
+}
+
+void Session::stopMicrophone()
+{
+    // A host that restarted may have refused it before the loss of the stream was noticed
+    if (m_Microphone && (m_Microphone->state() != MicrophoneData::State::Off || (m_NoVideo && m_MicrophoneShown))) {
+        m_MicrophoneCutOff = true;
+    }
+    m_Microphone.reset();
 }
 
 // Makes a change of the overlay or the window visible while no frame does it.
@@ -426,11 +586,22 @@ void Session::redrawOverlay()
 // Shows what belongs in the status overlay while the menu is closed
 void Session::refreshStatusOverlay()
 {
-    if (m_NoVideo || m_LoweredNotice) {
+    QStringList lines;
+    if (m_NoVideo) {
         // Not "connection lost": a host whose display is off or restarting sends no video either
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
-                                           m_NoVideo ? "No video from the host" :
-                                                       "Slow network: quality lowered");
+        lines << "No video from the host";
+    }
+    else if (m_LoweredNotice) {
+        lines << "Slow network: quality lowered";
+    }
+    if (!m_MicrophoneText.isEmpty()) {
+        lines << m_MicrophoneText;
+    }
+    if (m_FilesNotice) {
+        lines << QString::fromUtf8(m_FilesText);
+    }
+    if (!lines.isEmpty()) {
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, lines.join('\n').toUtf8().constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         redrawOverlay();
         return;

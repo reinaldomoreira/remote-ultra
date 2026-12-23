@@ -5,7 +5,7 @@ name: CI
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
 # The workflows inside sunshine/, moonlight-qt/ and moonlight-android/ are upstream's and never run from a subdirectory; the build
-# steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml and ci-linux.yml,
+# steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml, ci-linux.yml and ci-web.yml,
 # moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml,
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
@@ -35,6 +35,7 @@ jobs:
       moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
       android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
       stream: ${{ inputs.release || steps.filter.outputs.stream }}
+      microphone: ${{ inputs.release || steps.filter.outputs.microphone }}
       stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
       packaging: ${{ steps.filter.outputs.packaging }}
     steps:
@@ -104,7 +105,7 @@ jobs:
           pacman -Syu --noconfirm git mingw-w64-$t-boost mingw-w64-$t-cmake mingw-w64-$t-cppwinrt \
             mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-graphviz mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
             mingw-w64-$t-onevpl mingw-w64-$t-openssl mingw-w64-$t-opus mingw-w64-$t-toolchain \
-            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-nsis mingw-w64-$t-ccache
+            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-ccache
       - uses: ./.github/actions/ccache-restore
         with:
           name: sunshine-windows
@@ -179,6 +180,23 @@ jobs:
           path: sunshine/build/cpack_artifacts/Sunshine.msi
           retention-days: 7
           if-no-files-found: error
+      - name: Test the copy of stock's settings
+        shell: powershell
+        timeout-minutes: 5
+        run: tests/remote_ultra/import-stock-config.test.ps1
+      # Last: it installs both hosts.
+      - name: Test our host beside stock Sunshine
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf
+        run: |
+          gh release download $env:SUNSHINE --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output "$env:RUNNER_TEMP/stock.msi"
+          if ($LASTEXITCODE -or (Get-FileHash "$env:RUNNER_TEMP/stock.msi").Hash -ne $env:SUNSHINE_SHA256) { throw 'Not the stock installer we expect' }
+          tests/remote_ultra/beside-stock.ps1 -Stock "$env:RUNNER_TEMP/stock.msi" -Ours build/cpack_artifacts/Sunshine.msi
 
   sunshine-macos:
     needs: changes
@@ -216,6 +234,9 @@ jobs:
           cmake --build build -j "$(sysctl -n hw.ncpu)" -- -k
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
+      - name: Test the web page # here because this job already has a current Node; upstream's ci-web.yml
+        timeout-minutes: 5
+        run: npx vitest run
       # Without an answer to the permission prompt, each AudioTest case waits 3 minutes. As upstream's ci-homebrew.yml.
       - name: Allow system audio recording
         if: runner.environment == 'github-hosted' # never change the permissions of someone's own Mac
@@ -258,7 +279,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.packaging == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -298,6 +319,16 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Test the virtual microphone
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_PULSE: '1'
+        run: |
+          sudo apt-get install -y pulseaudio
+          # Its own empty configuration: no hardware, and no fallback to another server.
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
@@ -414,7 +445,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -455,16 +486,22 @@ jobs:
             git -C "$1" checkout -q FETCH_HEAD
             git -C "$1" submodule update -q --init --recursive --depth 1
           }
-          fetch SDL https://github.com/libsdl-org/SDL.git a3788bf74a279e1f82fc38cec8c8fccbbf248a5c
-          fetch sdl2-compat https://github.com/libsdl-org/sdl2-compat.git 405a13b6aadf11cb440a9df49d18ee6cb8a87bd7
+          fetch libusb https://github.com/libusb/libusb.git 87a55632db62c9bdc58cd31d3ccfa673f1bb017f # v1.0.30
+          fetch SDL https://github.com/libsdl-org/SDL.git e02f6860c2290c527e01edbcd0647add4863ab33
+          fetch sdl2-compat https://github.com/libsdl-org/sdl2-compat.git 70eb2f9ca687eefa25400b2d1cca5c7a835da98f
           fetch SDL_ttf https://github.com/libsdl-org/SDL_ttf.git a883e490e30fb44a5336ea3dcb990c6982c5216f
           fetch libva https://github.com/intel/libva.git 710eb465c6277ee2cac3e6948767b01eebe7e77a # 2.24.1
           fetch libplacebo https://github.com/haasn/libplacebo.git 275f7dea27924cdd34ab2e6c20e448b6bc4fab65 # v7.387.0
-          fetch dav1d https://code.videolan.org/videolan/dav1d.git 6c7bee685677fd997a431302be4fea8ea4017606 # 1.5.5
+          fetch dav1d https://github.com/videolan/dav1d.git 6c7bee685677fd997a431302be4fea8ea4017606 # 1.5.5
           fetch FFmpeg https://github.com/FFmpeg/FFmpeg.git 74e4393595cf2b5857f0da925c4e0dd74ea306e5 # n9.1
+          fetch openssl https://github.com/openssl/openssl.git 938b2b47eb2a7c2d12fd0f23aa14b560249883ca # openssl-3.5.10
 
+          echo "::group::libusb"
+          (cd libusb && ./bootstrap.sh && ./configure --disable-static && make -j "$(nproc)" && sudo make install && sudo ldconfig)
           echo "::group::SDL"
-          cmake -DSDL_KMSDRM=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_INSTALL_DOCS=OFF -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -S SDL -B SDL/build
+          cmake -DSDL_KMSDRM=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_INSTALL_DOCS=OFF \
+            -DSDL_HIDAPI_LIBUSB=ON -DSDL_HIDAPI_LIBUSB_SHARED=ON -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -S SDL -B SDL/build
+          grep -rqE '#define[[:space:]]+SDL_LIBUSB_DYNAMIC[[:space:]]+"libusb-1\.0\.so\.0"' SDL/build/include-config-*
           cmake --build SDL/build -j "$(nproc)"
           sudo cmake --install SDL/build
           echo "::group::sdl2-compat"
@@ -484,6 +521,10 @@ jobs:
           meson setup dav1d/build dav1d -Ddefault_library=static -Dbuildtype=release -Denable_tools=false -Denable_tests=false
           ninja -C dav1d/build
           sudo ninja install -C dav1d/build
+          echo "::group::OpenSSL"
+          (cd openssl && ./Configure --prefix=/usr/local --openssldir=/etc/ssl --libdir=lib shared \
+            no-tests no-apps no-docs no-legacy no-module no-autoload-config &&
+            make -j "$(nproc)" && sudo make install_sw)
           echo "::group::FFmpeg"
           cd FFmpeg
           ./configure --cc='ccache gcc' --enable-pic --enable-lto --disable-static --enable-shared --disable-all --disable-autodetect \
@@ -601,7 +642,7 @@ jobs:
         # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
-          assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+          assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
       - uses: actions/upload-artifact@v7
         if: inputs.release
         with:
@@ -613,6 +654,12 @@ jobs:
         with:
           name: installer-android
           path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-test-app
+          path: moonlight-android/app/build/outputs/apk/androidTest/nonRoot/debug/*.apk
           retention-days: 7
           if-no-files-found: error
       - name: Reports
@@ -630,7 +677,7 @@ jobs:
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
-    timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
+    timeout-minutes: 55 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
         shell: bash
@@ -675,8 +722,12 @@ jobs:
           host=built/host-windows/sunshine.exe client=built/client-windows/Moonlight.exe
           if $BUILT_HOST; then stream "$host" "$stock_client" --stock-client; fi
           if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host; fi
+          if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host --pair-with "$stock_client"; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        run: node tooling/e2e-files.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Speed against stock
         env:
           BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
@@ -692,7 +743,8 @@ jobs:
       - name: Logs
         if: failure()
         run: |
-          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
+          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
+            [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
@@ -702,7 +754,7 @@ jobs:
     needs: [changes, sunshine-macos, moonlight]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
-    timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
+    timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -749,8 +801,16 @@ jobs:
           }
           if $BUILT_HOST; then stream built stock --stock-client; fi
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/Moonlight.app/Contents/MacOS/Moonlight; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        env:
+          VULKAN_IS_SLOW: '1' # as above
+        run: |
+          sudo ifconfig lo0 alias 127.0.0.2
+          node tooling/e2e-files.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
       - name: Speed against stock
         if: needs.moonlight.result == 'success' # the stock host gives ours no numbers to compare with, see perf.mjs
         env:
@@ -758,10 +818,28 @@ jobs:
         run: |
           client=Moonlight.app/Contents/MacOS/Moonlight
           node tooling/perf.mjs --stock-host stock/Sunshine.app/Contents/MacOS/Sunshine --stock-client "stock/$client" --client "built/$client"
+      # Here because this job already has both programs.
+      - name: Join them in one app
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        timeout-minutes: 10
+        run: |
+          packaging/macos/build-dmg.sh built/Moonlight.app built/Sunshine.app app.dmg
+          tooling/check-dmg.sh app.dmg
+      - name: Turn the host inside it on and off
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted'
+        timeout-minutes: 10
+        run: packaging/macos/test-host-toggle.sh app.dmg
+      - uses: actions/upload-artifact@v7
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        with:
+          name: installer-macos
+          path: app.dmg
+          retention-days: 7
+          if-no-files-found: error
       - name: Logs
         if: failure()
         run: |
-          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,Moonlight-*.log}; do
+          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
@@ -772,7 +850,7 @@ jobs:
     needs: [changes, sunshine-linux, moonlight-linux]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -821,11 +899,51 @@ jobs:
           if $BUILT_HOST; then stream built stock --stock-client; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb xclip xterm trayer > /dev/null
+          # The terminal beside the client's window keeps the screen moving. The host reads the clipboard only with a system tray
+          xvfb-run -a -s '-screen 0 1600x720x24' bash -c '
+            xterm -geometry 40x40+1290+0 -e "while sleep 0.02; do date +%N; done" &
+            trayer &
+            sleep 2
+            node tooling/e2e-files.mjs --host /usr/bin/sunshine --client built/squashfs-root/AppRun'
+      - name: Join a stream of a still screen
+        if: needs.sunshine-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg > /dev/null
+          # The host's screen is a Wayland session that shows a picture, the clients' an X server, so that nothing moves on
+          # the first. Twice the stream's 60 Hz makes the host send only what changes
+          echo "output HEADLESS-1 mode --custom 1280x720@120Hz bg $PWD/sunshine/docs/images/applications.png fill" > sway.conf
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          client=(built/squashfs-root/AppRun)
+          [ -f "${client[0]}" ] || client=(stock/squashfs-root/AppRun --stock-client)
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join --host /usr/bin/sunshine --client "${client[@]}"
+      - name: Stream with the microphone
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb pulseaudio pulseaudio-utils x11-utils xdotool > /dev/null
+          # No hardware: apps play into `speakers`, which the host streams, and record a tone that never goes there
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix \
+            --load='module-null-sink sink_name=speakers' --load='module-null-sink sink_name=tone' \
+            --load='module-remap-source master=tone.monitor source_name=tone-microphone' \
+            --load='module-sine sink=tone frequency=400'
+          pactl set-default-sink speakers
+          pactl set-default-source tone-microphone
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs \
+            --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Logs
         if: failure()
         run: |
-          for log in /tmp/remote-ultra-e2e-*/*.out; do
+          for log in sway.log /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
@@ -835,7 +953,7 @@ jobs:
     needs: [changes, sunshine-linux, android]
     if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -853,6 +971,10 @@ jobs:
         with:
           name: installer-android
           path: app
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-test-app
+          path: test-app
       - name: Install the programs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -862,7 +984,7 @@ jobs:
           gh release download "$MOONLIGHT" --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
           echo "$MOONLIGHT_SHA256 *moonlight.apk" | sha256sum -c
           sudo apt-get update
-          sudo apt-get install -y ./host/*.deb sway swaybg
+          sudo apt-get install -y ./host/*.deb sway swaybg wl-clipboard seatd wev
       - uses: ./.github/actions/android-emulator
         with:
           api: ${{ matrix.api }}
@@ -872,10 +994,17 @@ jobs:
           cat > sway.conf <<'EOF'
           output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
           output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
+          for_window [app_id="wev"] floating enable, border none, resize set 320 180, move absolute position 1760 270
+          input type:keyboard xkb_layout br
           EOF
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
           mkdir -m 700 "$XDG_RUNTIME_DIR"
-          WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          # For the mouse and keyboard that the host creates: sway reads real devices only through a seat
+          sudo chmod 666 /dev/uinput
+          sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
+          timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
+          export LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1
+          WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
           export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
           timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
           phone() {
@@ -885,13 +1014,21 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: phone-${{ matrix.api }}
+          path: /tmp/remote-ultra-phone-*
+          retention-days: 7
       - name: Logs
         if: failure()
         run: |
-          tail -n 40 sway.log "$RUNNER_TEMP/emulator.log" || true
+          tail -n 40 sway.log seatd.log "$RUNNER_TEMP/emulator.log" || true
           adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
           adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime MediaCodec | tail -n 100 || true
+          adb logcat -d -b crash | tail -n 150 || true
+          adb logcat -d -s ActivityTaskManager:I ActivityManager:I WindowManager:W | tail -n 60 || true
           for log in /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"

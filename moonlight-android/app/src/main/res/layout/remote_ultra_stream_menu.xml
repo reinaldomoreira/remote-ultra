@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- On phones wider than the picture it lies beside it. Above the middle, where many have the camera.
+         Not focusable: the stream must keep the keys and the mouse -->
+    <View
+        android:id="@+id/remoteUltraMenuHandle"
+        android:layout_width="24dp"
+        android:layout_height="56dp"
+        android:layout_gravity="start|center_vertical"
+        android:layout_marginBottom="120dp"
+        android:background="@drawable/remote_ultra_menu_handle"
+        android:contentDescription="@string/remote_ultra_menu"
+        android:focusable="false" />
+
+    <TextView
+        android:id="@+id/remoteUltraQuality"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="10dp"
+        android:background="#80000000"
+        android:paddingLeft="6dp"
+        android:paddingRight="6dp"
+        android:textAppearance="?android:attr/textAppearanceSmall"
+        android:textColor="@android:color/white"
+        android:visibility="gone" />
+
+</merge>

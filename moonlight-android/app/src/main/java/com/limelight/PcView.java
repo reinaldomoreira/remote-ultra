@@ -22,6 +22,7 @@ import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.preferences.StreamSettings;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
+import com.limelight.remote_ultra.Internet;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.HelpLauncher;
 import com.limelight.utils.ServerHelper;
@@ -322,7 +323,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     protected void onStop() {
         super.onStop();
 
-        Dialog.closeDialogs();
+        Dialog.closeDialogs(this);
     }
 
     @Override
@@ -379,7 +380,8 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             menu.add(Menu.NONE, FULL_APP_LIST_ID, 4, getResources().getString(R.string.pcview_menu_app_list));
         }
 
-        menu.add(Menu.NONE, TEST_NETWORK_ID, 5, getResources().getString(R.string.pcview_menu_test_network));
+        if (Internet.allowed(this))
+            menu.add(Menu.NONE, TEST_NETWORK_ID, 5, getResources().getString(R.string.pcview_menu_test_network));
         menu.add(Menu.NONE, DELETE_ID, 6, getResources().getString(R.string.pcview_menu_delete_pc));
         menu.add(Menu.NONE, VIEW_DETAILS_ID, 7,  getResources().getString(R.string.pcview_menu_details));
     }
@@ -475,7 +477,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                     message = e.getMessage();
                 }
 
-                Dialog.closeDialogs();
+                Dialog.closeDialogs(PcView.this);
 
                 final String toastMessage = message;
                 final boolean toastSuccess = success;
@@ -730,7 +732,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
         if (existingEntry != null) {
             // Replace the information in the existing entry
-            existingEntry.details = details;
+            // Android drops a tap if the list is refreshed during it, and we get here every 2 seconds
+            if (!existingEntry.update(details)) {
+                return;
+            }
         }
         else {
             // Add a new entry
@@ -775,12 +780,22 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
     public static class ComputerObject {
         public ComputerDetails details;
+        public ComputerDetails shown; // a copy for the list: the polling thread changes the details in place
 
         public ComputerObject(ComputerDetails details) {
             if (details == null) {
                 throw new IllegalArgumentException("details must not be null");
             }
+            update(details);
+        }
+
+        // True if what PcGridAdapter shows has changed
+        public boolean update(ComputerDetails details) {
+            ComputerDetails before = shown;
             this.details = details;
+            shown = new ComputerDetails(details);
+            return before == null || before.state != shown.state || before.pairState != shown.pairState ||
+                    !before.name.equals(shown.name);
         }
 
         @Override

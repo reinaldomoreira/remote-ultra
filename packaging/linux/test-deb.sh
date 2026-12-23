@@ -33,6 +33,7 @@ apt update
 apt install apt-utils curl desktop-file-utils gnupg jq openssl procps
 slug=$(jq -r .slug /packaging/brand.json)
 id=$(jq -r .id /packaging/brand.json)
+name=$(jq -r .name /packaging/brand.json)
 useradd -m tester
 as_tester() { runuser -u tester -- env HOME=/home/tester "$@"; }
 installed() { dpkg-query -W -f '${db:Status-Status} ${Version}' "$1" 2> /dev/null || true; }
@@ -43,7 +44,8 @@ expect_version() {
 }
 
 config=/home/tester/.config/sunshine
-client="/home/tester/.config/Moonlight Game Streaming Project"
+stock_client="/home/tester/.config/Moonlight Game Streaming Project"
+client="/home/tester/.config/$name/$name.conf"
 # The installed host starts with the tester's folder, and still knows the login, the setting and the device
 check_host() {
   local answer='' host=''
@@ -68,9 +70,9 @@ check_host() {
 
 step 'stock Sunshine, with a setting, a login and a paired device'
 apt install /debs/stock.deb
-as_tester mkdir -p "$config" "$client"
+as_tester mkdir -p "$config" "$stock_client"
 echo 'sunshine_name = Before' > "$config/sunshine.conf"
-echo '[General]' > "$client/Moonlight.conf"
+printf '[General]\nwidth=1234\n' > "$stock_client/Moonlight.conf"
 chown -R tester: /home/tester/.config
 as_tester sunshine --creds e2e e2e > /dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -keyout /dev/null -subj '/CN=NVIDIA GameStream Client' -days 30 -out /tmp/phone.pem 2> /dev/null
@@ -119,6 +121,24 @@ missing=$(find "/opt/$slug" -type f \( -name '*.so*' -o -perm -100 \) -exec ldd 
 [ -z "$missing" ] || fail "$missing"
 apt install xvfb # only now: it brings libraries the check above must miss if ours are forgotten
 as_tester xvfb-run -a "$slug" --version
+
+step "the client takes over stock Moonlight's settings, once"
+start_client() { # no host answers: it reads its settings, gives up and ends
+  as_tester timeout 60 xvfb-run -a "$slug" list 127.0.0.1 > /tmp/client.log 2>&1 || true
+}
+expect_width() {
+  grep -qx "width=$1" "$client" || {
+    tail -n 40 /tmp/client.log
+    fail "$2: $(grep width "$client" || true)"
+  }
+}
+start_client
+expect_width 1234 'the client did not take over the settings'
+sed -i 's/^width=.*/width=1111/' "$client"
+sed -i 's/^width=.*/width=4321/' "$stock_client/Moonlight.conf"
+start_client
+expect_width 1111 'the client took over the settings again'
+grep -qx width=4321 "$stock_client/Moonlight.conf" || fail "the client changed stock Moonlight's settings"
 desktop-file-validate "/usr/share/applications/$id.desktop"
 
 step 'a repository somebody changed is refused'
@@ -146,5 +166,6 @@ for left in "/opt/$slug" "/usr/bin/$slug" /usr/bin/sunshine "/usr/share/applicat
 done
 grep -q Before "$config/sunshine.conf" || fail 'the settings of the host are gone'
 grep -q 'Paired phone' "$config/sunshine_state.json" || fail 'the paired devices are gone'
-[ -f "$client/Moonlight.conf" ] || fail 'the settings of the client are gone'
+[ -f "$client" ] || fail 'the settings of the client are gone'
+[ -f "$stock_client/Moonlight.conf" ] || fail "stock Moonlight's settings are gone"
 echo PASS
