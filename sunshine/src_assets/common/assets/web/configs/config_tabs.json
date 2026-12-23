@@ -59,6 +59,8 @@
         "resolution_only": [],
         "refresh_rate_only": []
       },
+      "privacy_mode": "disabled",
+      "lock_on_disconnect": "disabled",
       "max_bitrate": 0,
       "max_stream_resolution": "",
       "minimum_fps_target": 0
@@ -75,11 +77,13 @@
       "origin_web_ui_allowed": "lan",
       "csrf_allowed_origins": "",
       "external_ip": "",
+      "pair_from_internet": "disabled",
       "lan_encryption_mode": 0,
       "wan_encryption_mode": 1,
       "ping_timeout": 10000,
       "packetsize": 0,
-      "dscp_tagging": "enabled"
+      "dscp_tagging": "enabled",
+      "adaptive_bitrate": "enabled"
     }
   },
   {

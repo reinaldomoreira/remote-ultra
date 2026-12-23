@@ -1,4 +1,7 @@
 #include "appmodel.h"
+#include "remote_ultra/hostlock.h"
+#include "remote_ultra/launcher.h"
+#include "remote_ultra/menu.h"
 
 #include <utility>
 
@@ -49,6 +52,61 @@ Session* AppModel::createSessionForApp(int appIndex)
     return new Session(m_Computer, app);
 }
 
+bool AppModel::isMonitorOpen(const NvApp& app)
+{
+    return !HostLock(m_Computer->uuid, HostLock::Purpose::Window, app.id).tryLock();
+}
+
+QString AppModel::startMonitor(const NvApp& app)
+{
+    const auto options = Launcher::monitorOptions(StreamingPreferences::get()->windowMode == StreamingPreferences::WM_FULLSCREEN);
+    if (!Launcher::start(StreamMenu::relaunchArguments({}, m_Computer->uuid, QString::number(app.id), 0, options))) {
+        return tr("Unable to open the monitor in a new window.");
+    }
+    return QString();
+}
+
+QString AppModel::openMonitor(int appIndex)
+{
+    Q_ASSERT(appIndex >= 0 && appIndex < m_VisibleApps.count());
+    const NvApp& app = m_VisibleApps.at(appIndex);
+
+    if (isMonitorOpen(app)) {
+        return tr("This monitor is already open in another window.");
+    }
+    return startMonitor(app);
+}
+
+QString AppModel::openAllMonitors()
+{
+    QString error;
+
+    for (int i = 0; i < m_VisibleApps.count(); i++) {
+        const NvApp& app = m_VisibleApps.at(i);
+        if (app.isMonitor && !app.isVirtualMonitor && !app.hidden && !isMonitorOpen(app)) {
+            const QString monitorError = startMonitor(app);
+            if (!monitorError.isEmpty()) {
+                error = monitorError;
+            }
+        }
+    }
+
+    return error;
+}
+
+int AppModel::monitorCount() const
+{
+    int count = 0;
+
+    for (const NvApp& app : m_VisibleApps) {
+        if (app.isMonitor && !app.isVirtualMonitor && !app.hidden) {
+            count++;
+        }
+    }
+
+    return count;
+}
+
 int AppModel::getDirectLaunchAppIndex()
 {
     for (int i = 0; i < m_VisibleApps.count(); i++) {
@@ -95,6 +153,8 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
         return app.directLaunch;
     case AppCollectorGameRole:
         return app.isAppCollectorGame;
+    case IsMonitorRole:
+        return app.isMonitor;
     default:
         return QVariant();
     }
@@ -111,6 +171,7 @@ QHash<int, QByteArray> AppModel::roleNames() const
     names[AppIdRole] = "appid";
     names[DirectLaunchRole] = "directLaunch";
     names[AppCollectorGameRole] = "appCollectorGame";
+    names[IsMonitorRole] = "isMonitor";
 
     return names;
 }
@@ -205,6 +266,8 @@ void AppModel::updateAppList(QVector<NvApp> newList)
     }
 
     Q_ASSERT(newVisibleList == m_VisibleApps);
+
+    emit monitorCountChanged();
 }
 
 void AppModel::setAppHidden(int appIndex, bool hidden)

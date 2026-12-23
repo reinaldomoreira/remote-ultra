@@ -693,6 +693,25 @@ TEST(DisplayDeviceRevert, CompletedRevertStopsTheRetryLoop) {
   EXPECT_EQ(completed.revert_calls, 1);
   EXPECT_TRUE(completed.hdr_restored);
   EXPECT_TRUE(wait_until_revert_stops());
+  EXPECT_FALSE(display_device::finish_pending_revert());
+}
+
+TEST(DisplayDeviceRevert, FinishingAPendingRevertStopsItsRetries) {
+  [[maybe_unused]] const display_device_revert_guard_t guard;
+  display_device::test_set_retry_interval(1h);
+  const auto persistence {display_device::test_make_watched_persistence()};
+  auto manager {std::make_unique<redock_settings_manager_t>(persistence)};
+  auto *manager_ptr {manager.get()};
+  display_device::test_install_settings_manager(std::move(manager), persistence);
+  display_device::revert_configuration();
+  ASSERT_TRUE(display_device::test_revert_retry_is_scheduled());
+
+  EXPECT_TRUE(display_device::finish_pending_revert());
+  EXPECT_EQ(manager_ptr->progress().revert_calls, 2);
+  EXPECT_TRUE(wait_until_revert_stops());
+
+  EXPECT_FALSE(display_device::finish_pending_revert());
+  EXPECT_EQ(manager_ptr->progress().revert_calls, 2);
 }
 
 TEST(DisplayDeviceRevert, RedockRestoresPendingSettings) {

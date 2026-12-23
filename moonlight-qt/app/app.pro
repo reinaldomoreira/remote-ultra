@@ -244,6 +244,8 @@ HEADERS += \
     streaming/video/overlaymanager.h \
     backend/systemproperties.h
 
+include(remote_ultra/remote_ultra.pri)
+
 # Platform-specific renderers and decoders
 ffmpeg {
     message(FFmpeg decoder selected)

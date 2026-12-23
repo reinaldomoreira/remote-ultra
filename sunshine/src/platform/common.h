@@ -769,6 +769,14 @@ namespace platf {
      * @return False when this or an earlier frame failed to encode.
      */
     virtual bool encode_frame(uint64_t frame_index, bool force_idr, vt_frame_sink_t sink) = 0;
+
+    /**
+     * @brief Change the bitrate from the next frame on, without an IDR frame.
+     *
+     * @param bitrate_kbps New bitrate in kilobits per second.
+     * @return False when the encoder keeps its bitrate.
+     */
+    virtual bool set_bitrate(int bitrate_kbps) = 0;
   };
 
   /**

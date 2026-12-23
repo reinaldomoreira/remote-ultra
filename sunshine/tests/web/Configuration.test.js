@@ -132,6 +132,23 @@ describe('network configuration', () => {
     await input.setValue(true)
     expect(config.dscp_tagging).toBe('enabled')
   })
+
+  it('toggles the adaptive bitrate between enabled and disabled', async () => {
+    const config = { upnp: false, dscp_tagging: 'enabled', adaptive_bitrate: 'enabled' }
+    const wrapper = mount(Network, {
+      props: { platform: 'linux', config },
+      global: { ...globalOptions, stubs: { ...globalOptions.stubs, Checkbox: false } },
+    })
+    const input = wrapper.get('#adaptive_bitrate')
+
+    expect(input.element.checked).toBe(true)
+
+    await input.setValue(false)
+    expect(config.adaptive_bitrate).toBe('disabled')
+
+    await input.setValue(true)
+    expect(config.adaptive_bitrate).toBe('enabled')
+  })
 })
 
 describe('legacy codec configuration', () => {

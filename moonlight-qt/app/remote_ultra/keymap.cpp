@@ -1,0 +1,172 @@
+#include "keymap.h"
+
+KeyMap::Os KeyMap::clientOs()
+{
+#if defined(Q_OS_WIN)
+    return Os::Windows;
+#elif defined(Q_OS_DARWIN)
+    return Os::MacOS;
+#else
+    return Os::Linux;
+#endif
+}
+
+KeyMap::Os KeyMap::hostOs(const QString& platform)
+{
+    if (platform == "windows") {
+        return Os::Windows;
+    }
+    if (platform == "macos") {
+        return Os::MacOS;
+    }
+    if (platform == "linux") {
+        return Os::Linux;
+    }
+    return Os::Unknown;
+}
+
+KeyMap::KeyMap(Os client, Os host, bool matchShortcuts, bool characters)
+    : m_Client(client),
+      m_CommandToCtrl(matchShortcuts && client == Os::MacOS && (host == Os::Windows || host == Os::Linux)),
+      m_CtrlToCommand(matchShortcuts && client != Os::MacOS && host == Os::MacOS),
+      // Linux hosts type text as Ctrl+Shift+U codes, which many apps ignore
+      m_Characters(characters && (host == Os::Windows || host == Os::MacOS))
+{
+}
+
+bool KeyMap::sendsCharacters() const
+{
+    return m_Characters;
+}
+
+bool KeyMap::acceptsText() const
+{
+    return m_AcceptsText;
+}
+
+bool KeyMap::isPrintable(const SDL_Keysym& key) const
+{
+    switch (key.scancode) {
+    case SDL_SCANCODE_KP_DIVIDE:
+    case SDL_SCANCODE_KP_MULTIPLY:
+    case SDL_SCANCODE_KP_MINUS:
+    case SDL_SCANCODE_KP_PLUS:
+    case SDL_SCANCODE_KP_EQUALS:
+    case SDL_SCANCODE_KP_COMMA:
+    case SDL_SCANCODE_NONUSBACKSLASH:
+    case SDL_SCANCODE_INTERNATIONAL1:
+    case SDL_SCANCODE_INTERNATIONAL3:
+    case SDL_SCANCODE_INTERNATIONAL6:
+        return true;
+    default:
+        break;
+    }
+
+    if (key.scancode >= SDL_SCANCODE_KP_1 && key.scancode <= SDL_SCANCODE_KP_PERIOD) {
+        // These are navigation keys when they don't type
+        const bool numLock = key.mod & KMOD_NUM;
+        const bool shift = key.mod & KMOD_SHIFT;
+        switch (m_Client) {
+        case Os::MacOS:
+            return true;
+        case Os::Windows:
+            return numLock && !shift;
+        default:
+            return numLock != shift;
+        }
+    }
+
+    return (key.scancode >= SDL_SCANCODE_A && key.scancode <= SDL_SCANCODE_0) ||
+           (key.scancode >= SDL_SCANCODE_SPACE && key.scancode <= SDL_SCANCODE_SLASH);
+}
+
+bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, bool& nonNormalized)
+{
+    const SDL_Keysym physical = key;
+
+    // On a Mac both Option keys compose characters, elsewhere only AltGr does
+    const bool shortcut = (physical.mod & (KMOD_CTRL | KMOD_GUI)) ||
+                          (m_Client != Os::MacOS && (physical.mod & KMOD_LALT));
+    if (pressed) {
+        // Not on a release: the rest of a shortcut may still be held, and an Alt code types after Alt is up
+        m_AcceptsText = m_Characters && !shortcut;
+    }
+
+    // Without capture, this computer handles the GUI keys itself
+    if (!systemKeysCaptured) {
+        if (key.scancode == SDL_SCANCODE_RGUI || (key.scancode == SDL_SCANCODE_LGUI && !m_CommandToCtrl)) {
+            return false;
+        }
+        key.mod &= m_CommandToCtrl ? ~KMOD_RGUI : ~KMOD_GUI;
+    }
+
+    const Uint16 mod = key.mod;
+    if (m_CommandToCtrl) {
+        // Right Ctrl, so that it doesn't collide with the Mac's own (left) Ctrl
+        if (key.scancode == SDL_SCANCODE_LGUI) {
+            key.scancode = SDL_SCANCODE_RCTRL;
+        }
+        if (mod & KMOD_LGUI) {
+            key.mod = (mod & ~KMOD_LGUI) | KMOD_RCTRL;
+        }
+    }
+    else if (m_CtrlToCommand) {
+        // Right Ctrl stays, so that terminals keep Ctrl+C
+        if (key.scancode == SDL_SCANCODE_LCTRL) {
+            key.scancode = SDL_SCANCODE_LGUI;
+        }
+        else if (key.scancode == SDL_SCANCODE_LGUI || key.scancode == SDL_SCANCODE_RGUI) {
+            key.scancode = SDL_SCANCODE_LCTRL;
+        }
+        key.mod = mod & ~(KMOD_LCTRL | KMOD_GUI);
+        if (mod & KMOD_LCTRL) {
+            key.mod |= KMOD_LGUI;
+        }
+        if (mod & KMOD_GUI) {
+            key.mod |= KMOD_LCTRL;
+        }
+    }
+
+    if (!m_Characters) {
+        return true;
+    }
+
+    // Held back, because it already took part in the character. With a key that types nothing, the host gets
+    // it as MODIFIER_ALT.
+    if (physical.scancode == SDL_SCANCODE_RALT ||
+            (m_Client == Os::MacOS && physical.scancode == SDL_SCANCODE_LALT)) {
+        return false;
+    }
+    if (physical.mod & KMOD_MODE) {
+        // What Linux reports for AltGr
+        key.mod |= KMOD_RALT;
+    }
+
+    if (pressed) {
+        m_HeldPrintable.remove(physical.scancode);
+        if (isPrintable(physical)) {
+            SentKey sent = {SDL_SCANCODE_UNKNOWN, false};
+            if (shortcut) {
+                sent.scancode = physical.scancode;
+                if (physical.sym >= SDLK_a && physical.sym <= SDLK_z) {
+                    sent.scancode = (SDL_Scancode)(SDL_SCANCODE_A + (physical.sym - SDLK_a));
+                    sent.nonNormalized = true;
+                }
+            }
+            m_HeldPrintable.insert(physical.scancode, sent);
+        }
+    }
+
+    const auto held = m_HeldPrintable.constFind(physical.scancode);
+    if (held == m_HeldPrintable.constEnd()) {
+        return true;
+    }
+
+    const SentKey sent = *held;
+    if (!pressed) {
+        m_HeldPrintable.erase(held);
+    }
+    key.scancode = sent.scancode;
+    nonNormalized = sent.nonNormalized;
+    return sent.scancode != SDL_SCANCODE_UNKNOWN;
+}

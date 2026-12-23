@@ -19,10 +19,12 @@ extern "C" {
 #include <list>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 
 // lib includes
@@ -181,11 +183,13 @@ namespace input {
   struct key_press_state_t {
     bool pressed = false;  ///< Whether the key is held.
     bool extended = false;  ///< Whether its press identified an extended key.
+    const input_t *owner = nullptr;  ///< Session that pressed it; only compared.
   };
 
   static std::unordered_map<key_press_id_t, key_press_state_t> key_press {};
   // Indexed by the Moonlight button ID (BUTTON_LEFT = 1 through BUTTON_X2 = 5); slot 0 is unused.
   static std::array<std::uint8_t, BUTTON_X2 + 1> mouse_press {};
+  static std::array<const input_t *, BUTTON_X2 + 1> mouse_owner {};  // Session that pressed each button; only compared.
 
   static platf::input_t platf_input;
 #ifdef SUNSHINE_TESTS
@@ -270,6 +274,14 @@ namespace input {
   };
 
   /**
+   * @brief Virtual gamepads of one client, shared by all its sessions.
+   */
+  struct gamepad_set_t {
+    std::vector<gamepad_t> slots {MAX_GAMEPADS};  ///< Slots indexed by the client's controller number.
+    platf::feedback_queue_t feedback_queue;  ///< Queue of the session that receives the feedback.
+  };
+
+  /**
    * @brief Tracks the side-specific client keys that contribute to one modifier flag.
    */
   struct modifier_state_t {
@@ -306,11 +318,14 @@ namespace input {
      *
      * @param touch_port_event Event carrying the active touch port.
      * @param feedback_queue Queue used for controller feedback.
+     * @param gamepad_set Gamepads shared with the client's other sessions.
      */
     input_t(
       safe::mail_raw_t::event_t<input::touch_port_t> touch_port_event,
-      platf::feedback_queue_t feedback_queue
+      platf::feedback_queue_t feedback_queue,
+      std::shared_ptr<gamepad_set_t> gamepad_set
     ):
+        gamepad_set {std::move(gamepad_set)},
         touch_port_event {std::move(touch_port_event)},
         feedback_queue {std::move(feedback_queue)} {
     }
@@ -322,7 +337,12 @@ namespace input {
     modifier_state_t control_keys;  ///< Client Control keys contributing to the aggregate Control flag.
     modifier_state_t alt_keys;  ///< Client Alt keys contributing to the aggregate Alt flag.
 
-    std::vector<gamepad_t> gamepads {MAX_GAMEPADS};  ///< Virtual gamepad slots tracked for the stream.
+    std::string session_id;  ///< Paired-client identity.
+    bool pinned {};  ///< Whether the session is pinned to a monitor.
+    int active_streams {};  ///< Streams using this state now; guarded by the retained input mutex.
+
+    std::shared_ptr<gamepad_set_t> gamepad_set;  ///< Gamepads shared by the client's sessions.
+    std::vector<gamepad_t> &gamepads {gamepad_set->slots};  ///< Virtual gamepad slots tracked for the stream.
     std::unique_ptr<platf::client_input_t> client_context {platf::allocate_client_input_context(platf_input)};  ///< Client context.
 
     safe::mail_raw_t::event_t<input::touch_port_t> touch_port_event;  ///< Touch port event.
@@ -429,14 +449,12 @@ namespace input {
   }
 
   /**
-   * @brief Rebind retained input state to a resumed stream mailbox.
+   * @brief Send the feedback of the client's gamepads to this session.
    *
-   * @param input Retained input state.
-   * @param mail Mailbox for the resumed stream connection.
+   * @param input Session that receives the feedback from now on.
    */
-  void rebind_input(const std::shared_ptr<input_t> &input, const safe::mail_t &mail) {
-    input->touch_port_event = mail->event<input::touch_port_t>(mail::touch_port);
-    input->feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);
+  void rebind_gamepads(const std::shared_ptr<input_t> &input) {
+    input->gamepad_set->feedback_queue = input->feedback_queue;
 
     for (int client_index = 0; client_index < input->gamepads.size(); ++client_index) {
       auto &gamepad = input->gamepads[client_index];
@@ -449,6 +467,18 @@ namespace input {
         gamepad.id = -1;
       }
     }
+  }
+
+  /**
+   * @brief Rebind retained input state to a resumed stream mailbox.
+   *
+   * @param input Retained input state.
+   * @param mail Mailbox for the resumed stream connection.
+   */
+  void rebind_input(const std::shared_ptr<input_t> &input, const safe::mail_t &mail) {
+    input->touch_port_event = mail->event<input::touch_port_t>(mail::touch_port);
+    input->feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);
+    rebind_gamepads(input);
   }
 
   /**
@@ -976,6 +1006,7 @@ namespace input {
       }
 
       mouse_press[button] = !release;
+      mouse_owner[button] = input.get();
     }
     /**
      * When Moonlight sends mouse input through absolute coordinates,
@@ -1324,6 +1355,7 @@ namespace input {
     }
 
     state.pressed = !release;
+    state.owner = input.get();
 
     send_key_and_modifiers(keyCode, release, packet->flags, synthetic_modifiers, state.extended);
 
@@ -1405,6 +1437,10 @@ namespace input {
     if (client_index < 0 || client_index >= input->gamepads.size()) {
       BOOST_LOG(warning) << "ControllerNumber out of range ["sv << client_index << ']';
       return -1;
+    }
+
+    if (input->gamepad_set->feedback_queue != input->feedback_queue) {
+      rebind_gamepads(input);
     }
 
     auto &gamepad = input->gamepads[client_index];
@@ -1783,6 +1819,17 @@ namespace input {
       } else if (gamepad.back_timeout_id) {
         task_pool.cancel(gamepad.back_timeout_id);
         gamepad.back_timeout_id = nullptr;
+      }
+    }
+
+    // Feedback follows the window in use. Windows that repeat the same state must not take it from each other.
+    const auto fields = [](const platf::gamepad_state_t &state) {
+      return std::tie(state.buttonFlags, state.lt, state.rt, state.lsX, state.lsY, state.rsX, state.rsY);
+    };
+    if (input->gamepad_set->feedback_queue != input->feedback_queue && fields(gamepad_state) != fields(gamepad.gamepad_state)) {
+      rebind_gamepads(input);
+      if (gamepad.id < 0) {
+        return;
       }
     }
 
@@ -2341,10 +2388,12 @@ namespace input {
 
   /**
    * @brief Release every pressed mouse button tracked by Sunshine.
+   *
+   * @param owner Release only what this session pressed, or everything when null.
    */
-  void reset_mouse_buttons() {
+  void reset_mouse_buttons(const input_t *owner = nullptr) {
     for (int button = 0; button < mouse_press.size(); ++button) {
-      if (mouse_press[button]) {
+      if (mouse_press[button] && (!owner || mouse_owner[button] == owner)) {
         platf::button_mouse(platf_input, button, true);
         mouse_press[button] = false;
       }
@@ -2353,10 +2402,12 @@ namespace input {
 
   /**
    * @brief Release every pressed keyboard key tracked by Sunshine.
+   *
+   * @param owner Release only what this session pressed, or everything when null.
    */
-  void reset_keyboard_keys() {
+  void reset_keyboard_keys(const input_t *owner = nullptr) {
     for (auto &[key, state] : key_press) {
-      if (state.pressed) {
+      if (state.pressed && (!owner || state.owner == owner)) {
         // key_press is keyed on the client's unmapped virtual-key code, but the press was
         // emitted through map_keycode(). Release the host key that actually went down,
         // otherwise a remapped modifier stays latched after the client disconnects.
@@ -2398,16 +2449,24 @@ namespace input {
    * @param input Retained stream input state to reset.
    */
   void reset_input_state(const std::shared_ptr<input_t> &input) {
-    reset_mouse_buttons();
-    reset_keyboard_keys();
-    reset_gamepads(input);
+    reset_mouse_buttons(input.get());
+    reset_keyboard_keys(input.get());
+    // Another session of this client may be playing with the shared gamepads.
+    if (input->gamepad_set->feedback_queue == input->feedback_queue) {
+      reset_gamepads(input);
+    }
   }
 
   /**
    * @brief Reset the object to its initial empty state.
    */
   void reset(std::shared_ptr<input_t> &input) {
-    task_pool.cancel(key_press_repeat_id);
+    {
+      std::lock_guard lock {retained_input_state().mutex};
+      --input->active_streams;
+    }
+
+    // The key repeat may be another session's. It ends by itself once its key is released.
     task_pool.cancel(input->mouse_left_button_timeout);
 
     // Ensure input is synchronous, by using the task_pool
@@ -2416,10 +2475,43 @@ namespace input {
 
   void terminate_gamepads() {
     retained_input_map_t inputs;
+    std::set<std::shared_ptr<gamepad_set_t>> in_use;
     {
       auto &state = retained_input_state();
       std::lock_guard lock {state.mutex};
-      state.inputs.swap(inputs);
+      for (auto iter = state.inputs.begin(); iter != state.inputs.end();) {
+        const auto current = iter++;
+        // Monitor sessions outlive the app, so its exit must not unplug their gamepads.
+        if (current->second->pinned && current->second->active_streams > 0) {
+          in_use.insert(current->second->gamepad_set);
+        } else {
+          inputs.insert(state.inputs.extract(current));
+        }
+      }
+    }
+
+    if (!inputs.empty()) {
+      dispatch_input_task([inputs = std::move(inputs), in_use = std::move(in_use)]() {
+        for (const auto &[key, input] : inputs) {
+          if (!in_use.contains(input->gamepad_set)) {
+            destroy_gamepads(input);
+          }
+        }
+      });
+    }
+  }
+
+  void terminate_gamepads(const std::string_view session_id) {
+    retained_input_map_t inputs;
+    {
+      auto &state = retained_input_state();
+      std::lock_guard lock {state.mutex};
+      for (auto iter = state.inputs.begin(); iter != state.inputs.end();) {
+        const auto current = iter++;
+        if (current->second->session_id == session_id) {
+          inputs.insert(state.inputs.extract(current));
+        }
+      }
     }
 
     if (!inputs.empty()) {
@@ -2427,25 +2519,6 @@ namespace input {
         destroy_gamepads(inputs);
       });
     }
-  }
-
-  void terminate_gamepads(const std::string_view session_id) {
-    std::shared_ptr<input_t> input;
-    {
-      auto &state = retained_input_state();
-      std::lock_guard lock {state.mutex};
-      const auto iter = state.inputs.find(session_id);
-      if (iter == state.inputs.end()) {
-        return;
-      }
-
-      input = std::move(iter->second);
-      state.inputs.erase(iter);
-    }
-
-    dispatch_input_task([input = std::move(input)]() {
-      destroy_gamepads(input);
-    });
   }
 
   /**
@@ -2504,23 +2577,36 @@ namespace input {
   /**
    * @brief Allocate and initialize platform input state for a stream.
    */
-  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id) {
+  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name) {
+    auto key = output_name.empty() ? session_id : session_id + '\n' + output_name;
     std::shared_ptr<input_t> input;
     bool resumed = false;
     {
       auto &state = retained_input_state();
       std::lock_guard lock {state.mutex};
-      const auto iter = state.inputs.find(session_id);
+      const auto iter = state.inputs.find(key);
       if (iter != state.inputs.end()) {
         input = iter->second;
         resumed = true;
       } else {
+        auto feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);
+        const auto sibling = std::ranges::find_if(state.inputs, [&session_id](const auto &entry) {
+          return entry.second->session_id == session_id;
+        });
+        auto gamepad_set = sibling != state.inputs.end() ? sibling->second->gamepad_set : std::make_shared<gamepad_set_t>();
+        if (sibling == state.inputs.end()) {
+          gamepad_set->feedback_queue = feedback_queue;
+        }
         input = std::make_shared<input_t>(
           mail->event<input::touch_port_t>(mail::touch_port),
-          mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback)
+          std::move(feedback_queue),
+          std::move(gamepad_set)
         );
-        state.inputs.try_emplace(std::move(session_id), input);
+        input->session_id = std::move(session_id);
+        input->pinned = !output_name.empty();
+        state.inputs.try_emplace(std::move(key), input);
       }
+      ++input->active_streams;
     }
 
     if (resumed) {
@@ -2542,6 +2628,13 @@ namespace input {
 #ifdef SUNSHINE_TESTS
   namespace testing {
     void set_platform_input(platf::input_t input) {
+      {
+        auto &state = retained_input_state();
+        std::lock_guard lock {state.mutex};
+        for (const auto &[key, retained] : state.inputs) {
+          retained->active_streams = 0;
+        }
+      }
       terminate_gamepads();
       platf_input = std::move(input);
       gamepadMask.reset();

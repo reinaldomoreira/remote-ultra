@@ -1,6 +1,6 @@
 ﻿# Sunshine Setup Script
 # This script orchestrates the installation and uninstallation of Sunshine
-# Usage: sunshine-setup.ps1 -Action [install|uninstall] [-Silent]
+# Usage: sunshine-setup.ps1 -Action [install|uninstall] [-Silent] [-KeepVirtualDisplay]
 
 param(
     [Parameter(Mandatory=$false)]
@@ -11,11 +11,15 @@ param(
     [string]$Action,
 
     [Parameter(Mandatory=$false)]
-    [switch]$Silent
+    [switch]$Silent,
+
+    # Passed by the installers when they uninstall as part of an upgrade
+    [Parameter(Mandatory=$false)]
+    [switch]$KeepVirtualDisplay
 )
 
 # Constants
-$DocsUrl = "https://docs.lizardbyte.dev/projects/sunshine"
+$DocsUrl = "https://github.com/reinaldomoreira/remote-ultra#first-use"
 
 # Set preference variables for output streams
 $InformationPreference = 'Continue'
@@ -246,6 +250,9 @@ if (-not $isAdmin) {
     if ($Silent) {
         $arguments += " -Silent"
     }
+    if ($KeepVirtualDisplay) {
+        $arguments += " -KeepVirtualDisplay"
+    }
 
     try {
         # Relaunch the script with elevation
@@ -286,7 +293,7 @@ if ($Action -eq "install") {
         -Color "Yellow"
     Write-Information ""
 
-    $totalSteps = 6
+    $totalSteps = 7
     $currentStep = 0
 
     # Reset permissions on the install directory
@@ -422,6 +429,21 @@ if ($Action -eq "install") {
         -Emoji "🚀"
     Write-Information ""
 
+    # 6. Install the virtual display driver (last: it is optional and may wait for the publisher prompt)
+    $currentStep++
+    Write-Progress `
+        -Activity "Installing Sunshine" `
+        -Status "Installing virtual display driver" `
+        -PercentComplete (($currentStep / $totalSteps) * 100)
+    Invoke-ExecutableIfExist `
+        -ExecutablePath (Join-Path $RootDir "tools\remote_ultra_vdd.exe") `
+        -Arguments $(if ($Silent) { "install --silent" } else { "install" }) `
+        -Description "Installing virtual display driver" `
+        -Emoji "🖥️" `
+        -ExecutableName "Virtual display driver setup" `
+        -MissingTarget "executable"
+    Write-Information ""
+
     Write-Progress -Activity "Installing Sunshine" -Completed
     Write-FramedText -Message "✓ Sunshine installation completed successfully!" -Level "Success"
 
@@ -448,7 +470,7 @@ if ($Action -eq "install") {
         -Color "Yellow"
     Write-Information ""
 
-    $totalSteps = 4
+    $totalSteps = 5
     $currentStep = 0
 
     # 1. Delete firewall rules
@@ -475,6 +497,26 @@ if ($Action -eq "install") {
         -ScriptPath $uninstallServiceScript `
         -Description "Removing Windows Service" `
         -Emoji "⚡"
+    Write-Information ""
+
+    # Remove the virtual display driver (after the service, which may be using it)
+    $currentStep++
+    Write-Progress `
+        -Activity "Uninstalling Sunshine" `
+        -Status "Removing virtual display driver" `
+        -PercentComplete (($currentStep / $totalSteps) * 100)
+    # A silent upgrade could not install it again: Windows would have to ask about the publisher.
+    if ($KeepVirtualDisplay) {
+        Write-LogMessage -Message "🖥️ Keeping virtual display driver for the upgrade" -Level "Step"
+    } else {
+        Invoke-ExecutableIfExist `
+            -ExecutablePath (Join-Path $RootDir "tools\remote_ultra_vdd.exe") `
+            -Arguments "uninstall" `
+            -Description "Removing virtual display driver" `
+            -Emoji "🖥️" `
+            -ExecutableName "Virtual display driver setup" `
+            -MissingTarget "executable"
+    }
     Write-Information ""
 
     # 3. Restore NVIDIA preferences

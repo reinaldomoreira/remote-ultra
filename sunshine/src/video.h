@@ -10,6 +10,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -60,6 +61,7 @@ namespace video {
     int dynamicRange;  ///< Encoding color depth: 0 = 8-bit, 1 = 10-bit.
     int chromaSamplingType;  ///< Chroma sampling type: 0 = 4:2:0, 1 = 4:4:4.
     int enableIntraRefresh;  ///< Intra refresh setting: 0 = disabled, 1 = enabled.
+    std::string output_name {};  ///< Monitor this session is pinned to; empty follows the configured output.
   };
 
   /**
@@ -551,6 +553,14 @@ namespace video {
      * @param last_frame Last frame.
      */
     virtual void invalidate_ref_frames(int64_t first_frame, int64_t last_frame) = 0;
+
+    /**
+     * @brief Change the bitrate from the next frame on, without an IDR frame.
+     *
+     * @param bitrate_kbps New bitrate in kilobits per second.
+     * @return False when the encoder can't, and has to be replaced instead.
+     */
+    virtual bool set_bitrate(int bitrate_kbps) = 0;
   };
 
   // encoders

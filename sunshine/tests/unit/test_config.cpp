@@ -235,6 +235,18 @@ TEST_F(ConfigPersistenceTest, ParsesDscpTaggingOption) {
   EXPECT_TRUE(config::stream.dscp_tagging);
 }
 
+TEST_F(ConfigPersistenceTest, ParsesAdaptiveBitrateOption) {
+  const auto apps_file = config_file().parent_path() / "sunshine_test_config_apps.json";
+  ASSERT_EQ(file_handler::write_file(apps_file.string().c_str(), "{}"), 0);
+  config::stream.file_apps = apps_file.string();
+
+  config::apply_config_for_test("adaptive_bitrate = disabled\n");
+  EXPECT_FALSE(config::stream.adaptive_bitrate);
+
+  config::apply_config_for_test("adaptive_bitrate = enabled\n");
+  EXPECT_TRUE(config::stream.adaptive_bitrate);
+}
+
 /**
  * @brief Verify mixed-case boolean values update configuration correctly.
  */

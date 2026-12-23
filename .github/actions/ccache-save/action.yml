@@ -1,0 +1,17 @@
+name: Save the compiler cache
+description: Saves what ccache-restore set up. Call it with `if` `!cancelled()` right after the build, so a failed test still saves it.
+inputs:
+  shell:
+    description: Shell that finds ccache
+    default: bash
+runs:
+  using: composite
+  steps:
+    - shell: ${{ inputs.shell }}
+      run: |
+        ccache --evict-older-than 1d # what recent builds no longer use
+        ccache --show-stats
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.CCACHE_DIR }}
+        key: ${{ env.CCACHE_KEY }}${{ github.run_id }}-${{ github.run_attempt }}

@@ -4,65 +4,67 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 **First usable version:** phases 0, 1, 1B and 2, plus the clipboard (3.2).
 
+**Status marks:** *Tested* ran in real streams, in the cases named (720p at 60 fps unless they say otherwise). *Built* has code and automated tests, but no check on real machines beyond what the mark says. *Partial* misses what the mark says. *Open* has not started.
+
 ## Phase 0: Reliable base
 
-- **0.1** Validate real streams between two machines, across Windows, macOS and Linux, and from the stock Moonlight apps on Android and iOS. Include the lock screen, UAC prompts, and access before login and after a reboot.
-- **0.2** Repeatable latency measurement; set the target from the first results.
-- **0.3** Unsigned installers from CI; Linux build and tests in CI.
-- **0.4** Encryption on the local network: off by default upstream. Measure its cost and turn it on by default if the cost is low.
-- **0.5** Decide on virtual gamepads. Upstream needs a driver with a paid license on macOS, and for modern gamepad profiles on Windows, where the free alternative (ViGEmBus) is limited to Xbox 360 and DualShock 4 and has reached end of life. This conflicts with "free and open".
+- **0.1** Validate real streams between two machines, across Windows, macOS and Linux, and from the stock Moonlight apps on Android and iOS. Include the lock screen, UAC prompts, and access before login and after a reboot. *[Partial: Windows and macOS stream to themselves, also with stock Sunshine and Moonlight, macOS only in CI and in software; two machines, Linux and phones not tried]*
+- **0.2** Repeatable latency measurement; set the target from the first results. *[Partial: with host and client on one Windows PC (RX 7900 XTX), 1080p60, 1440p at 60, 120 and 144 fps, and 4K (scaled up from 1440p) at 60 and 120 fps all reached the requested rate without network loss; two machines not measured, no target]*
+- **0.3** Unsigned installers from CI; Linux build and tests in CI. *[Built]*
+- **0.4** Encryption on the local network: off by default upstream. Measure its cost and turn it on by default if the cost is low. *[Partial: still off by default. At 150 Mbps on one busy Windows PC (host and client together) it added 0.35 ms per frame (95% bounds 0.11 to 0.59), against a limit of 0.2: inconclusive, to repeat on an idle one]*
+- **0.5** Decide on virtual gamepads. Upstream needs a driver with a paid license on macOS, and for modern gamepad profiles on Windows, where the free alternative (ViGEmBus) is limited to Xbox 360 and DualShock 4 and has reached end of life. This conflicts with "free and open". *[Open]*
 
 ## Phase 1: Multiple monitors
 
-- **1.1** Host: each session picks its monitor (today the setting is global).
-- **1.2** Client: one window per remote monitor, opened with one click, positions remembered.
-- **1.3** Mouse and keyboard move between windows; audio plays once.
-- **1.4** Monitors have clear names (name, position, resolution) and appear in the app list, so stock phone apps can choose one.
-- **1.5** Minimal in-session menu: monitor, quality, quit.
+- **1.1** Host: each session picks its monitor. *[Tested: two monitors at once, on Windows]*
+- **1.2** Client: one window per remote monitor, opened with one click, positions remembered. *[Built: two windows at once tested on Windows, not the clicks and positions]*
+- **1.3** Mouse and keyboard move between windows; audio plays once. *[Built]*
+- **1.4** Monitors have clear names (name, position, resolution) and appear in the app list, so stock phone apps can choose one. *[Built: the list tested on Windows, not on phones]*
+- **1.5** Minimal in-session menu: monitor, quality, quit. *[Built]*
 
 ## Phase 1B: Easy start
 
-- **1B.1** Pairing inside the app, without the web page.
-- **1B.2** Simple installer, still unsigned.
+- **1B.1** Pairing inside the app, without the web page. *[Built]*
+- **1B.2** Simple installer, still unsigned. *[Built]*
 
 ## Phase 2: Virtual monitors
 
-- **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection.
-- **2.2** macOS: `CGVirtualDisplay`.
-- **2.3** Linux: one desktop environment first.
-- **2.4** The virtual monitor matches the client's resolution and refresh rate.
-- **2.5** A host without a monitor gets a virtual one automatically.
-- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect.
+- **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection. *[Built]*
+- **2.2** macOS: `CGVirtualDisplay`. *[Built]*
+- **2.3** Linux: one desktop environment first. *[Built: KDE Plasma]*
+- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Built]*
+- **2.5** A host without a monitor gets a virtual one automatically. *[Built]*
+- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version]*
 
 ## Phase 3: Work and sharing
 
-- **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase.
-- **3.2** Two-way clipboard, text and images.
-- **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected.
-- **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2.
-- **3.5** File transfer.
-- **3.6** Client microphone on the host.
+- **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase. *[Open]*
+- **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland), so GNOME on Wayland waits for a portal version; the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built: the GNOME gap on Wayland is accepted for this version]*
+- **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Open]*
+- **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts, accepted for this version]*
+- **3.5** File transfer. *[Open]*
+- **3.6** Client microphone on the host. *[Open]*
 
 ## Phase 4: Away from home
 
 - **4A Network, without an account**
-  - **4A.1** Direct connection without opening ports (IPv6, UPnP, NAT traversal), with a measured success rate.
-  - **4A.2** Automatic reconnection and quality adaptation on bad networks.
-  - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible.
+  - **4A.1** Direct connection without opening ports (IPv6, UPnP, NAT traversal), with a measured success rate. *[Partial: no NAT traversal; success rate not measured]*
+  - **4A.2** Automatic reconnection and quality adaptation on bad networks. *[Tested: on one Windows PC with a simulated bad network. Changing the quality takes under 0.2 s and costs less than one frame]*
+  - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible. *[Built]*
 - **4B Optional account**
-  - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server.
-  - **4B.2** A stolen password is not enough: an already trusted device approves each new one. Two-factor login, and a recovery path for someone who loses their only device.
-  - **4B.3** Invitation links over the internet.
+  - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Open]*
+  - **4B.2** A stolen password is not enough: an already trusted device approves each new one. Two-factor login, and a recovery path for someone who loses their only device. *[Open]*
+  - **4B.3** Invitation links over the internet. *[Open]*
 
 ## Phase 5: Product
 
-- **5.1** One installer and one app, with host and client together.
-- **5.2** Name, icon, code signing, automatic updates and Linux packages.
+- **5.1** One installer and one app, with host and client together. *[Open]*
+- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Open]*
 
 ## Phase 6: Own mobile app
 
-- **6.1** Fork of Moonlight for Android, with login and work gestures.
-- **6.2** The same for iOS.
+- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Open]*
+- **6.2** The same for iOS. *[Open]*
 
 Until then the stock apps work with PIN pairing and an address or VPN, without the account.
 
@@ -70,7 +72,8 @@ Until then the stock apps work with PIN pairing and an address or VPN, without t
 
 - **Multiple monitors use multiple connections,** one client process each, because the client protocol library supports one connection per process. This keeps stock Moonlight compatible at the cost of more GPU and bandwidth. Measure it before promising three or more monitors.
 - **No relay server.** Video goes directly between the machines. Some networks (carrier-grade NAT on both sides, corporate) will not connect without a VPN, and VPNs such as Tailscale may relay traffic themselves. Review only if the failure rate measured in 4A.1 is high.
-- **Third-party virtual display driver on Windows,** because our own would need Microsoft's signature. The candidate's signature and license must be confirmed first.
+- **Third-party virtual display driver on Windows,** because our own would need Microsoft's signature. The host installer ships Virtual Display Driver 26.12.3 (MIT, signed by SignPath Foundation), x64 only: ARM64 Windows rejects it. Windows asks once whether to trust the publisher; without that, as in a silent install, everything else works. An upgrade keeps the installed driver, even when it cannot ask about a newer one.
+- **Private addresses that may belong to a stranger are encrypted by default,** such as another subnet, WireGuard or a router that hides where a connection came from. It adds about 0.35 ms per frame (0.4).
 - **Private API on macOS** for virtual monitors, as there is no public one. A system update can break it, and the app can't ship on the App Store.
 
 ## Out of scope for now

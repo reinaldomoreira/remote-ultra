@@ -7,7 +7,8 @@
 
 #include <QtGlobal>
 
-SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, int streamHeight)
+SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, int streamHeight,
+                                 const QString& hostPlatform)
     : m_MultiController(prefs.multiController),
       m_GamepadMouse(prefs.gamepadMouse),
       m_SwapMouseButtons(prefs.swapMouseButtons),
@@ -17,6 +18,7 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
       m_PendingMouseButtonsAllUpOnVideoRegionLeave(false),
       m_PointerRegionLockActive(false),
       m_PointerRegionLockToggledByUser(false),
+      m_KeyMap(KeyMap::clientOs(), KeyMap::hostOs(hostPlatform), prefs.matchHostShortcuts, prefs.sendCharacters),
       m_FakeMouseCaptureActive(false),
       m_KeyboardCaptureActive(false),
       m_CaptureSystemKeysMode(prefs.captureSysKeysMode),
@@ -266,6 +268,11 @@ SdlInputHandler::~SdlInputHandler()
 void SdlInputHandler::setWindow(SDL_Window *window)
 {
     m_Window = window;
+
+    // Off otherwise, because it pops up the IME when keys are held on macOS
+    if (m_KeyMap.sendsCharacters()) {
+        SDL_StartTextInput();
+    }
 }
 
 void SdlInputHandler::notifyFocusLost()

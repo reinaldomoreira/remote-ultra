@@ -108,6 +108,9 @@ namespace rtsp_stream {
     std::string rtsp_url_scheme;  ///< URL scheme selected by the RTSP SETUP flow.
     uint32_t rtsp_iv_counter;  ///< Counter value mixed into encrypted RTSP IVs.
     std::string client_cert;  ///< PEM certificate for the paired Moonlight client.
+    std::string output_name;  ///< Monitor this session is pinned to; empty follows the configured output.
+    bool is_monitor {};  ///< Whether the client opened a monitor, not an app, so the session outlives the app.
+    std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive, or its real one in the client's app list.
   };
 
   /**
@@ -128,6 +131,12 @@ namespace rtsp_stream {
    * @return Count of active sessions.
    */
   int session_count();
+
+  /**
+   * @brief Get the number of active sessions that depend on the app, so not those that show a monitor.
+   * @return Count of active app sessions.
+   */
+  int app_session_count();
 
   /**
    * @brief Terminates all running streaming sessions.

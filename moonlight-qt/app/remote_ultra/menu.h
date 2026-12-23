@@ -1,0 +1,67 @@
+#pragma once
+
+#include <QPair>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+
+#include "SDL_compat.h"
+
+// The menu over the stream (Ctrl+Alt+Shift+O). It only keeps state: the session feeds it events, draws
+// text() on the overlay and carries out the chosen action. Its text is not translated: the overlay's font
+// has no letters beyond ASCII.
+class StreamMenu
+{
+public:
+    enum class Action {
+        None,
+        SwitchMonitor, // to Result::monitor
+        SetBitrate,    // to Result::bitrateKbps
+        Quit,
+    };
+
+    struct Result
+    {
+        bool consumed = false; // the event must not reach the host
+        Action action = Action::None;
+        QString monitor;
+        int bitrateKbps = 0;
+    };
+
+    // monitors: app names of the host's monitors, empty on a stock host.
+    // canReopen: false leaves out the choices that reopen the stream.
+    StreamMenu(const QStringList& monitors, const QString& currentMonitor, int bitrateKbps, bool canReopen = true);
+
+    Result handleEvent(const SDL_Event& event);
+    bool isOpen() const;
+    QString text() const;
+
+    // Command line (without the program) that reopens the stream after a choice. current: the arguments of
+    // this process, which has no `stream` command when it was started from the GUI.
+    // app: the name, or the id of a monitor. bitrateKbps: 0 keeps the current one.
+    // newOptions: added to the current ones, over which they win.
+    static QStringList relaunchArguments(const QStringList& current, const QString& hostUuid,
+                                         const QString& app, int bitrateKbps,
+                                         const QStringList& newOptions = {});
+
+private:
+    enum class Page {
+        Closed,
+        Main,
+        Monitor,
+        Quality,
+    };
+
+    void open(Page page);
+    QStringList items() const;
+    int currentItem() const;
+    Result choose();
+
+    QStringList m_Monitors;
+    QString m_CurrentMonitor;
+    int m_BitrateKbps;
+    bool m_CanReopen;
+    Page m_Page = Page::Closed;
+    int m_Selected = 0;
+    QSet<QPair<int, int>> m_SwallowedButtons; // gamepad and button, not released yet
+};

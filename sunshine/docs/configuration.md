@@ -1501,6 +1501,59 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     </tr>
 </table>
 
+### privacy_mode
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Turn the host's own screens off while a client is connected. Every session then streams a virtual monitor.
+            A connection is refused when the host can't create one or can't turn its screens off.
+            A screen that is plugged in during a session stays on for up to a few seconds.
+            @note{Not available on Windows yet, where connections are refused while it is enabled.}
+            @warning{The keyboard and mouse of the host keep working.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}disabled@endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            privacy_mode = enabled
+            @endcode</td>
+    </tr>
+</table>
+
+### lock_on_disconnect
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Lock the host once the last session that streams a virtual monitor has ended, before its screens turn back on.
+            It waits for [dd_config_revert_delay](#dd_config_revert_delay), so a client that reconnects quickly finds the host unlocked.
+            @note{Sessions that stream a physical monitor don't lock the host.}
+            @warning{If the host refuses to lock twice, its screens turn back on unlocked and the log says so.
+            After a crash of Sunshine, a Windows host locks before its screens turn back on, at the next start of Sunshine.
+            A Linux host locks right away, through a small helper process. If that process is killed too, KDE turns the
+            screens on unlocked at once, and the host only locks at the next start of Sunshine.
+            A Mac doesn't lock after a crash: macOS turns the screens on by itself.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}disabled@endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            lock_on_disconnect = enabled
+            @endcode</td>
+    </tr>
+</table>
+
 ### max_bitrate
 
 <table>
@@ -1583,7 +1636,11 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     <tr>
         <td>Description</td>
         <td colspan="2">
-            Sunshine will attempt to open ports for streaming over the internet.
+            Sunshine will attempt to open ports for streaming over the internet, with UPnP, PCP or NAT-PMP.
+            A port the router already forwards to another device is left alone; change the port instead.
+            The port of the web UI is never opened. New devices cannot pair from the internet unless
+            [pair_from_internet](#pair_from_internet) is enabled. Turning the switch on in the web UI also sets
+            [address_family](#address_family) to "both".
         </td>
     </tr>
     <tr>
@@ -1729,7 +1786,8 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     </tr>
     <tr>
         <td>lan</td>
-        <td>Only LAN devices may access the web ui</td>
+        <td>Only LAN devices may access the web ui. Other private networks and VPNs count as LAN; other customers of
+            an internet provider that shares addresses (100.64.0.0/10) do not</td>
     </tr>
     <tr>
         <td>wan</td>
@@ -1787,6 +1845,34 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     </tr>
 </table>
 
+### pair_from_internet
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Accept pairing requests from the internet, whether or not [upnp](#upnp) is enabled. Devices on the same
+            local network, Tailscale or ZeroTier network can always pair, and paired devices can always connect.
+            Peers that cannot be told from strangers count as internet: another subnet, a VPN whose interface has
+            a /32 address (common with WireGuard), or the default router itself, such as a phone that shares its
+            connection.
+            @warning{Anyone who finds this computer can then send pairing requests.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            disabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            pair_from_internet = enabled
+            @endcode</td>
+    </tr>
+</table>
+
 ### lan_encryption_mode
 
 <table>
@@ -1831,6 +1917,8 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
         <td>Description</td>
         <td colspan="2">
             This determines when encryption will be used when streaming over the Internet.
+            Devices that may be on the internet get the stricter of this and lan_encryption_mode: another
+            subnet or VLAN, a VPN that gives this computer a single private address (WireGuard), and the default router. Tailscale peers count as local.
             @warning{Encryption can reduce streaming performance, particularly on less powerful hosts and clients.}
         </td>
     </tr>
@@ -1967,6 +2055,34 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
         <td>Example</td>
         <td colspan="2">@code{}
             dscp_tagging = disabled
+            @endcode</td>
+    </tr>
+</table>
+
+### adaptive_bitrate
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Lower the video bitrate while the network of a client can't keep up, and raise it again when it recovers,
+            never above the bitrate the client asked for. It does nothing on a healthy network.
+            Delay alone, without lost packets, lowers it to half at most, because the cause may be traffic that a lower
+            bitrate doesn't help against.
+            @note{NVENC (native), VideoToolbox, QuickSync and x264 change their bitrate while running. The other encoders
+            are replaced, so they change it less often and in larger steps.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            enabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            adaptive_bitrate = disabled
             @endcode</td>
     </tr>
 </table>

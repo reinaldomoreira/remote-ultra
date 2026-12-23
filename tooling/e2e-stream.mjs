@@ -1,5 +1,8 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
-//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client]
+//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client]
+//   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
+//   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to. It
+//   fails when the link is slower than the bitrate and the host never lowered it, so keep something moving on the screen.
 // macOS needs --host and --client: the programs inside the .app folders.
 // Windows and macOS. Safe on a machine in use: own ports and settings, input off, and the client runs muted, on Windows
 // on a hidden desktop (on macOS its window shows). It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
@@ -13,6 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { LISTEN, options as networkOptions, startProxy } from './bad-network.mjs';
 
 // The numbers of the "Global video stats" block Moonlight logs when a stream ends, or null without one.
 export function videoStats(log) {
@@ -41,18 +45,19 @@ export function hitsKeyBug(hostLog, pin) {
 }
 
 // Why the stream is not acceptable, as messages.
-export function problems(stats) {
+export function problems(stats, { badNetwork = false } = {}) {
   if (!stats) return ['the client logged no video statistics: no frame was shown'];
   const out = [];
   // Of 60 requested. Low on purpose: a CI machine without a GPU must pass, a stalled stream must not.
   if (!(stats.decodedFps >= 10)) out.push(`too few frames decoded per second: ${stats.decodedFps}`);
   if (!(stats.renderedFps >= 10)) out.push(`too few frames shown per second: ${stats.renderedFps}`);
   // Includes what the client discards while its decoder starts, a few percent of a short run.
-  if (!(stats.networkDropPercent < 10)) out.push(`frames lost on the way: ${stats.networkDropPercent}%`);
+  if (!badNetwork && !(stats.networkDropPercent < 10)) out.push(`frames lost on the way: ${stats.networkDropPercent}%`);
   return out;
 }
 
-// What the host did, from its verbose log: the encoder of the stream, the frames sent, and those with a new screen image.
+// What the host did, from its verbose log: the encoder of the stream, the frames sent, those with a new
+// screen image, whether the video was encrypted, and the bitrates the host changed to, in kbps.
 export function hostReport(log) {
   const sent = log.match(/Sent Frame seq .*/g) ?? [];
   return {
@@ -60,7 +65,17 @@ export function hostReport(log) {
     encoder: [...log.matchAll(/Creating encoder \[(.+?)\]/g)].pop()?.[1] ?? 'none',
     sent: sent.length,
     captured: sent.filter((line) => !/ Dupe\b/.test(line)).length,
+    encrypted: log.includes('Video encryption enabled'),
+    bitrates: [...log.matchAll(/Adaptive bitrate: (\d+) kbps/g)].map((found) => Number(found[1])),
   };
+}
+
+// Why the host's bitrate is wrong for a link this slow, as messages. A limit counts once the host had 10 seconds for it.
+export function networkProblems({ conditions, changes }, { bitrates, bitrateKbps, seconds }) {
+  const limits = [conditions.kbps, ...changes.filter(({ after }) => after + 10_000 <= seconds * 1000).map(({ kbps }) => kbps)];
+  const slowest = Math.min(...limits.map((kbps) => kbps ?? Infinity));
+  return slowest < bitrateKbps && !bitrates.some((kbps) => kbps < bitrateKbps)
+    ? [`the host kept ${bitrateKbps} kbps on a link of ${slowest} kbps`] : [];
 }
 
 const CODECS = { 'H.264': /264/, HEVC: /hevc|265/, AV1: /av1/ };
@@ -77,7 +92,7 @@ export function hostProblems({ encoder, encoderFound, captured }, sentLastSecond
   return out;
 }
 
-async function until(what, seconds, check) {
+export async function until(what, seconds, check) {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
     const value = await check();
@@ -101,24 +116,49 @@ async function freePort() {
   }
 }
 
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+export const HOST = join(root, 'sunshine/build/sunshine.exe');
+export const CLIENT = join(root, 'moonlight-qt/build/deploy-x64-release/Moonlight.exe');
+
 async function main() {
-  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const { values: opt } = parseArgs({
     options: {
       seconds: { type: 'string', default: '20' },
       codec: { type: 'string', default: 'H.264' },
       encoder: { type: 'string' },
       decoder: { type: 'string', default: 'hardware' },
-      host: { type: 'string', default: join(root, 'sunshine/build/sunshine.exe') },
-      client: { type: 'string', default: join(root, 'moonlight-qt/build/deploy-x64-release/Moonlight.exe') },
+      bitrate: { type: 'string' },
+      network: { type: 'string' },
+      host: { type: 'string', default: HOST },
+      client: { type: 'string', default: CLIENT },
       'stock-host': { type: 'boolean', default: false },
       'stock-client': { type: 'boolean', default: false },
     },
   });
-  const hostExe = resolve(opt.host);
-  const clientExe = resolve(opt.client);
+  const { hostLog, ...report } = await stream({
+    ...opt, bitrateKbps: opt.bitrate, stockHost: opt['stock-host'], stockClient: opt['stock-client'],
+  });
+  console.log('stream:', report);
+  console.log('PASS');
+}
+
+// Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
+// `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
+// lasts until it settles, and at least `seconds`.
+// With `run(rig)`, this only prepares the paired host and client, and returns what `run` does.
+export async function stream({
+  seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
+  resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
+  stockHost = false, stockClient = false,
+}) {
+  const hostExe = resolve(hostPath);
+  const clientExe = resolve(clientPath);
   const port = await freePort();
-  const address = `127.0.0.1:${port}`;
+  const badNetwork = network !== undefined;
+  if (badNetwork) bitrateKbps ??= 10_000; // the client's own default for this resolution, needed to judge the host
+  const conditions = badNetwork && networkOptions(['--port', String(port), ...network.split(/\s+/).filter(Boolean)]);
+  const address = `${badNetwork ? LISTEN : '127.0.0.1'}:${port}`;
   const password = randomBytes(12).toString('hex');
   const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
   const children = [];
@@ -159,11 +199,14 @@ async function main() {
     .filter((file) => /^(Moonlight-.*\.log|stream\.out)$/.test(file))
     .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
 
-  const report = () => hostReport(readFileSync(join(dir, 'host.out'), 'utf8'));
+  const hostLog = () => readFileSync(join(dir, 'host.out'), 'utf8');
+  const report = () => hostReport(hostLog());
 
   let passed = false;
   let host;
+  let proxy;
   try {
+    if (badNetwork) proxy = await startProxy(conditions);
     writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
     const conf = join(dir, 'sunshine.conf');
     writeFileSync(conf, Object.entries({
@@ -182,7 +225,8 @@ async function main() {
       controller: 'disabled',
       min_log_level: 'verbose', // reports every frame sent
       nvenc_opengl_vulkan_on_dxgi: 'disabled', // a global driver setting the host restores only on a clean exit
-      ...(opt.encoder && { encoder: opt.encoder }),
+      ...(encoder && { encoder }),
+      ...hostSettings,
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
     writeFileSync(join(dir, 'portable.dat'), '');
     // Qt names the folder after the organization, on macOS after its domain
@@ -202,7 +246,7 @@ async function main() {
 
     const hidden = {
       cwd: dir,
-      env: { ...process.env, SDL_AUDIODRIVER: 'dummy' },
+      env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
     };
     // Only Windows has hidden desktops: elsewhere the client's window shows
     const startClient = (name, args) => (process.platform === 'win32'
@@ -223,7 +267,7 @@ async function main() {
       });
       const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
       if (answer.status) break;
-      if (!opt['stock-client'] || !hitsKeyBug(readFileSync(join(dir, 'host.out'), 'utf8'), pin)) throw new Error('the client and the host disagree on the PIN');
+      if (!stockClient || !hitsKeyBug(hostLog(), pin)) throw new Error('the client and the host disagree on the PIN');
       console.log('pairing: again, the key had a zero byte');
       await stop(pairing);
     }
@@ -236,42 +280,61 @@ async function main() {
     });
     await stop(pairing);
     console.log('pairing: ok');
+    if (proxy) {
+      // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
+      const ini = join(settings, 'Moonlight.ini');
+      writeFileSync(ini, readFileSync(ini, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
+    }
 
-    const stream = startClient('stream', [
-      'stream', address, 'Desktop', '--720', '--fps', '60', '--display-mode', 'windowed',
-      '--video-codec', opt.codec, '--video-decoder', opt.decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
+    if (run) {
+      const result = await run({ dir, address, api, startClient, hostLog, gone });
+      passed = true;
+      return result;
+    }
+
+    const streaming = startClient('stream', [
+      'stream', address, 'Desktop', '--resolution', resolution, '--fps', String(fps), '--display-mode', 'windowed',
+      '--video-codec', codec, '--video-decoder', decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
+      ...(bitrateKbps ? ['--bitrate', String(bitrateKbps)] : []),
     ]);
     // On macOS Moonlight 6.2.0 misses a host that is online before it listens, and gives up (fixed in our client):
     // keep the host silent until it listens.
-    if (opt['stock-client'] && process.platform === 'darwin') {
+    if (stockClient && process.platform === 'darwin') {
       host.kill('SIGSTOP');
       await sleep(4000);
       host.kill('SIGCONT');
     }
     await until('the first frame', 60, () => {
-      if (gone(stream)) throw new Error('the client stopped before the first frame');
+      if (gone(streaming)) throw new Error('the client stopped before the first frame');
       return /Received first video packet/.test(clientLogs());
     });
-    await sleep(Number(opt.seconds) * 1000);
+    await Promise.all([
+      sleep(Number(seconds) * 1000),
+      onStreaming?.({ hostPid: host.pid, launcherPid: streaming.pid }),
+    ]);
     const before = report();
     await sleep(1000);
     const after = report();
-    if (gone(stream)) throw new Error('the client stopped during the stream');
+    if (gone(streaming)) throw new Error('the client stopped during the stream');
     await api('POST', 'apps/close', {});
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
-    console.log('stream:', { ...after, ...stats });
     const found = [
-      ...problems(stats),
+      ...problems(stats, { badNetwork }),
+      ...(proxy ? networkProblems(conditions, { bitrates: after.bitrates, bitrateKbps: Number(bitrateKbps), seconds: Number(seconds) }) : []),
+      ...(proxy && proxy.udpFromHost() < after.sent ? ['the stream went around the bad network'] : []),
       ...hostProblems(after, after.sent - before.sent, {
-        codec: opt.codec,
-        software: opt.encoder === 'software',
+        codec,
+        software: encoder === 'software',
         // Sunshine v2026.914 doesn't time its frames on macOS and so reports every one as a repeat
-        captureUnknown: opt['stock-host'] && process.platform === 'darwin',
+        captureUnknown: stockHost && process.platform === 'darwin',
       }),
     ];
-    if (found.length) throw new Error(found.join('; '));
+    if (found.length) {
+      console.log('stream:', { ...after, ...stats });
+      throw new Error(found.join('; '));
+    }
     passed = true;
-    console.log('PASS');
+    return { ...after, ...stats, hostLog: hostLog() };
   } finally {
     // The client first, so the host ends the session and undoes what it changed for it
     for (const child of children) if (child !== host) await stop(child);
@@ -280,6 +343,7 @@ async function main() {
       await sleep(2000);
       await stop(host);
     }
+    proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     else console.error(`logs kept in ${dir}`);

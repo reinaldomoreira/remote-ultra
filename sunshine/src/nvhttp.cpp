@@ -35,7 +35,14 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/clipboard.h"
+#include "remote_ultra/keys.h"
+#include "remote_ultra/monitors.h"
+#include "remote_ultra/pairing_source.h"
+#include "remote_ultra/reachability.h"
+#include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
+#include "stream.h"
 #include "string_hash.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -43,6 +50,24 @@
 #include "video.h"
 
 using namespace std::literals;
+
+/**
+ * @brief Give access to the TLS connection of a request.
+ * @details Simple-Web-Server keeps it private, except to this specialization.
+ */
+template<>
+class SimpleWeb::Server<nvhttp::SunshineHTTPS> {
+public:
+  /**
+   * @brief Get the TLS connection a request arrived on.
+   *
+   * @param request Request being handled, whose response keeps the connection alive.
+   * @return OpenSSL handle of the connection.
+   */
+  static SSL *tls(const SimpleWeb::ServerBase<nvhttp::SunshineHTTPS>::Request &request) {
+    return request.connection.lock()->socket->native_handle();
+  }
+};
 
 namespace nvhttp {
 
@@ -90,7 +115,7 @@ namespace nvhttp {
     boost::asio::ssl::context context {boost::asio::ssl::context::tls_server};  ///< TLS server context configured with Sunshine's certificate and protocol policy.
 
     /**
-     * @brief Enable client-certificate verification after the listening socket is bound.
+     * @brief Enable client-certificate verification, of each connection and each request, after the listening socket is bound.
      * @details Ignore the TLS preverification result and context so failed authorization can receive an HTTP error.
      */
     void after_bind() override {
@@ -100,6 +125,19 @@ namespace nvhttp {
           // To respond with an error message, a connection must be established
           return 1;
         });
+
+        // Other clients may have connected, or this one may have been removed, since its handshake.
+        const auto protect = [this](auto &methods) {
+          for (auto &[_, handler] : methods) {
+            handler = [this, handler = std::move(handler)](auto response, auto request) {
+              (verify(SimpleWeb::Server<SunshineHTTPS>::tls(*request)) ? handler : on_verify_failed)(response, request);
+            };
+          }
+        };
+        for (auto &[_, methods] : resource) {
+          protect(methods);
+        }
+        protect(default_resource);
       }
     }
 
@@ -113,7 +151,9 @@ namespace nvhttp {
     void handle_handshake(const std::shared_ptr<Session> &session, const SimpleWeb::error_code &ec) {
       if (!ec) {
         if (verify && !verify(session->connection->socket->native_handle())) {
-          this->write(session, on_verify_failed);
+          // Refused once its request is read: closing with unread data would reset the connection and lose the answer.
+          constexpr std::size_t max_refused_request_size = 16 * 1024;
+          this->read(std::make_shared<Session>(max_refused_request_size, session->connection));
         } else {
           this->read(session);
         }
@@ -210,7 +250,7 @@ namespace nvhttp {
   client_t client_root;  ///< In-memory representation of the paired-client database.
   std::atomic<uint32_t> session_id_counter;  ///< Monotonic counter used to allocate GameStream session IDs.
 
-  // Set by TLS verify callback, read by launch/resume handler (single-threaded HTTPS server)
+  // Set by TLS verify callback before each request, read by launch/resume handler (single-threaded HTTPS server)
   std::string last_verified_client_cert;  ///< Last client certificate accepted by the TLS verify callback.  // NOSONAR(cpp:S5421): intentionally mutable global
   std::string last_verified_client_name;  ///< Friendly name of last client certificate accepted by the TLS verify callback. // NOSONAR(cpp:S5421): intentionally mutable global
 
@@ -560,13 +600,14 @@ namespace nvhttp {
     std::ostringstream data;
     pt::write_xml(data, tree);
 
+    // write() omits Content-Length once close_connection_after_response is set, so set it last.
     auto &response = sess.async_insert_pin.response;
     if (response.has_left() && response.left()) {
-      response.left()->close_connection_after_response = true;
       response.left()->write(data.str());
+      response.left()->close_connection_after_response = true;
     } else if (response.has_right() && response.right()) {
-      response.right()->close_connection_after_response = true;
       response.right()->write(data.str());
+      response.right()->close_connection_after_response = true;
     } else {
       return false;
     }
@@ -626,6 +667,11 @@ namespace nvhttp {
     if (map_id_sess.size() >= MAX_PENDING_PAIRING_SESSIONS) {
       return pair_session_insert_e::FULL;
     }
+    if (std::ranges::count(map_id_sess, remote_ultra::pairing::source(sess.async_insert_pin.address), [](const auto &entry) {
+          return remote_ultra::pairing::source(entry.second.async_insert_pin.address);
+        }) >= remote_ultra::pairing::MAX_REQUESTS_PER_SOURCE) {
+      return pair_session_insert_e::FULL;
+    }
 
     do {
       pairing_id = crypto::rand_alphabet(PAIRING_ID_SIZE, "0123456789abcdef"sv);
@@ -639,10 +685,10 @@ namespace nvhttp {
     return pair_session_insert_e::ADDED;
   }
 
-  bool evict_abandoned_pair_session(const std::string &unique_id) {
+  bool evict_abandoned_pair_session(const std::string &unique_id, const std::string &address) {
     std::scoped_lock lock {map_id_sess_mutex()};
     const auto sess_it = map_id_sess.find(unique_id);
-    if (sess_it == map_id_sess.end() || sess_it->second.last_phase == PAIR_PHASE::NONE) {
+    if (sess_it == map_id_sess.end() || sess_it->second.last_phase == PAIR_PHASE::NONE || remote_ultra::pairing::source(sess_it->second.async_insert_pin.address) != remote_ultra::pairing::source(address)) {
       return false;
     }
 
@@ -1024,7 +1070,7 @@ namespace nvhttp {
 
     std::string pairing_id;
     auto insert_result = insert_pair_session(make_session(), pairing_id);
-    if (insert_result == pair_session_insert_e::ALREADY_EXISTS && evict_abandoned_pair_session(unique_id)) {
+    if (insert_result == pair_session_insert_e::ALREADY_EXISTS && evict_abandoned_pair_session(unique_id, net::addr_to_normalized_string(request->remote_endpoint().address()))) {
       // The previous handshake was abandoned mid-flight; the old session cannot resume,
       // so replace it with a fresh one and retry the insert once.
       insert_result = insert_pair_session(make_session(), pairing_id);
@@ -1097,6 +1143,16 @@ namespace nvhttp {
       response->close_connection_after_response = true;
     });
 
+    if (remote_ultra::pairing::is_web_page(request->header, remote_ultra::pairing::is_this_computer(request->remote_endpoint().address()), platf::get_host_name())) {
+      tree.put("root.paired", 0);
+      tree.put("root.<xmlattr>.status_code", 403);
+      tree.put("root.<xmlattr>.status_message", "Web pages cannot pair with this computer. On the computer itself, add it as localhost or by its IP address.");
+      return;
+    }
+    if (remote_ultra::reachability::refuse_pairing(request->remote_endpoint().address(), request->local_endpoint().address(), tree)) {
+      return;
+    }
+
     auto args = request->parse_query_string();
     if (args.find("uniqueid"s) == std::end(args)) {
       tree.put("root.<xmlattr>.status_code", 400);
@@ -1123,7 +1179,8 @@ namespace nvhttp {
     std::scoped_lock lock {map_id_sess_mutex()};
     expire_pair_sessions_unlocked(std::chrono::steady_clock::now());
     auto sess_it = map_id_sess.find(uniqID);
-    if (sess_it == std::end(map_id_sess)) {
+    // Clients share one uniqueid, so anyone could end the session of another device.
+    if (sess_it == std::end(map_id_sess) || remote_ultra::pairing::source(sess_it->second.async_insert_pin.address) != remote_ultra::pairing::source(net::addr_to_normalized_string(request->remote_endpoint().address()))) {
       tree.put("root.<xmlattr>.status_code", 400);
       tree.put("root.<xmlattr>.status_message", "Invalid uniqueid");
 
@@ -1283,6 +1340,7 @@ namespace nvhttp {
     // For HTTP requests, use a placeholder MAC address that Moonlight knows to ignore.
     if constexpr (std::is_same_v<SunshineHTTPS, T>) {
       tree.put("root.mac", platf::get_mac_address(net::addr_to_normalized_string(local_endpoint.address())));
+      tree.put("root.RemoteUltraPlatform", remote_ultra::keys::platform);
     } else {
       tree.put("root.mac", "00:00:00:00:00:00");
     }
@@ -1308,11 +1366,17 @@ namespace nvhttp {
     if (!config::nvhttp.external_ip.empty()) {
       tree.put("root.ExternalIP", config::nvhttp.external_ip);
     }
+    if constexpr (std::is_same_v<SunshineHTTPS, T>) {
+      remote_ultra::reachability::add_server_info(tree);
+    }
 
     auto current_appid = proc::proc.running();
     tree.put("root.PairStatus", pair_status);
     tree.put("root.currentgame", current_appid);
     tree.put("root.state", current_appid > 0 ? "SUNSHINE_SERVER_BUSY" : "SUNSHINE_SERVER_FREE");
+    if constexpr (!std::is_same_v<SunshineHTTPS, T>) {
+      remote_ultra::reachability::redact_server_info(request->remote_endpoint().address(), local_endpoint.address(), tree);
+    }
 
     std::ostringstream data;
 
@@ -1368,6 +1432,19 @@ namespace nvhttp {
 
       apps.push_back(std::make_pair("App", app));
     }
+
+    remote_ultra::monitors::append_to(apps, remote_ultra::monitors::list(last_verified_client_cert), video::active_hevc_mode >= 3);
+    remote_ultra::virtual_display::append_entry(apps);
+  }
+
+  /**
+   * @brief Check whether a new session may apply the display settings.
+   *
+   * @param session Session about to start.
+   * @return False beside other app sessions, or when the settings could turn off a virtual monitor in use.
+   */
+  bool may_configure_display(const rtsp_stream::launch_session_t &session) {
+    return !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed() && !remote_ultra::virtual_display::leased();
   }
 
   /**
@@ -1414,8 +1491,9 @@ namespace nvhttp {
 
     auto appid = util::from_view(get_arg(args, "appid"));
 
-    auto current_appid = proc::proc.running();
-    if (current_appid > 0) {
+    const auto monitor = remote_ultra::monitors::find((int) appid);
+    const bool is_monitor = monitor || remote_ultra::virtual_display::is_entry((int) appid);
+    if (proc::proc.running() > 0 && !is_monitor) {
       tree.put("root.resume", 0);
       tree.put("root.<xmlattr>.status_code", 400);
       tree.put("root.<xmlattr>.status_message", "An app is already running on this host");
@@ -1423,18 +1501,36 @@ namespace nvhttp {
       return;
     }
 
-    host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
+    const bool no_active_sessions {rtsp_stream::session_count() == 0};
+    if (no_active_sessions) {
+      host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
+    }
     auto launch_session = make_launch_session(host_audio, args);
+    launch_session->output_name = monitor.value_or("");
+    if (monitor) {
+      launch_session->display_lease = remote_ultra::monitors::hold(launch_session->client_cert, *monitor);
+    }
+    launch_session->is_monitor = is_monitor;
 
-    if (rtsp_stream::session_count() == 0) {
-      // The display should be restored in case something fails as there are no other sessions.
+    if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
+      tree.put("root.gamesession", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", *error);
+
+      return;
+    }
+
+    if (may_configure_display(*launch_session)) {
+      // The display should be restored in case something fails as there are no other app sessions.
       revert_display_configuration = true;
 
-      // We want to prepare display only if there are no active sessions at
+      // We want to prepare display only if there are no active app sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
       display_device::configure_display(config::video, *launch_session);
+    }
 
+    if (no_active_sessions) {
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
       // due to hotplugging, driver crash, primary monitor change,
@@ -1448,7 +1544,7 @@ namespace nvhttp {
       }
     }
 
-    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address());
+    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address(), request->local_endpoint().address());
     if (!launch_session->rtsp_cipher && encryption_mode == config::ENCRYPTION_MODE_MANDATORY) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 
@@ -1459,7 +1555,7 @@ namespace nvhttp {
       return;
     }
 
-    if (appid > 0) {
+    if (appid > 0 && !is_monitor) {
       auto err = proc::proc.execute((int) appid, launch_session);
       if (err) {
         tree.put("root.<xmlattr>.status_code", err);
@@ -1540,13 +1636,29 @@ namespace nvhttp {
       host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
     }
     const auto launch_session = make_launch_session(host_audio, args);
+    const auto monitor = remote_ultra::monitors::find(launch_session->appid);
+    launch_session->output_name = monitor.value_or("");
+    if (monitor) {
+      launch_session->display_lease = remote_ultra::monitors::hold(launch_session->client_cert, *monitor);
+    }
+    launch_session->is_monitor = monitor || remote_ultra::virtual_display::is_entry(launch_session->appid);
+
+    if (const auto error = remote_ultra::virtual_display::attach(*launch_session)) {
+      tree.put("root.resume", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", *error);
+
+      return;
+    }
+
+    // We want to prepare display only if there are no active app sessions at
+    // the moment. This should be done before probing encoders as it could
+    // change the active displays.
+    if (may_configure_display(*launch_session)) {
+      display_device::configure_display(config::video, *launch_session);
+    }
 
     if (no_active_sessions) {
-      // We want to prepare display only if there are no active sessions at
-      // the moment. This should be done before probing encoders as it could
-      // change the active displays.
-      display_device::configure_display(config::video, *launch_session);
-
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
       // due to hotplugging, driver crash, primary monitor change,
@@ -1560,7 +1672,7 @@ namespace nvhttp {
       }
     }
 
-    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address());
+    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address(), request->local_endpoint().address());
     if (!launch_session->rtsp_cipher && encryption_mode == config::ENCRYPTION_MODE_MANDATORY) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 
@@ -1607,14 +1719,21 @@ namespace nvhttp {
     tree.put("root.cancel", 1);
     tree.put("root.<xmlattr>.status_code", 200);
 
-    rtsp_stream::terminate_sessions();
+    if (proc::proc.running() > 0) {
+      rtsp_stream::terminate_sessions();
+    } else {
+      // Only monitor sessions run without an app, and other clients may have theirs open.
+      rtsp_stream::terminate_sessions_by_cert(last_verified_client_cert);
+    }
 
     if (proc::proc.running() > 0) {
       proc::proc.terminate();
     }
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
-    display_device::revert_configuration();
+    if (rtsp_stream::session_count() == 0) {
+      display_device::revert_configuration();
+    }
   }
 
   /**
@@ -1677,31 +1796,12 @@ namespace nvhttp {
    */
   std::pair<bool, std::string> get_client_status(const std::string_view cert_pem);
 
-  void start() {
-    platf::set_thread_name("nvhttp");
-    auto shutdown_event = mail::man->event<bool>(mail::shutdown);
-
-    auto port_http = net::map_port(PORT_HTTP);
-    auto port_https = net::map_port(PORT_HTTPS);
-    auto address_family = net::af_from_enum_string(config::sunshine.address_family);
-
-    bool clean_slate = config::sunshine.flags[config::flag::FRESH_STATE];
-
-    if (!clean_slate) {
-      load_state();
-    }
-
-    auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
-    auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
-    setup(pkey, cert);
-
-    // resume doesn't always get the parameter "localAudioPlayMode"
-    // launch will store it in host_audio
-    bool host_audio {};
-
-    https_server_t https_server {config::nvhttp.cert, config::nvhttp.pkey};
-    http_server_t http_server;
-
+  /**
+   * @brief Serve only paired and enabled clients.
+   *
+   * @param https_server Server to protect.
+   */
+  void require_paired_client(https_server_t &https_server) {
     // Verify certificates after establishing connection
     https_server.verify = [](SSL *ssl) {
       crypto::x509_t x509 {
@@ -1763,6 +1863,34 @@ namespace nvhttp {
       tree.put("root.<xmlattr>.query"s, req->path);
       tree.put("root.<xmlattr>.status_message"s, "The client is not authorized. Certificate verification failed."s);
     };
+  }
+
+  void start() {
+    platf::set_thread_name("nvhttp");
+    auto shutdown_event = mail::man->event<bool>(mail::shutdown);
+
+    auto port_http = net::map_port(PORT_HTTP);
+    auto port_https = net::map_port(PORT_HTTPS);
+    auto address_family = net::af_from_enum_string(config::sunshine.address_family);
+
+    bool clean_slate = config::sunshine.flags[config::flag::FRESH_STATE];
+
+    if (!clean_slate) {
+      load_state();
+    }
+
+    auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
+    auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
+    setup(pkey, cert);
+
+    // resume doesn't always get the parameter "localAudioPlayMode"
+    // launch will store it in host_audio
+    bool host_audio {};
+
+    https_server_t https_server {config::nvhttp.cert, config::nvhttp.pkey};
+    http_server_t http_server;
+
+    require_paired_client(https_server);
 
     https_server.default_resource["GET"] = not_found<SunshineHTTPS>;
     https_server.resource["^/serverinfo$"]["GET"] = serverinfo<SunshineHTTPS>;
@@ -1778,6 +1906,7 @@ namespace nvhttp {
       resume(host_audio, resp, req);
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
+    const auto clipboard = remote_ultra::clipboard::mount(https_server);
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);
@@ -1872,6 +2001,16 @@ namespace nvhttp {
     return {};
   }
 
+  bool is_client_allowed(const std::string_view cert) {
+    auto certificate = crypto::x509(cert);
+    if (!certificate) {
+      return false;
+    }
+
+    std::lock_guard lock {client_auth_mutex()};
+    return verify_client_certificate(certificate.get()) == nullptr;
+  }
+
   /**
    * @brief Check whether a paired client certificate is allowed to connect and return its friendly name.
    */
@@ -1890,7 +2029,8 @@ namespace nvhttp {
     std::unique_ptr<SimpleWeb::ServerBase<SunshineHTTPS>> make_https_server(
       const std::string &certificate_file,
       const std::string &private_key_file,
-      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope
+      std::shared_ptr<SimpleWeb::ScopeRunner> &handler_scope,
+      const bool paired_clients_only
     ) {
       /**
        * @brief Expose the production HTTPS handler scope to lifetime regression tests.
@@ -1903,8 +2043,15 @@ namespace nvhttp {
 
       auto server = std::make_unique<test_https_server_t>(certificate_file, private_key_file);
       server->resource["^/appasset$"]["GET"] = appasset;
+      if (paired_clients_only) {
+        require_paired_client(*server);
+      }
       handler_scope = server->handler_runner;
       return server;
+    }
+
+    std::string request_client_cert() {
+      return make_launch_session(false, {{"rikey", "00000000000000000000000000000000"}, {"rikeyid", "1"}})->client_cert;
     }
 
     void pair_http(
@@ -1944,13 +2091,7 @@ namespace nvhttp {
     }
 
     bool authorize_client_certificate(const std::string_view cert) {
-      auto certificate = crypto::x509(cert);
-      if (!certificate) {
-        return false;
-      }
-
-      std::lock_guard lock {client_auth_mutex()};
-      return verify_client_certificate(certificate.get()) == nullptr;
+      return is_client_allowed(cert);
     }
 
     bool complete_pairing(const std::string_view pairing_id, const bool success) {

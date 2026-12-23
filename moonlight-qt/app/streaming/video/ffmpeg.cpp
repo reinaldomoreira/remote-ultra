@@ -2120,6 +2120,7 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
     int err;
 
     SDL_assert(m_CurrentTestMode != TestMode::TestFrameOnly);
+    Session::get()->notifyFrameReceived();
 
     // If this is the first frame, reject anything that's not an IDR frame
     if (m_FramesIn == 0 && du->frameType != FRAME_TYPE_IDR) {

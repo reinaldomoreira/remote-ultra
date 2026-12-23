@@ -30,6 +30,9 @@
 #include "network.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/adaptive_bitrate.h"
+#include "remote_ultra/clipboard.h"
+#include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "sync.h"
 #include "system_tray.h"
@@ -43,6 +46,7 @@ constexpr int IDX_LOSS_STATS = 3;  ///< Control-stream message index for loss st
 constexpr int IDX_INPUT_DATA = 5;  ///< Control-stream message index for input data.
 constexpr int IDX_RUMBLE_DATA = 6;  ///< Control-stream message index for rumble data.
 constexpr int IDX_TERMINATION = 7;  ///< Control-stream message index for termination.
+constexpr std::uint32_t REOPEN_REASON = 0xA0520001;  ///< Tells our client to connect again; an error to others. Same as HOST_ASKS_TO_REOPEN in moonlight-qt/app/remote_ultra/reconnect.h.
 constexpr int IDX_PERIODIC_PING = 8;  ///< Control-stream message index for periodic ping.
 constexpr int IDX_REQUEST_IDR_FRAME = 9;  ///< Control-stream message index for request idr frame.
 constexpr int IDX_ENCRYPTED = 10;  ///< Control-stream message index for encrypted.
@@ -533,6 +537,9 @@ namespace stream {
       safe::mail_raw_t::event_t<std::pair<int64_t, int64_t>> invalidate_ref_frames_events;  ///< Event carrying the reference-frame range to invalidate.
 
       std::unique_ptr<platf::deinit_t> qos;  ///< Lifetime guard for video-socket QoS configuration.
+
+      std::optional<remote_ultra::adaptive_bitrate::stream_t> adaptive_bitrate;  ///< Bitrate controller; empty when disabled.
+      safe::mail_raw_t::event_t<int> bitrate_events;  ///< Event carrying the bitrate the encoder must switch to, in kbps.
     } video;  ///< Video worker thread state for the active stream.
 
     struct {
@@ -569,12 +576,17 @@ namespace stream {
 
     std::uint32_t launch_session_id;  ///< RTSP launch-session ID associated with this stream.
     std::string client_cert;  ///< PEM certificate for the paired client owning the stream.
+    bool is_monitor {};  ///< Whether the session shows a monitor and outlives the app.
+    std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive, or its real one in the client's app list.
     std::string input_session_id;  ///< Stable client identity used to retain input devices across resume.
 
     safe::mail_raw_t::event_t<bool> shutdown_event;  ///< Event raised when the stream should shut down.
     safe::signal_t controlEnd;  ///< Signal raised when the control channel exits.
+    std::atomic_bool ended_on_purpose;  ///< Whether the client must be told that its session ended.
+    std::atomic_bool must_reopen;  ///< Whether the client must be told to connect again.
 
     std::atomic<session::state_e> state;  ///< Current lifecycle state observed by stream workers.
+    std::shared_ptr<void> clipboard;  ///< Clipboard access; last, so that it ends before the state it reads is destroyed.
   };
 
   /**
@@ -769,6 +781,14 @@ namespace stream {
     auto res = enet_host_service(_host.get(), &event, (enet_uint32) timeout.count());
 
     if (res > 0) {
+      if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+        // The end of a peer whose session is already gone. get_session() could give it one that waits for its client.
+        auto lg = _peer_to_session.lock();
+        if (!_peer_to_session->contains(event.peer)) {
+          return;
+        }
+      }
+
       auto session = get_session(event.peer, event.data);
       if (!session) {
         BOOST_LOG(warning) << "Rejected connection from ["sv << platf::from_sockaddr((sockaddr *) &event.peer->address.address) << "]: it's not properly set up"sv;
@@ -1204,6 +1224,82 @@ namespace stream {
   }
 
   /**
+   * @brief Tell a client why its session ended.
+   *
+   * @param server Control server the client is connected to.
+   * @param session Session that is ending.
+   * @param reason Reason for the client; graceful termination by default.
+   */
+  void send_termination(control_server_t &server, session_t *session, std::uint32_t reason = 0x80030023) {
+    // We may not have gotten far enough to have an ENet connection yet
+    if (!session->control.peer) {
+      return;
+    }
+
+    control_terminate_t plaintext;
+    plaintext.header.type = packetTypes[IDX_TERMINATION];
+    plaintext.header.payloadLength = sizeof(plaintext.ec);
+    plaintext.ec = util::endian::big<uint32_t>(reason);
+
+    std::array<std::uint8_t, sizeof(control_encrypted_t) + crypto::cipher::round_to_pkcs7_padded(sizeof(plaintext)) + crypto::cipher::tag_size>
+      encrypted_payload;
+
+    auto payload = encode_control(session, util::view(plaintext), encrypted_payload);
+
+    if (server.send(payload, session->control.peer)) {
+      TUPLE_2D(port, addr, platf::from_sockaddr_ex((sockaddr *) &session->control.peer->address.address));
+      BOOST_LOG(warning) << "Couldn't send termination code to ["sv << addr << ':' << port << ']';
+    }
+  }
+
+  /**
+   * @brief End the sessions that depend on the app, once no app is running. Monitor sessions continue.
+   *
+   * @param server Control server owning the sessions.
+   */
+  void end_app_sessions(control_server_t &server) {
+    auto lg = server._sessions.lock();
+    for (auto session : *server._sessions) {
+      if (!session->is_monitor) {
+        BOOST_LOG(info) << "Process terminated"sv;
+        session::end(*session);
+      }
+    }
+  }
+
+  /**
+   * @brief Disconnect the client of a session that is stopping, without waiting for it.
+   *
+   * @param server Control server the client is connected to.
+   * @param session Session that is stopping.
+   * @param unreachable Whether the client stopped answering.
+   */
+  void disconnect_client(control_server_t &server, session_t *session, bool unreachable) {
+    if (!session->control.peer) {
+      return;
+    }
+
+    {
+      auto ptslg = server._peer_to_session.lock();
+      server._peer_to_session->erase(session->control.peer);
+    }
+
+    if (unreachable) {
+      enet_peer_disconnect_now(session->control.peer, 0);
+      return;
+    }
+
+    if (session->ended_on_purpose) {
+      send_termination(server, session);
+    } else if (session->must_reopen) {
+      send_termination(server, session, REOPEN_REASON);
+    }
+    // Not now: a client that receives the disconnect together with the reason for it drops the reason unread
+    enet_peer_disconnect_later(session->control.peer, 0);
+    server.flush();
+  }
+
+  /**
    * @brief Run the broadcast control-channel worker thread.
    *
    * @param server RTSP server instance handling the request.
@@ -1235,6 +1331,12 @@ namespace stream {
         << "time in milli since last report [" << t.count() << ']' << std::endl
         << "last good frame [" << lastGoodFrame << ']' << std::endl
         << "---end stats---";
+    });
+
+    server->map(SS_FRAME_FEC_PTYPE, [](session_t *session, const std::string_view &payload) {
+      if (session->video.adaptive_bitrate) {
+        session->video.adaptive_bitrate->on_frame_status(payload);
+      }
     });
 
     server->map(packetTypes[IDX_REQUEST_IDR_FRAME], [&](session_t *session, const std::string_view &payload) {
@@ -1357,6 +1459,7 @@ namespace stream {
     // termination when we shut down.
     auto shutdown_event = mail::man->event<bool>(mail::shutdown);
     auto broadcast_shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
+    std::future<int> app_cleanup;
     while (!shutdown_event->peek() && !broadcast_shutdown_event->peek()) {
       bool has_session_awaiting_peer = false;
 
@@ -1373,7 +1476,8 @@ namespace stream {
 
           auto session = *pos;
 
-          if (now > session->pingTimeout) {
+          const bool ping_timeout = now > session->pingTimeout;
+          if (ping_timeout) {
             auto address = session->control.peer ? platf::from_sockaddr((sockaddr *) &session->control.peer->address.address) : session->control.expected_peer_address;
             BOOST_LOG(info) << address << ": Ping Timeout"sv;
             session::stop(*session);
@@ -1382,14 +1486,7 @@ namespace stream {
           if (session->state.load(std::memory_order_acquire) == session::state_e::STOPPING) {
             pos = server->_sessions->erase(pos);
 
-            if (session->control.peer) {
-              {
-                auto ptslg = server->_peer_to_session.lock();
-                server->_peer_to_session->erase(session->control.peer);
-              }
-
-              enet_peer_disconnect_now(session->control.peer, 0);
-            }
+            disconnect_client(*server, session, ping_timeout);
 
             session->controlEnd.raise(true);
             continue;
@@ -1414,46 +1511,44 @@ namespace stream {
 
               send_hdr_mode(session, std::move(hdr_info));
             }
+
+            if (session->control.peer && session->video.adaptive_bitrate) {
+              const std::chrono::milliseconds rtt {session->control.peer->roundTripTime};
+              if (const auto bitrate = session->video.adaptive_bitrate->update(now, rtt)) {
+                BOOST_LOG(debug) << "Adaptive bitrate: "sv << *bitrate << " kbps, round trip "sv << rtt.count() << " ms"sv;
+                session->video.bitrate_events->raise(*bitrate);
+              }
+            }
           }
 
           ++pos;
         })
       }
 
-      // Don't break until any pending sessions either expire or connect
-      if (proc::proc.running() == 0 && !has_session_awaiting_peer) {
-        BOOST_LOG(info) << "Process terminated"sv;
-        break;
+      const auto app = proc::proc.poll();
+      if (app == proc::proc_t::state_e::exited && (!app_cleanup.valid() || app_cleanup.wait_for(0s) == std::future_status::ready)) {
+        // The cleanup can take many seconds, and the monitor sessions still need this thread.
+        app_cleanup = std::async(std::launch::async, []() {
+          return proc::proc.running();
+        });
+      }
+
+      // Don't end them until any pending sessions either expire or connect. This thread itself ends with
+      // the last session: a monitor session may start at any moment until then.
+      const bool no_app = app == proc::proc_t::state_e::exited || app == proc::proc_t::state_e::stopped;
+      if (no_app && !has_session_awaiting_peer) {
+        end_app_sessions(*server);
       }
 
       server->iterate(150ms);
     }
 
     // Let all remaining connections know the server is shutting down
-    // reason: graceful termination
-    std::uint32_t reason = 0x80030023;
-
-    control_terminate_t plaintext;
-    plaintext.header.type = packetTypes[IDX_TERMINATION];
-    plaintext.header.payloadLength = sizeof(plaintext.ec);
-    plaintext.ec = util::endian::big<uint32_t>(reason);
-
-    std::array<std::uint8_t, sizeof(control_encrypted_t) + crypto::cipher::round_to_pkcs7_padded(sizeof(plaintext)) + crypto::cipher::tag_size>
-      encrypted_payload;
-
     auto lg = server->_sessions.lock();
     for (auto pos = std::begin(*server->_sessions); pos != std::end(*server->_sessions); ++pos) {
       auto session = *pos;
 
-      // We may not have gotten far enough to have an ENet connection yet
-      if (session->control.peer) {
-        auto payload = encode_control(session, util::view(plaintext), encrypted_payload);
-
-        if (server->send(payload, session->control.peer)) {
-          TUPLE_2D(port, addr, platf::from_sockaddr_ex((sockaddr *) &session->control.peer->address.address));
-          BOOST_LOG(warning) << "Couldn't send termination code to ["sv << addr << ':' << port << ']';
-        }
-      }
+      send_termination(*server, session);
 
       session->shutdown_event->raise(true);
       session->controlEnd.raise(true);
@@ -1671,6 +1766,101 @@ namespace stream {
     server._peer_to_session->clear();
     return timeout;
   }
+
+  /**
+   * @brief Stop a session whose client is connected but reads nothing until the host is done with it.
+   *
+   * @param on_purpose Whether to end the session instead of only stopping it.
+   * @return Types of the control messages the client then reads before the disconnect, or `std::nullopt` when it
+   *         could not connect or was never disconnected.
+   */
+  std::optional<std::vector<std::uint16_t>> test_stop_messages(bool on_purpose) {
+    constexpr std::uint32_t connect_data = 0x5E551D02;
+
+    auto session = std::make_unique<session_t>();
+    session->config.mlFeatureFlags = ML_FF_SESSION_ID_V1;
+    session->control.connect_data = connect_data;
+    session->shutdown_event = std::make_shared<safe::mail_raw_t>()->event<bool>(mail::shutdown);
+    session->state = session::state_e::RUNNING;
+
+    control_server_t server;
+    if (server.bind(net::af_e::IPV4, 0)) {
+      return std::nullopt;
+    }
+    server._sessions->push_back(session.get());
+
+    net::host_t client {enet_host_create(AF_INET, nullptr, 1, 1, 0, 0)};
+    if (!client) {
+      return std::nullopt;
+    }
+    ENetAddress address = server._host->address;
+    reinterpret_cast<sockaddr_in *>(&address.address)->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (!enet_host_connect(client.get(), &address, 1, connect_data)) {
+      return std::nullopt;
+    }
+
+    ENetEvent event;
+    bool connected = false;
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while ((!connected || !session->control.peer) && std::chrono::steady_clock::now() < deadline) {
+      connected |= enet_host_service(client.get(), &event, 10) > 0 && event.type == ENET_EVENT_TYPE_CONNECT;
+      server.iterate(10ms);
+    }
+    if (!connected || !session->control.peer) {
+      return std::nullopt;
+    }
+
+    if (on_purpose) {
+      session::end(*session);
+    } else {
+      session::stop(*session);
+    }
+    server._sessions->clear();
+    disconnect_client(server, session.get(), false);
+    server.iterate(10ms);
+
+    std::vector<std::uint16_t> messages;
+    while (std::chrono::steady_clock::now() < deadline) {
+      if (enet_host_service(client.get(), &event, 10) > 0) {
+        if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+          return messages;
+        }
+        if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+          net::packet_t packet {event.packet};
+          if (const auto message = parse_control_packet(*packet)) {
+            messages.push_back(message->first);
+          }
+        }
+      }
+      server.iterate(10ms);
+    }
+    return std::nullopt;
+  }
+
+  /**
+   * @brief Apply an app exit to running sessions without a connected peer.
+   *
+   * @param monitors Whether each session shows a monitor instead of depending on the app.
+   * @return Whether each session is still running.
+   */
+  std::vector<bool> test_app_exit(const std::vector<bool> &monitors) {
+    control_server_t server;
+    std::vector<std::unique_ptr<session_t>> sessions;
+    for (const bool is_monitor : monitors) {
+      auto &session = sessions.emplace_back(std::make_unique<session_t>());
+      session->is_monitor = is_monitor;
+      session->shutdown_event = std::make_shared<safe::mail_raw_t>()->event<bool>(mail::shutdown);
+      session->state = session::state_e::RUNNING;
+      server._sessions->push_back(session.get());
+    }
+
+    end_app_sessions(server);
+    std::vector<bool> running;
+    for (const auto &session : sessions) {
+      running.push_back(session::state(*session) == session::state_e::RUNNING && !session->shutdown_event->peek());
+    }
+    return running;
+  }
 #endif
 
   /**
@@ -1682,6 +1872,7 @@ namespace stream {
     auto shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
     auto packets = mail::man->queue<video::packet_t>(mail::video_packets);
     auto video_epoch = std::chrono::steady_clock::now();
+    BOOST_LOG(debug) << "Video epoch ["sv << std::chrono::duration_cast<std::chrono::microseconds>(video_epoch.time_since_epoch()).count() << ']';
 
     // Video traffic is sent on this thread
     platf::set_thread_name("stream::videoBroadcast");
@@ -1983,6 +2174,9 @@ namespace stream {
           lowseq += shards.size();
         });
 
+        if (session->video.adaptive_bitrate) {
+          session->video.adaptive_bitrate->on_frame_sent(packet->data_size(), lowseq - session->video.lowseq);
+        }
         session->video.lowseq = lowseq;
       } catch (const std::exception &e) {
         BOOST_LOG(error) << "Broadcast video failed "sv << e.what();
@@ -2330,6 +2524,43 @@ namespace stream {
 
   namespace session {
     std::atomic_uint running_sessions;  ///< Running sessions.
+    std::atomic_int running_app_sessions;  ///< Running sessions that depend on the app.
+
+    int app_session_count() {
+      return running_app_sessions;
+    }
+
+    bool any_running() {
+      return running_sessions > 0;
+    }
+
+#ifdef SUNSHINE_TESTS
+    static bool pretend_virtual_monitor;
+
+    void pretend_virtual_monitor_for_testing(bool exists) {
+      pretend_virtual_monitor = exists;
+    }
+#endif
+
+    bool virtual_monitor_streamed() {
+#ifdef SUNSHINE_TESTS
+      if (pretend_virtual_monitor) {
+        return any_running();
+      }
+#endif
+      return any_running() && remote_ultra::virtual_display::in_use();
+    }
+
+    /**
+     * @brief Check whether a client's disconnect restores the display configuration, once its session is not counted.
+     *
+     * @param is_monitor Whether the ended session showed a monitor. Such a session only restores what the last app
+     *                   session had to leave applied, so only when nobody is left.
+     * @return Whether to restore it.
+     */
+    bool disconnect_reverts_display(bool is_monitor) {
+      return config::video.dd.config_revert_on_disconnect && running_app_sessions == 0 && (!is_monitor || !any_running()) && !virtual_monitor_streamed();
+    }
 
     /**
      * @brief Platform handle returned from stream setup.
@@ -2357,6 +2588,18 @@ namespace stream {
       }
 
       session.shutdown_event->raise(true);
+    }
+
+    void end(session_t &session) {
+      while_starting_do_nothing(session.state);
+      if (session.state.load(std::memory_order_acquire) == state_e::RUNNING) {
+        session.ended_on_purpose = true;
+      }
+      stop(session);
+    }
+
+    void reopen(session_t &session) {
+      session.must_reopen = true;
     }
 
     /**
@@ -2387,23 +2630,39 @@ namespace stream {
       BOOST_LOG(debug) << "Resetting Input..."sv;
       input::reset(session.input);
 
+      // Monitor sessions neither apply the display configuration nor keep it applied
+      if (!session.is_monitor) {
+        --running_app_sessions;
+      }
+
       // If this is the last session, invoke the platform callbacks
-      if (--running_sessions == 0) {
-        bool revert_display_config {config::video.dd.config_revert_on_disconnect};
-        if (proc::proc.running()) {
+      const bool last_session {--running_sessions == 0};
+      bool revert_display_config {disconnect_reverts_display(session.is_monitor)};
+      if (last_session) {
+        // Waiting here for an app that starts or ends could trip the hang detection above
+        const auto app = proc::proc.poll();
+        if (app == proc::proc_t::state_e::running) {
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
           system_tray::update_tray_pausing(proc::proc.get_last_run_app_name());
 #endif
-        } else {
+        } else if (app != proc::proc_t::state_e::busy) {
           // We have no app running and also no clients anymore.
           revert_display_config = true;
           input::terminate_gamepads();
+#if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
+          // No app exit resets the tray after a monitor session.
+          if (session.is_monitor) {
+            system_tray::update_tray_stopped("Monitor"s);
+          }
+#endif
         }
+      }
 
-        if (revert_display_config) {
-          display_device::revert_configuration();
-        }
+      if (revert_display_config) {
+        display_device::revert_configuration();
+      }
 
+      if (last_session) {
         platf::streaming_will_stop();
       }
 
@@ -2414,12 +2673,12 @@ namespace stream {
      * @brief Start the audio, video, and control workers for a streaming session.
      */
     int start(session_t &session, const std::string &addr_string) {
-      session.input = input::alloc(session.mail, session.input_session_id);
-
       session.broadcast_ref = broadcast.ref();
       if (!session.broadcast_ref) {
         return -1;
       }
+
+      session.input = input::alloc(session.mail, session.input_session_id, session.is_monitor ? session.config.monitor.output_name : std::string {});
 
       session.control.expected_peer_address = addr_string;
       BOOST_LOG(debug) << "Expecting incoming session connections from "sv << addr_string;
@@ -2444,11 +2703,15 @@ namespace stream {
 
       session.state.store(state_e::RUNNING, std::memory_order_relaxed);
 
+      if (!session.is_monitor) {
+        ++running_app_sessions;
+      }
+
       // If this is the first session, invoke the platform callbacks
       if (++running_sessions == 1) {
         platf::streaming_will_start();
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
-        system_tray::update_tray_playing(proc::proc.get_last_run_app_name());
+        system_tray::update_tray_playing(session.is_monitor ? "Monitor"s : proc::proc.get_last_run_app_name());
 #endif
       }
 
@@ -2466,6 +2729,8 @@ namespace stream {
       session->shutdown_event = mail->event<bool>(mail::shutdown);
       session->launch_session_id = launch_session.id;
       session->client_cert = launch_session.client_cert;
+      session->is_monitor = launch_session.is_monitor;
+      session->display_lease = launch_session.display_lease;
       session->input_session_id = launch_session.client_cert.empty() ? launch_session.unique_id : launch_session.client_cert;
 
       session->config = config;
@@ -2481,6 +2746,11 @@ namespace stream {
 
       session->video.idr_events = mail->event<bool>(mail::idr);
       session->video.invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
+      session->video.bitrate_events = mail->event<int>(mail::ru_bitrate);
+      if (config::stream.adaptive_bitrate) {
+        const auto bitrate = config.monitor.bitrate;
+        session->video.adaptive_bitrate.emplace(config::video.max_bitrate > 0 ? std::min(bitrate, config::video.max_bitrate) : bitrate, std::chrono::steady_clock::now());
+      }
       session->video.lowseq = 0;
       session->video.ping_payload = launch_session.av_ping_payload;
       if (config.encryptionFlagsEnabled & SS_ENC_VIDEO) {
@@ -2528,8 +2798,41 @@ namespace stream {
       session->state.store(state_e::STOPPED, std::memory_order_relaxed);
 
       session->mail = std::move(mail);
+      auto is_running = [session = session.get()]() {
+        return state(*session) == state_e::RUNNING;
+      };
+      session->clipboard = remote_ultra::clipboard::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
 
       return session;
     }
   }  // namespace session
+
+#ifdef SUNSHINE_TESTS
+  /**
+   * @brief Create a running monitor session without capture, audio or a connected peer.
+   *
+   * @param cert Certificate of its client.
+   * @return Session that can be ended and joined.
+   */
+  std::shared_ptr<session_t> test_monitor_session(const std::string &cert) {
+    // Counted twice, as if another session were running, so that joining it leaves the platform alone.
+    session::running_sessions += 2;
+    std::shared_ptr<session_t> session {new session_t {}, [](session_t *ptr) {
+                                          --session::running_sessions;
+                                          delete ptr;
+                                        }};
+    session->mail = std::make_shared<safe::mail_raw_t>();
+    session->shutdown_event = session->mail->event<bool>(mail::shutdown);
+    session->client_cert = cert;
+    session->is_monitor = true;
+    session->input = input::alloc(session->mail, cert, "monitor");
+    session->videoThread = std::jthread {[]() {
+    }};
+    session->audioThread = std::jthread {[]() {
+    }};
+    session->controlEnd.raise(true);
+    session->state = session::state_e::RUNNING;
+    return session;
+  }
+#endif
 }  // namespace stream

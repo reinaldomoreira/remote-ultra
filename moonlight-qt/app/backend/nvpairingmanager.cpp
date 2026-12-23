@@ -3,7 +3,9 @@
 #include <Limelight.h>
 
 #include <QDebug>
+#include <QRegularExpression>
 #include <QScopedPointer>
+#include <QSysInfo>
 #include <QUrl>
 
 namespace {
@@ -49,6 +51,14 @@ NvPairingManager::pair(QString appVersion, QString pin, QSslCertificate& serverC
     config.clientCertPem = clientCertPem.constData();
     config.clientKeyPem = clientKeyPem.constData();
     config.appVersion = appVersion.isEmpty() ? nullptr : appVersionUtf8.constData();
+
+    // GFE keeps the default name. The name goes into the query string unescaped.
+    QByteArray deviceNameUtf8;
+    if (m_Http.useTrueUid()) {
+        deviceNameUtf8 = QSysInfo::machineHostName()
+                .replace(QRegularExpression("[^!-~]|[&=?#%+]"), "-").toUtf8();
+        config.clientDeviceName = deviceNameUtf8.constData();
+    }
 
     QScopedPointer<PAIRING_CONTEXT, PairingContextDeleter> ctx(LiAllocatePairingContext(&config));
     if (!ctx) {

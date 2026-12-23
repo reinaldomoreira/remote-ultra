@@ -8,6 +8,7 @@
 #include <atomic>
 #include <bitset>
 #include <deque>
+#include <future>
 #include <list>
 #include <thread>
 #include <utility>
@@ -34,6 +35,8 @@ extern "C" {
 #include "logging.h"
 #include "nvenc/nvenc_encoder.h"
 #include "platform/common.h"
+#include "remote_ultra/adaptive_bitrate.h"
+#include "stream.h"
 #include "sync.h"
 #include "video.h"
 #include "video_capture_groups.h"
@@ -534,6 +537,24 @@ namespace video {
       request_idr_frame();
     }
 
+    bool set_bitrate(int bitrate_kbps) override {
+      // FFmpeg reads these fields on every frame for x264 and QSV. It does for NVENC too, but then forces an IDR frame.
+      const std::string_view codec {avcodec_ctx->codec->name};
+      if (codec != "libx264"sv && !codec.ends_with("_qsv"sv)) {
+        return false;
+      }
+
+      const auto previous = avcodec_ctx->rc_max_rate;
+      const auto bitrate = static_cast<std::int64_t>(bitrate_kbps) * 1000;
+      avcodec_ctx->rc_max_rate = bitrate;
+      avcodec_ctx->bit_rate += bitrate - previous;  // Stays 1 below the maximum where that selects VBR
+      if (avcodec_ctx->rc_min_rate) {
+        avcodec_ctx->rc_min_rate = bitrate;
+      }
+      avcodec_ctx->rc_buffer_size = static_cast<int>(avcodec_ctx->rc_buffer_size * bitrate / previous);
+      return true;
+    }
+
     avcodec_ctx_t avcodec_ctx;  ///< FFmpeg codec context owned by the encode session.
     std::unique_ptr<platf::avcodec_encode_device_t> device;  ///< Platform device used by the FFmpeg hardware encoder.
 
@@ -603,6 +624,10 @@ namespace video {
       if (!device->nvenc->invalidate_ref_frames(first_frame, last_frame)) {
         force_idr = true;
       }
+    }
+
+    bool set_bitrate(int bitrate_kbps) override {
+      return device && device->nvenc && device->nvenc->set_bitrate(bitrate_kbps);
     }
 
     /**
@@ -678,6 +703,10 @@ namespace video {
       force_idr = true;
     }
 
+    bool set_bitrate(int bitrate_kbps) override {
+      return device && device->set_bitrate(bitrate_kbps);
+    }
+
     /**
      * @brief Submit the next frame to VideoToolbox.
      *
@@ -715,6 +744,7 @@ namespace video {
     const encoder_t *encoder_p;  ///< Encoder selected for this stream's video format.
     int frame_nr;  ///< Next capture-frame number assigned to encoded packets.
     stream::session_t *channel_data;  ///< Stream session forwarded to packet senders.
+    capture_group_t group;  ///< Place in the capture group, given up when the worker drops this context.
   };
 
   /**
@@ -741,6 +771,7 @@ namespace video {
     img_event_t images;  ///< Queue of captured images waiting for encode.
     config_t config;  ///< Stream or encoder configuration captured for the worker.
     const encoder_t *encoder_p;  ///< Encoder selected for this stream's video format.
+    int worker;  ///< Number of the capture worker among those of the encoder.
   };
 
   /**
@@ -799,22 +830,46 @@ namespace video {
      */
     template<class Context, int (*Start)(Context &), void (*Stop)(Context &)>
     capture_group_pool_t<Context> &capture_groups() {
-      auto &switches = capture_display_switches();
-      static capture_group_pool_t<Context> groups {
-        [&switches](Context &context) {
-          switches.start_worker();
-          const auto status = Start(context);
-          if (status != 0) {
-            switches.stop_worker();
-          }
-          return status;
-        },
-        [&switches](Context &context) {
-          Stop(context);
-          switches.stop_worker();
-        },
-      };
+      static capture_group_pool_t<Context> groups {Start, Stop, &capture_display_claims()};
       return groups;
+    }
+
+    /**
+     * @brief Join the capture group of a session, starting its worker when needed.
+     *
+     * @param output_name Monitor the session asks for; empty when unpinned.
+     * @param encoder Encoder selected for the stream.
+     * @return Handle keeping the worker alive, and the place of the session.
+     */
+    template<class Context, int (*Start)(Context &), void (*Stop)(Context &)>
+    auto join_capture_group(const std::string &output_name, const encoder_t *encoder) {
+      const auto select = [&output_name, encoder]() {
+        return select_capture_group(capture_display_claims(), encoder, encoder->platform_formats->dev_type, output_name);
+      };
+      auto group = select();
+      while (true) {
+        auto ref = capture_groups<Context, Start, Stop>().ref(encoder, group.worker);
+        // The worker may have stopped or switched monitors before the handle kept it alive
+        const auto expected = std::exchange(group, select()).worker;
+        if (!ref || group.worker == expected) {
+          return std::pair {std::move(ref), std::move(group)};
+        }
+      }
+    }
+
+    /**
+     * @brief Follow monitor switches from now on if no session keeps the worker on its monitor any more.
+     *
+     * @param switches Switches seen by the worker.
+     * @param encoder Encoder of the worker.
+     * @param worker Number of the worker.
+     * @param applied_generation Last switch applied by the worker; earlier ones are skipped.
+     */
+    void listen_when_free(display_switch_listener_t &switches, const encoder_t *encoder, int worker, std::uint64_t &applied_generation) {
+      if (!switches.listening() && capture_display_claims().monitor(encoder, worker).empty()) {
+        switches.listen();
+        applied_generation = switches.poll().generation;
+      }
     }
   }  // namespace
 
@@ -1692,6 +1747,14 @@ namespace video {
     return encoder_probe_state().encoders_by_format[config.videoFormat];
   }
 
+  std::shared_ptr<platf::display_t> open_display(const platf::mem_type_e &type, const std::string &display_name, const config_t &config, const display_source_t &source) {
+    // Platforms read an empty name as "any display", which only unpinned sessions accept
+    if (display_name.empty() && !config.output_name.empty()) {
+      return nullptr;
+    }
+    return source.display(type, display_name, config);
+  }
+
   /**
    * @brief Recreate a display capture object after a capture failure.
    *
@@ -1704,7 +1767,7 @@ namespace video {
     // We try this twice, in case we still get an error on reinitialization
     for (int x = 0; x < 2; ++x) {
       disp.reset();
-      disp = platf::display(type, display_name, config);
+      disp = open_display(type, display_name, config);
       if (disp) {
         break;
       }
@@ -1714,16 +1777,86 @@ namespace video {
     }
   }
 
+  display_claims_t &capture_display_claims() {
+    static display_claims_t claims;
+    return claims;
+  }
+
+  capture_group_t select_capture_group(display_claims_t &claims, const encoder_t *encoder, platf::mem_type_e dev_type, const std::string &output_name, const display_source_t &source) {
+    if (!output_name.empty()) {
+      return claims.route(encoder, output_name, source.map_output_name(output_name));
+    }
+    if (auto group = claims.find(encoder, output_name)) {
+      return *group;
+    }
+#if !defined(_WIN32) && !defined(__APPLE__)
+    // Listing displays can open a permission prompt, and two workers can capture the same display here
+    if (!claims.held_by_pinned()) {
+      return claims.route(encoder, output_name, source.map_output_name(config::video.output_name));
+    }
+#endif
+    std::vector<std::string> display_names;
+    int display_index = -1;
+    refresh_displays(dev_type, display_names, display_index, {}, source);
+    return claims.route(encoder, output_name, display_names[display_index]);
+  }
+
+  std::string update_display(display_claims_t &claims, const encoder_t *encoder, platf::mem_type_e dev_type, int worker, const display_switch_state_t::request_t &request, std::vector<std::string> &display_names, int &display_index, std::uint64_t &applied_generation, const display_source_t &source) {
+    std::string stays_on;
+    do {
+      stays_on = claims.monitor(encoder, worker);
+      refresh_displays(dev_type, display_names, display_index, stays_on, source);
+    } while (!claims.select(encoder, worker, stays_on, request, display_names, display_index, applied_generation, source.now()));
+    if (claims.ended(encoder, worker)) {
+      BOOST_LOG(warning) << "Every display is captured for another stream, so the streams that lost theirs must connect again"sv;
+    }
+    return stays_on;
+  }
+
+  /**
+   * @brief Wait before looking again for a display that no other worker holds.
+   *
+   * @param encoder Encoder of the worker.
+   * @param worker Number of the worker.
+   * @return False when the worker must end instead.
+   */
+  bool wait_for_free_display(const encoder_t *encoder, int worker) {
+    if (capture_display_claims().ended(encoder, worker)) {
+      return false;
+    }
+    std::this_thread::sleep_for(200ms);
+    return true;
+  }
+
   /**
    * @brief Update the list of display names before or during a stream.
    * @details This will attempt to keep `current_display_index` pointing at the same display.
    * @param dev_type The encoder device type used for display lookup.
    * @param display_names The list of display names to repopulate.
    * @param current_display_index The current display index or -1 if not yet known.
+   * @param pinned_output Monitor to capture exclusively; empty follows the configured output.
+   * @param source Displays of this host.
    */
-  void refresh_displays(platf::mem_type_e dev_type, std::vector<std::string> &display_names, int &current_display_index) {
+  void refresh_displays(platf::mem_type_e dev_type, std::vector<std::string> &display_names, int &current_display_index, const std::string &pinned_output, const display_source_t &source) {
+    if (!pinned_output.empty()) {
+      // Mapped on every call because a monitor that returns may do so under another display name
+      auto display_name {source.map_output_name(pinned_output)};
+#if !defined(_WIN32) && !defined(__APPLE__)
+      // Backends here capture another output when they don't know the name
+      if (!std::ranges::contains(source.display_names(dev_type), display_name)) {
+        display_name.clear();
+      }
+#endif
+      if (display_name.empty() && (display_names.empty() || !display_names.front().empty())) {
+        BOOST_LOG(warning) << "Monitor ["sv << pinned_output << "] is not available"sv;
+      }
+      display_names = {std::move(display_name)};
+      current_display_index = 0;
+      return;
+    }
+
     // It is possible that the output name may be empty even if it wasn't before (device disconnected) or vice-versa
-    const auto output_name {display_device::map_output_name(config::video.output_name)};
+    const auto output_name {source.map_output_name(config::video.output_name)};
     std::string current_display_name;
 
     // If we have a current display index, let's start with that
@@ -1733,7 +1866,7 @@ namespace video {
 
     // Refresh the display names
     auto old_display_names = std::move(display_names);
-    display_names = platf::display_names(dev_type);
+    display_names = source.display_names(dev_type);
 
     // If we now have no displays, let's put the old display array back and fail
     if (display_names.empty() && !old_display_names.empty()) {
@@ -1795,7 +1928,6 @@ namespace video {
       }
     });
 
-    auto switch_display_event = mail::man->event<int>(mail::switch_display);
     std::uint64_t applied_display_generation = 0;
 
     // Wait for the initial capture context or a request to stop the queue
@@ -1805,18 +1937,36 @@ namespace video {
     }
     capture_ctxs.emplace_back(std::move(*initial_capture_ctx));
     const auto &encoder = *capture_ctxs.front().encoder_p;
+    const auto worker = capture_ctxs.front().worker;
+
+    // A pinned worker must not consume the switches meant for the unpinned ones
+    display_switch_listener_t switches {capture_display_switches(), mail::man};
+    if (capture_display_claims().monitor(&encoder, worker).empty()) {
+      switches.listen();
+    }
 
     // Get all the monitor names now, rather than at boot, to
     // get the most up-to-date list available monitors
     std::vector<std::string> display_names;
     int display_p = -1;
-    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
-    capture_display_switches().poll(switch_display_event).apply(display_p, display_names.size(), applied_display_generation);
-    auto disp = platf::display(encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
+    auto display_config = capture_ctxs.front().config;
+    while (true) {
+      display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
+      if (display_p >= 0) {
+        break;
+      }
+      // Makes the sessions sleep while they wait
+      reinit_event.raise(true);
+      if (!wait_for_free_display(&encoder, worker) || !capture_ctx_queue->running()) {
+        return;
+      }
+    }
+    auto disp = open_display(encoder.platform_formats->dev_type, display_names[display_p], display_config);
     if (!disp) {
       return;
     }
     display_wp = disp;
+    reinit_event.reset();
 
     constexpr auto capture_buffer_size = 12;
     std::list<std::shared_ptr<platf::img_t>> imgs(capture_buffer_size);
@@ -1922,10 +2072,11 @@ namespace video {
     while (capture_ctx_queue->running()) {
       bool artificial_reinit = false;
 
-      auto push_captured_image_callback = [&capture_ctxs, &capture_ctx_queue, &switch_display_event, &applied_display_generation, &artificial_reinit](std::shared_ptr<platf::img_t> &&img, bool frame_captured) {
+      auto push_captured_image_callback = [&capture_ctxs, &capture_ctx_queue, &switches, &encoder, worker, &applied_display_generation, &artificial_reinit](std::shared_ptr<platf::img_t> &&img, bool frame_captured) {
         KITTY_WHILE_LOOP(auto capture_ctx = std::begin(capture_ctxs), capture_ctx != std::end(capture_ctxs), {
           if (!capture_ctx->images->running()) {
             capture_ctx = capture_ctxs.erase(capture_ctx);
+            listen_when_free(switches, &encoder, worker, applied_display_generation);
 
             continue;
           }
@@ -1945,7 +2096,7 @@ namespace video {
           capture_ctxs.emplace_back(std::move(*capture_ctx_queue->pop()));
         }
 
-        if (capture_display_switches().poll(switch_display_event).generation != applied_display_generation) {
+        if (switches.poll().generation != applied_display_generation) {
           artificial_reinit = true;
           return false;
         }
@@ -1994,19 +2145,29 @@ namespace video {
               std::this_thread::sleep_for(20ms);
             }
 
+            // The last session may be gone while a new one is still queued
+            if (!capture_ctxs.empty()) {
+              display_config = capture_ctxs.front().config;
+            }
+
             while (capture_ctx_queue->running()) {
               // Release the display before reenumerating displays, since some capture backends
               // only support a single display session per device/application.
               disp.reset();
 
-              // Refresh display names since a display removal might have caused the reinitialization
-              refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
-
-              // Process any pending display switch with the new list of displays
-              capture_display_switches().poll(switch_display_event).apply(display_p, display_names.size(), applied_display_generation);
+              // Refresh display names since a display removal might have caused the reinitialization,
+              // and process any pending display switch with the new list of displays
+              display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
+              if (display_p < 0) {
+                if (!wait_for_free_display(&encoder, worker)) {
+                  return;
+                }
+                continue;
+              }
+              listen_when_free(switches, &encoder, worker, applied_display_generation);
 
               // reset_display() will sleep between retries
-              reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
+              reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], display_config);
               if (disp) {
                 break;
               }
@@ -2065,9 +2226,10 @@ namespace video {
    * @param packets Output queue that receives encoded packets.
    * @param channel_data Stream session that receives each encoded packet.
    * @param frame_timestamp Capture timestamp associated with the encoded frame.
+   * @param drain Send no frame, only collect those the encoder still holds. It takes no more frames afterwards.
    * @return 0 when packets are queued; nonzero when encoding or packetization fails.
    */
-  int encode_avcodec(int64_t frame_nr, avcodec_encode_session_t &session, safe::mail_raw_t::queue_t<packet_t> &packets, stream::session_t *channel_data, std::optional<std::chrono::steady_clock::time_point> frame_timestamp) {
+  int encode_avcodec(int64_t frame_nr, avcodec_encode_session_t &session, safe::mail_raw_t::queue_t<packet_t> &packets, stream::session_t *channel_data, std::optional<std::chrono::steady_clock::time_point> frame_timestamp, bool drain = false) {
     auto &frame = session.device->frame;
     frame->pts = frame_nr;
 
@@ -2079,7 +2241,7 @@ namespace video {
     auto &vps = session.vps;
 
     // send the frame to the encoder
-    auto ret = avcodec_send_frame(ctx.get(), frame);
+    auto ret = avcodec_send_frame(ctx.get(), drain ? nullptr : frame);
     if (ret < 0) {
       std::array<char, AV_ERROR_MAX_STRING_SIZE> err_str {0};
       BOOST_LOG(error) << "Could not send a frame for encoding: "sv << av_make_error_string(err_str.data(), AV_ERROR_MAX_STRING_SIZE, ret);
@@ -2703,13 +2865,33 @@ namespace video {
     return nullptr;
   }
 
+  std::unique_ptr<platf::encode_device_t> make_encode_device(platf::display_t &disp, const encoder_t &encoder, const config_t &config);
+
+  /**
+   * @brief Destroy an encode session, on a thread of its own if the encoder supports that.
+   *
+   * @param encoder Encoder of the session.
+   * @param session Session to destroy.
+   */
+  void teardown_encode_session(const encoder_t &encoder, std::unique_ptr<encode_session_t> session) {
+    if (session && encoder.flags & ASYNC_TEARDOWN) {
+      std::jthread encoder_teardown_thread {[session = std::move(session)]() mutable {
+        BOOST_LOG(info) << "Starting async encoder teardown";
+        session.reset();
+        BOOST_LOG(info) << "Async encoder teardown complete";
+      }};
+      encoder_teardown_thread.detach();
+    }
+  }
+
   /**
    * @brief Run one encode loop for a display capture stream.
    *
    * @param frame_nr Frame counter updated as frames are encoded.
    * @param mail Session mail bus.
    * @param images Captured image event source.
-   * @param config Video configuration.
+   * @param config Video configuration; its bitrate follows the adaptive bitrate controller.
+   * @param replacements Limits on replacing the encoder to change its bitrate.
    * @param disp Display being encoded.
    * @param encode_device Platform encode device.
    * @param reinit_event Signal raised while the encoder/display is reinitializing.
@@ -2720,17 +2902,52 @@ namespace video {
     int &frame_nr,  // Store progress of the frame number
     safe::mail_t mail,
     img_event_t images,
-    config_t config,
+    config_t &config,
+    remote_ultra::adaptive_bitrate::replacements_t &replacements,
     std::shared_ptr<platf::display_t> disp,
     std::unique_ptr<platf::encode_device_t> encode_device,
     safe::signal_t &reinit_event,
     const encoder_t &encoder,
     stream::session_t *channel_data
   ) {
+    auto bitrate_events = mail->event<int>(mail::ru_bitrate);
+    if (const auto bitrate = bitrate_events->try_pop()) {
+      config.bitrate = *bitrate;
+    }
+
     auto session = make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(encode_device));
     if (!session) {
       return;
     }
+
+    int encoder_bitrate = config.bitrate;
+    // Queued packets point into the session that encoded them, so a replaced one outlives them by a second or two
+    std::unique_ptr<encode_session_t> replaced_session;
+    int replaced_session_end = 0;
+
+    // Making or closing an encoder takes several frames. These devices own all they use, the others may be bound to this thread.
+    const auto device_type = encoder.platform_formats->dev_type;
+    const bool replace_off_thread = device_type == platf::mem_type_e::dxgi || device_type == platf::mem_type_e::system;
+    const auto replacement_policy = replace_off_thread ? std::launch::async : std::launch::deferred;
+    std::future<std::unique_ptr<encode_session_t>> next_session;
+    // A new encoder has no previous image to repeat, and a static screen doesn't supply one
+#if defined(_WIN32) || defined(__APPLE__)
+    const bool keep_latest_img = replace_off_thread;
+#else
+    // Images here may hold a buffer of the compositor, or point to one that capture overwrites or frees
+    const bool keep_latest_img = false;
+#endif
+    std::shared_ptr<platf::img_t> latest_img;
+    int next_bitrate = 0;
+    std::future<void> closing_session;
+    const auto close_replaced_session = [&] {
+      closing_session = std::async(replacement_policy, [&encoder, old = std::move(replaced_session)]() mutable {
+        teardown_encode_session(encoder, std::move(old));
+      });
+      if (!replace_off_thread) {
+        closing_session.get();
+      }
+    };
 
     // As a workaround for NVENC hangs and to generally speed up encoder reinit,
     // we will complete the encoder teardown in a separate thread if supported.
@@ -2738,15 +2955,9 @@ namespace video {
     // to restart encoding as soon as possible. For cases where the NVENC driver
     // hang occurs, this thread may probably never exit, but it will allow
     // streaming to continue without requiring a full restart of Sunshine.
-    auto fail_guard = util::fail_guard([&encoder, &session] {
-      if (encoder.flags & ASYNC_TEARDOWN) {
-        std::jthread encoder_teardown_thread {[session = std::move(session)]() mutable {
-          BOOST_LOG(info) << "Starting async encoder teardown";
-          session.reset();
-          BOOST_LOG(info) << "Async encoder teardown complete";
-        }};
-        encoder_teardown_thread.detach();
-      }
+    auto fail_guard = util::fail_guard([&encoder, &session, &replaced_session] {
+      teardown_encode_session(encoder, std::move(session));
+      teardown_encode_session(encoder, std::move(replaced_session));
     });
 
     // set max frame time based on client-requested target framerate.
@@ -2788,19 +2999,72 @@ namespace video {
         session->request_idr_frame();
       }
 
+      if (bitrate_events->peek()) {
+        if (const auto bitrate = bitrate_events->try_pop()) {
+          config.bitrate = *bitrate;
+          if (session->set_bitrate(config.bitrate)) {
+            encoder_bitrate = config.bitrate;
+          }
+        }
+      }
+      if (replaced_session && frame_nr >= replaced_session_end) {
+        close_replaced_session();
+      }
+
       std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
+
+      bool convert_image = false;
 
       // Encode at a minimum FPS to avoid image quality issues with static content
       if (!requested_idr_frame || images->peek()) {
         if (auto img = images->pop(max_frametime)) {
           frame_timestamp = img->frame_timestamp;
-          if (session->convert(*img)) {
-            BOOST_LOG(error) << "Could not convert image"sv;
-            return;
-          }
+          latest_img = std::move(img);
+          convert_image = true;
         } else if (!images->running()) {
           break;
         }
+      }
+
+      if (latest_img && config.bitrate != encoder_bitrate && !next_session.valid() && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
+        next_bitrate = config.bitrate;
+        // The first image an encoder converts takes several times longer than the next ones, so do that off this thread too
+        next_session = std::async(replacement_policy, [disp, &encoder, config, first_img = device_type == platf::mem_type_e::dxgi ? latest_img : nullptr]() -> std::unique_ptr<encode_session_t> {
+          auto device = make_encode_device(*disp, encoder, config);
+          auto made = device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(device)) : nullptr;
+          if (made && first_img && made->convert(*first_img)) {
+            return nullptr;
+          }
+          return made;
+        });
+      }
+
+      if (latest_img && next_session.valid() && next_session.wait_for(0s) != std::future_status::timeout) {
+        const auto start = std::chrono::steady_clock::now();
+        if (auto new_session = next_session.get()) {
+          // A frame left inside would be lost, and the client would ask for another IDR frame
+          if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(session.get())) {
+            encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, std::nullopt, true);
+          }
+          if (replaced_session) {
+            close_replaced_session();
+          }
+          replaced_session = std::exchange(session, std::move(new_session));
+          replaced_session_end = frame_nr + config.framerate;
+          encoder_bitrate = next_bitrate;
+          convert_image = true;
+          BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
+        } else {
+          BOOST_LOG(warning) << "Could not replace the encoder to change its bitrate"sv;
+        }
+      }
+
+      if (convert_image && session->convert(*latest_img)) {
+        BOOST_LOG(error) << "Could not convert image"sv;
+        return;
+      }
+      if (!keep_latest_img) {
+        latest_img.reset();
       }
 
       // Break out of the encoding loop if any of the following are true:
@@ -2991,6 +3255,7 @@ namespace video {
    * @param display_names Cached display names.
    * @param display_p Active display index.
    * @param applied_display_generation Last monitor switch applied by this worker.
+   * @param switches Monitor switches seen by this worker.
    * @return Encoder loop result.
    */
   encode_e encode_run_sync(
@@ -2998,11 +3263,10 @@ namespace video {
     encode_session_ctx_queue_t &encode_session_ctx_queue,
     std::vector<std::string> &display_names,
     int &display_p,
-    std::uint64_t &applied_display_generation
+    std::uint64_t &applied_display_generation,
+    display_switch_listener_t &switches
   ) {
     std::shared_ptr<platf::display_t> disp;
-
-    auto switch_display_event = mail::man->event<int>(mail::switch_display);
 
     if (synced_session_ctxs.empty()) {
       auto ctx = encode_session_ctx_queue.pop();
@@ -3014,16 +3278,49 @@ namespace video {
     }
 
     const auto &encoder = *synced_session_ctxs.front()->encoder_p;
+    const auto worker = synced_session_ctxs.front()->group.worker;
+
+    // A pinned worker must not consume the switches meant for the unpinned ones
+    if (display_p < 0 && capture_display_claims().monitor(&encoder, worker).empty()) {
+      switches.listen();
+    }
 
     while (encode_session_ctx_queue.running()) {
-      // Refresh display names since a display removal might have caused the reinitialization
-      refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
+      // The display may never open again, so let its sessions end while waiting for it
+      while (encode_session_ctx_queue.peek()) {
+        if (auto ctx = encode_session_ctx_queue.pop()) {
+          synced_session_ctxs.emplace_back(std::make_unique<sync_session_ctx_t>(std::move(*ctx)));
+        }
+      }
+      std::erase_if(synced_session_ctxs, [](const auto &ctx) {
+        if (!ctx->shutdown_event->peek()) {
+          return false;
+        }
+        ctx->join_event->raise(true);
+        return true;
+      });
+      if (synced_session_ctxs.empty()) {
+        return encode_e::ok;
+      }
 
-      // Process any pending display switch with the new list of displays
-      capture_display_switches().poll(switch_display_event).apply(display_p, display_names.size(), applied_display_generation);
+      // Refresh display names since a display removal might have caused the reinitialization,
+      // and process any pending display switch with the new list of displays
+      auto display_config = synced_session_ctxs.front()->config;
+      display_config.output_name = update_display(capture_display_claims(), &encoder, encoder.platform_formats->dev_type, worker, switches.poll(), display_names, display_p, applied_display_generation);
+      if (display_p < 0) {
+        if (wait_for_free_display(&encoder, worker)) {
+          continue;
+        }
+        // Before the shutdown event, which makes other threads stop the sessions too
+        for (const auto &session_ctx : synced_session_ctxs) {
+          stream::session::reopen(*session_ctx->channel_data);
+        }
+        return encode_e::capture_error;
+      }
+      listen_when_free(switches, &encoder, worker, applied_display_generation);
 
       // reset_display() will sleep between retries
-      reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], synced_session_ctxs.front()->config);
+      reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], display_config);
       if (disp) {
         break;
       }
@@ -3082,6 +3379,7 @@ namespace video {
             if (synced_sessions.empty()) {
               return false;
             }
+            listen_when_free(switches, &encoder, worker, applied_display_generation);
 
             continue;
           }
@@ -3115,7 +3413,7 @@ namespace video {
           ++pos;
         })
 
-        if (capture_display_switches().poll(switch_display_event).generation != applied_display_generation) {
+        if (switches.poll().generation != applied_display_generation) {
           ec = platf::capture_e::reinit;
           return false;
         }
@@ -3173,7 +3471,8 @@ namespace video {
     std::vector<std::string> display_names;
     int display_p = -1;
     std::uint64_t applied_display_generation = 0;
-    while (encode_run_sync(synced_session_ctxs, ctx, display_names, display_p, applied_display_generation) == encode_e::reinit) {}
+    display_switch_listener_t switches {capture_display_switches(), mail::man};
+    while (encode_run_sync(synced_session_ctxs, ctx, display_names, display_p, applied_display_generation, switches) == encode_e::reinit) {}
   }
 
   /**
@@ -3198,18 +3497,27 @@ namespace video {
       shutdown_event->raise(true);
     });
 
-    auto ref = capture_groups<capture_thread_async_ctx_t, start_capture_async, end_capture_async>().ref(&encoder);
+    // Must follow the guard that stops the images: the worker expects the place to be given up when it drops the session
+    auto [ref, group] = join_capture_group<capture_thread_async_ctx_t, start_capture_async, end_capture_async>(config.output_name, &encoder);
     if (!ref) {
       return;
     }
 
-    ref->capture_ctx_queue->raise(capture_ctx_t {images, config, &encoder});
+    auto reopen_guard = util::fail_guard([&encoder, channel_data, worker = group.worker]() {
+      if (capture_display_claims().ended(&encoder, worker)) {
+        stream::session::reopen(*channel_data);
+      }
+    });
+
+    ref->capture_ctx_queue->raise(capture_ctx_t {images, config, &encoder, group.worker});
 
     if (!ref->capture_ctx_queue->running()) {
       return;
     }
 
     int frame_nr = 1;
+    // Outside the loop because encode_run() changes config.bitrate, and a display reinit must not reset the limits
+    remote_ultra::adaptive_bitrate::replacements_t replacements {config::video.max_bitrate > 0 ? std::min(config.bitrate, config::video.max_bitrate) : config.bitrate};
 
     auto touch_port_event = mail->event<input::touch_port_t>(mail::touch_port);
     auto hdr_event = mail->event<hdr_info_t>(mail::hdr);
@@ -3258,6 +3566,7 @@ namespace video {
         mail,
         images,
         config,
+        replacements,
         display,
         std::move(encode_device),
         ref->reinit_event,
@@ -3293,7 +3602,7 @@ namespace video {
       capture_async(std::move(mail), config, *encoder, channel_data);
     } else {
       safe::signal_t join_event;
-      auto ref = capture_groups<capture_thread_sync_ctx_t, start_capture_sync, end_capture_sync>().ref(encoder);
+      auto [ref, group] = join_capture_group<capture_thread_sync_ctx_t, start_capture_sync, end_capture_sync>(config.output_name, encoder);
       if (!ref) {
         return;
       }
@@ -3308,6 +3617,7 @@ namespace video {
         encoder,
         1,
         channel_data,
+        std::move(group),
       });
 
       // Wait for join signal

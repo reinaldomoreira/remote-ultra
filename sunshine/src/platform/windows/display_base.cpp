@@ -50,6 +50,7 @@ using D3DKMT_GPU_PREFERENCE_QUERY_STATE = _D3DKMT_GPU_PREFERENCE_QUERY_STATE;  /
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/video.h"
+#include "src/video_capture_groups.h"
 
 namespace platf {
   using namespace std::literals;
@@ -1121,7 +1122,8 @@ namespace platf {
           << std::endl;
 
         // Don't include the display in the list if we can't actually capture it
-        if (desc.AttachedToDesktop && dxgi::test_dxgi_duplication(adapter, output, true)) {
+        // The test would fail, after its retries, on a display that a pinned session is capturing
+        if (desc.AttachedToDesktop && (video::capture_display_claims().held_by_pinned(device_name) || dxgi::test_dxgi_duplication(adapter, output, true))) {
           display_names.emplace_back(std::move(device_name));
         }
       }
