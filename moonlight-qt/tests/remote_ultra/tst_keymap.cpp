@@ -187,6 +187,7 @@ private slots:
         QCOMPARE(press(map, SDL_SCANCODE_LGUI, KMOD_LGUI, 0, true, false), sent(SDL_SCANCODE_LGUI, KMOD_LGUI));
         QCOMPARE(press(map, SDL_SCANCODE_C, KMOD_LGUI, SDLK_c, true, false), sent(SDL_SCANCODE_C, KMOD_LGUI));
         QCOMPARE(press(map, SDL_SCANCODE_LGUI, 0, 0, false, false), sent(SDL_SCANCODE_LGUI));
+        QCOMPARE(press(map, SDL_SCANCODE_RGUI, KMOD_RGUI, 0, true, false), sent(SDL_SCANCODE_RGUI, KMOD_RGUI));
     }
 
     void charactersNeedAWindowsOrMacHost()
@@ -317,6 +318,15 @@ private slots:
         press(map, SDL_SCANCODE_RALT, KMOD_RALT);
         QVERIFY(GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) < 0);
         release(map, SDL_SCANCODE_RALT);
+        QVERIFY(GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0);
+    }
+
+    void altGrHeldAtTheEndOfAStreamIsReleased()
+    {
+        {
+            KeyMap map(Os::Windows, Os::Windows, true, true);
+            press(map, SDL_SCANCODE_RALT, KMOD_RALT);
+        }
         QVERIFY(GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0);
     }
 #endif

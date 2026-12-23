@@ -200,6 +200,7 @@ function check(what, got, wanted, sent = '') {
 
 const settled = async (value, wanted, seconds = 5) => {
   await until('', seconds, () => value() === wanted).catch(() => {});
+  await sleep(100); // for what must not follow
   return value();
 };
 
@@ -289,7 +290,9 @@ async function typingTest(rig) {
 
   client = await open('quit');
   const quit = events('ControlLeft+AltLeft+ShiftLeft+KeyQ');
-  await client.send(quit.slice(0, 4));
+  await client.send(quit.slice(0, 3));
+  await until('the host holds the modifiers', 5, () => field.held());
+  await client.send(quit.slice(3, 4));
   await client.ended();
   check('nothing is held after Ctrl+Alt+Shift+Q', await settled(field.held, ''), '');
   await client.send(quit.slice(4)).catch(() => {});
@@ -353,8 +356,12 @@ async function pressingTest(rig) {
     client = await open('characters', { address: proxy.address, characters: true });
     await client.layout('br');
     for (const [what, steps, wanted] of TYPED.br.filter(([, keys]) => !keys.includes('NumLock'))) {
-      const before = texts(rig.hostLog()).length;
-      await client.expect(name(`as characters, ${what}`), steps, wanted, () => texts(rig.hostLog()).slice(before).join(''));
+      const start = rig.hostLog().length;
+      // With the keys that went beside the text, which would type it twice
+      await client.expect(name(`as characters, ${what}`), steps, wanted, () => {
+        const log = rig.hostLog().slice(start);
+        return texts(log).join('') + sentKeys(log).split(' ').filter((key) => !/^-?a0\//.test(key)).join(' ');
+      });
     }
     await client.layout('de');
     await client.expect(name('as characters, the shortcut of the printed Z'), OS === 'macos' ? 'MetaLeft+KeyY' : 'ControlLeft+KeyY', OS === 'macos' ? chord('a3', '5a', 2) : chord('5b', '5a', 8));

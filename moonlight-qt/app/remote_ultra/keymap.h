@@ -23,6 +23,7 @@ public:
     static Os hostOs(const QString& platform);
 
     KeyMap(Os client, Os host, bool matchShortcuts, bool characters);
+    ~KeyMap();
 
     // Rewrites the key to the one the host must get. Returns false when nothing must be sent.
     // nonNormalized: set when the key is the printed letter instead of a position.
@@ -49,6 +50,7 @@ private:
     int m_LocalGui; // the GUI keys that need the capture of system keys to reach the host
     bool m_Characters;
     bool m_AcceptsText = false;
+    bool m_AltGrHeld = false; // in the keyboard state of this thread, on Windows
     QHash<int, SentKey> m_HeldPrintable;
     QSet<int> m_HeldGui; // sent to the host
 };

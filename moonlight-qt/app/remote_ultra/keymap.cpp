@@ -2,6 +2,18 @@
 
 #ifdef Q_OS_WIN32
 #include <windows.h>
+
+namespace {
+    // For the characters that Windows makes from the next keys
+    void holdAltGr(bool down)
+    {
+        BYTE keys[256];
+        if (GetKeyboardState(keys)) {
+            keys[VK_CONTROL] = keys[VK_MENU] = keys[VK_RMENU] = down ? 0x80 : 0;
+            SetKeyboardState(keys);
+        }
+    }
+}
 #endif
 
 KeyMap::Os KeyMap::clientOs()
@@ -38,6 +50,15 @@ KeyMap::KeyMap(Os client, Os host, bool matchShortcuts, bool characters)
       // Linux hosts type text as Ctrl+Shift+U codes, which many apps ignore
       m_Characters(characters && (host == Os::Windows || host == Os::MacOS))
 {
+}
+
+KeyMap::~KeyMap()
+{
+#ifdef Q_OS_WIN32
+    if (m_AltGrHeld) {
+        holdAltGr(false); // or the next windows of this thread see Ctrl down
+    }
+#endif
 }
 
 bool KeyMap::sendsCharacters() const
@@ -150,10 +171,9 @@ bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, b
             (m_Client == Os::MacOS && physical.scancode == SDL_SCANCODE_LALT)) {
 #ifdef Q_OS_WIN32
         // SDL takes the captured keys away from Windows, which then makes characters without AltGr: 'q' instead of '/'
-        BYTE keys[256];
-        if ((systemKeysCaptured || !pressed) && GetKeyboardState(keys)) {
-            keys[VK_CONTROL] = keys[VK_MENU] = keys[VK_RMENU] = pressed ? 0x80 : 0;
-            SetKeyboardState(keys);
+        if (pressed ? systemKeysCaptured : m_AltGrHeld) {
+            m_AltGrHeld = pressed;
+            holdAltGr(pressed);
         }
 #endif
         return false;

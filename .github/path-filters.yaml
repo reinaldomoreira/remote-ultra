@@ -50,6 +50,15 @@ microphone: # the client's microphone on the host, which only both Linux builds 
   - 'moonlight-qt/app/remote_ultra/menu.*'
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
   - 'tooling/e2e-microphone.mjs'
+keyboard: # what the client's keys type on the host, which only both sides together can prove
+  - 'sunshine/src/input.cpp'
+  - 'sunshine/src/platform/*/input*'
+  - 'sunshine/src/platform/linux/input/**'
+  - 'sunshine/src/remote_ultra/**/keys*'
+  - 'moonlight-qt/app/streaming/input/keyboard.cpp'
+  - 'moonlight-qt/app/remote_ultra/keymap*'
+  - 'tooling/e2e-keyboard.mjs'
+  - 'tooling/keyboard/**'
 stream-android: # the unattended stream to a phone
   - 'sunshine/**'
   - 'moonlight-android/**'
