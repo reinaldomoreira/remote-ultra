@@ -1540,6 +1540,20 @@ namespace nvhttp {
   }
 
   /**
+   * @brief Hand a session to the RTSP server and keep the display settings it applied.
+   *
+   * @param session Session about to start.
+   * @param configured Whether it applied them.
+   */
+  void raise_launch(const std::shared_ptr<rtsp_stream::launch_session_t> &session, bool configured) {
+    rtsp_stream::launch_session_raise(session);
+    // The timer of an earlier launch may have scheduled a revert since, which would undo them
+    if (configured && config::video.dd.configuration_option != config::video_t::dd_t::config_option_e::disabled) {
+      display_device::cancel_pending_revert();
+    }
+  }
+
+  /**
    * @brief Launch the requested application for a GameStream session.
    *
    * @param host_audio Host audio.
@@ -1638,7 +1652,8 @@ namespace nvhttp {
       return;
     }
 
-    if (may_configure_display(*launch_session)) {
+    const bool configures_display = may_configure_display(*launch_session);
+    if (configures_display) {
       // The display should be restored in case something fails as there are no other app sessions.
       revert_display_configuration = true;
 
@@ -1696,7 +1711,7 @@ namespace nvhttp {
     );
     tree.put("root.gamesession", 1);
 
-    rtsp_stream::launch_session_raise(launch_session);
+    raise_launch(launch_session, configures_display);
 
     // Stream was started successfully, we will revert the config when the app or session terminates
     revert_display_configuration = false;
@@ -1781,7 +1796,8 @@ namespace nvhttp {
     // We want to prepare display only if there are no active app sessions at
     // the moment. This should be done before probing encoders as it could
     // change the active displays.
-    if (may_configure_display(*launch_session)) {
+    const bool configures_display = may_configure_display(*launch_session);
+    if (configures_display) {
       display_device::configure_display(config::video, *launch_session);
     }
 
@@ -1822,7 +1838,7 @@ namespace nvhttp {
     );
     tree.put("root.resume", 1);
 
-    rtsp_stream::launch_session_raise(launch_session);
+    raise_launch(launch_session, configures_display);
   }
 
   /**

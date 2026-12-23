@@ -592,7 +592,8 @@ namespace rtsp_stream {
           // Also when the launch was dropped before: no session will end and revert
           discarded.reset();
           const auto app = proc::proc.poll();
-          if (!stream::session::any_running() && app != proc::proc_t::state_e::running && app != proc::proc_t::state_e::busy) {
+          const bool no_app = app != proc::proc_t::state_e::running && app != proc::proc_t::state_e::busy;
+          if (!stream::session::any_running() && (no_app || config::video.dd.config_revert_on_disconnect)) {
             display_device::revert_configuration();
           }
         }
