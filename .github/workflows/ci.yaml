@@ -12,6 +12,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push:
+    branches: [wt/update-e2e]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -28,6 +30,7 @@ permissions:
 
 jobs:
   changes:
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
@@ -1117,3 +1120,24 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
+
+  trial-update:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - shell: bash
+        run: |
+          gh run download 51363573430 -n msis
+          gh run download 51363573430 -n update-client -D update-client
+          gh release download v6.2.0 --repo moonlight-stream/moonlight-qt --pattern MoonlightPortable-x64-6.2.0.zip --output client.zip
+          echo '6f91d268b41ed5ca8066d9d7578dc403b8db190991ff48f00b1700465f8f7ebf *client.zip' | sha256sum -c
+          7z x -ostock-client client.zip > /dev/null
+      - name: Update
+        shell: pwsh
+        run: packaging/windows/test-update.ps1 -Older older.msi -Newer newer.msi -Feed update-client -StockClient stock-client/Moonlight.exe
