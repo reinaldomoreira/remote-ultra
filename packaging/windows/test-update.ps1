@@ -1,5 +1,6 @@
 # The whole update, as somebody without administrator rights goes through it: the installed client finds the next version in a
-# feed signed by sign-update.sh, asks, downloads, checks, and Windows asks for an administrator. And all that must change nothing.
+# feed signed by sign-update.sh, asks, downloads, checks, and Windows asks for an administrator. Before that, all that must
+# change nothing: downloads, folders and feeds that are not right, a stream from this computer, and two times "no".
 # It adds users, relaxes the permission prompt and installs a service: only for a throwaway machine with a desktop.
 #   pwsh test-update.ps1 -Older <.msi with the client of update-client.ps1> -Newer <.msi> -Feed <folder made by update-client.ps1>
 param([string]$Older, [string]$Newer, [string]$Feed, [string]$AnswerPrompt)
@@ -24,40 +25,27 @@ function Invoke-Button([int[]]$Ids, [string]$Name) {
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $true
 }
-function Save-Screen([string]$Name) {
+function Save-Screen {
     $area = [Windows.Forms.SystemInformation]::VirtualScreen
     $image = [Drawing.Bitmap]::new($area.Width, $area.Height)
     [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
-    $image.Save("$work\$Name.png")
+    $image.Save("$work\failure.png")
 }
 
-# In a process of the system's own: Windows lets nobody else touch its permission prompt
+# In a process of the system's own: Windows lets no other program type into its permission prompt
 if ($AnswerPrompt) {
     Start-Transcript "$work\prompt.log" | Out-Null
     $windows = Add-Type -PassThru -Name Windows -Namespace Test -MemberDefinition @'
 [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
 [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
 '@
-    Wait-For 'the prompt' { $windows::FindWindow([NullString]::Value, 'User Account Control') -ne [IntPtr]::Zero }
-    Start-Sleep 2
-    $handle = $windows::FindWindow([NullString]::Value, 'User Account Control')
-    "found $handle, in front $($windows::GetForegroundWindow())"
-    try {
-        $element = [Windows.Automation.AutomationElement]::FromHandle($handle)
-        $element.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)' $($_.Current.AutomationId)" }
-    } catch { "no element: $_" }
-    if ($AnswerPrompt -eq 'Yes') {
-        $answers = Get-Content "$work\admin.json" -Raw | ConvertFrom-Json
-        [Windows.Forms.SendKeys]::SendWait($answers.password)
-        Start-Sleep 1
-        Save-Screen "prompt-$AnswerPrompt"
-        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    } else {
-        Save-Screen "prompt-$AnswerPrompt"
-        [Windows.Forms.SendKeys]::SendWait('{ESC}')
-    }
-    Start-Sleep 2
-    Assert ($windows::FindWindow([NullString]::Value, 'User Account Control') -eq [IntPtr]::Zero) "answered $AnswerPrompt"
+    # Not over the elements, as in the client: the list of windows leaves this one out
+    $prompt = { $windows::FindWindow([NullString]::Value, 'User Account Control') }
+    Wait-For 'the prompt' { (& $prompt) -ne [IntPtr]::Zero -and (& $prompt) -eq $windows::GetForegroundWindow() }
+    Start-Sleep 2 # until it takes keys
+    # The administrator made last is the one it proposes
+    [Windows.Forms.SendKeys]::SendWait($(if ($AnswerPrompt -eq 'Yes') { "$(Get-Content "$work\admin.txt"){ENTER}" } else { '{ESC}' }))
+    Wait-For "answered $AnswerPrompt" { (& $prompt) -eq [IntPtr]::Zero }
     exit
 }
 
@@ -160,6 +148,7 @@ function Open-Client {
         TEMP = "$profileDir\AppData\Local\Temp"; TMP = "$profileDir\AppData\Local\Temp"
     }
 }
+function Get-Owner($Process) { (Get-CimInstance Win32_Process -Filter "ProcessId=$($Process.Id)" | Invoke-CimMethod -MethodName GetOwner).User }
 function Close-Client {
     Get-Client | Stop-Process -Force
     Wait-For 'the client is closed' { -not (Get-Client) }
@@ -176,13 +165,15 @@ function Assert-Unchanged {
     Assert ((Get-FileHash $client).Hash -eq $clientHash -and -not (Get-ChildItem $downloads)) 'the same client, and no download is left'
     Assert ((Get-State $ourService) -eq 'Running' -and (Get-HostInfo) -eq $info) 'the host goes on'
 }
-function Test-NoOffer([string]$What) {
+function Test-NoOffer([string]$What, [bool]$Signed = $true) {
     Write-Host $What
     Open-Client
     Wait-For 'the feed and its signature were read' { (Get-Content $requests -Raw) -match 'v0/\S+\.json\.sig' }
     Start-Sleep 3 # an offer takes a moment
     Assert ((Get-Texts (Get-Client).Id) -notmatch 'is available') 'nothing is offered'
     Close-Client
+    $said = Get-ChildItem "$work\client-*.log" | Select-Object -Last 1 | Select-String 'not signed with our key' -Quiet
+    Assert ([bool]$said -ne $Signed) "the signature is $(if (-not $Signed) { 'not ' })ours"
     Assert-Unchanged
 }
 function Test-Failure([string]$What, [bool]$Begun = $true) {
@@ -208,7 +199,7 @@ try {
     if (Get-Entries) { Invoke-Msi '/x' $Newer }
     Remove-Item "$ourDir\config" -Recurse -Force -ErrorAction Ignore
     Write-Host 'The older version, with a paired host'
-    Invoke-Msi '/i' $Older 'HOST=1 REPLACE_STOCK=1'
+    Invoke-Msi '/i' $Older 'HOST=1'
     Wait-For 'the host runs' { Test-Path "$ourDir\config\credentials\cacert.pem" }
     Stop-Service $ourService
     & "$ourDir\sunshine.exe" --creds tester (New-Guid) | Out-Null
@@ -219,7 +210,7 @@ try {
     $info = Get-HostInfo
     $clientHash = (Get-FileHash $client).Hash
 
-    @{ user = 'keeper'; password = New-User 'keeper' 'S-1-5-32-544' } | ConvertTo-Json | Set-Content "$work\admin.json"
+    New-User 'keeper' 'S-1-5-32-544' | Set-Content "$work\admin.txt"
     $visitor = [pscredential]::new($name, (ConvertTo-SecureString (New-User $name 'S-1-5-32-545') -AsPlainText -Force))
     # Keeps the user's settings loaded
     Start-Process cmd -Credential $visitor -LoadUserProfile -WindowStyle Hidden -WorkingDirectory C:\ -ArgumentList '/c ping -n 7200 127.0.0.1 > nul'
@@ -234,8 +225,7 @@ try {
     $installer = "$site\$($brand.slug)-$newVersion-windows-x64.msi"
     Copy-Item $Newer $installer
     Publish-Feed $newVersion
-    New-Item -ItemType Directory "$work\stranger" | Out-Null
-    $stranger = "$work\stranger"
+    $stranger = (New-Item -ItemType Directory "$work\stranger").FullName
     openssl genpkey -algorithm ed25519 -out "$stranger\key.pem"
     openssl pkey -in "$stranger\key.pem" -pubout -outform DER -out "$stranger\key.der"
     $updates = Get-Content "$Feed\updates.json" -Raw | ConvertFrom-Json
@@ -245,8 +235,7 @@ try {
     Write-Host 'The user says no to the client'
     Open-Client
     Wait-Offer
-    Save-Screen 'offer'
-    Assert ((Get-CimInstance Win32_Process -Filter "ProcessId=$((Get-Client).Id)" | Invoke-CimMethod -MethodName GetOwner).User -eq $name) "it is $name's client"
+    Assert ((Get-Owner (Get-Client)) -eq $name) "it is $name's client"
     Assert (Invoke-Button (Get-Client).Id 'No') 'no'
     Assert ((Get-Content $requests -Raw) -notmatch '\.msi') 'nothing is downloaded'
     Set-ItemProperty $settings bitrate 12345
@@ -254,7 +243,7 @@ try {
     New-Item -ItemType Directory -Force $downloads | Out-Null
     Assert-Unchanged
     $own = Get-Settings
-    Assert ($own -match 'bitrate=12345') 'the client has settings'
+    Assert ($own -match 'bitrate=12345' -and $own -match 'certificate=.') 'the client has settings, and a key to pair with'
 
     Set-Content "$site\cut" ''
     Test-Failure 'A download that breaks off'
@@ -295,14 +284,18 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
 "@ | Set-Content "$work\stream.mjs"
     $stream = Start-Process node -PassThru -NoNewWindow -ArgumentList "`"$work\stream.mjs`" `"$flag`" `"$ourDir\sunshine.exe`" `"$client`""
     Wait-For 'the stream runs' { if ($stream.HasExited) { throw 'It ended' }; Test-Path $flag }
-    $mine = Get-Client | Where-Object { (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)" | Invoke-CimMethod -MethodName GetOwner).User -eq $name }
+    $mine = Get-Client | Where-Object { (Get-Owner $_) -eq $name }
     Assert (Invoke-Button $mine.Id 'Yes') 'the user says yes'
     Wait-For 'the client says that it has to wait' { (Get-Texts $mine.Id) -match 'has to wait until nobody uses this computer' }
     Assert ((Get-Content $requests -Raw) -notmatch '\.msi') 'nothing is downloaded'
     $mine | Stop-Process -Force
     Open-Client
-    Start-Sleep 5
-    Assert ((Get-Content $requests -Raw).Trim() -eq '') 'a client that is opened now does not even look'
+    Wait-For 'a second client shows its window' {
+        $mine = Get-Client | Where-Object { (Get-Owner $_) -eq $name }
+        (Get-Texts $mine.Id) -match 'Computers'
+    }
+    Start-Sleep 3 # as long as an offer may take
+    Assert ((Get-Content $requests -Raw).Trim() -eq '') 'it does not even look'
     Remove-Item $flag
     $stream.WaitForExit()
     Assert ($stream.ExitCode -eq 0) 'the stream was not disturbed'
@@ -312,7 +305,7 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Assert-Unchanged
 
     Publish-Feed $newVersion $stranger
-    Test-NoOffer 'A feed signed with another key'
+    Test-NoOffer 'A feed signed with another key' $false
     Publish-Feed '0.0.1'
     Test-NoOffer 'The feed of the installed version, sent again'
     Publish-Feed '0.0.0'
@@ -342,9 +335,8 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Wait-For 'the installer is gone' { -not (Get-CimInstance Win32_Process -Filter "Name='msiexec.exe' AND CommandLine LIKE '%REOPEN%'") }
     Assert-Version $Newer
     Assert ((Get-Item $client).VersionInfo.ProductVersion -match "^$([regex]::Escape($newVersion))") "the client is version $newVersion"
-    Assert ((Get-CimInstance Win32_Process -Filter "ProcessId=$((Get-Client).Id)" | Invoke-CimMethod -MethodName GetOwner).User -eq $name) "it is $name's again, without rights of an administrator"
+    Assert ((Get-Owner (Get-Client)) -eq $name) "it is $name's again, without rights of an administrator"
     Wait-For 'it shows its window' { Get-Texts (Get-Client).Id }
-    Save-Screen 'updated'
     Close-Client
     Assert ((Get-Settings) -eq $own) "the client's settings and its key are the same"
     Wait-For 'the host runs again, with its pairing' { (Get-State $ourService) -eq 'Running' -and (Get-HostInfo) -eq $info }
@@ -352,7 +344,7 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Assert ((Get-Hashes $ourDir) -eq $config) "the host's settings are the same"
     Write-Host 'All passed'
 } catch {
-    Save-Screen 'failure'
+    Save-Screen
     Write-Host '== windows'
     Get-Elements @(Get-Process Moonlight, consent, msiexec -ErrorAction SilentlyContinue | ForEach-Object Id) |
         ForEach-Object { "$($_.Current.ProcessId) $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" } | Write-Host

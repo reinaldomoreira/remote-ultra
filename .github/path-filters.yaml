@@ -60,8 +60,11 @@ nat-lab: # the host's ports on a real router, which only the Linux host tests
 packaging: # the Linux package with host and client
   - 'packaging/linux/**'
   - 'packaging/brand.json'
-packaging-windows: # the Windows installer with host and client
+packaging-windows: # the Windows installer with host and client, and the update of an installed one
   - 'packaging/windows/**'
+  - 'packaging/*update*'
+  - 'moonlight-qt/app/remote_ultra/[uU]pdate*'
+  - 'moonlight-qt/tests/remote_ultra/update-client.ps1'
   - 'sunshine/cmake/remote_ultra/windows_identity.cmake'
   - 'sunshine/src_assets/windows/misc/**'
   - 'sunshine/src_assets/windows/remote_ultra/**'

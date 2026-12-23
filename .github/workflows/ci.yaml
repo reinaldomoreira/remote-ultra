@@ -12,8 +12,6 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
-  push:
-    branches: [wt/update-e2e]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -30,7 +28,6 @@ permissions:
 
 jobs:
   changes:
-    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
@@ -455,6 +452,21 @@ jobs:
           path: moonlight-qt/client.tar
           retention-days: 7
 
+      # Last: it links the program again, for the test in stream-windows
+      - name: Link the client for the update test
+        if: runner.os == 'Windows' && (inputs.release || needs.changes.outputs.packaging-windows == 'true')
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_64\bin;$env:PATH"
+          tests/remote_ultra/update-client.ps1 "$env:RUNNER_TEMP\update-client"
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows' && (inputs.release || needs.changes.outputs.packaging-windows == 'true')
+        with:
+          name: update-client
+          path: ${{ runner.temp }}/update-client
+          retention-days: 1
+          if-no-files-found: error
+
   moonlight-linux:
     needs: changes
     if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
@@ -691,6 +703,7 @@ jobs:
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
+      TEST_UPDATE: ${{ inputs.release || needs.changes.outputs.packaging-windows == 'true' }}
     timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
@@ -754,13 +767,19 @@ jobs:
           # Nothing built: stock against itself, so that a change of the script still runs
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
           node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
+      - uses: actions/download-artifact@v8
+        if: env.TEST_UPDATE == 'true'
+        with:
+          name: update-client
+          path: update-client
       - name: Build the common installer
         if: env.BOTH_BUILT == 'true'
         shell: pwsh
         run: |
           $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
-          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
           packaging/windows/build.ps1 @dirs -Out "installer/$((Get-Content packaging/brand.json | ConvertFrom-Json).slug).msi"
+          if ($env:TEST_UPDATE -eq 'true') { Copy-Item update-client/Moonlight.exe built/client-windows -Force }
+          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
       - uses: actions/upload-artifact@v7
         if: env.BOTH_BUILT == 'true'
         with:
@@ -792,6 +811,18 @@ jobs:
           }
           packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
             -StockHost stock-host.msi -StockClient stock-client.exe
+      - name: Update from the installed client
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true' && env.TEST_UPDATE == 'true'
+        shell: pwsh
+        timeout-minutes: 10
+        run: packaging/windows/test-update.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -Feed update-client
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: update-test-screen
+          path: ${{ runner.temp }}/beside-stock/failure.png
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Logs
         if: failure()
         run: |
@@ -1086,64 +1117,3 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
-
-  trial-client:
-    if: false
-    runs-on: windows-2025
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - run: powershell ./setup-deps.ps1
-        working-directory: moonlight-qt
-      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
-        with:
-          cache: true
-          set-env: ${{ runner.os != 'Windows' }}
-          add-tools-to-path: ${{ runner.os != 'Windows' }}
-          tools: ${{ runner.os == 'Windows' && 'tools_qtcreator_gui' || '' }}
-          version: 6.12.1
-          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
-      - name: Build (Windows x64)
-        shell: cmd
-        working-directory: moonlight-qt
-        env:
-          QT_PATH: ${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin
-        run: |
-          set "PATH=%QT_PATH%;%PATH%"
-          scripts\build-arch.bat Release x64
-      - uses: actions/upload-artifact@v7
-        with:
-          name: client-windows
-          path: moonlight-qt/build/deploy-x64-release
-      - name: Link the client for the update test
-        shell: pwsh
-        run: |
-          $env:PATH = "${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin;$env:PATH"
-          moonlight-qt/tests/remote_ultra/update-client.ps1 "$env:RUNNER_TEMP\update-client"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: update-client
-          path: ${{ runner.temp }}/update-client
-  trial-update:
-    runs-on: windows-2025
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - name: Get the installers
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download 51363573430 -n msis && gh run download 51363573430 -n update-client -D built/update-client
-      - name: Update
-        shell: pwsh
-        run: packaging/windows/test-update.ps1 -Older older.msi -Newer newer.msi -Feed built/update-client
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: update-pictures
-          path: ${{ runner.temp }}/beside-stock/*.png

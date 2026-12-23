@@ -6,6 +6,7 @@ For the owner. `.github/workflows/release.yaml` builds and tests everything, col
 1. **Raise the version** in `moonlight-qt/app/version.txt` with a PR. It is the only place: host, client and Android app
    read it. Three numbers, always higher than the last release, or phones and apt won't update.
 2. **Try it:** *Actions > Release > Run workflow*, with *dry run* on. The files are in the run's `release-without-keys` artifact.
+   It also updates an installed Windows client to this version, with a test key.
 3. **Prepare it:** the same on `main`, with *dry run* off. It waits for your approval, signs and creates the draft.
 4. **Publish it:** check the draft, then *Publish release*. Leave *Set as the latest release* on: apt reads the latest one.
 
