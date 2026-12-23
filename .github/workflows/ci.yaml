@@ -12,8 +12,6 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
-  push: # TEMPORARY
-    branches: [wt/android-keyboard]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
 
 concurrency:
@@ -29,10 +27,10 @@ jobs:
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: 'false' # TEMPORARY
-      moonlight: 'false' # TEMPORARY
+      sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
       android: ${{ github.event_name == 'schedule' || steps.filter.outputs.android }}
-      stream: 'false' # TEMPORARY
+      stream: ${{ steps.filter.outputs.stream }}
       stream-android: ${{ steps.filter.outputs.stream-android }}
     steps:
       - uses: actions/checkout@v7
@@ -248,7 +246,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -777,10 +775,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: ${{ !cancelled() && needs.android.result == 'success' }} # TEMPORARY
-    permissions: # TEMPORARY
-      contents: read
-      actions: read
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
@@ -795,8 +790,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: installer-sunshine-linux
-          run-id: 51252423404 # TEMPORARY
-          github-token: ${{ github.token }}
           path: host
       - uses: actions/download-artifact@v8
         with:
@@ -837,7 +830,6 @@ jobs:
           WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
           export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
           timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
-          mkdir shots; (while sleep 4; do adb exec-out screencap -p > shots/$(date +%H%M%S).png 2>/dev/null; done) & # TEMPORARY
           phone() {
             echo "== $1"
             node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
@@ -846,11 +838,6 @@ jobs:
           phone moonlight.apk
           adb uninstall com.limelight
           phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --keyboard test-app/*.apk
-      - uses: actions/upload-artifact@v7 # TEMPORARY
-        if: always()
-        with:
-          name: shots-${{ matrix.api }}
-          path: shots
       - name: Logs
         if: failure()
         run: |
