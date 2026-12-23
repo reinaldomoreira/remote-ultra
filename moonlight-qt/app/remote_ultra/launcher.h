@@ -10,9 +10,6 @@ namespace Launcher
     // monitor window uses borderless instead.
     QStringList monitorOptions(bool exclusiveFullscreen);
 
-    // Command line (without the program) that streams a monitor. app: its id, see NvApp::isMonitorWithId().
-    QStringList arguments(const QString& hostUuid, const QString& app, bool exclusiveFullscreen);
-
     // The program to start.
     QString program();
 

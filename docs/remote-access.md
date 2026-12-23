@@ -39,8 +39,10 @@ window and opens the stream again by itself, also over another network or addres
 the meantime, it is not started again. Closing the window stops the attempts. A stream that the host or another device
 ends stays closed, and the attempts never wake a sleeping host.
 
-Two limits:
+Limits:
 
+- On Linux without a desktop environment, a stream opened from the client's own screens is not opened again; you see the
+  error instead. The client still holds the display, which a new stream would need.
 - If only what this computer sends gets lost and video still arrives, the host ends the stream after a while. That looks
   like a stream ended on purpose, so the client shows an error instead of reconnecting.
 - A stock Sunshine host doesn't always say that it ended a stream. If it had sent neither video nor sound for 8 seconds,

@@ -1,5 +1,6 @@
 // The parts of Session that serve monitor windows, the stream menu and reconnection.
 #include "streaming/session.h"
+#include "cli/commandlineparser.h"
 #include "launcher.h"
 #include "utils.h"
 #include "windowstate.h"
@@ -39,7 +40,11 @@ void Session::startHooks()
     for (const NvApp& app : std::as_const(m_Monitors)) {
         names.append(app.name);
     }
-    m_Menu = std::make_unique<StreamMenu>(names, m_App.isMonitor ? m_App.name : QString(), m_Preferences->bitrateKbps);
+    m_CanReopen = Reconnect::canReopen(WMUtils::isRunningDesktopEnvironment(),
+                                       GlobalCommandLineParser().parse(QCoreApplication::arguments()) ==
+                                               GlobalCommandLineParser::NormalStartRequested);
+    m_Menu = std::make_unique<StreamMenu>(names, m_App.isMonitor ? m_App.name : QString(),
+                                          m_Preferences->bitrateKbps, m_CanReopen);
 
     // Other hosts have a single window, which needs no coordination
     if (m_App.isMonitor || !m_Monitors.isEmpty()) {
@@ -54,7 +59,10 @@ void Session::startHooks()
 bool Session::acquireLaunchLocks()
 {
     if (m_WindowLock && !m_WindowLock->tryLock(WINDOW_LOCK_TIMEOUT_MS)) {
-        emit displayLaunchError(tr("This monitor is already open in another window."));
+        // The user may have reopened the monitor before this attempt to bring it back, which then just ends
+        if (!Reconnect::currentAttempt()) {
+            emit displayLaunchError(tr("This monitor is already open in another window."));
+        }
         return false;
     }
     if (m_LaunchLock && !m_LaunchLock->tryLock(LAUNCH_LOCK_TIMEOUT_MS)) {
@@ -307,6 +315,10 @@ bool Session::connectionLost(int errorCode)
 
 std::optional<Reconnect::Retry> Session::planReconnect(int errorCode) const
 {
+    if (!m_CanReopen) {
+        return std::nullopt;
+    }
+
     std::optional<qint64> streamedMs;
     if (m_FirstFrameTicks != 0) {
         streamedMs = m_LastFrameTicks - m_FirstFrameTicks;
@@ -327,7 +339,7 @@ bool Session::checkConnection()
         m_NoVideo = noVideo;
         m_LoweredNotice = loweredNotice;
         if (loweredNotice) {
-            const QString suffix = " (quality lowered: slow network)";
+            const QString suffix = " " + tr("(quality lowered: slow network)");
             const QString title = QString::fromUtf8(SDL_GetWindowTitle(m_Window));
             if (!title.endsWith(suffix)) {
                 SDL_SetWindowTitle(m_Window, (title + suffix).toUtf8().constData());

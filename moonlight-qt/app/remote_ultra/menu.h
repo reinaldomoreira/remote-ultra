@@ -8,7 +8,8 @@
 #include "SDL_compat.h"
 
 // The menu over the stream (Ctrl+Alt+Shift+O). It only keeps state: the session feeds it events, draws
-// text() on the overlay and carries out the chosen action.
+// text() on the overlay and carries out the chosen action. Its text is not translated: the overlay's font
+// has no letters beyond ASCII.
 class StreamMenu
 {
 public:
@@ -28,7 +29,8 @@ public:
     };
 
     // monitors: app names of the host's monitors, empty on a stock host.
-    StreamMenu(const QStringList& monitors, const QString& currentMonitor, int bitrateKbps);
+    // canReopen: false leaves out the choices that reopen the stream.
+    StreamMenu(const QStringList& monitors, const QString& currentMonitor, int bitrateKbps, bool canReopen = true);
 
     Result handleEvent(const SDL_Event& event);
     bool isOpen() const;
@@ -58,6 +60,7 @@ private:
     QStringList m_Monitors;
     QString m_CurrentMonitor;
     int m_BitrateKbps;
+    bool m_CanReopen;
     Page m_Page = Page::Closed;
     int m_Selected = 0;
     QSet<QPair<int, int>> m_SwallowedButtons; // gamepad and button, not released yet

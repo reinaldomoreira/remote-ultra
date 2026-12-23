@@ -313,6 +313,7 @@ private:
 
     QVector<NvApp> m_Monitors;
     std::unique_ptr<StreamMenu> m_Menu;
+    bool m_CanReopen = true;
     std::atomic<bool> m_MenuOpen { false }; // the menu, or its notice, uses the overlay
     bool m_MenuNotice = false;
     std::unique_ptr<AudioTurn> m_AudioTurn; // null: always our turn

@@ -98,6 +98,14 @@ private slots:
         QCOMPARE(Reconnect::endedByHost(errorCode, silentMs), ended);
     }
 
+    void newProcessNeedsADisplayToOpenOn()
+    {
+        QVERIFY(Reconnect::canReopen(true, true));
+        QVERIFY(Reconnect::canReopen(true, false));
+        QVERIFY(Reconnect::canReopen(false, false));
+        QVERIFY(!Reconnect::canReopen(false, true));
+    }
+
     void silenceCountsFromTheLatestSign_data()
     {
         QTest::addColumn<QList<quint32>>("signsOfLife"); // video, audio, connection

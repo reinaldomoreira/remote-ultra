@@ -1468,6 +1468,7 @@ Flickable {
 
                     AutoResizingComboBox {
                         id: keyboardModeComboBox
+                        Accessible.name: qsTr("Keyboard:") + " " + displayText
                         hoverEnabled: true
                         textRole: "text"
                         model: ListModel {
