@@ -67,11 +67,8 @@ jobs:
           if ($device.Status -eq 'OK') { $device | Disable-PnpDevice -Confirm:$false }
           if ($count) { $device | Enable-PnpDevice -Confirm:$false }
           '@ | Set-Content screens.ps1
-          ./screens.ps1 2
-          Start-Sleep 5
-          powershell -File tooling/window-hidden.ps1
       - shell: bash
-        run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe --unplug 'pwsh -File screens.ps1 1'
+        run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe --screens 'pwsh -File screens.ps1'
       - if: always()
         shell: bash
         run: mkdir logs-all && cp -r "$(cygpath "$TEMP")"/remote-ultra-e2e-* logs-all/ || true
@@ -508,7 +505,6 @@ jobs:
           retention-days: 7
 
   moonlight-linux:
-    if: false
     needs: changes
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
@@ -971,8 +967,6 @@ jobs:
         with:
           name: installer-moonlight-linux
           path: built
-          run-id: 51371124653
-          github-token: ${{ github.token }}
       - run: chmod +x built/*.AppImage && sudo apt-get update
       - name: The client's windows, one per monitor
         timeout-minutes: 8

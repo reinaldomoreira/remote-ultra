@@ -7,9 +7,9 @@
 // 400 Hz into `speakers`, and has another sink as the default. .github/workflows/ci.yaml sets all that up.
 // On Windows, only what differs there: a window comes back where it was on the last screen, which gets another scaling than
 // the others, and on another one when that screen is gone. `node tooling/e2e-windows.mjs --host <sunshine> --client <moonlight>
-// --unplug <command>`; the command takes the last screen away. It needs three screens and changes them: only on a machine
+// --screens <command>`; the command, with a number after it, plugs in as many screens beside the real one. Only on a machine
 // nobody is using.
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -243,14 +243,22 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
 const SCALE = 150; // percent
 const inside = (window, { x, y, width, height }) => window.x >= x && window.y >= y && window.x + window.width <= x + width && window.y + window.height <= y + height;
 
-async function useWindowsScreens({ dir, address, startClient, gone }, unplug) {
+async function useWindowsScreens({ dir, address, startClient, gone }, plug) {
   const script = (name, ...args) => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL(name, import.meta.url)), ...args], { encoding: 'utf8' });
   const look = (...args) => JSON.parse(script('window-hidden.ps1', ...args.map(String)));
-  look('-Scale', SCALE);
-  const { screens } = look();
+  // Now, because the host removes virtual screens when it starts
+  const setScreens = async (count) => {
+    execSync(`${plug} ${count}`, { stdio: 'inherit' });
+    return until('Windows has the screens', 30, () => {
+      const { screens } = look();
+      return screens.length === count + 1 && screens;
+    });
+  };
+  await setScreens(2);
+  const { screens } = look('-Scale', SCALE);
   console.log('screens:', screens);
   const last = screens.at(-1);
-  if (screens.length < 3 || last.scale !== SCALE || screens[0].scale === SCALE) throw new Error('this test needs three screens, the last with its own scaling');
+  if (last.scale !== SCALE || screens[0].scale === SCALE) throw new Error('the last screen has no scaling of its own');
 
   const listing = startClient('list', ['list', address, '--csv']);
   await until('the client lists the apps', 60, () => gone(listing));
@@ -284,11 +292,7 @@ async function useWindowsScreens({ dir, address, startClient, gone }, unplug) {
   if (!inside(settled, last)) throw new Error('could not move the window to the last screen');
   if (!isDeepStrictEqual(second.window, settled)) throw new Error('the window came back elsewhere');
 
-  execFileSync(unplug, { shell: true, stdio: 'inherit' });
-  const rest = await until('the last screen goes', 30, () => {
-    const now = look().screens;
-    return now.length < screens.length && now;
-  });
+  const rest = await setScreens(1);
   const third = await open();
   console.log('its screen gone, reopened at', third.window, 'of', rest);
   await close(third.launcher);
@@ -296,9 +300,9 @@ async function useWindowsScreens({ dir, address, startClient, gone }, unplug) {
 }
 
 async function main() {
-  const { values: { unplug, ...values } } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, unplug: { type: 'string' } } });
+  const { values: { screens, ...values } } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, screens: { type: 'string' } } });
   if (process.platform === 'win32') {
-    await stream({ ...values, encoder: 'software', run: (rig) => useWindowsScreens(rig, unplug) });
+    await stream({ ...values, encoder: 'software', run: (rig) => useWindowsScreens(rig, screens) });
     console.log('PASS');
     return;
   }

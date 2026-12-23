@@ -180,11 +180,13 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
 }
 
 // Called once the renderer is ready, for which SDL may have replaced the window. On X11 the new one is higher by the title
-// bar and to the left by the border, so that a window would creep up each time it opens.
+// bar and to the left by the border, so that a window would creep up each time it opens. From there Openbox takes the
+// right position, which SDL gives for the frame, for the one that the window already has: hence the step beside it.
 void Session::windowRecreated()
 {
     const Uint32 placed = SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | m_FullScreenFlag;
     if (m_RestoredPosition && !(SDL_GetWindowFlags(m_Window) & placed) && strcmp(SDL_GetCurrentVideoDriver(), "x11") == 0) {
+        SDL_SetWindowPosition(m_Window, m_RestoredPosition->x(), m_RestoredPosition->y() + 1);
         SDL_SetWindowPosition(m_Window, m_RestoredPosition->x(), m_RestoredPosition->y());
     }
     m_RestoredPosition.reset();

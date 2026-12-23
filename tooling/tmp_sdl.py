@@ -32,7 +32,7 @@ def show(w, what):
     ids = re.findall(r'(0x[0-9a-f]+) "probe"', sh('xwininfo -root -tree'))
     x = [re.findall(r'Absolute upper-left .: +(-?\d+)', sh('xwininfo -id ' + i)) for i in ids]
     print('  ', what, 'SDL', v[0].value, v[1].value, 'borders', *[a.value for a in v[2:]], 'X', ids, x)
-for mode in ('at once', 'after a pump', 'not'):
+for mode in ('twice',):
     for n in range(5):
         print('--', mode, n)
         w = s.SDL_CreateWindow(b'probe', 320, 180, 1280, 720, 0x20 | 0x2000)
@@ -40,6 +40,7 @@ for mode in ('at once', 'after a pump', 'not'):
         if n % 2: show(w, 'shown')
         r = s.SDL_CreateRenderer(w, -1, 2)
         if mode == 'after a pump': pump(0.3); show(w, 'pumped')
+        s.SDL_SetWindowPosition(w, 320, 181)
         if mode != 'not': s.SDL_SetWindowPosition(w, 320, 180)
         pump(0.5); show(w, 'end')
         s.SDL_DestroyRenderer(r); s.SDL_DestroyWindow(w); pump(0.3)
