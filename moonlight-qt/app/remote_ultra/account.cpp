@@ -278,6 +278,7 @@ void Account::load()
         state = State();
     }
     if (state.list != m_State.list) {
+        m_Generation++;
         m_Others.clear();
         m_Sent.clear();
         m_Floor = 0;

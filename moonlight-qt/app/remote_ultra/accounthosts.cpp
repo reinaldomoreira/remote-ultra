@@ -64,6 +64,13 @@ bool ComputerManager::addAccountHost(const QSslCertificate& certificate, const Q
     {
         QWriteLocker lock(&m_Lock);
         computer = findHostByServerIdLocked(id);
+        for (auto it = m_KnownHosts.constBegin(); !computer && it != m_KnownHosts.constEnd(); ++it) {
+            // Paired before computers had a server ID, and not migrated yet
+            QReadLocker computerLock(&it.value()->lock);
+            if (it.value()->serverCert == certificate) {
+                computer = it.value();
+            }
+        }
         if (!computer) {
             computer = QSharedPointer<NvComputer>::create();
             computer->state = NvComputer::CS_UNKNOWN;
