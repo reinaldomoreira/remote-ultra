@@ -90,6 +90,10 @@ namespace {
                              [this](const auto &) {
                                return available;
                              },
+                             [this]() {
+                               ++waits;
+                               on_wait();
+                             },
                            });
     }
 
@@ -222,6 +226,9 @@ namespace {
     std::function<void()> on_read = []() {
     };  ///< Called while the clipboard is read.
     int clipboard_reads = 0;  ///< Times the clipboard was read.
+    std::function<void()> on_wait = []() {
+    };  ///< Called before another try to name a file.
+    int waits = 0;  ///< Times the host waited to name a file.
     std::uintmax_t available = 2 * min_free;  ///< Bytes free on the disk.
     bool signed_in = true;  ///< Whether a user is signed in.
     bool is_user = false;  ///< Whether the user's rights are in use.
@@ -509,6 +516,33 @@ TEST_F(FilesTest, CopyOfAHiddenFileKeepsItsName) {
   std::ofstream {folder / ".profile"} << "mine";
   EXPECT_EQ(post("abcdef", {.name = ".profile"}).name, ".profile%20%281%29");
 }
+
+#ifdef _WIN32  // Others rename a file that is open.
+TEST_F(FilesTest, FileThatAnotherProgramReadsForAMomentGetsItsName) {
+  post("abc", {});
+  std::ifstream reader {folder / received().at(0)};
+  ASSERT_TRUE(reader.is_open());
+  on_wait = [this, &reader]() {
+    if (waits == 2) {
+      reader.close();
+    }
+  };
+  EXPECT_EQ(post("def", {.offset = "3"}).status, "201");
+  EXPECT_EQ(waits, 2);
+  EXPECT_EQ(received(), std::vector {"a.txt"s});
+  EXPECT_EQ(content(folder / "a.txt"), "abcdef");
+}
+
+TEST_F(FilesTest, FileThatAnotherProgramKeepsOpenIsAnErrorAndStaysUnfinished) {
+  post("abc", {});
+  const auto part = received();
+  std::ifstream reader {folder / part.at(0)};
+  ASSERT_TRUE(reader.is_open());
+  EXPECT_EQ(post("def", {.offset = "3"}).status, "500");
+  EXPECT_EQ(waits, 19);
+  EXPECT_EQ(received(), part);
+}
+#endif
 
 #ifndef _WIN32  // Creating a link needs a privilege there.
 TEST_F(FilesTest, LinkInPlaceOfTheFinalNameIsNotFollowed) {

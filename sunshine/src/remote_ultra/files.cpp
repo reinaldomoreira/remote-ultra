@@ -56,6 +56,7 @@ namespace remote_ultra::files {
 
     constexpr auto part_suffix = ".ru-part"sv;  ///< End of the name of a file still being received.
     constexpr std::size_t hash_length = 64;  ///< Length of a SHA-256 in hexadecimal.
+    constexpr int rename_tries = 20;  ///< Tries to give a file its name.
     constexpr auto part_lifetime = std::chrono::days {7};  ///< Time an unfinished file is kept.
 
     /**
@@ -237,11 +238,12 @@ namespace remote_ultra::files {
     /**
      * @brief Give a complete file its name, or the first free one after it. Never replaces a file.
      *
+     * @param user Access to the user.
      * @param part File to rename.
      * @param name Safe name.
      * @return Final name.
      */
-    std::string finish(const fs::path &part, const std::string &name) {
+    std::string finish(const user_t &user, const fs::path &part, const std::string &name) {
       mark_downloaded(part);  // Before anyone sees it under its own name.
       const auto dot = name.rfind('.');
       const auto stem = name.substr(0, dot == 0 ? std::string::npos : dot);
@@ -253,6 +255,11 @@ namespace remote_ultra::files {
         }
         std::error_code ec;
         fs::rename(part, path, ec);
+        // Windows refuses while another program, such as a virus scanner or an indexer, has either file open.
+        for (int tries = 1; ec && tries < rename_tries; ++tries) {
+          user.wait();
+          fs::rename(part, path, ec);
+        }
         if (ec) {
           std::error_code ignored;
           fs::remove(path, ignored);
@@ -325,7 +332,7 @@ namespace remote_ultra::files {
       if (piece.body.size() < missing) {
         return {status_e::success_ok, stored + piece.body.size()};
       }
-      return {status_e::success_created, piece.size, finish(part, piece.name)};
+      return {status_e::success_created, piece.size, finish(user, part, piece.name)};
     }
 
     /**
