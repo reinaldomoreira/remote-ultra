@@ -7,4 +7,6 @@ cd "$tests/../../build/tests"
 # On Linux `qmake` can be Qt 5's
 "$(command -v qmake6 || command -v qmake)" "$tests/remote_ultra.pro" CONFIG+=release
 make -j4
+# On macOS libssl and libcrypto are looked for where the app has them
+[ "$(uname)" != Darwin ] || ln -sfn "$tests/../../libs/mac/lib" ../Frameworks
 ./tst_remote_ultra "$@"
