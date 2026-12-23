@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/ci-coverage]
   # Everything, host and client together: a PR may build only one of them. It also fills main's caches, the only ones a new
   # PR can read: a merge by GITHUB_TOKEN starts no run
   schedule:
@@ -32,16 +34,44 @@ env:
   NO_COMPILER_CACHE: ${{ inputs.release || false }} # read by ccache-restore
 
 jobs:
+  start-loop: # TEMPORARY
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { which: [ours, ours-again, stock] }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          if [ ${{ matrix.which }} = stock ]; then
+            gh release download v2026.914.233613 --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --dir debs
+            echo "c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21 *$(ls debs/*.deb)" | sha256sum -c
+          else
+            gh run download 51361081408 -n installer-linux -D debs
+          fi
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p fs.suid_dumpable=2
+          docker run --rm --ulimit core=-1 --security-opt seccomp=unconfined -v "$PWD:/w:ro" ubuntu:24.04 bash /w/tooling/start-loop/loop.sh /w/debs 500
+  no-cache: # TEMPORARY
+    runs-on: ubuntu-24.04
+    env: { NO_COMPILER_CACHE: true }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/ccache-restore
+        with: { name: sunshine-linux, compiler: gcc-14 }
+      - run: |
+          [ ! -e "$CCACHE_DIR" ] || [ -z "$(find "$CCACHE_DIR" -name '*R')" ] || { echo restored; exit 1; }
+          echo 'int main(){}' > a.c && ccache gcc -c a.c && ccache --show-stats
   changes:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
-      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
-      stream: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream }}
-      microphone: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.microphone }}
-      stream-android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream-android }}
+      sunshine: ${{ github.event_name == 'push' || inputs.release || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'push' || inputs.release || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'push' || inputs.release || steps.filter.outputs.android }}
+      stream: ${{ github.event_name == 'push' || inputs.release || steps.filter.outputs.stream }}
+      microphone: ${{ github.event_name == 'push' || inputs.release || steps.filter.outputs.microphone }}
+      stream-android: ${{ github.event_name == 'push' || inputs.release || steps.filter.outputs.stream-android }}
       nat-lab: ${{ steps.filter.outputs.nat-lab }}
       packaging: ${{ steps.filter.outputs.packaging }}
       packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
