@@ -14,6 +14,8 @@ on:
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
     - cron: '17 5 * * *'
+  push: # TEMPORARY
+    branches: [wt/account-screens]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -36,19 +38,19 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
-      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
-      stream: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream }}
-      microphone: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.microphone }}
-      virtual-macos: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.virtual-macos }}
-      keyboard: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.keyboard }}
-      kde: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.kde }}
-      cross-os: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.cross-os }}
-      stream-android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream-android }}
-      nat-lab: ${{ steps.filter.outputs.nat-lab }}
-      packaging: ${{ steps.filter.outputs.packaging }}
-      packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
+      sunshine: 'false'
+      moonlight: 'true'
+      android: 'false'
+      stream: 'false'
+      microphone: 'false'
+      virtual-macos: 'false'
+      keyboard: 'false'
+      kde: 'false'
+      cross-os: 'false'
+      stream-android: 'false'
+      nat-lab: 'false'
+      packaging: 'false'
+      packaging-windows: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
