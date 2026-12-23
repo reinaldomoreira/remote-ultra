@@ -423,6 +423,10 @@
         <translation>O host não tem um microfone virtual. No host, instale o Steam, ou instale o VB-CABLE (gratuito, vb-audio.com/Cable) e reinicie o host. Depois tente novamente.</translation>
     </message>
     <message>
+        <source>BlackHole already carries the host&apos;s own sound, so you would hear yourself. On the host, choose another sound output, or also install BlackHole 16ch.</source>
+        <translation>O BlackHole já leva o som do próprio host, e você ouviria a si mesmo. No host, escolha outra saída de som ou instale também o BlackHole 16ch.</translation>
+    </message>
+    <message>
         <source>The host couldn&apos;t open its virtual microphone. Restart the host and try again.</source>
         <translation>O host não conseguiu abrir o microfone virtual dele. Reinicie o host e tente novamente.</translation>
     </message>

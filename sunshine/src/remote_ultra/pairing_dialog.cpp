@@ -88,7 +88,7 @@ namespace remote_ultra::pairing {
         requests_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         requests_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
 
-        auto *pin_label = new QLabel(text("PIN:"));
+        auto *pin_label = new QLabel(QStringLiteral("PIN:"));
         pin_label->setBuddy(pin_);
         pin_->setObjectName(QStringLiteral("pin"));
         pin_->setMaxLength(4);

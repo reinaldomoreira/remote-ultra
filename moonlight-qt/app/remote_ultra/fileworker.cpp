@@ -137,7 +137,7 @@ QString FileRules::displayName(const QString& name)
 {
     QString text = name.normalized(QString::NormalizationForm_C); // macOS keeps accents apart from their letters
     for (QChar& c : text) {
-        const bool latin = c >= QChar(0xC0) && c <= QChar(0xFF) && c.isLetter();
+        const bool latin = c > QChar(0xA0) && c <= QChar(0xFF) && c != QChar::SoftHyphen;
         if ((c < QChar(' ') || c > QChar('~')) && !latin) {
             c = '?';
         }

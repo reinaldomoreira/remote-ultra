@@ -205,13 +205,35 @@ private slots:
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
     }
 
-    // The client shows them over the stream. By their form: whole sentences about the host or its microphone.
+    // everyTextHasPortuguese() can't see a text that never goes through StreamText. Finds those of two words or more.
+    void everyTextOverTheStreamGoesThroughStreamText()
+    {
+        static const QRegularExpression comment("^\\s*//.*$", QRegularExpression::MultilineOption);
+        static const QRegularExpression notShown("\\b(SDL_Log\\w*|qWarning|qInfo|attemptFailed)\\([^;]*;");
+        static const QRegularExpression translated("\\b(tr|QT_TRANSLATE_NOOP)\\([^)]*?\"([^\"\\\\]|\\\\.)*\"\\)");
+        static const QRegularExpression words("\"[A-Za-z][^\"\\n]* [a-z][^\"\\n]*\"");
+
+        QStringList left;
+        QDirIterator files(APP_DIR "/remote_ultra", { "clipboard*", "file*", "menu*", "microphone*", "session_hooks*" }, QDir::Files);
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QString code = QString::fromUtf8(file.readAll()).remove(comment).remove(notShown).remove(translated);
+            auto texts = words.globalMatch(code);
+            while (texts.hasNext()) {
+                left << texts.next().captured();
+            }
+        }
+        QCOMPARE(left, QStringList("\"text/plain; charset=utf-8\""));
+    }
+
+    // The client shows them over the stream. By their form: whole sentences.
     void everyMicrophoneAnswerOfTheHostHasPortuguese()
     {
         QTranslator own;
         QVERIFY(own.load(":/remote_ultra/qml_pt_BR"));
 
-        static const QRegularExpression answer("\"((?:The|This|Another) [^\"]+\\.)\"");
+        static const QRegularExpression answer("\"([A-Z][^\"]+\\.)\"");
         QStringList missing;
         int found = 0;
         QDirIterator files(APP_DIR "/../../sunshine/src/remote_ultra", { "microphone*.cpp", "microphone*.mm" }, QDir::Files,
@@ -228,7 +250,7 @@ private slots:
                 }
             }
         }
-        QVERIFY(found >= 12);
+        QVERIFY(found >= 14);
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
     }
 
@@ -240,7 +262,7 @@ private slots:
 
         for (ushort c = ' '; c <= 0xFF; c++) {
             const QChar letter(c); // what FileRules::displayName() lets through
-            if (c <= '~' || (c >= 0xC0 && letter.isLetter())) {
+            if (c <= '~' || (c > 0xA0 && c != QChar::SoftHyphen)) {
                 QVERIFY2(font.supportsCharacter(letter), qPrintable(letter));
             }
         }

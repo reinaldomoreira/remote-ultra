@@ -10,7 +10,6 @@
 #include <iterator>
 #include <regex>
 #include <string>
-#include <utility>
 
 #if defined(SUNSHINE_TRAY) && SUNSHINE_TRAY >= 1
   // lib includes
@@ -36,10 +35,19 @@ namespace {
   };
 
   /**
-   * @brief Count the placeholders of a text, those of std::format and those of Qt.
+   * @brief Count what matches an expression.
    */
-  auto placeholders(const std::string &text) {
-    return std::pair {text.find("{}") != std::string::npos, text.find("%1") != std::string::npos};
+  auto count(const std::string &text, const std::string &expression) {
+    const std::regex regex {expression};
+    return std::distance(std::sregex_iterator {text.begin(), text.end(), regex}, {});
+  }
+
+  /**
+   * @brief Read a file of the source tree.
+   */
+  std::string source(const std::string &file) {
+    std::ifstream in {std::string {SUNSHINE_SOURCE_DIR} + "/" + file};
+    return {std::istreambuf_iterator<char> {in}, {}};
   }
 
   /**
@@ -50,16 +58,15 @@ namespace {
    * @param at_least How many texts it must find.
    */
   void expect_portuguese(const std::string &file, const std::regex &text, const int at_least) {
-    std::ifstream in {std::string {SUNSHINE_SOURCE_DIR} + "/" + file};
-    const std::string code {std::istreambuf_iterator<char> {in}, {}};
+    const auto code = source(file);
     int found = 0;
     for (std::sregex_iterator match {code.begin(), code.end(), text}, end; match != end; ++match, ++found) {
       auto english = std::regex_replace((*match)[1].str(), std::regex {R"("\s*")"}, "");
       english = std::regex_replace(english, std::regex {R"(\\n)"}, "\n");
       english = std::regex_replace(english, std::regex {R"(\\")"}, "\"");
       const std::string portuguese = translated(english.c_str());
-      EXPECT_TRUE(portuguese != english || english == "PIN:") << file << ": " << english;
-      EXPECT_EQ(placeholders(portuguese), placeholders(english)) << english;
+      EXPECT_NE(portuguese, english) << file;
+      EXPECT_EQ(count(portuguese, R"(\{\}|%1)"), count(english, R"(\{\}|%1)")) << english;
     }
     EXPECT_GE(found, at_least) << file;
   }
@@ -84,11 +91,16 @@ TEST_F(DesktopTextsTest, EveryTextOfThePairingWindowHasPortuguese) {
   config::sunshine.locale = "pt_BR";
   // A text may go on in the next line, as another literal
   expect_portuguese("src/remote_ultra/pairing_dialog.cpp", std::regex {R"re(\b(?:text|translated)\(\s*"((?:[^"\\]|\\.|"\s*")*)")re"}, 30);
+  // Object names are in lower case, and PIN is PIN
+  EXPECT_EQ(count(source("src/remote_ultra/pairing_dialog.cpp"), R"re(QStringLiteral\("[A-Z][a-z])re"), 0);
 }
 
 TEST_F(DesktopTextsTest, EveryNotificationHasPortuguese) {
   config::sunshine.locale = "pt_BR";
   expect_portuguese("src/system_tray.cpp", std::regex {R"re(\btranslated\("([^"]*)")re"}, 15);
+  // Without the parts that are in no build
+  const auto code = std::regex_replace(source("src/system_tray.cpp"), std::regex {R"re(  #if 0[\s\S]*?\n  #(?:endif|else))re"}, "");
+  EXPECT_EQ(count(code, R"re((?:notification_title|notification_text|message|msg) \+?= (?:std::format\()?")re"), 0);
 }
 
 #if defined(SUNSHINE_TRAY) && SUNSHINE_TRAY >= 1

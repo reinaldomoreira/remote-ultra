@@ -254,7 +254,8 @@ when you are done, and its logs name your computers and their addresses, so do n
 ## More
 
 The texts we added are in English and Brazilian Portuguese; in other languages they appear in English. The host's tray
-menu and *Pair a Device* window follow the language chosen in its settings page.
+menu, notifications and *Pair a Device* window follow the language chosen in its settings page; its warning at the start
+about an installed Sunshine is in English only.
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
 Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).
