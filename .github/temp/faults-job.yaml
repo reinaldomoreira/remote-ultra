@@ -1,0 +1,39 @@
+  faults:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fault-host
+          path: built
+          run-id: 51440222924
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-moonlight-linux
+          path: built
+          run-id: 51417052859
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: account-client-faults
+          path: account-client
+      - run: |
+          chmod +x built/*.AppImage
+          (cd built && ./*.AppImage --appimage-extract > /dev/null)
+          sudo apt-get update
+          sudo apt-get install -y --allow-downgrades ./built/*.deb > /dev/null
+          install -m 755 account-client/account-client built/squashfs-root/usr/bin/
+      - run: |
+          for FAULT in none host-does-not-pair host-keeps-client host-keeps-stream client-trusts-any-certificate client-replaces-certificate; do
+            export FAULT
+            code=0
+            timeout 480 xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-account.mjs --host /usr/bin/sunshine \
+              --client built/squashfs-root/AppRun --account-client built/squashfs-root/usr/bin/account-client > "$FAULT.log" 2>&1 || code=$?
+            echo "FAULT $FAULT: exit $code: $(grep -E '^(FAIL|PASS)' "$FAULT.log" | cut -c1-700)"
+          done
