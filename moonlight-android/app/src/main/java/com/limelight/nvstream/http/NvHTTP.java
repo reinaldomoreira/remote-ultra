@@ -562,7 +562,12 @@ public class NvHTTP {
     }
     
     public ComputerDetails getComputerDetails(boolean likelyOnline) throws IOException, XmlPullParserException {
-        return getComputerDetails(getServerInfo(likelyOnline));
+        try {
+            return getComputerDetails(getServerInfo(likelyOnline));
+        } catch (IllegalArgumentException e) {
+            // remote_ultra: a port or another number that isn't one
+            throw new IOException("Unreadable answer from " + baseUrlHttp, e);
+        }
     }
 
     // This hack is Android-specific but we do it on all platforms
