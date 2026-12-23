@@ -2924,7 +2924,7 @@ namespace video {
     // Queued packets point into the session that encoded them, so a replaced one outlives them. No replacement starts
     // meanwhile, so this must end before the raise that comes a second after the last one.
     std::unique_ptr<encode_session_t> replaced_session;
-    int replaced_session_end = 0;
+    std::chrono::steady_clock::time_point replaced_session_end;
 
     // Making or closing an encoder takes several frames. These devices own all they use, the others may be bound to this thread.
     const auto device_type = encoder.platform_formats->dev_type;
@@ -3008,7 +3008,7 @@ namespace video {
           }
         }
       }
-      if (replaced_session && frame_nr >= replaced_session_end) {
+      if (replaced_session && std::chrono::steady_clock::now() >= replaced_session_end) {
         close_replaced_session();
       }
 
@@ -3048,7 +3048,7 @@ namespace video {
             encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, std::nullopt, true);
           }
           replaced_session = std::exchange(session, std::move(new_session));
-          replaced_session_end = frame_nr + config.framerate * 3 / 4;
+          replaced_session_end = std::chrono::steady_clock::now() + 750ms;
           encoder_bitrate = next_bitrate;
           convert_image = true;
           BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
