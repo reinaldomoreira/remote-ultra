@@ -92,6 +92,8 @@ namespace {
     if (result == CR_NEED_RESTART) {
       reboot = TRUE;
     } else if (result != CR_SUCCESS) {
+      // Most of these codes, "a program still uses it" among them, have no Windows error.
+      std::fprintf(stderr, "Windows answered CONFIGRET %lu.\n", result);
       return report("Disabling the device", CM_MapCrToWin32Err(result, ERROR_GEN_FAILURE));
     }
     return reboot ? ERROR_SUCCESS_REBOOT_REQUIRED : ERROR_SUCCESS;

@@ -140,6 +140,11 @@ async function freePort() {
   }
 }
 
+export function serviceCommand(command, service) {
+  const done = spawnSync('powershell', ['-NoProfile', '-Command', command, service], { encoding: 'utf8', timeout: 60_000 });
+  if (done.status !== 0) throw new Error(`${command} ${service}: ${done.error ?? done.stderr}`);
+}
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export const HOST = join(root, 'sunshine/build/sunshine.exe');
@@ -171,12 +176,14 @@ async function main() {
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
+// `service`: the name of the Windows service that runs the host, which then replaces its settings.
 // With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith, port,
+  stockHost = false, stockClient = false, pairWith, port, service,
 }) {
+  if (service && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('only a throwaway machine may lose the settings of its installed host');
   const hostExe = resolve(hostPath);
   const clientExe = clientPath && resolve(clientPath);
   port ??= await freePort();
@@ -224,7 +231,7 @@ export async function stream({
     .filter((file) => /^(.+-\d+\.log|stream\.out)$/.test(file))
     .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
 
-  const hostLog = () => readFileSync(join(dir, 'host.out'), 'utf8');
+  const hostLog = () => readFileSync(join(dir, service ? 'sunshine.log' : 'host.out'), 'utf8');
   const report = () => hostReport(hostLog());
 
   let passed = false;
@@ -233,7 +240,7 @@ export async function stream({
   try {
     if (badNetwork) proxy = await startProxy(conditions);
     writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
-    const conf = join(dir, 'sunshine.conf');
+    const conf = service ? join(dirname(hostExe), 'config/sunshine.conf') : join(dir, 'sunshine.conf');
     writeFileSync(conf, Object.entries({
       port,
       file_apps: join(dir, 'apps.json'),
@@ -260,9 +267,10 @@ export async function stream({
     const inBuild = { cwd: dirname(hostExe) };
     const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
-    host = start('host', hostExe, [conf], inBuild);
+    if (service) serviceCommand('Restart-Service', service);
+    else host = start('host', hostExe, [conf], inBuild);
     await until('the host answers', 60, async () => {
-      if (gone(host)) throw new Error('the host stopped at startup');
+      if (host && gone(host)) throw new Error('the host stopped at startup');
       return api('GET', 'clients/list').catch(() => null);
     });
     console.log('host: running');
@@ -405,6 +413,11 @@ export async function stream({
       await api('POST', 'apps/close', {}).catch(() => {});
       await sleep(2000);
       await stop(host);
+    }
+    try {
+      if (service) serviceCommand('Stop-Service', service);
+    } catch (error) {
+      console.error(error.message); // not thrown: it would hide why the test failed
     }
     proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
