@@ -1333,7 +1333,7 @@ namespace stream {
     NV_INPUT_HEADER header {};
     std::memcpy(&header, packet.data(), std::min(sizeof(header), packet.size()));
     if (remote_ultra::access::allows(session->access_level, util::endian::little(header.magic))) {
-      input::passthrough(session->input, std::move(packet));
+      input::passthrough(session->input, std::move(packet), session->mail);
     }
   }
 
@@ -2667,7 +2667,7 @@ namespace stream {
       session.controlEnd.view();
       // Reset input on session stop to avoid stuck repeated keys
       BOOST_LOG(debug) << "Resetting Input..."sv;
-      input::reset(session.input);
+      input::reset(session.input, session.mail);
 
       // Monitor sessions neither apply the display configuration nor keep it applied
       if (!session.is_monitor) {
@@ -2717,8 +2717,8 @@ namespace stream {
         return -1;
       }
 
+      const auto addr = boost::asio::ip::make_address(addr_string);
       session.input = input::alloc(session.mail, session.input_session_id, session.is_monitor ? session.config.monitor.output_name : std::string {}, session.access_level == remote_ultra::access::level_e::full || !any_running());
-
       session.control.expected_peer_address = addr_string;
       BOOST_LOG(debug) << "Expecting incoming session connections from "sv << addr_string;
 
@@ -2728,7 +2728,6 @@ namespace stream {
         session.broadcast_ref->control_server._sessions->push_back(&session);
       }
 
-      auto addr = boost::asio::ip::make_address(addr_string);
       session.video.peer.address(addr);
       session.video.peer.port(0);
 

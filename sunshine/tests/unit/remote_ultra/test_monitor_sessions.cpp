@@ -408,6 +408,28 @@ TEST_F(GuestSessionTest, AccessThatEndsUnplugsTheGamepad) {
   EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
 }
 
+TEST_F(GuestSessionTest, GuestWithLoweredAccessCanStillPlay) {
+  set_access(level_e::gamepad);
+  send_controller();
+  input::testing::process_queued_messages(input_);
+  EXPECT_GE(input::testing::gamepad_id(input_, 0), 0);
+}
+
+TEST_F(GuestSessionTest, LoweredAccessReleasesTheGamepadButton) {
+  send_buttons(input_, A_FLAG);
+  ASSERT_TRUE(holds_a(input_));
+  set_access(level_e::view);
+  EXPECT_FALSE(holds_a(input_));
+}
+
+TEST_F(GuestSessionTest, LoweredAccessReleasesTheMouseButton) {
+  input::testing::send_mouse_button_packet(input_, BUTTON_RIGHT, false);
+  ASSERT_NE(context_->mouse, nullptr);
+  ASSERT_TRUE(context_->mouse->last_submitted_event().pressed);
+  set_access(level_e::gamepad);
+  EXPECT_FALSE(context_->mouse->last_submitted_event().pressed);
+}
+
 TEST_F(GuestSessionTest, LoweredAccessForgetsTheHeldModifier) {
   std::vector<input::testing::keyboard_event_t> events;
   input::testing::set_keyboard_sink([&events](const auto &event) {
@@ -472,6 +494,7 @@ TEST_F(MonitorInputTest, EndingOneSessionKeepsTheKeysHeldInAnother) {
 TEST_F(MonitorInputTest, EndingOneSessionKeepsTheMouseButtonsHeldInAnother) {
   auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
   auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  const auto other = input::alloc(std::make_shared<safe::mail_raw_t>(), "other client");  // the mouse goes away with the last stream
   input::testing::send_mouse_button_packet(left, BUTTON_MIDDLE, false);
   const auto is_released = [this]() {
     const auto event = context_->mouse->last_submitted_event();
