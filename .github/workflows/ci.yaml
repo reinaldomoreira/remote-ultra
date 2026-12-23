@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/host-small-fixes]
   # Host and client together: a PR may build only one of them. It also fills main's caches, the only ones a new PR can
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
@@ -89,7 +91,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }} # ViGEmBus refuses Windows Server 2022
     timeout-minutes: 90
     defaults:
@@ -249,7 +251,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -330,7 +332,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
+    if: true
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -356,14 +358,6 @@ jobs:
         run: ./scripts/linux_build.sh --step=build
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
-      - name: Package the installer
-        run: ./scripts/linux_build.sh --step=package
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: installer-sunshine-linux
-          path: sunshine/build/cpack_artifacts/*.deb
-          retention-days: 7
-          if-no-files-found: error
       - name: Test
         timeout-minutes: 15
         working-directory: sunshine/build/tests
@@ -392,13 +386,20 @@ jobs:
         run: |
           sudo apt-get install -y libpipewire-0.3-modules
           bash tests/unit/remote_ultra/gnome-session.sh
-      - name: Test opening ports on a real router
-        timeout-minutes: 15
-        run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
-
+      - name: "TEMPORARY: the crash without the fix"
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          (cd build/tests && ./test_sunshine --gtest_filter='PipeWirePlugins*:*ReleasesHeldGamepadButtonsAfterAnotherSessionTookTheFeedback')
+          git fetch -q --depth 1 origin wt/batch-2
+          git checkout FETCH_HEAD -- src/platform/linux/pipewire.cpp
+          ninja -C build test_sunshine
+          cd build/tests
+          ./test_sunshine --gtest_filter='PipeWirePlugins*' | tee before.log && exit 1
+          grep -i 'signal 11' before.log
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.virtual-macos == 'true'
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -530,7 +531,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
+    if: false
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -702,7 +703,7 @@ jobs:
   # packages and for a release.
   package-linux-other:
     needs: [changes, moonlight-linux]
-    if: needs.changes.outputs.packaging == 'true' || inputs.release
+    if: false
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
     timeout-minutes: 120
     strategy:
@@ -751,7 +752,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -832,7 +833,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
+    if: false
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -1027,7 +1028,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -1152,7 +1153,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1287,7 +1288,7 @@ jobs:
   stream-cross-os: # our host on Linux and our client on Windows, then the other way round
     needs: [changes, sunshine-windows, moonlight, sunshine-linux, moonlight-linux]
     # The builds of a fork the PR doesn't touch are skipped, and then this is too
-    if: ${{ !cancelled() && needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' && needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success' }}
+    if: false
     runs-on: windows-2025 # not WINDOWS_RUNNER: it changes the machine
     timeout-minutes: 20
     defaults:
@@ -1316,7 +1317,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: needs.changes.outputs.stream-android == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
