@@ -837,6 +837,12 @@ jobs:
           phone moonlight.apk
           adb uninstall com.limelight
           phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: phone-${{ matrix.api }}
+          path: /tmp/remote-ultra-phone-*
+          retention-days: 7
       - name: Logs
         if: failure()
         run: |

@@ -4,6 +4,9 @@
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -40,6 +43,25 @@ export function pixel(raw) {
 
 const adb = (...args) => execFileSync('adb', args, { timeout: 60_000, maxBuffer: 64 << 20 });
 const shell = (command) => adb('shell', command).toString();
+
+// What the phone showed when a step failed; the host is still running then, so nothing has changed since
+function saveEvidence() {
+  const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-phone-'));
+  const commands = {
+    'screen.png': ['exec-out', 'screencap', '-p'],
+    'screen.xml': ['exec-out', 'uiautomator', 'dump', '--windows', '/dev/tty'],
+    'windows.txt': ['shell', 'dumpsys window windows; dumpsys activity activities; dumpsys input'],
+    'logcat.txt': ['logcat', '-d'],
+  };
+  for (const [file, command] of Object.entries(commands)) {
+    try {
+      writeFileSync(join(dir, file), adb(...command));
+    } catch (error) {
+      writeFileSync(join(dir, `${file}.failed`), String(error));
+    }
+  }
+  console.error(`phone's state kept in ${dir}`);
+}
 
 async function main() {
   const { values: opt } = parseArgs({
@@ -84,9 +106,13 @@ async function main() {
   };
 
   const seconds = Number(opt.seconds);
+  const keepingEvidence = (run) => (...args) => run(...args).catch((error) => {
+    saveEvidence();
+    throw error;
+  });
   const result = await stream({
     host: opt.host, encoder: 'software', hostSettings: { sunshine_name: HOST_NAME },
-    run: async ({ address, api, hostLog }) => {
+    run: keepingEvidence(async ({ address, api, hostLog }) => {
       shell(`am start -W -n ${opt.package}/com.limelight.preferences.AddComputerManually`);
       await tap('the address field', 60, ({ id }) => id.endsWith('/hostTextView'));
       shell(`input text 10.0.2.2:${address.split(':')[1]}`); // this machine, seen from the emulator
@@ -122,7 +148,7 @@ async function main() {
       if (!measured.color.every((value, i) => Math.abs(value - wanted[i]) <= 40)) problems.push(`the picture is ${measured.color}, not ${wanted}`);
       if (problems.length) throw new Error(problems.join('; '));
       return measured;
-    },
+    }),
   });
   console.log('PASS', result);
 }
