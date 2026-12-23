@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY: remove in the last commit
+    branches: [wt/client-status]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -522,6 +524,13 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a bash tests/remote_ultra/run.sh
+      - name: Tests without the change (TEMPORARY)
+        run: |
+          git fetch --depth 1 origin wt/client-trust
+          git checkout FETCH_HEAD -- app
+          if xvfb-run -a bash tests/remote_ultra/run.sh > "$RUNNER_TEMP/without.txt" 2>&1; then echo "passed without the change"; exit 1; fi
+          grep -aE 'FAIL|Actual|Expected|Totals|error:' "$RUNNER_TEMP/without.txt"
+          git checkout HEAD -- app
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
