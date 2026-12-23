@@ -162,7 +162,8 @@ qint64 Sdl3Clipboard::changeCount()
     std::optional<ClipboardItem> item = ClipboardData::fromFormats(formats, [](const char* format) {
         size_t size = 0;
         void* data = sdl3().GetClipboardData(format, &size);
-        const QByteArray bytes(static_cast<const char*>(data), size > size_t(ClipboardData::MAX_BODY_BYTES) ? 0 : int(size));
+        // One byte over the limit is enough for encode() to refuse it
+        const QByteArray bytes(static_cast<const char*>(data), int(qMin<size_t>(size, ClipboardData::MAX_BODY_BYTES + 1)));
         sdl3().free(data);
         return bytes;
     });

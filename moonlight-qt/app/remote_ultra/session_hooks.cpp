@@ -183,17 +183,23 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
     }
 }
 
-// Minimizes the window if it continues one that was
+// Minimizes the window if it continues one that was. Called once it has a decoder: on Windows a minimized window gets
+// none, and then nothing takes the frames that arrive.
 void Session::minimizeWindow()
 {
     if (m_Minimized) {
         SDL_MinimizeWindow(m_Window);
+        m_AudioMuted = m_Preferences->muteOnFocusLoss; // it may never have had the focus to lose
     }
 }
 
 // Called on each event of the window: once minimized, SDL no longer knows that it was maximized
 void Session::rememberWindow()
 {
+    if (m_VideoDecoder == nullptr) {
+        return; // before minimizeWindow()
+    }
+
     const Uint32 flags = SDL_GetWindowFlags(m_Window);
     m_Minimized = (flags & SDL_WINDOW_MINIMIZED) != 0;
     if (m_Minimized) {
@@ -256,21 +262,20 @@ void Session::showFilesStatus()
     const FileTransfer::Status status = m_Files->status();
     const Uint32 now = SDL_GetTicks();
     if (status.changes != m_FilesChanges) {
-        if (status.busy && m_FilesNotice && now - m_FilesChangeTicks < FILES_PROGRESS_INTERVAL_MS) {
+        if (status.busy && !m_FilesText.isEmpty() && now - m_FilesChangeTicks < FILES_PROGRESS_INTERVAL_MS) {
             return;
         }
         m_FilesChanges = status.changes;
         m_FilesChangeTicks = now;
         m_FilesText = status.text.toUtf8();
     }
-    else if (m_FilesNotice && !status.busy && now - m_FilesChangeTicks >= FILES_NOTICE_MS) {
+    else if (!m_FilesText.isEmpty() && !status.busy && now - m_FilesChangeTicks >= FILES_NOTICE_MS) {
         m_FilesText.clear();
     }
     else {
         return;
     }
 
-    m_FilesNotice = !m_FilesText.isEmpty();
     if (!m_MenuOpen) {
         refreshStatusOverlay();
     }
@@ -286,12 +291,6 @@ bool Session::handleMenuEvent(const SDL_Event& event)
 
     if (event.type == SDL_WINDOWEVENT) {
         rememberWindow();
-        if (event.window.event == SDL_WINDOWEVENT_RESTORED && m_VideoDecoder == nullptr) {
-            // On Windows a window that opened minimized has no decoder yet, and its size doesn't change now
-            SDL_Event reset = {};
-            reset.type = SDL_RENDER_DEVICE_RESET;
-            SDL_PushEvent(&reset);
-        }
     }
 
     const FileTransfer::Status files = m_Files->status();
@@ -514,9 +513,7 @@ bool Session::retryLaunch()
 // checkConnection(), which runs next, knows whether the user quit first.
 bool Session::connectionLost(int errorCode, Uint32 lostTicks)
 {
-    if (m_VideoDecoder != nullptr) { // a window that opened minimized may not wait for any
-        attemptFailed("waiting for video", errorCode);
-    }
+    attemptFailed("waiting for video", errorCode);
 
     // Read before the current time, or the difference could wrap
     const QList<quint32> signsOfLife { m_LastFrameTicks, m_LastAudioTicks, m_ConnectedTicks };
@@ -545,9 +542,6 @@ std::optional<Reconnect::Retry> Session::planReconnect(int errorCode) const
     std::optional<qint64> streamedMs;
     if (m_FirstFrameTicks != 0) {
         streamedMs = m_LastFrameTicks - m_FirstFrameTicks;
-    }
-    else if (m_VideoDecoder == nullptr && m_ConnectedTicks != 0) {
-        streamedMs = SDL_GetTicks() - m_ConnectedTicks; // minimized since it opened: nothing decodes the frames
     }
     return Reconnect::afterTermination(Reconnect::currentAttempt(), errorCode, streamedMs,
                                        m_Preferences->bitrateKbps, QDateTime::currentMSecsSinceEpoch());
@@ -647,7 +641,6 @@ void Session::updateMicrophone()
     const QString text = m_Microphone->overlayText(SDL_GetTicks());
     if (text != m_MicrophoneText) {
         m_MicrophoneText = text;
-        m_MicrophoneShown = !text.isEmpty();
         if (!m_MenuOpen) {
             refreshStatusOverlay();
         }
@@ -657,7 +650,7 @@ void Session::updateMicrophone()
 void Session::stopMicrophone()
 {
     // A host that restarted may have refused it before the loss of the stream was noticed
-    if (m_Microphone && (m_Microphone->state() != MicrophoneData::State::Off || (m_NoVideo && m_MicrophoneShown))) {
+    if (m_Microphone && (m_Microphone->state() != MicrophoneData::State::Off || (m_NoVideo && !m_MicrophoneText.isEmpty()))) {
         m_MicrophoneCutOff = true;
     }
     m_Microphone.reset();
@@ -690,7 +683,7 @@ void Session::refreshStatusOverlay()
     if (!m_MicrophoneText.isEmpty()) {
         lines << m_MicrophoneText;
     }
-    if (m_FilesNotice) {
+    if (!m_FilesText.isEmpty()) {
         lines << QString::fromUtf8(m_FilesText);
     }
     if (!m_ClipboardNotice.isEmpty()) {

@@ -23,7 +23,6 @@
 
 #include <atomic>
 #include <memory>
-#include <optional>
 
 class SupportedVideoFormatList : public QList<int>
 {
@@ -338,13 +337,11 @@ private:
     std::unique_ptr<HostLock> m_WindowLock;
     std::unique_ptr<Microphone> m_Microphone; // null on a stock host
     QString m_MicrophoneText; // in the status overlay
-    bool m_MicrophoneShown = false; // that text is not empty
     bool m_MicrophoneCutOff = false; // the stream ended with it on, and the user was not told yet
     std::unique_ptr<FileTransfer> m_Files;
     int m_FilesChanges = 0; // FileTransfer::Status::changes on the overlay
     Uint32 m_FilesChangeTicks = 0;
-    QByteArray m_FilesText;
-    bool m_FilesNotice = false; // the status overlay is about files
+    QByteArray m_FilesText; // in the status overlay
     QString m_ClipboardNotice; // in the status overlay
     Uint32 m_ClipboardNoticeTicks = 0;
     int m_RelaunchAppId = 0;

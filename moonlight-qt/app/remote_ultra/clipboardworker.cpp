@@ -292,10 +292,6 @@ void ClipboardWorker::probe()
         if (m_Stopped) {
             return;
         }
-        if (status == 501 && !m_NoDesktop) {
-            m_NoDesktop = true;
-            qInfo() << "Host has no desktop clipboard yet";
-        }
         if (status != 204) {
             QTimer::singleShot(status == 501 ? m_NoDesktopRetryMs : m_RetryMs, this, &ClipboardWorker::probe);
             return;

@@ -103,6 +103,5 @@ private:
     int m_Sends = 0;
     bool m_Focused = false;
     bool m_Ready = false;
-    bool m_NoDesktop = false;
     bool m_Stopped = false;
 };

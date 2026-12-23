@@ -43,7 +43,7 @@ for (const [mode, maximize] of [['windowed', false], ['windowed', true], ['borde
       if (!restored || restored.includes('minimized')) wrong.push('it did not restore');
       if (maximize && !restored.includes('maximized')) wrong.push('it forgot that it was maximized');
       if (mode === 'borderless' && restored.trim().split(' ').at(-1) !== before.trim().split(' ').at(-1)) wrong.push('it is no longer full screen');
-      if (!/Recreating renderer/.test(second())) wrong.push('no decoder after the restore');
+      if (/queue overflow/i.test(second())) wrong.push('nothing took the frames while it was minimized');
       if (gone(launcher)) wrong.push('the client ended');
       spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tooling/close-hidden.ps1', String(launcher.pid)], { encoding: 'utf8' });
       await until('it ends', 30, () => gone(launcher)).catch((error) => wrong.push(error.message));
