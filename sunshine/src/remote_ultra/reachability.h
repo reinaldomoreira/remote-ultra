@@ -195,12 +195,44 @@ namespace remote_ultra::reachability {
     std::string control_url;  ///< Where the router takes commands.
     std::string service_type;  ///< Service that opened it.
     std::string id;  ///< Identifier given by the router.
+    std::string client {};  ///< Address of this computer it leads to, and that opened it.
 
     /**
-     * @brief Compare every field.
+     * @brief Tell whether both are the same hole to the router, which knows it by its identifier alone.
      */
-    bool operator==(const pinhole_t &) const = default;
+    bool operator==(const pinhole_t &other) const {
+      return control_url == other.control_url && service_type == other.service_type && id == other.id;
+    }
   };
+
+  /**
+   * @brief The address to open IPv6 firewall holes for. The system replaces its temporary ones after a day or so.
+   *
+   * @param lan_client Address that miniupnpc uses.
+   * @return The lasting address, or `lan_client` when there is none.
+   */
+  std::string stable_client(const char *lan_client);
+
+  /**
+   * @brief Open an IPv6 firewall hole, asking from the address it leads to.
+   *
+   * @param pinhole The hole. Receives the identifier, and the address when it is another one in the end.
+   * @param fall_back Whether to use `lan_client` when the router refuses the address of the hole.
+   * @param lan_client Address that miniupnpc uses.
+   * @param port Port of this computer.
+   * @param protocol IANA protocol number.
+   * @param lifetime Seconds until the router closes it by itself.
+   * @return A miniupnpc result.
+   */
+  int open_pinhole(pinhole_t &pinhole, bool fall_back, const std::string &lan_client, const std::string &port, const std::string &protocol, const std::string &lifetime);
+
+  /**
+   * @brief Close an IPv6 firewall hole, asking from the address it leads to while this computer has it.
+   *
+   * @param pinhole The hole.
+   * @return A miniupnpc result.
+   */
+  int close_pinhole(const pinhole_t &pinhole);
 
   /**
    * @brief UPnP commands that close ports. They return a miniupnpc result.

@@ -241,6 +241,10 @@ class Lab {
     if (!isDeepStrictEqual(found, wanted)) throw new Error(`${address}: wanted ${JSON.stringify(wanted)}, found ${JSON.stringify(found)}`);
   }
 
+  temporaryAddress() {
+    return this.run('host', 'ip -6 -o addr show dev eth0 scope global temporary').match(/inet6 ([^/]+)/)[1];
+  }
+
   // Whether two destinations see the same port for one socket of the host
   keepsPort() {
     this.start('client', 'mirror', ['node', '/lab.mjs', '--part', 'mirror']);
@@ -343,7 +347,6 @@ const rows = {
     await lab.reports({ ...mapped, v6: 'pinholed' });
     lab.reaches(HOST_V6, { ports: 'open' });
   },
-  // UPnP opens the temporary address. miniupnpd always speaks PCP over IPv6, so the host can still open the lasting one.
   async 'ipv6-upnp'(lab) {
     lab.build();
     await lab.openRouter({ enable_upnp: 'yes' });
@@ -351,12 +354,24 @@ const rows = {
     await lab.reports({ ...mapped, v6: 'pinholed' });
     lab.reaches(HOST_V6, { ports: 'open' });
   },
+  // miniupnpd always speaks PCP over IPv6, so the firewall has to stop it. It opens an address only for that address.
   async 'ipv6-upnp-only'(lab) {
     lab.build();
     lab.run('router', "nft 'table ip6 no_pcp { chain input { type filter hook input priority 0; udp dport 5351 reject; }; }'");
     await lab.openRouter({ enable_upnp: 'yes' });
     lab.startHost();
-    const temporary = lab.run('host', 'ip -6 -o addr show dev eth0 scope global temporary').match(/inet6 ([^/]+)/)[1];
+    await lab.reports({ ...mapped, v6: 'pinholed' });
+    lab.reaches(HOST_V6, { ports: 'open' });
+    lab.reaches(lab.temporaryAddress());
+  },
+  // A router that does not listen to the lasting address opens the temporary one
+  async 'ipv6-upnp-temporary'(lab) {
+    lab.build();
+    // Names only the host's half of the address, or openings() would take the rule for a pinhole
+    lab.run('router', "nft 'table ip6 deaf { chain input { type filter hook input priority 0; ip6 saddr & ::ffff:ffff:ffff:ffff == ::10 meta l4proto { tcp, udp } reject; }; }'");
+    await lab.openRouter({ enable_upnp: 'yes' });
+    lab.startHost();
+    const temporary = lab.temporaryAddress();
     await lab.reports({ ...mapped, v6: 'pinholed', ipv6: temporary });
     lab.reaches(temporary, { ports: 'open' });
     lab.reaches(HOST_V6);

@@ -159,24 +159,27 @@ namespace upnp {
             // Create pinholes for each port
             auto mapping_period = std::to_string(PORT_MAPPING_LIFETIME.count());
             auto shutdown_event = mail::man->event<bool>(mail::shutdown);
+            auto client = remote_ultra::reachability::stable_client(lan_addr.data());
 
             for (auto it = std::begin(mappings); it != std::end(mappings) && !shutdown_event->peek(); ++it) {
               auto mapping = *it;
-              std::array<char, 8> uniqueId {};
+              remote_ultra::reachability::pinhole_t pinhole {urls->controlURL_6FC, data.IPv6FC.servicetype, {}, client};
 
               // Unlike port mappings, a pinhole takes the IANA protocol number
               const auto *protocol = mapping.port.proto == "TCP" ? "6" : "17";
 
               // Open a pinhole for the LAN port, since there will be no WAN->LAN port mapping on IPv6
-              err = UPNP_AddPinhole(urls->controlURL_6FC, data.IPv6FC.servicetype, "", "0", lan_addr.data(), mapping.port.lan.c_str(), protocol, mapping_period.c_str(), uniqueId.data());
+              // All ports use the address that worked for the first one
+              err = remote_ultra::reachability::open_pinhole(pinhole, it == std::begin(mappings), lan_addr.data(), mapping.port.lan, protocol, mapping_period);
+              client = pinhole.client;
               if (err == UPNPCOMMAND_SUCCESS) {
                 BOOST_LOG(debug) << "Successfully created pinhole for "sv << mapping.port.proto << ' ' << mapping.port.lan;
               } else {
                 BOOST_LOG(debug) << "Failed to create pinhole for "sv << mapping.port.proto << ' ' << mapping.port.lan << ": "sv << err;
               }
-              mapper.pinhole(lan_addr.data(), err == UPNPCOMMAND_SUCCESS);
+              mapper.pinhole(client.c_str(), err == UPNPCOMMAND_SUCCESS);
               if (err == UPNPCOMMAND_SUCCESS) {
-                mapper.own_pinhole(mapping.port.lan, mapping.port.proto, {urls->controlURL_6FC, data.IPv6FC.servicetype, uniqueId.data()});
+                mapper.own_pinhole(mapping.port.lan, mapping.port.proto, std::move(pinhole));
               }
             }
 
