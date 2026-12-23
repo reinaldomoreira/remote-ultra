@@ -346,12 +346,17 @@ jobs:
           sudo apt-get install -y pulseaudio
           # Its own empty configuration: no hardware, and no fallback to another server.
           pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
-          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinux*'
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
           sudo modprobe vgem # KWin's OpenGL needs a DRM device
           bash tests/unit/remote_ultra/kwin-session.sh
+      - name: Test the clipboard in a GNOME session
+        timeout-minutes: 15
+        run: |
+          sudo apt-get install -y libpipewire-0.3-modules
+          bash tests/unit/remote_ultra/gnome-session.sh
       - name: Test opening ports on a real router
         timeout-minutes: 15
         run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
@@ -913,24 +918,36 @@ jobs:
           path: ${{ runner.temp }}/beside-stock/failure.png
           retention-days: 7
           if-no-files-found: ignore
-      # After it: this installs the virtual display driver and changes the desktop.
+      # For the three tests below, which change the desktop.
+      - name: Install the virtual display driver
+        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        shell: pwsh
+        run: |
+          # Windows asks whether to trust its publisher, and nobody is here to answer
+          $signature = Get-AuthenticodeSignature built/host-windows/drivers/virtual-display/MttVDD.cat
+          if ($signature.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'Not the publisher we expect' }
+          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+          $store.Open('ReadWrite')
+          $store.Add($signature.SignerCertificate)
+          $store.Close()
+          built/host-windows/tools/remote_ultra_vdd.exe install --silent
+          if ($LASTEXITCODE) {
+            $code = $LASTEXITCODE
+            # Seen once, cause unknown: Windows may name here what kept the device from being disabled
+            Get-WinEvent -ProviderName Microsoft-Windows-Kernel-PnP -MaxEvents 20 -ErrorAction SilentlyContinue | Format-List TimeCreated, Id, Message
+            Get-Content C:\Windows\INF\setupapi.dev.log -Tail 80
+            throw "The virtual display driver was not installed: $code"
+          }
+      - name: Virtual monitors
+        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        timeout-minutes: 10
+        env:
+          CLIENT: ${{ needs.moonlight.result == 'success' && 'built/client-windows/Moonlight.exe' || 'stock-client/Moonlight.exe --stock-client' }}
+        run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $CLIENT
       - name: The client's windows on screens with different scaling
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
-        shell: pwsh
         timeout-minutes: 5
-        run: |
-          # Windows asks before it installs a driver whose signer it doesn't trust; the build has checked this one
-          $signature = Get-AuthenticodeSignature built/host-windows/drivers/virtual-display/MttVDD.cat
-          $trusted = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
-          $trusted.Open('ReadWrite')
-          $trusted.Add($signature.SignerCertificate)
-          $trusted.Close()
-          built/host-windows/tools/remote_ultra_vdd.exe install --silent
-          if ($LASTEXITCODE) { throw "The driver was not installed: $LASTEXITCODE" }
-          node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
-          $failed = $LASTEXITCODE
-          built/host-windows/tools/remote_ultra_vdd.exe uninstall
-          exit $failed
+        run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       # Last: this session loses the screen.
       - name: Sign-in screen, UAC prompt and lock screen
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
@@ -940,21 +957,6 @@ jobs:
           $ours = "$env:ProgramFiles\$((Get-Content packaging/brand.json | ConvertFrom-Json).name)"
           $setup = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$(Get-Item installer/*.msi)`" /qn /norestart /l*v secure-desktop-msi.log ADDLOCAL=Client,Host"
           if ($setup.ExitCode -notin 0, 3010) { Get-Content secure-desktop-msi.log -Tail 60; throw "msiexec exited with $($setup.ExitCode)" }
-          # Windows asks whether to trust the publisher of the virtual display driver, and nobody is here to answer
-          $signature = Get-AuthenticodeSignature "$ours\drivers\virtual-display\MttVDD.cat"
-          if ($signature.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'Not the publisher we expect' }
-          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
-          $store.Open('ReadWrite')
-          $store.Add($signature.SignerCertificate)
-          $store.Close()
-          & "$ours\tools\remote_ultra_vdd.exe" install --silent
-          if ($LASTEXITCODE) {
-            $code = $LASTEXITCODE
-            # Seen once, cause unknown: Windows may name here what kept the device from being disabled
-            Get-WinEvent -ProviderName Microsoft-Windows-Kernel-PnP -MaxEvents 20 -ErrorAction SilentlyContinue | Format-List TimeCreated, Id, Message
-            Get-Content C:\Windows\INF\setupapi.dev.log -Tail 80
-            throw "The virtual display driver was not installed: $code"
-          }
           node tooling/e2e-secure-desktop.mjs --host "$ours\sunshine.exe" --client "$ours\client\Moonlight.exe" --pictures secure-desktop
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
@@ -1172,6 +1174,8 @@ jobs:
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg wev seatd xserver-xorg-core xserver-xorg-video-dummy \
             openbox xdotool x11-apps x11-utils x11-xserver-utils pulseaudio pulseaudio-utils > /dev/null
+          # This X server would take the monitor of the KDE test below from KWin
+          trap 'sudo pkill -x "Xorg|seatd" || true; pkill -x "sway|openbox" || true' EXIT
           # The host's screen: two monitors, each of its own color, and the mouse and keyboard that the host creates
           cat > sway.conf <<'EOF'
           output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color

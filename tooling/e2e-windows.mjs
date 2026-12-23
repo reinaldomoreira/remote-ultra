@@ -301,6 +301,7 @@ async function useWindowsScreens({ dir, address, startClient, gone }) {
   console.log('its screen gone, reopened at', third.window, 'of', rest);
   await close(third.launcher);
   if (!rest.some((screen) => inside(third.window, screen))) throw new Error('the window opened where no screen is');
+  await setScreens(0);
 }
 
 async function main() {

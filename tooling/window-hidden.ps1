@@ -121,7 +121,7 @@ if ($Virtual -ge 0) {
     $adapter = Get-PnpDevice -Class Display | Where-Object InstanceId -like 'ROOT\MTTVDD*'
     # The host leaves it disabled
     if ($adapter.Status -eq 'OK') { $adapter | Disable-PnpDevice -Confirm:$false }
-    $adapter | Enable-PnpDevice -Confirm:$false
+    if ($Virtual) { $adapter | Enable-PnpDevice -Confirm:$false }
 }
 if ($Scale) { [HiddenWindow]::SetScale($Scale) }
 $name = if ($Program) { "remote-ultra-$Program" } else { "" }

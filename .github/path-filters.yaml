@@ -85,7 +85,7 @@ kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which onl
   - 'sunshine/src/remote_ultra/linux/virtual_display_kwin.*'
   - 'sunshine/src/remote_ultra/linux/desktop_layout.*'
   - 'sunshine/src/remote_ultra/linux/clipboard_wayland.*'
-  - 'sunshine/tests/unit/remote_ultra/kwin-session.sh' # its image and packages
+  - 'sunshine/tests/unit/remote_ultra/arch-session.sh' # its image and packages
   - 'moonlight-qt/app/remote_ultra/clipboard*'
   - 'tooling/e2e-kde.mjs'
   - 'tooling/kde-session.sh'
@@ -114,6 +114,7 @@ packaging-windows: # the Windows installer with host and client, and the update 
   - 'tooling/secure-desktop.ps1'
   - 'tooling/hidden-stream.ps1'
   - 'tooling/close-hidden.ps1'
+  - 'tooling/displays.ps1'
   - 'sunshine/tools/sunshinesvc.cpp' # these: capture, input and the service on the sign-in and lock screens
   - 'sunshine/src/platform/windows/**'
   - 'sunshine/src/remote_ultra/windows/**'

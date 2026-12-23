@@ -622,24 +622,24 @@ namespace video {
      * @brief Packet byte-range replacement descriptor.
      */
     struct replace_t {
-      std::string_view old;  ///< Byte sequence to find in the encoded packet.
-      std::string_view _new;  ///< Byte sequence that replaces `old` before transmission.
+      std::string old;  ///< Byte sequence to find in the encoded packet.
+      std::string _new;  ///< Byte sequence that replaces `old` before transmission.
 
       KITTY_DEFAULT_CONSTR_MOVE(replace_t)
 
       /**
-       * @brief Copy the non-owning byte views for an encoded-byte replacement rule.
+       * @brief Copy the bytes for an encoded-byte replacement rule.
        *
        * @param old Byte sequence to replace in encoded packets.
        * @param _new Replacement byte sequence inserted into encoded packets.
        */
-      replace_t(std::string_view old, std::string_view _new) noexcept:
+      replace_t(std::string_view old, std::string_view _new):
           old {old},
           _new {_new} {
       }
     };
 
-    std::vector<replace_t> *replacements = nullptr;  ///< Optional encoded-byte substitutions applied before packetization.
+    std::shared_ptr<const std::vector<replace_t>> replacements;  ///< Optional encoded-byte substitutions applied before packetization. Shared, as a queued packet can outlive its encode session.
     stream::session_t *channel_data = nullptr;  ///< Stream session that receives this packet.
     bool after_ref_frame_invalidation = false;  ///< Whether the frame follows reference-frame invalidation.
     std::optional<std::chrono::steady_clock::time_point> frame_timestamp;  ///< Capture timestamp associated with the frame.

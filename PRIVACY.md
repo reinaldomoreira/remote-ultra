@@ -21,7 +21,7 @@ portable copies.
 | `stun.moonlight-stream.org`, of the Moonlight project | A computer is found on your local network or added by a local address | Nothing else | You may have to type the address for connecting from outside |
 | `qt.conntest.moonlight-stream.org`, same project | Adding a computer or streaming fails, or you choose *Test Network* | Test packets on the ports a stream uses | The app can't say whether your network blocks streams |
 | `moonlight-stream.org`, same project | The app starts | The date of your copy of the gamepad list, and your system's language | New gamepad models may lack a button layout |
-| `github.com` and `githubusercontent.com` | Once a day while the app shows your computers, unless this one is in a stream, and when you agree to an update. Only the installed Windows version (x64), and not yet: it waits for the key that signs updates | Nothing else | You must look for new versions yourself. It also has its own switch, *Look for a newer version once a day* |
+| `github.com` and `githubusercontent.com` | Once a day while the app shows your computers, unless this one is in a stream, and when you agree to an update. Only the installed Windows version (x64) and the single app for macOS, and not yet: they wait for the key that signs updates | Nothing else | You must look for new versions yourself. It also has its own switch, *Look for a newer version once a day* |
 | Discord, through its app on your computer | During a stream, if that app is running | The name of what you stream, and since when | Discord doesn't show it. It also has its own switch, *Discord Rich Presence integration* |
 
 The app keeps trying every address saved for a computer, including a public one that may have changed since.
@@ -78,7 +78,8 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 - **The single app for macOS:** what client and host keep, and once you let the Mac be controlled, a login item that
   starts the host. [Removing the app](README.md#one-app-on-macos) leaves the settings.
 - **Files you exchange** (not with the Android app, which can't yet): they arrive in the Downloads folder of the other computer and stay until you delete them. One that
-  didn't arrive whole stays there as a hidden file, for up to 7 days, so that the transfer can go on. If a stream is cut off
+  didn't arrive whole stays there as a hidden file, so that the transfer can go on; the next file that
+  arrives there after 7 days removes it, or you can. If a stream is cut off
   during a transfer, the client also keeps the paths of the files still to send until the next stream of the same app or
   monitor. No list is kept of what was exchanged.
 

@@ -542,6 +542,7 @@ namespace stream {
       std::unique_ptr<platf::deinit_t> qos;  ///< Lifetime guard for video-socket QoS configuration.
 
       std::optional<remote_ultra::adaptive_bitrate::stream_t> adaptive_bitrate;  ///< Bitrate controller; empty when disabled.
+      std::chrono::steady_clock::time_point next_ping;  ///< When the bitrate controller needs a new round trip time.
       safe::mail_raw_t::event_t<int> bitrate_events;  ///< Event carrying the bitrate the encoder must switch to, in kbps.
     } video;  ///< Video worker thread state for the active stream.
 
@@ -1387,6 +1388,9 @@ namespace stream {
       BOOST_LOG(debug) << "type [IDX_REQUEST_IDR_FRAME]"sv;
 
       session->video.idr_events->raise(true);
+      if (session->video.adaptive_bitrate) {
+        session->video.adaptive_bitrate->on_keyframe_request();
+      }
     });
 
     server->map(packetTypes[IDX_INVALIDATE_REF_FRAMES], [&](session_t *session, const std::string_view &payload) {
@@ -1400,6 +1404,9 @@ namespace stream {
         << "lastFrame [" << lastFrame << ']';
 
       session->video.invalidate_ref_frames_events->raise(std::make_pair(firstFrame, lastFrame));
+      if (session->video.adaptive_bitrate) {
+        session->video.adaptive_bitrate->on_invalidation();
+      }
     });
 
     server->map(packetTypes[IDX_INPUT_DATA], [&](session_t *session, const std::string_view &payload) {
@@ -1558,6 +1565,11 @@ namespace stream {
             }
 
             if (session->control.peer && session->video.adaptive_bitrate) {
+              // ENet pings only a silent peer, so its smoothed round trip time would show a queue many seconds late
+              if (now >= session->video.next_ping) {
+                enet_peer_ping(session->control.peer);
+                session->video.next_ping = now + 100ms;
+              }
               const std::chrono::milliseconds rtt {session->control.peer->roundTripTime};
               if (const auto bitrate = session->video.adaptive_bitrate->update(now, rtt)) {
                 BOOST_LOG(debug) << "Adaptive bitrate: "sv << *bitrate << " kbps, round trip "sv << rtt.count() << " ms"sv;

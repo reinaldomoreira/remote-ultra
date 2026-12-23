@@ -29,17 +29,17 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 2: Virtual monitors
 
-- **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection. *[Built]*
+- **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection. *[Tested on Windows Server 2025 in CI, and on 2022 while the test was made, in software: the stream shows the new monitor, which goes away after the client closes or dies and after the host is killed; two clients at once. Not tried on Windows 11 or with a GPU]*
 - **2.2** macOS: `CGVirtualDisplay`. *[Built]*
 - **2.3** Linux: one desktop environment first. *[Tested: KDE Plasma 6.7, 720p on a 75 Hz monitor, 50 to 74 fps in CI and in software; only with the host's capture method set to KWin]*
-- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Built: tested on KDE Plasma 6.7, 720p at 75 Hz]*
-- **2.5** A host without a monitor gets a virtual one automatically. *[Built: tested on KDE Plasma 6.7, as 2.3]*
+- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Tested on Windows in CI: 720p at 60 and 120 Hz, 900p at 30, 1080p and 1440p at 60; and on KDE Plasma 6.7, 720p at 75 Hz. Built on macOS]*
+- **2.5** A host without a monitor gets a virtual one automatically. *[Built: tested on KDE Plasma 6.7, as 2.3; on Windows, in CI, with the only screen turned off while another client streams a virtual one, not a host that starts without any screen]*
 - **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version. Tested on KDE Plasma 6.7, as 2.3; the lock only without privacy mode]*
 
 ## Phase 3: Work and sharing
 
 - **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase. *[Built: a stock client gets no notice when its input is refused]*
-- **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland), so GNOME on Wayland waits for a portal version; the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built: the GNOME gap on Wayland is accepted for this version]*
+- **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland) or with GNOME's clipboard portal (tested with GNOME 46 and 51); the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built]*
 - **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: our desktop client and Android app tell a guest that their time ended, the app tested on emulated Android 11 and 15; other clients show the host as unpaired]*
 - **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts, accepted for this version]*
 - **3.5** File transfer, without folders; Wayland hosts receive files but do not offer them. *[Built, not yet measured during a stream on real hardware]*
@@ -49,7 +49,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 - **4A Network, without an account**
   - **4A.1** Direct connection without opening ports (IPv6, UPnP, NAT traversal), with a measured success rate. *[Partial: opening ports tested against a real router's software in a simulated network; no NAT traversal; the client keeps a local report of how its attempts went, but no rate over many networks is measured yet]*
-  - **4A.2** Automatic reconnection and quality adaptation on bad networks. *[Tested: on one Windows PC with a simulated bad network. Changing the quality takes under 0.2 s and costs less than one frame]*
+  - **4A.2** Automatic reconnection and quality adaptation on bad networks. *[Tested: on one Windows PC with a simulated bad network. Changing the quality takes under 0.2 s and cost no frame in 212 changes at 1440p60 on an RX 7900 XTX (H.264, HEVC and AV1). When the network falls from 60 to 10 Mbps, 1440p60 averages 59 fps over the minute, at 6 to 9 Mbps while the network is slow, and full quality is back 6 to 12 s after the network recovers]*
   - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible. *[Built]*
 - **4B Optional account**
   - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Open]*
@@ -59,7 +59,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 ## Phase 5: Product
 
 - **5.1** One installer and one app, with host and client together. *[Partial: one Windows installer (x64), one Linux package for Ubuntu 24.04 and one app on macOS, not tried on a real Mac yet; the client opens the page of the host on the same computer]*
-- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the Windows host and the desktop client have their own name and settings, the host also its service and installer; the macOS app has its own name and ids; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md) written; one version number and a [draft release by hand](docs/releasing.md), which makes a signed apt repository once it has a key; packages for Fedora 45 and Arch with host and client, installed, upgraded, streamed with in software and removed in containers, without updates of their own; an updater for Windows, tested from an installed client to the next version with a test key, that waits for its own; final name, certificates and updates on macOS open]*
+- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the Windows host and the desktop client have their own name and settings, the host also its service and installer; the macOS app has its own name and ids; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md) written; one version number and a [draft release by hand](docs/releasing.md), which makes a signed apt repository once it has a key; packages for Fedora 45 and Arch with host and client, installed, upgraded, streamed with in software and removed in containers, without updates of their own; an updater for Windows and macOS, tested on both from an installed app to the next version with a test key, that waits for its own; on macOS the host needs its permissions again after each update until there is a certificate; final name and certificates open]*
 
 ## Phase 6: Own mobile app
 

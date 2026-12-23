@@ -30,7 +30,8 @@ namespace remote_ultra::clipboard {
   };
 
   /**
-   * @brief Start watching the desktop clipboard.
+   * @brief Start watching the desktop clipboard, unless it already is. Called for each request of a client that may use
+   * it, and for no other: on GNOME it can ask the user of the host.
    *
    * @param on_change Called with each new item, except those written by desktop_write() or replaced while being encoded.
    * @param is_active Whether any stream is running; the clipboard is not read while it returns false.
