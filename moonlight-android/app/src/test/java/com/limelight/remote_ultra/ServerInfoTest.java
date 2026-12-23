@@ -140,4 +140,25 @@ public class ServerInfoTest {
         assertEquals(1, NvHTTP.getAppListByReader(new StringReader("<root status_code=\"200\">" +
                 "<App><AppTitle>Desktop</AppTitle><ID>1</ID></App><App><AppTitle>Game</AppTitle><ID>x</ID></App></root>")).size());
     }
+
+    @Test
+    public void textBeforeTheFirstApp_isSkipped() throws Exception {
+        assertEquals(1, NvHTTP.getAppListByReader(new StringReader("<root status_code=\"200\">\n" +
+                "<App><AppTitle>Desktop</AppTitle><ID>1</ID></App></root>")).size());
+    }
+
+    private static int majorVersion(String version) throws Exception {
+        return ask("<root status_code=\"200\"><appversion>" + version + "</appversion></root>",
+                http -> http.getServerMajorVersion(http.getServerInfo(true)));
+    }
+
+    @Test
+    public void versionOfTheHost_isRead() throws Exception {
+        assertEquals(7, majorVersion("7.1.431.-1"));
+    }
+
+    @Test
+    public void versionThatIsNone_isAnUnreadableAnswer() {
+        assertThrows(IOException.class, () -> majorVersion("7"));
+    }
 }
