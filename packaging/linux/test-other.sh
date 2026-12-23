@@ -46,7 +46,7 @@ case $system in
     installed() { pacman -Q "$1" 2> /dev/null | sed 's/.* \(.*\)-.*/\1/'; }
     version_of() { pacman -Qp "$1" | sed 's/.* \(.*\)-.*/\1/'; }
     # What only stock Sunshine needed must not hide a need that ours forgot
-    remove_leftovers() { pacman -Qdtq | quiet xargs -r pacman -Rns --noconfirm; }
+    remove_leftovers() { { pacman -Qdtq || true; } | quiet xargs -r pacman -Rns --noconfirm; }
     stock=sunshine
     quiet pacman -Sy --noconfirm archlinux-keyring # the image's keys may be older than the packages
     quiet pacman -Su --noconfirm
