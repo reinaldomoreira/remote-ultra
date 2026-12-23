@@ -1,0 +1,288 @@
+{
+ "seal": [
+  {
+   "from": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "to": "1635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf09",
+   "nonce": "02248bf85e328b82689d7754",
+   "text": "{\"type\":\"ring\",\"id\":\"b2f88dfc6e0a5e1112b75ee0eb2ff3f7\",\"ts\":1800000000,\"list_version\":5}",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc"
+  }
+ ],
+ "open": [
+  {
+   "name": "good",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc",
+   "sender": "f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b",
+   "text": "{\"type\":\"ring\",\"id\":\"b2f88dfc6e0a5e1112b75ee0eb2ff3f7\",\"ts\":1800000000,\"list_version\":5}"
+  },
+  {
+   "name": "for another host",
+   "private": "351965414dfb7b8ac40869df479f0473d6270b3bf1c0d3aad05af037a027d880",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc",
+   "error": "unreadable"
+  },
+  {
+   "name": "sent back to its sender",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc",
+   "error": "unreadable"
+  },
+  {
+   "name": "changed version",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "00f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc",
+   "error": "unreadable"
+  },
+  {
+   "name": "changed sender",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01f6ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc",
+   "error": "unreadable"
+  },
+  {
+   "name": "changed nonce",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b03248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc",
+   "error": "unreadable"
+  },
+  {
+   "name": "changed text",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754637c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc",
+   "error": "unreadable"
+  },
+  {
+   "name": "changed tag",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcd",
+   "error": "unreadable"
+  },
+  {
+   "name": "cut short",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247f",
+   "error": "unreadable"
+  },
+  {
+   "name": "shorter than its header",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe",
+   "error": "unreadable"
+  },
+  {
+   "name": "empty",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "",
+   "error": "unreadable"
+  },
+  {
+   "name": "sender key of low order",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01000000000000000000000000000000000000000000000000000000000000000002248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc",
+   "error": "unreadable"
+  },
+  {
+   "name": "196609 bytes",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01",
+   "zeros": 196608,
+   "error": "too_large"
+  },
+  {
+   "name": "196608 bytes of nothing",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "envelope": "01",
+   "zeros": 196607,
+   "error": "unreadable"
+  }
+ ],
+ "answer": [
+  {
+   "name": "good",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "host": "1635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf09",
+   "id": "b2f88dfc6e0a5e1112b75ee0eb2ff3f7",
+   "envelope": "011635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf095045b18c22a16bb3b8bae4e5c2e643125f3dc461222ba7349e1dbbed883381e5b27a55c2e18eb3f9350329821ebf143ea0c5f754077eec24ba4c17b9c8d3938656fbda6cf6623c3bd0b35645dbf9a979721923030c33d1a39a7191725ec209344416b41e80293406cc86656b325e14902b0e1ded56ba19067a6385522b40e0af8192285d1d4c82392dbc78962ae64253010ab5da022f6965dad2479442be7d7fa1f8baaef8565c5a0718d46d498265879528896015fa630dc436b8c48b",
+   "expect": "ring_ok"
+  },
+  {
+   "name": "answer to another request",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "host": "1635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf09",
+   "id": "b2f88dfc6e0a5e1112b75ee0eb2ff3f7",
+   "envelope": "011635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf092378035da7d63e80ffae9a8669720537ec691291173f4faac062cad703f28649b7899572302025f3749b5bbb277e1a8e8d91b996ba7f8aa6354bc263f450cbe787f4667538cf09d2defb9b76a441b3d8c55588bbf6f4c0e3cb717588fe3c0661d456748818ce3e5c074f0907f190bc7d85c5633c0ca625b9740019e77fd800ae38aa1d668ac0f68fe2991471b873da42b770e682d353aef26c03ef770cb60624105aca621eac1338ae84330f5814eec8420d1a71b4dad18f285070c052",
+   "error": "wrong_answer"
+  },
+  {
+   "name": "answer from another host",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "host": "1635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf09",
+   "id": "b2f88dfc6e0a5e1112b75ee0eb2ff3f7",
+   "envelope": "01c163ac97e101bc7d93b31e7eb8087f5245cde605b9042a4822e8170b238af406b9fe0987efdddf7f9d957c20320e9dee8e3466402d7196a6a60efd74908d6a70b017a7dfeae28d917f57e7f89480f5c4caa6ccda3542c4cbaad098ab204dcf0597a272fa9e72dc79d21cff1b2adb8b0a0e129c0e0ea2a9eda1e842d38dd9c0c0e6e5aedbb0b886eb640d6b83f105e56b37f4ff3db48a911fe13c70b4ad66df961714db0f0253b4371c656c59fc651c040f825d72dd40f6f2cc61bbe6afaf4ecef1494d3e5cde2859fe7b395e0c2ff9a1a33b83fe8656a976832c0c5576",
+   "error": "wrong_sender"
+  },
+  {
+   "name": "the request itself",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "host": "1635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf09",
+   "id": "b2f88dfc6e0a5e1112b75ee0eb2ff3f7",
+   "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b02248bf85e328b82689d7754627c3d4bd73cf3c136df99c2f346fe5f35f02fb656f1bc4276ffb0eef84e6f7d4c32b63f60dd09bea346aa3432e820906b8fe315d9f489ea2bee253d0963d10e0be5f0fd678328bdc3c611192947578624c6e11e6a1958794036c8f4733d8535eb0d1a68b1247fcc",
+   "error": "unreadable"
+  },
+  {
+   "name": "a request instead of an answer",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "host": "1635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf09",
+   "id": "b2f88dfc6e0a5e1112b75ee0eb2ff3f7",
+   "envelope": "011635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf095045b18c22a16bb3b8bae4e5c2e6450e5f349f047436ec60db5da5a9d96fc7b9f32e0294b883b2ae67047ed048bf146aa191a704562dba27bd0b59a9cddac48543e3d43ceb7f795e8ee04459c9a5f03a367679441229cbb8ab25ce350189083f125bee111f5cc8f086a44c7ee001a0839a47cd93",
+   "error": "wrong_answer"
+  }
+ ],
+ "secret": [
+  {
+   "name": "seed",
+   "type": "seed",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "sealed": "8ab99e624ed3a93fc9b8b5b85f192efe9ef5ee6b5fd3526bc599e2ef5448cc7902478fb1816def18b5588a454ca14da7f46e0f8a9bb8d2c1019a3a6edda9d0de",
+   "ephemeral": "09e788b08d36a45b4b4fc62f194d95b61d4c6b3311418a61e8cdf71706a2b27c",
+   "secret": "d11d895c4125048fa69d69dd66e8e63f"
+  },
+  {
+   "name": "recovery key",
+   "type": "host-recovery",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "sealed": "6277ec5049a3147df483b70874b753f7b5d005a8989eb7562a2765721d8840052ea4ed0f4fd2c622db9df6a4ddbaf43a3b61f33d9e6ee90b27ff4615ac268adb5b5f3afaf2a0a11dc22fbee581941b0b",
+   "ephemeral": "762339af0390a6149f90eab992e2286778ac2b5a8b7f93c692d6c78084622da1",
+   "secret": "da414a2812954866adb42491497fd306f747aa379c153f135ae012a280016c06"
+  },
+  {
+   "name": "one opened as the other",
+   "type": "seed",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "sealed": "6277ec5049a3147df483b70874b753f7b5d005a8989eb7562a2765721d8840052ea4ed0f4fd2c622db9df6a4ddbaf43a3b61f33d9e6ee90b27ff4615ac268adb5b5f3afaf2a0a11dc22fbee581941b0b",
+   "error": "unreadable"
+  },
+  {
+   "name": "of another device",
+   "type": "seed",
+   "private": "45dcc988250f5b56d65bdd29f744960b129e148e33c03db83d4f1c1d8607a801",
+   "sealed": "8ab99e624ed3a93fc9b8b5b85f192efe9ef5ee6b5fd3526bc599e2ef5448cc7902478fb1816def18b5588a454ca14da7f46e0f8a9bb8d2c1019a3a6edda9d0de",
+   "error": "unreadable"
+  },
+  {
+   "name": "recovery key of another host",
+   "type": "host-recovery",
+   "private": "351965414dfb7b8ac40869df479f0473d6270b3bf1c0d3aad05af037a027d880",
+   "sealed": "6277ec5049a3147df483b70874b753f7b5d005a8989eb7562a2765721d8840052ea4ed0f4fd2c622db9df6a4ddbaf43a3b61f33d9e6ee90b27ff4615ac268adb5b5f3afaf2a0a11dc22fbee581941b0b",
+   "error": "unreadable"
+  },
+  {
+   "name": "changed byte",
+   "type": "seed",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "sealed": "8ab99e624ed3a93fc9b8b5b85f192efe9ef5ee6b5fd3526bc599e2ef5448cc7902478fb1816def18b4588a454ca14da7f46e0f8a9bb8d2c1019a3a6edda9d0de",
+   "error": "unreadable"
+  },
+  {
+   "name": "key of low order",
+   "type": "seed",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "sealed": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "error": "unreadable"
+  }
+ ],
+ "addresses": {
+  "given": [
+   {
+    "ip": "203.0.113.7",
+    "port": 47989
+   },
+   {
+    "ip": "192.168.1.5",
+    "port": 1
+   },
+   {
+    "ip": "100.64.0.9",
+    "port": 65535
+   },
+   {
+    "ip": "2001:db8::7",
+    "port": 47989
+   },
+   {
+    "ip": "fd00::7",
+    "port": 47989
+   },
+   {
+    "ip": "127.0.0.1",
+    "port": 47989
+   },
+   {
+    "ip": "0.0.0.0",
+    "port": 47989
+   },
+   {
+    "ip": "169.254.1.1",
+    "port": 47989
+   },
+   {
+    "ip": "224.0.0.251",
+    "port": 47989
+   },
+   {
+    "ip": "255.255.255.255",
+    "port": 47989
+   },
+   {
+    "ip": "::1",
+    "port": 47989
+   },
+   {
+    "ip": "::",
+    "port": 47989
+   },
+   {
+    "ip": "::ffff:127.0.0.1",
+    "port": 47989
+   },
+   {
+    "ip": "fe80::1",
+    "port": 47989
+   },
+   {
+    "ip": "fe80::1%eth0",
+    "port": 47989
+   },
+   {
+    "ip": "ff02::1",
+    "port": 47989
+   },
+   {
+    "ip": "example.com",
+    "port": 47989
+   },
+   {
+    "ip": "203.0.113.8",
+    "port": 0
+   },
+   {
+    "ip": "203.0.113.8",
+    "port": 65536
+   },
+   {
+    "ip": "203.0.113.8",
+    "port": "47989"
+   },
+   {
+    "ip": "203.0.113.08",
+    "port": 47989
+   },
+   {
+    "port": 47989
+   },
+   null
+  ],
+  "usable": 5
+ }
+}

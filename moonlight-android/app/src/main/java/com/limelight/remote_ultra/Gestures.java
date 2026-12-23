@@ -88,6 +88,7 @@ public class Gestures implements TouchGestures.Host {
         long time = event.getEventTime();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                touch.density = hooks.game.getResources().getDisplayMetrics().density; // the stream may have changed display
                 touch.firstDown(id, event.getX(), event.getY(), time);
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:

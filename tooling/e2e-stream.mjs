@@ -181,12 +181,12 @@ async function main() {
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith, service,
+  stockHost = false, stockClient = false, pairWith, port, service,
 }) {
   if (service && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('only a throwaway machine may lose the settings of its installed host');
   const hostExe = resolve(hostPath);
   const clientExe = clientPath && resolve(clientPath);
-  const port = await freePort();
+  port ??= await freePort();
   const badNetwork = network !== undefined;
   if (badNetwork) bitrateKbps ??= 10_000; // the client's own default for this resolution, needed to judge the host
   const conditions = badNetwork && networkOptions(['--port', String(port), ...network.split(/\s+/).filter(Boolean)]);
@@ -352,7 +352,7 @@ export async function stream({
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy, crashHost });
+      const result = await run({ dir, address, api, host, startClient, pairClient, hostLog, gone, proxy, crashHost });
       passed = true;
       return result;
     }
