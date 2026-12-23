@@ -43,6 +43,7 @@
 #include <src/nvhttp.h>
 #include <src/platform/virtualhid_input.h>
 #include <src/process.h>
+#include <src/remote_ultra/connection_log.h>
 #include <src/rtsp.h>
 #include <src/stream.h>
 #include <src/utility.h>
@@ -902,6 +903,32 @@ TEST_F(UnpairTest, AccessChangeIsInTheConnectionRecord) {
   EXPECT_EQ(entry["event"], "changed");
   EXPECT_EQ(entry["name"], "guest");
   EXPECT_EQ(entry["level"], "gamepad");
+}
+
+TEST_F(UnpairTest, SwitchingADeviceIsInTheConnectionRecordOnce) {
+  const auto restore = util::fail_guard([fresh = config::sunshine.flags[config::flag::FRESH_STATE]]() {
+    config::sunshine.flags[config::flag::FRESH_STATE] = fresh;
+  });
+  config::sunshine.flags[config::flag::FRESH_STATE] = false;
+  for (const bool enabled : {true, false, false, true}) {
+    ASSERT_TRUE(nvhttp::set_client_enabled(guest_uuid, enabled));
+  }
+  const auto entries = remote_ultra::connection_log::read(config::nvhttp.file_state, remote_ultra::access::now().utc);
+  ASSERT_EQ(entries.size(), 2);
+  EXPECT_EQ(entries[0]["event"], "changed");
+  EXPECT_EQ(entries[0]["level"], "none");
+  EXPECT_EQ(entries[1]["level"], "full");
+}
+
+TEST_F(UnpairTest, RecordSaysThatTheAccessIsOver) {
+  const auto restore = util::fail_guard([fresh = config::sunshine.flags[config::flag::FRESH_STATE]]() {
+    config::sunshine.flags[config::flag::FRESH_STATE] = fresh;
+  });
+  config::sunshine.flags[config::flag::FRESH_STATE] = false;
+  ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, std::nullopt, -60));
+  const auto entries = remote_ultra::connection_log::read(config::nvhttp.file_state, remote_ultra::access::now().utc);
+  ASSERT_EQ(entries.size(), 1);
+  EXPECT_EQ(entries[0]["duration"], remote_ultra::connection_log::access_over);
 }
 
 TEST_F(UnpairTest, SwitchingAGuestOffKeepsTheApp) {

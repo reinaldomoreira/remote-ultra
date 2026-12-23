@@ -105,7 +105,7 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 
 They arrive in the Downloads folder of the other side, marked as coming from another computer on Windows and macOS. A file
 never replaces another: it becomes `name (1)`. Progress and the result show over the stream, and the menu can cancel; what
-the host received by then stays in a hidden file for up to 7 days. After a lost connection the transfer goes on by itself;
+the host received by then stays in a hidden file, which the first transfer after 7 days removes. After a lost connection the transfer goes on by itself;
 if you closed the stream, send or save the same file again within 7 days and it continues where it stopped. Closing the
 stream can take a while if the file being sent is on a network drive that stopped answering.
 

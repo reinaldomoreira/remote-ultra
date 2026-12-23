@@ -76,7 +76,8 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 - **The single app for macOS:** what client and host keep, and once you let the Mac be controlled, a login item that
   starts the host. [Removing the app](README.md#one-app-on-macos) leaves the settings.
 - **Files you exchange** (not with the Android app, which can't yet): they arrive in the Downloads folder of the other computer and stay until you delete them. One that
-  didn't arrive whole stays there as a hidden file, for up to 7 days, so that the transfer can go on. If a stream is cut off
+  didn't arrive whole stays there as a hidden file, so that the transfer can go on; the first transfer after 7 days
+  removes it, or you can. If a stream is cut off
   during a transfer, the client also keeps the paths of the files still to send until the next stream of the same app or
   monitor. No list is kept of what was exchanged.
 
