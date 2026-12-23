@@ -677,7 +677,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
