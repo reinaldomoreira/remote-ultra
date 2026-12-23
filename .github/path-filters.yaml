@@ -12,6 +12,8 @@ sunshine:
 moonlight:
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
+android:
+  - 'moonlight-android/**'
 stream: # the unattended stream between host and client
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
@@ -19,6 +21,7 @@ stream: # the unattended stream between host and client
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
 stream-android: # the unattended stream to a phone
+  - 'moonlight-android/**'
   - 'tooling/e2e-android.mjs'
   - 'tooling/e2e-stream.mjs'
 tooling:
