@@ -11,6 +11,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push: # TEMPORARY, removed by the last commit of this branch
+    branches: [wt/files-host]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
 
 concurrency:
