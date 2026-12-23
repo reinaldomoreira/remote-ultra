@@ -87,6 +87,7 @@ namespace {
     bool invalidates = false;  // the client uses reference frame invalidation
     bool throttles_reports = false;  // ENet drops the reports once the queue stays long
     bool lose_next_frame = false;
+    std::mt19937 rng {1};
 
     int lowest = 0;
     int highest = 0;
@@ -169,7 +170,6 @@ namespace {
     int encoder_bitrate;
     double queue = 0;
     double rtt = 20;
-    std::mt19937 rng {1};
     stats_t stats {};
     std::vector<stats_t> reports;
   };
@@ -339,6 +339,24 @@ TEST(AdaptiveBitrateTests, RestoresTheBitrateWhenCutsDoNotReduceTheLoss) {
   EXPECT_LT(link.lowest, 20'000);
   link.run(50s);
   EXPECT_EQ(link.lowest, 20'000);
+}
+
+TEST(AdaptiveBitrateTests, KeepsIgnoringRandomLossThatVariesAtLowBitrates) {
+  for (const int ceiling : {5'000, 10'000}) {
+    for (const double loss : {0.12, 0.15}) {
+      int cut = 0;
+      for (unsigned seed = 1; seed <= 20; ++seed) {
+        link_t link {ceiling};
+        link.rng.seed(seed);
+        link.path_ms = 10;  // too short to take missing reports for congestion
+        link.loss = loss;
+        link.run(15s);
+        link.run(40s);
+        cut += link.lowest < ceiling;
+      }
+      EXPECT_LE(cut, 1) << ceiling << ' ' << loss;
+    }
+  }
 }
 
 TEST(AdaptiveBitrateTests, CutsForAQueueWhileIgnoringRandomLoss) {

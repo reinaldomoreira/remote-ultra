@@ -99,8 +99,8 @@ namespace remote_ultra::adaptive_bitrate {
     const bool unreported = stats.rtt >= SOME_QUEUE && ((keyframe_requests >= COLLAPSE_LOST_FRAMES && keyframe_requests > frames_lost * 4) || invalidations > (frames_lost + 1) * repair_frames);
     // Reports arrive late, so a window can hold more losses than packets
     const double measured_loss = sent ? std::min(1.0, static_cast<double>(lost) / sent) : 0;
-    // More loss than before the cuts comes from the link
-    if (elapsed >= SHORT_WINDOW && measured_loss > std::max(MAX_LOSS, loss_before_cuts / SAME_LOSS)) {
+    // Clearly more loss than before the cuts comes from the link. A low bitrate has few packets, so random loss varies a lot.
+    if (elapsed >= WINDOW && measured_loss > loss_before_cuts / SAME_LOSS + MAX_LOSS) {
       ignore_loss_until = now;
     }
     const bool ignore_loss = now < ignore_loss_until;
