@@ -8,7 +8,7 @@
 // The host's files come from the real clipboard. On Windows the large file is really dropped on the client's window;
 // everything else starts from the record that a stream leaves for the one that continues it, so neither the drop on macOS
 // and Linux nor the menu's *Send copied files* and *Save copied files* are tested.
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { request } from 'node:https';
@@ -16,7 +16,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { count, lostFrames, requestedApps, sentFrames } from './e2e-sessions.mjs';
 import { CLIENT, HOST, settingsFile, stream, until, videoStats } from './e2e-stream.mjs';
 
@@ -271,7 +271,9 @@ async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
 
     const before = await sample();
     if (windows) {
-      console.log('drop:', run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('drop-hidden.ps1', import.meta.url)), String(lastPid), up]));
+      // Not with run(), which would block the network in between for seconds, just as the transfer starts
+      const { stdout } = await promisify(execFile)('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('drop-hidden.ps1', import.meta.url)), String(lastPid), up], { timeout: 60_000 });
+      console.log('drop:', stdout.trim());
     } else {
       await close();
       await open([`send:${up}`]);
