@@ -286,6 +286,7 @@ namespace input {
   struct gamepad_set_t {
     std::vector<gamepad_t> slots {MAX_GAMEPADS};  ///< Slots indexed by the client's controller number.
     platf::feedback_queue_t feedback_queue;  ///< Queue of the session that receives the feedback.
+    std::weak_ptr<input_t> last_input;  ///< Session that last changed a button, trigger or stick.
   };
 
   /**
@@ -1845,10 +1846,13 @@ namespace input {
     const auto fields = [](const platf::gamepad_state_t &state) {
       return std::tie(state.buttonFlags, state.lt, state.rt, state.lsX, state.lsY, state.rsX, state.rsY);
     };
-    if (input->gamepad_set->feedback_queue != input->feedback_queue && fields(gamepad_state) != fields(gamepad.gamepad_state)) {
-      rebind_gamepads(input);
-      if (gamepad.id < 0) {
-        return;
+    if (fields(gamepad_state) != fields(gamepad.gamepad_state)) {
+      input->gamepad_set->last_input = input;
+      if (input->gamepad_set->feedback_queue != input->feedback_queue) {
+        rebind_gamepads(input);
+        if (gamepad.id < 0) {
+          return;
+        }
       }
     }
 
@@ -2476,7 +2480,7 @@ namespace input {
 
     platf::virtualhid::get_client_context(input->client_context.get()).cancel_pointers(input->touch_port);
     // Another session of this client may be playing with the shared gamepads.
-    if (input->gamepad_set->feedback_queue == input->feedback_queue) {
+    if (input->gamepad_set->feedback_queue == input->feedback_queue || input->gamepad_set->last_input.lock() == input) {
       reset_gamepads(input);
     }
 

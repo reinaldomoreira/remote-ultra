@@ -576,7 +576,15 @@ namespace platf::virtualhid {
       return;
     }
 
+#ifdef __linux__
+    // A new device releases held buttons and misses the next event, so one that covers the desktop serves every monitor.
+    if (!mouse || !pointer_viewports_equal(mouse_desktop, desktop)) {
+      refresh_mouse(desktop, desktop);
+    }
+    mouse_viewport = viewport;
+#else
     refresh_mouse(desktop, viewport);
+#endif
   }
 
   void input_context_t::prepare_mouse(const touch_port_t &touch_port) {
@@ -962,6 +970,24 @@ namespace platf::virtualhid {
       return;
     }
 
+#ifdef __linux__
+    // Scales into the streamed monitor, then undoes the scaling of a device that covers the desktop.
+    const auto on_desktop = [](float position, int offset, int size, int desktop_offset, int desktop_size) {
+      const auto pixel = std::clamp(position - static_cast<float>(offset), 0.0F, static_cast<float>(size)) * static_cast<float>(size - 1) / static_cast<float>(std::max(size, 1));
+      return (static_cast<float>(offset - desktop_offset) + pixel) * static_cast<float>(desktop_size) / static_cast<float>(std::max(desktop_size - 1, 1));
+    };
+    const auto &desktop = context.mouse_desktop;
+    const auto &viewport = context.mouse_viewport;
+    log_failure(
+      "submit libvirtualhid absolute mouse movement"sv,
+      context.mouse->move_absolute(
+        on_desktop(x, viewport.offset_x, viewport.width, desktop.offset_x, desktop.width),
+        on_desktop(y, viewport.offset_y, viewport.height, desktop.offset_y, desktop.height),
+        desktop.width,
+        desktop.height
+      )
+    );
+#else
     log_failure(
       "submit libvirtualhid absolute mouse movement"sv,
       context.mouse->move_absolute(
@@ -971,6 +997,7 @@ namespace platf::virtualhid {
         context.mouse_viewport.height
       )
     );
+#endif
   }
 
   void button_mouse(input_context_t &context, int button, bool release) {
