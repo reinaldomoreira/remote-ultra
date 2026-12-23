@@ -15,7 +15,9 @@ class QSettings;
 namespace SettingsImport
 {
     // Once, while ours are empty. Call it before anything else reads or writes the settings.
-    void run(const QString& stockOrganization = STOCK_ORGANIZATION, const QString& stockApplication = "Moonlight");
+    // False if another process holds up the copy: go on, and a new key would take the place of the copied one.
+    bool run(const QString& stockOrganization = STOCK_ORGANIZATION, const QString& stockApplication = "Moonlight",
+             int lockTimeoutMs = 10000);
 
     // All or nothing: a copy that was interrupted starts again the next time
     void copy(QSettings& stock, QSettings& ours);

@@ -3,6 +3,7 @@
         <file alias="brand.json">../../../packaging/brand.json</file>
         <file alias="updates.json">../../../packaging/updates.json</file>
         <file>info.svg</file>
+        <file>qml_pt_BR.qm</file>
     </qresource>
     <!-- Next to the upstream files, whose types they use without an import -->
     <qresource prefix="/gui">
