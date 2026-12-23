@@ -2,8 +2,9 @@
 
 The privacy policy of Remote Ultra: its host, desktop client and Android app.
 
-There is no account, no telemetry, no advertising and no server of ours. Picture, sound, input and files go straight from one of
-your computers to the other.
+There is no telemetry, no advertising and today no account and no server of ours. Picture, sound, input and files go straight
+from one of your computers to the other. An [optional account](#the-optional-account-not-available-yet) is being built and is
+not available yet.
 
 ## Servers they contact
 
@@ -25,6 +26,20 @@ portable copies.
 | Discord, through its app on your computer | During a stream, if that app is running | The name of what you stream, and since when | Discord doesn't show it. It also has its own switch, *Discord Rich Presence integration* |
 
 The app keeps trying every address saved for a computer, including a public one that may have changed since.
+
+### The optional account (not available yet)
+
+Its server is not published, so the programs hide the account and contact nobody for it. Once it is:
+
+- **Who runs it:** we do, on Cloudflare. It passes sealed messages between your devices that are online, and has no list of
+  users. It asks for no name, e-mail or password.
+- **When the desktop client contacts it:** only on a device that is in an account, or while you add or recover one: when you
+  open the list of your computers, connect to one, or change the account.
+- **What it sees:** internet addresses, times, the size of the messages, the public key of the device that sends, and which
+  of its mailboxes send to and answer each other. So it can tell which devices belong together.
+- **What it can't see:** the messages, the names of your devices, your words, or picture, sound, input and files, which never
+  pass through it. It writes no message or address to a disk or log.
+- **Without it:** *Contact servers on the internet* turns it off too. Computers you already have in the list keep working.
 
 ### Host
 
@@ -61,6 +76,9 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 
 - **Client:** its settings, the list of your computers with their addresses, its key, box art, and its last logs in the
   system's temporary folder. On Windows, a crash also leaves a file there with part of the program's memory.
+- **Client, only with an [account](#the-optional-account-not-available-yet):** the keys of this device, the account's list
+  of devices with their names, and what the recovery code is made from. The five words are never saved. *Save as a file* puts the
+  recovery code in your documents folder, readable by your user only: print it and delete it.
 - **Client, the record of connections:** for each of the last 500 attempts to stream, when it was, the kind of path
   (local network, IPv4, IPv6, VPN or not reachable), how the host says its router is set up, whether it continued
   another stream, and how long the video took or where it failed, with the error number. It holds no name, address or
