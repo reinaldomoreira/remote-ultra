@@ -22,8 +22,8 @@ and take the file of your system under *Artifacts*:
 
 The [installers](#installers) have no paid certificate, so the system warns about them. Download them only from there,
 and never turn the protection off for the whole system.
-They replace an installed stock Sunshine or Moonlight, except on Windows, where the one installer for both
-(*Remote Ultra*, a working name) installs next to them and [takes over their settings](#coming-from-sunshine-on-windows).
+On Ubuntu it replaces an installed stock Sunshine. On Windows (x64) it installs next to stock Sunshine and Moonlight and
+[takes over their settings](#coming-from-sunshine-on-windows).
 The client's own `.exe`, for Windows on ARM, can't replace Moonlight, as its version number is lower: uninstall Moonlight, or
 an earlier test build, first. That deletes Moonlight's paired computers and preferences, unless you [save them](#coming-from-moonlight) before.
 
