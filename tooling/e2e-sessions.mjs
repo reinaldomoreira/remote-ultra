@@ -1,5 +1,5 @@
 // Several real streams on one machine, unattended, on top of e2e-stream.mjs and with its rules and limits:
-//   node tooling/e2e-sessions.mjs monitors|reconnect|join|virtual|headless [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>] [--stock-client] [--service <name>]
+//   node tooling/e2e-sessions.mjs monitors|reconnect|join|virtual [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>] [--stock-client]
 // monitors: two monitors of this machine at once, each in its own client, then the desktop beside one. Needs two monitors.
 // reconnect: a stream must survive a 15 s outage, and must stay closed once the host ends it.
 // join: a view-only guest who joins while the screen is still must get its picture, and the first client must not notice.
@@ -8,8 +8,8 @@
 // virtual: virtual monitors on Windows, in software: each has the mode its client asked for, is the one the stream shows,
 //   and goes away after the client closes or dies, or the host is killed. Needs the driver of our installer, an elevated
 //   shell and one screen of another size than those below. It changes the desktop: only on a machine nobody is using.
-// headless: the same rules, on a machine without any screen: the desktop gets a virtual monitor by itself.
-// --service: the installed host runs as this Windows service, whose settings are replaced: only on a throwaway machine.
+//   With the screen off, the desktop must get a virtual monitor by itself.
+// --service <name>: the installed host runs as this Windows service, whose settings are replaced: only on a throwaway machine.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -140,13 +140,13 @@ export function joinProblems({ screenPackets, pictureAfterSeconds, moved, longes
 
 export const count = (log, text) => log.split(text).length - 1;
 
-function tools({ dir, address, api, startClient, hostLog, gone }, codec, decoder = 'hardware') {
+function tools({ dir, address, api, startClient, hostLog, gone }, codec, decoder = 'hardware', displayMode = 'windowed') {
   const output = (name) => readFileSync(join(dir, `${name}.out`), 'utf8');
   return {
     output,
     async open(name, app, { width, height, hz } = { width: 1280, height: 720, hz: 60 }) {
       const launcher = startClient(name, [
-        'stream', '--resolution', `${width}x${height}`, '--fps', String(hz), '--display-mode', 'windowed', '--video-codec', codec,
+        'stream', '--resolution', `${width}x${height}`, '--fps', String(hz), '--display-mode', displayMode, '--video-codec', codec,
         '--video-decoder', decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing', '--', address, app,
       ]);
       await until(`the first frame of ${name}`, 60, () => {
@@ -294,16 +294,18 @@ async function joinTest(rig, { codec }) {
   ];
 }
 
-function screens() {
+function screens(...args) {
   const script = fileURLToPath(new URL('displays.ps1', import.meta.url));
-  const read = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8', timeout: 30_000 });
+  const read = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, ...args], { encoding: 'utf8', timeout: 30_000 });
   if (read.status !== 0) throw new Error(`could not read the screens: ${read.stderr || read.stdout}`);
   return JSON.parse(read.stdout);
 }
 
 function virtualTools(rig, codec) {
   const { hostLog, startClient, gone } = rig;
-  const of = (from) => tools({ ...rig, startClient: from }, codec, 'software');
+  // Not in a window: Windows 11 minimizes the windows of a screen that goes away, which happens here each time that the
+  // host adds a monitor beside another, and a client that starts minimized shows nothing
+  const of = (from) => tools({ ...rig, startClient: from }, codec, 'software', 'borderless');
   const before = screens();
   const problems = [];
   return {
@@ -350,25 +352,30 @@ async function virtualTest(rig, { codec }) {
   if (!before.length || before.some(isVirtual)) throw new Error('this test needs a screen, and no virtual monitor');
   const fullHd = { width: 1920, height: 1080, hz: 60 };
   const quadHd = { width: 2560, height: 1440, hz: 60 };
+  const small = { width: 1280, height: 720, hz: 60 };
 
   await close(await open('first', VIRTUAL, fullHd));
   await restored('closing');
 
-  // Again, before and after the host takes the monitor away, then at once in another mode
-  await close(await open('second', VIRTUAL, fullHd));
-  await close(await open('again', VIRTUAL, fullHd));
-  const other = await open('other-mode', VIRTUAL, quadHd);
-  other.launcher.kill();
+  // Each opens before the host takes the monitor of the last one away: another mode, the same, another
+  await close(await open('second', VIRTUAL, quadHd));
+  await close(await open('again', VIRTUAL, quadHd));
+  const fast = await open('fast', VIRTUAL, { ...small, hz: 120 });
+  fast.launcher.kill();
   await restored('a client that died', DEAD_CLIENT_SECONDS + GONE_SECONDS);
 
   // Another profile, as on another computer: one person has a single window per monitor
   const home = join(dir, 'guest');
   mkdirSync(join(home, 'AppData/Local'), { recursive: true });
   const guest = await pairClient('guest', home, {}, { USERPROFILE: home });
-  const one = await open('one', VIRTUAL, fullHd);
-  const two = await open('two', VIRTUAL, { width: 1280, height: 720, hz: 120 }, { from: guest, beside: [one] });
+  const one = await open('one', VIRTUAL, small);
+  await close(await open('two', VIRTUAL, { width: 1600, height: 900, hz: 30 }, { from: guest, beside: [one] }));
+
+  // Without a screen of its own, the host gives the desktop a virtual one
+  for (const { monitor } of before) screens('-Off', monitor);
+  await close(await open('desktop', 'Desktop', { width: 1366, height: 768, hz: 30 }, { from: guest, beside: [one] }));
+  if (screens().some((screen) => !isVirtual(screen))) problems.push('the screen that was off came back during the streams');
   await close(one);
-  await close(two);
   await restored('two clients');
 
   const { launcher } = await open('killed-host', VIRTUAL, fullHd);
@@ -378,19 +385,6 @@ async function virtualTest(rig, { codec }) {
   await restored('killing the host');
   await close(await open('after', VIRTUAL, fullHd));
   await restored('the host that came back');
-  return problems;
-}
-
-async function headlessTest(rig, { codec }) {
-  const { hostLog } = rig;
-  const { before, close, open, problems, restored } = virtualTools(rig, codec);
-  if (before.length) throw new Error(`this test needs a machine without a screen, not ${JSON.stringify(before)}`);
-  if (!hostLog().includes('Created virtual monitor')) problems.push('the host tried its encoders without a monitor');
-  if (hostLog().includes('Video failed to find working encoder')) problems.push('the host found no encoder');
-  await close(await open('desktop', 'Desktop', { width: 1920, height: 1080, hz: 60 }));
-  await restored('closing');
-  await close(await open('desktop-again', 'Desktop', { width: 2560, height: 1440, hz: 60 }));
-  await restored('closing again');
   return problems;
 }
 
@@ -406,8 +400,8 @@ async function main() {
       client: { type: 'string', default: CLIENT },
     },
   });
-  const run = { monitors: monitorsTest, reconnect: reconnectTest, join: joinTest, virtual: virtualTest, headless: headlessTest }[test];
-  if (!run) throw new Error('expected monitors, reconnect, join, virtual or headless');
+  const run = { monitors: monitorsTest, reconnect: reconnectTest, join: joinTest, virtual: virtualTest }[test];
+  if (!run) throw new Error('expected monitors, reconnect, join or virtual');
   await stream({
     host: opt.host,
     client: opt.client,
@@ -415,7 +409,7 @@ async function main() {
     stockClient: opt['stock-client'],
     // The host's screen may be a Wayland session; the clients' windows belong on another one
     ...(test === 'join' && { encoder: 'software', clientEnv: { WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined } }),
-    ...(['virtual', 'headless'].includes(test) && { encoder: 'software' }),
+    ...(test === 'virtual' && { encoder: 'software' }),
     ...(test === 'reconnect' && { network: `--outage ${OUTAGE.after}:${OUTAGE.seconds}` }),
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {

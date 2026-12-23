@@ -1,5 +1,7 @@
 # Prints the screens on the Windows desktop, as Windows itself reports them, as JSON:
 # [{ "monitor": "MONITOR\\MTT1337\\...", "x", "y", "width", "height", "hz" }]
+# -Off <text> first takes the screens whose "monitor" starts with it off the desktop, which needs another one to stay.
+param([string]$Off)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -29,8 +31,10 @@ public static class Displays {
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string device, int index, ref Device found, int flags);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsEx(string device, int mode, ref Mode found, int flags);
 
-    public static List<object> Read() {
-        const int Attached = 1, Current = -1;
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string device, ref Mode mode, IntPtr window, int flags, IntPtr data);
+
+    public static List<object> Read(string off) {
+        const int Attached = 1, Current = -1, Position = 0x20, Width = 0x80000, Height = 0x100000;
         var found = new List<object>();
         var adapter = new Device { cb = Marshal.SizeOf(typeof(Device)) };
         for (int i = 0; EnumDisplayDevices(null, i, ref adapter, 0); i++) {
@@ -39,10 +43,17 @@ public static class Displays {
             var monitor = new Device { cb = Marshal.SizeOf(typeof(Device)) };
             // Windows keeps a desktop without any monitor, on an adapter that has none
             if (!EnumDisplayDevices(adapter.name, 0, ref monitor, 0)) continue;
+            if (off != "" && monitor.id.StartsWith(off)) {
+                // No size at all is how Windows is told to take it off
+                var none = new Mode { size = mode.size, fields = Position | Width | Height };
+                int error = ChangeDisplaySettingsEx(adapter.name, ref none, IntPtr.Zero, 0, IntPtr.Zero);
+                if (error != 0) throw new Exception("Could not turn " + monitor.id + " off: " + error);
+                continue;
+            }
             found.Add(new { monitor = monitor.id, mode.x, mode.y, mode.width, mode.height, mode.hz });
         }
         return found;
     }
 }
 '@
-ConvertTo-Json -Compress @([Displays]::Read())
+ConvertTo-Json -Compress @([Displays]::Read($Off))
