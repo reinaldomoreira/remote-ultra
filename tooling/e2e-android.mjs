@@ -230,7 +230,8 @@ async function main() {
     console.log('phone: nothing over the picture in picture-in-picture');
 
     shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
-    await tap('the host', 30, isHost);
+    const inFront = await find('a list', 30, (node) => isHost(node) || starts(opt['switch-to'])(node));
+    if (isHost(inFront)) await tap('the host', 30, isHost);
     await tap(opt['switch-to'], 30, starts(opt['switch-to']));
     await until(`the picture of ${opt['switch-to']} after picture-in-picture`, 60, () => isColor(color(), opt['switch-color']));
     console.log('phone: opens the other monitor while one is in picture-in-picture');
