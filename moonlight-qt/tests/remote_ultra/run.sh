@@ -10,6 +10,6 @@ make -j4
 if [ "$(uname)" = Darwin ]; then
     # They look for each other, and the tests for them, in the folder that the app has them in
     mkdir -p ../Frameworks
-    cp "$tests"/../../libs/mac/lib/lib{ssl,crypto}.3.dylib ../Frameworks/
+    cp "$tests"/../../libs/mac/lib/{libssl.3,libcrypto.3,libopus.0}.dylib ../Frameworks/
 fi
 ./tst_remote_ultra "$@"

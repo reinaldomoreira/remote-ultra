@@ -1205,7 +1205,8 @@ settings below have no effect.}
         <td>Description</td>
         <td colspan="2">
             Installs the Steam Streaming Speakers driver (if Steam is installed) to support surround sound and muting
-            host audio.
+            host audio. This setting also covers the Steam Streaming Microphone driver, installed when a client first
+            turns its microphone on and the host has no other virtual microphone it can use.
             @note{This option is only supported on Windows.}
         </td>
     </tr>

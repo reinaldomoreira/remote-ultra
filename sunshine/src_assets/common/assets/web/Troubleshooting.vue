@@ -164,6 +164,7 @@
                   <th scope="row">{{ $t('troubleshooting.virtualhid_driver') }}</th>
                   <td>{{ driverVersion(virtualhid) }}</td>
                   <td>
+                    <template v-if="virtualhidRelease.loading || virtualhidRelease.error || virtualhidRelease.version">
                     <div class="driver-release-state"
                          :class="driverReleaseStateClass(virtualhid, virtualhidRelease)"
                          :title="driverReleaseStatusText(virtualhid, virtualhidRelease)"
@@ -179,6 +180,7 @@
                       <span>{{ driverLatestVersion(virtualhidRelease) }}</span>
                     </div>
                     <small class="driver-release-detail">{{ driverReleaseStatusText(virtualhid, virtualhidRelease) }}</small>
+                    </template>
                   </td>
                   <td>{{ virtualhid.supported_versions }}</td>
                   <td>
@@ -441,6 +443,10 @@
           <div><b>{{ $t('_common.success') }}</b> {{ $t('troubleshooting.unpair_single_success') }}</div>
           <button class="btn btn-success ms-auto" @click="clickedApplyBanner">{{ $t('_common.dismiss') }}</button>
         </div>
+        <div class="alert alert-danger" role="alert" v-if="clientChangeFailed">
+          <alert-circle :size="18" class="icon"></alert-circle>
+          {{ $t('remote_ultra.access_failed') }}
+        </div>
         <div class="alert alert-success" v-if="unpairAllStatus === true">
           <check-circle :size="18" class="icon"></check-circle>
           {{ $t('troubleshooting.unpair_all_success') }}
@@ -454,6 +460,7 @@
         <li v-for="client in clients" :key="client.uuid" class="list-group-item d-flex align-items-center">
           <div class="flex-grow-1">
             {{ client.name !== "" ? client.name : $t('troubleshooting.unpair_single_unknown') }}
+            <DeviceAccess :client="client" @changed="refreshClients"></DeviceAccess>
           </div>
           <div class="form-check form-switch ms-2 mb-0">
             <input class="form-check-input" type="checkbox" role="switch"
@@ -473,6 +480,7 @@
         </li>
       </ul>
     </div>
+    <ConnectionLog ref="connectionLog"></ConnectionLog>
     <!-- Logs -->
     <div class="card my-4">
       <div class="card-body">
@@ -520,6 +528,8 @@
 
 <script>
     import Navbar from './Navbar.vue'
+    import ConnectionLog from './remote_ultra/ConnectionLog.vue'
+    import DeviceAccess from './remote_ultra/DeviceAccess.vue'
     import { apiFetch } from './fetch_utils'
     import {
       AlertCircle,
@@ -550,6 +560,8 @@
 
     export default {
       components: {
+        ConnectionLog,
+        DeviceAccess,
         Navbar,
         AlertCircle,
         AlertTriangle,
@@ -600,6 +612,7 @@
           gamepadDriver: '',
           unpairAllPressed: false,
           unpairAllStatus: null,
+          clientChangeFailed: false,
           virtualhid: {
             installed: false,
             version: '',
@@ -813,7 +826,8 @@
             this.refreshPermissions();
             // The Windows broker also backs relative mouse input when gamepads are disabled.
             if (this.platform === 'windows' || this.platform === 'macos') {
-              this.refreshDriverInformation();
+              // Only the refresh button asks GitHub for the latest release.
+              this.refreshVirtualInputStatus();
             }
             if ((this.platform === 'windows' || this.platform === 'macos') && this.showVirtualhid) {
               this.refreshLicenseStatus();
@@ -911,8 +925,9 @@
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({ uuid })
-          }).then(() => {
-            this.showApplyMessage = true;
+          }).then((r) => r.json()).then((r) => {
+            this.showApplyMessage = r.status === true;
+            this.clientChangeFailed = r.status !== true;
             this.refreshClients();
           });
         },
@@ -923,11 +938,13 @@
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({ uuid, enabled })
-          }).then(() => {
+          }).then((r) => r.json()).then((r) => {
+            this.clientChangeFailed = r.status !== true;
             this.refreshClients();
           });
         },
         refreshClients() {
+          this.$refs.connectionLog?.load();
           fetch("./api/clients/list")
             .then((response) => response.json())
             .then((response) => {

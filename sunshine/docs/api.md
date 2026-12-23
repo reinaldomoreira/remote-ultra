@@ -67,6 +67,9 @@ curl -u user:pass -H "X-CSRF-Token: your_token_here" \
 ## POST /api/clients/update
 @copydoc confighttp::updateClient()
 
+## GET /api/connections
+@copydoc confighttp::getConnections()
+
 ## GET /api/config
 @copydoc confighttp::getConfig()
 

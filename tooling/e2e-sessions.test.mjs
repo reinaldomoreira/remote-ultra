@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { captureErrors, displays, lostFrames, monitors, pinnedSessions, requestedApps, wrongDisplay } from './e2e-sessions.mjs';
+import { captureErrors, displays, joinProblems, joinReport, lostFrames, monitors, pinnedSessions, requestedApps, wrongDisplay } from './e2e-sessions.mjs';
 
 const device = (id, name, x, y) => `  {
     "device_id": "${id}",
@@ -64,4 +64,34 @@ test('captureErrors finds a refused duplication', () => {
 
 test('lostFrames adds up single and repeated losses', () => {
   assert.equal(lostFrames('Network dropped 1 frame (frame 5)\nNetwork dropped 3 frames (frames 6 to 8)\nNetwork dropped audio data (expected 1)'), 4);
+});
+
+const sent = (second, seq, shards, flags = '') => `[2026-12-23 04:56:${second.toFixed(3).padStart(6, '0')}]: Verbose: Sent Frame seq [${seq}] pts [1] shards [${shards}/20%]${flags}\n`;
+const still = sent(1, 1, 2, ' Key') + sent(1.1, 2, 60) + sent(9, 100, 1, ' Dupe');
+
+test('joinReport finds the picture of the guest between the frames of the first client', () => {
+  const after = sent(9.5, 101, 1, ' Dupe') + sent(9.6, 1, 2, ' Dupe Key') + sent(10, 102, 1, ' Dupe') + sent(10.1, 2, 50, ' Dupe');
+  const report = joinReport(still, after);
+  assert.deepEqual(report, { screenPackets: 60, guestPackets: 50, pictureAfterSeconds: 0.5, moved: 0, longestBreakSeconds: 0.5 });
+  assert.deepEqual(joinProblems(report), []);
+});
+
+test('joinProblems reports a guest that only got black', () => {
+  const after = sent(9.5, 101, 1, ' Dupe') + sent(9.6, 1, 2, ' Dupe Key') + sent(10, 2, 1, ' Dupe');
+  assert.deepEqual(joinProblems(joinReport(still, after)), ['the guest never got the picture of the still screen']);
+});
+
+test('joinProblems rejects a screen that moved before the guest had its picture', () => {
+  const after = sent(9.5, 101, 5) + sent(9.6, 1, 60) + sent(9.7, 102, 5);
+  assert.match(joinProblems(joinReport(still, after)).join(), /^the screen moved 2 times/);
+});
+
+test('joinProblems rejects a new picture that the guest got before the first client', () => {
+  const after = sent(9.5, 101, 1, ' Dupe') + sent(9.6, 1, 2, ' Dupe Key') + sent(10, 2, 60) + sent(10.001, 102, 60);
+  assert.match(joinProblems(joinReport(still, after)).join(), /^the screen moved 1 times/);
+});
+
+test('joinProblems reports a break of the first client', () => {
+  const after = sent(9.5, 1, 60, ' Dupe') + sent(11.5, 101, 1, ' Dupe');
+  assert.deepEqual(joinProblems(joinReport(still, after)), ['the first client had a break of 2.5 s']);
 });

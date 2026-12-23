@@ -8,7 +8,7 @@ RichPresenceManager::RichPresenceManager(StreamingPreferences& prefs, QString ga
     : m_DiscordActive(false)
 {
 #ifdef HAVE_DISCORD
-    if (prefs.richPresence) {
+    if (prefs.richPresence && prefs.contactInternet) {
         DiscordEventHandlers handlers = {};
         handlers.ready = discordReady;
         handlers.disconnected = discordDisconnected;

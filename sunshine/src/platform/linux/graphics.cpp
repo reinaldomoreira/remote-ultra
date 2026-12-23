@@ -820,8 +820,8 @@ namespace egl {
 
     GLenum attachment = GL_COLOR_ATTACHMENT0;
     gl::ctx.DrawBuffers(1, &attachment);
-    const std::array<GLuint, 4> rgb_black = {0, 0, 0, 0};
-    gl::ctx.ClearBufferuiv(GL_COLOR, 0, rgb_black.data());
+    const std::array<GLfloat, 4> rgb_black = {0, 0, 0, 0};
+    gl::ctx.ClearBufferfv(GL_COLOR, 0, rgb_black.data());
 
     gl_drain_errors;
 
@@ -1502,6 +1502,11 @@ namespace egl {
   }
 
   void sws_t::load_vram(img_descriptor_t &img, int offset_x, int offset_y, int texture, bool is_yuv444) {
+    if (img.sequence == 0) {
+      // The blank image of create_blank() is only as large as the monitor
+      offset_x = offset_y = 0;
+    }
+
     // When only a sub-part of the image must be encoded...
     const bool copy = offset_x || offset_y || img.sd.width != in_width || img.sd.height != in_height;
     if (copy) {

@@ -38,6 +38,15 @@ namespace input {
   void reset(const std::shared_ptr<input_t> &input, const safe::mail_t &source = {});
 
   /**
+   * @brief Drop the queued input of a stream that continues and release what it holds.
+   *
+   * Call it on the thread that calls passthrough(): a packet between its two steps would leave the input dead.
+   *
+   * @param input Shared stream input state.
+   */
+  void release(const std::shared_ptr<input_t> &input);
+
+  /**
    * @brief Destroy every retained virtual gamepad session, except those a streaming monitor session uses.
    *
    * Retained gamepads survive a paused transport connection so they can be reused on resume. Call this when the
@@ -95,9 +104,10 @@ namespace input {
    * @param session_id Stable paired-client identity shared by launch and resume connections.
    * @param output_name Monitor the session is pinned to, or empty. Each monitor retains its own state, but all
    *                    sessions of one client share its gamepads.
+   * @param wake_screen Whether to move the pointer and back, so that a still screen is captured.
    * @return Shared input state bound to the stream mailbox.
    */
-  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name = {});
+  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name = {}, bool wake_screen = true);
 
 #ifdef SUNSHINE_TESTS
   namespace testing {
