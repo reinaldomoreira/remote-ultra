@@ -12,6 +12,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push:
+    branches: [wt/ci-mic-mac]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -1083,3 +1085,86 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
+
+  trial-mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Programs of an earlier run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51330408554 -n host-macos -n client-macos -D built
+          for app in built/*/*.tar; do tar -xf "$app" -C built; done
+          ls built
+      - name: Microphone
+        env:
+          VULKAN_IS_SLOW: '1'
+        run: |
+          set -x
+          which sox SwitchAudioSource swiftc || true
+          SwitchAudioSource -a -f cli || true
+          for kind in input output system; do SwitchAudioSource -c -t $kind || true; done
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access where service in ('kTCCServiceMicrophone','kTCCServiceAudioCapture','kTCCServiceAccessibility')" || true
+          for device in 57b540f27a3e29c37e310e01bee0fdfab76733087e47f997ef9dccf851400dcf:2ch 57254e2f76cd40db7f3f715238b1a2cb2bd08819d38abf4087f2944f71a3641a:16ch; do
+            curl -fsSL --retry 3 -o blackhole.pkg "https://existential.audio/downloads/BlackHole${device#*:}-0.7.1.pkg"
+            echo "${device%:*}  blackhole.pkg" | shasum -a 256 -c
+            sudo installer -pkg blackhole.pkg -target /
+          done
+          sudo killall coreaudiod || true
+          sleep 5
+          SwitchAudioSource -a -f cli
+          for kind in input output system; do SwitchAudioSource -c -t $kind || true; done
+          system_profiler SPAudioDataType
+          SwitchAudioSource -t input -s 'BlackHole 16ch'
+          sox -q -n -c 16 -t coreaudio 'BlackHole 16ch' synth 1200 sine 400 gain -6 &
+          sleep 1
+          time sox -q -t coreaudio 'BlackHole 16ch' -t wav -c 1 probe.wav trim 0 3
+          sox probe.wav -n stat || true
+          (while sleep 5; do screencapture -x "shot-$(date +%H%M%S).png"; done) &
+          node tooling/e2e-microphone.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
+      - name: Logs
+        if: always()
+        run: |
+          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 150 || true
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: trial-shots
+          path: shot-*.png
+
+  trial-windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Get-Service AudioSrv, AudioEndpointBuilder | Format-Table -AutoSize
+          Get-PnpDevice -Class MEDIA, AudioEndpoint -ErrorAction SilentlyContinue | Format-Table -AutoSize
+          gh release download 4.0 --repo duncanthrax/scream --pattern Scream4.0.zip --output scream.zip
+          (Get-FileHash scream.zip).Hash
+          Expand-Archive scream.zip scream
+          Get-ChildItem scream -Recurse -File | ForEach-Object FullName
+          $driver = 'scream/Install/driver/x64'
+          Get-ChildItem $driver | ForEach-Object { $s = Get-AuthenticodeSignature $_; "$($_.Name) $($s.Status) $($s.SignerCertificate.Subject) $($s.SignerCertificate.Thumbprint) $($s.SignerCertificate.NotAfter)" }
+          Get-Content $driver/Scream.inf
+          $cert = (Get-AuthenticodeSignature $driver/scream.cat).SignerCertificate
+          [IO.File]::WriteAllBytes("$PWD/scream.cer", $cert.Export('Cert'))
+          Import-Certificate -FilePath scream.cer -CertStoreLocation Cert:/LocalMachine/TrustedPublisher
+          & scream/Install/helpers/devcon-x64.exe install $driver/Scream.inf *Scream
+          & scream/Install/helpers/devcon-x64.exe install $driver/Scream.inf *Scream
+          Start-Service AudioEndpointBuilder, AudioSrv
+          Start-Sleep 5
+          Get-PnpDevice -Class MEDIA, AudioEndpoint -ErrorAction SilentlyContinue | Format-List Status, Class, FriendlyName, InstanceId, Problem
+          Get-ChildItem HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/MMDevices/Audio/Render | ForEach-Object { $_.Name; Get-ItemProperty "$($_.PSPath)/Properties" | Format-List }
+          exit 0
