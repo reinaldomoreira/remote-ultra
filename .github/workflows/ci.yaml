@@ -14,8 +14,6 @@ on:
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
     - cron: '17 5 * * *'
-  push: # TEMPORARY
-    branches: [wt/account-screens]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -38,19 +36,19 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: 'false'
-      moonlight: 'true'
-      android: 'false'
-      stream: 'false'
-      microphone: 'false'
-      virtual-macos: 'false'
-      keyboard: 'false'
-      kde: 'false'
-      cross-os: 'false'
-      stream-android: 'false'
-      nat-lab: 'false'
-      packaging: 'false'
-      packaging-windows: 'false'
+      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
+      stream: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream }}
+      microphone: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.microphone }}
+      virtual-macos: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.virtual-macos }}
+      keyboard: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.keyboard }}
+      kde: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.kde }}
+      cross-os: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.cross-os }}
+      stream-android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream-android }}
+      nat-lab: ${{ steps.filter.outputs.nat-lab }}
+      packaging: ${{ steps.filter.outputs.packaging }}
+      packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -460,10 +458,6 @@ jobs:
           $folder = "$env:RUNNER_TEMP\updater-installers"
           tests/remote_ultra/updater-installers.ps1 $folder
           "REMOTE_ULTRA_TEST_INSTALLERS=$folder" >> $env:GITHUB_ENV
-      - name: TEMPORARY which QML modules are deployed
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: find build -name qmldir 2>/dev/null | grep -i "dialogs\|folderlist" || echo NONE
       - name: Test (Windows x64)
         if: runner.os == 'Windows'
         shell: cmd
@@ -502,10 +496,6 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 5
         run: ../tooling/check-dmg.sh build/installer-Release/Moonlight-*.dmg Moonlight
-      - name: TEMPORARY which QML modules are deployed
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: find build -name qmldir 2>/dev/null | grep -i "dialogs\|folderlist" || echo NONE
       - name: Test (macOS)
         if: runner.os == 'macOS'
         run: bash tests/remote_ultra/run.sh
@@ -657,10 +647,6 @@ jobs:
           path: moonlight-qt/build/installer-release/Moonlight-*.AppImage
           retention-days: 7
           if-no-files-found: error
-      - name: TEMPORARY which QML modules are deployed
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: find build -name qmldir 2>/dev/null | grep -i "dialogs\|folderlist" || echo NONE
       - name: Test
         timeout-minutes: 15
         env:
