@@ -1,11 +1,12 @@
 // The client's microphone through to an app on the host, unattended, on one machine:
 //   Linux, with PulseAudio, xdotool and xwininfo:
 //     xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs --host /usr/bin/sunshine --client <AppRun>
-//   macOS, with BlackHole 2ch, sox and Xcode, as --host and --client the programs inside the .app folders
-// The default input must play a steady tone of 400 Hz, and the default output be another device: the host streams its
-// sound, which on Linux must not hold the tone. .github/workflows/ci.yaml sets both up. Presses keys in the client's
-// window, so it needs an X server of its own on Linux, and a Mac that nobody uses.
-import { execFileSync, spawnSync } from 'node:child_process';
+//     The default input must play a steady tone of 400 Hz, and the default output be another device: the host streams
+//     its sound, which must not hold the tone. .github/workflows/ci.yaml sets both up.
+//   macOS, with Xcode and the drivers BlackHole 2ch, for the host, and BlackHole 16ch, for the client: with the programs
+//   inside the .app folders. It changes the default input.
+// Presses keys in the client's window, so it needs an X server of its own, or a Mac that nobody uses.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,9 +96,28 @@ function linux() {
   };
 }
 
-function macos() {
-  const recorders = join(mkdtempSync(join(tmpdir(), 'remote-ultra-recorders-')), 'recorders');
-  execFileSync('swiftc', ['-o', recorders, fileURLToPath(new URL('macos-recorders.swift', import.meta.url))], { stdio: 'inherit' });
+async function macos() {
+  const sound = join(mkdtempSync(join(tmpdir(), 'remote-ultra-sound-')), 'sound');
+  execFileSync('swiftc', ['-O', '-o', sound, fileURLToPath(new URL('macos-sound.swift', import.meta.url))], { stdio: 'inherit' });
+  const record = (device, seconds, channels) => samples(
+    spawnSync(sound, ['record', device, String(seconds)], { maxBuffer: 2 ** 28, timeout: 60_000 }), seconds, channels,
+  );
+  // More than once: what starts right after the driver was installed may stay silent
+  await until('the default input plays the tone', 90, async () => {
+    const tone = spawn(sound, ['tone', 'BlackHole 16ch'], { stdio: 'inherit' });
+    await sleep(1000);
+    try {
+      if (!toneProblems(toneReport(record('BlackHole 16ch', 2, 16)[0])).length) {
+        process.on('exit', () => tone.kill());
+        tone.unref();
+        return true;
+      }
+    } catch (error) {
+      console.log(error.message);
+    }
+    tone.kill();
+    return false;
+  });
   const KEYS = { Up: 'key code 126', Return: 'key code 36', menu: `
     key down control
     key down option
@@ -111,12 +131,10 @@ function macos() {
     // The host would press the keys of the menu's shortcut again on the same desktop, in the client's window: map them to none
     hostSettings: { keybindings: '[0xA0, 0, 0xA2, 0, 0xA4, 0]' },
     offered: () => true, // the driver is always there
-    isRecorded: (client) => { const o = execFileSync(recorders, { encoding: 'utf8' }); console.log('TRIAL', client, JSON.stringify(o)); return o.split('\n').includes(String(client)); },
-    record: (seconds) => samples(spawnSync('sox', [
-      '-q', '-t', 'coreaudio', 'BlackHole 2ch', '-t', 'raw', '-e', 'signed', '-b', '16', '-r', String(RATE), '-c', '2', '-', 'trim', '0', String(seconds),
-    ], { maxBuffer: 2 ** 28, timeout: 60_000 }), seconds, 2),
+    isRecorded: (client) => execFileSync(sound, ['recorders'], { encoding: 'utf8' }).split('\n').includes(String(client)),
+    record: (seconds) => record('BlackHole 2ch', seconds, 2),
     off() {
-      const amplitude = Math.max(...this.record(2).map((channel) => toneReport(channel).amplitude));
+      const amplitude = Math.max(...record('BlackHole 2ch', 2, 2).map((channel) => toneReport(channel).amplitude));
       if (amplitude > 0.001) throw new Error(`the microphone still sounds when off: amplitude ${amplitude}`);
     },
     checkEcho() {}, // here the host hears the program that plays the tone as well
@@ -157,7 +175,7 @@ async function useMicrophone(system, client) {
 
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' } } });
-  const system = process.platform === 'darwin' ? macos() : linux();
+  const system = process.platform === 'darwin' ? await macos() : linux();
   const options = {
     ...values, seconds: 25, codec: 'H.264', encoder: 'software', decoder: 'software',
     hostSettings: { ...system.hostSettings, keyboard: 'enabled' }, // a host that refuses typing refuses the microphone
