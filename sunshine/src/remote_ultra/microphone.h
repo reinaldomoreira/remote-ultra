@@ -170,16 +170,6 @@ namespace remote_ultra::microphone {
   void receive(std::string_view packet);
 
   /**
-   * @brief Let a stream turn its microphone on.
-   *
-   * @param is_running Whether the stream is running. Called until the returned guard is destroyed.
-   * @param rikey Raw `rikey` bytes of the stream.
-   * @param cert Certificate of the client that owns the stream.
-   * @return Guard that turns the microphone off and ends the permission when destroyed.
-   */
-  [[nodiscard]] std::shared_ptr<void> track(std::function<bool()> is_running, const crypto::aes_t &rikey, std::string cert);
-
-  /**
    * @brief Serve the microphone switch. Call before the server starts.
    *
    * @param server Server that receives the resource.

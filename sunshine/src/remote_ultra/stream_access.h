@@ -25,6 +25,7 @@ namespace remote_ultra::stream_access {
     std::function<bool()> is_running;  ///< Whether the stream is running.
     std::string token;  ///< Token its requests carry.
     std::string cert;  ///< Certificate of its client.
+    crypto::aes_t key;  ///< Raw `rikey` bytes, to derive the keys of what does not go over HTTPS.
   };
 
   /**

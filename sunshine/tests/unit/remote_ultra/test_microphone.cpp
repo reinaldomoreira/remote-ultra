@@ -19,8 +19,9 @@
 
 // local includes
 #include <src/network.h>
-#include <src/remote_ultra/clipboard.h>
 #include <src/remote_ultra/microphone.h>
+#include <src/remote_ultra/stream_access.h>
+#include <src/rtsp.h>
 #include <src/stream.h>
 #include <src/utility.h>
 #include <src/uuid.h>
@@ -345,7 +346,7 @@ namespace {
      */
     answer_t ask(const std::string &method, const crypto::aes_t &rikey) {
       const auto answer = std::make_shared<answer_t>();
-      const SimpleWeb::CaseInsensitiveMultimap headers {{"X-Remote-Ultra-Session", remote_ultra::clipboard::session_token(rikey)}};
+      const SimpleWeb::CaseInsensitiveMultimap headers {{"X-Remote-Ultra-Session", remote_ultra::stream_access::session_token(rikey)}};
       client->request(method, "/remote-ultra/microphone", "", headers, [answer](auto response, const auto &ec) {
         answer->done = true;
         if (ec) {
@@ -373,7 +374,7 @@ namespace {
      * @return Guard that ends it.
      */
     static std::shared_ptr<void> start_stream(const crypto::aes_t &rikey, std::string cert) {
-      return track(
+      return remote_ultra::stream_access::track(
         []() {
           return true;
         },

@@ -31,6 +31,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/adaptive_bitrate.h"
+#include "remote_ultra/microphone.h"
 #include "remote_ultra/stream_access.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
@@ -1625,6 +1626,11 @@ namespace stream {
 
         if (ec || !bytes) {
           BOOST_LOG(error) << "Couldn't receive data from udp socket: "sv << ec.message();
+          return;
+        }
+
+        if (buf_elem == 1 && remote_ultra::microphone::is_packet({buf[buf_elem].data(), bytes})) {
+          remote_ultra::microphone::receive({buf[buf_elem].data(), bytes});
           return;
         }
 

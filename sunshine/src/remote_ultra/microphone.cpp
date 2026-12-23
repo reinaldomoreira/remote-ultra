@@ -7,23 +7,22 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
-#include <list>
 #include <mutex>
 #include <stop_token>
 #include <thread>
 #include <utility>
 
 // lib includes
-#include <openssl/crypto.h>
 #include <opus/opus.h>
 
 // local includes
-#include "clipboard.h"
 #include "microphone.h"
 #include "src/logging.h"
 #include "src/network.h"
 #include "src/platform/common.h"
+#include "src/rtsp.h"
 #include "src/stream.h"
+#include "stream_access.h"
 
 using namespace std::literals;
 
@@ -33,6 +32,7 @@ namespace remote_ultra::microphone {
     using response_t = std::shared_ptr<server_t::Response>;
     using request_t = std::shared_ptr<server_t::Request>;
     using status_e = SimpleWeb::StatusCode;
+    using stream_access::stream_t;
 
     constexpr std::size_t ID_OFFSET = 4;  // after the magic
     constexpr std::size_t SEQUENCE_OFFSET = ID_OFFSET + 8;
@@ -50,35 +50,32 @@ namespace remote_ultra::microphone {
     constexpr auto NO_STREAM = "The microphone needs a running stream."sv;
 
     /**
-     * @brief Stream that may use its microphone.
+     * @brief Everything the microphone keeps, protected by the mutex of the streams.
      */
-    struct stream_t {
-      std::function<bool()> is_running;  ///< Whether the stream is running.
-      std::string token;  ///< Token its requests carry.
-      std::string cert;  ///< Certificate of its client.
-      receiver_t receiver;  ///< Lives as long as the stream, so that turning the microphone off and on allows no replay.
+    struct state_t {
+      std::map<const stream_t *, std::shared_ptr<receiver_t>> receivers;  ///< Live as long as the streams, so that turning the microphone off and on allows no replay.
+      const stream_t *owner = nullptr;  ///< Stream whose microphone is on.
+      bool ready = false;  ///< Whether the owner's device is open.
+      std::string device;  ///< Name of the open device, percent-encoded.
+      response_t waiting;  ///< Request of the owner that waits for the device.
     };
 
     /**
-     * @brief Everything the microphone keeps, protected by its mutex.
+     * @brief What the network thread hands to the playback thread. Its mutex is locked last and only for a moment.
      */
-    struct state_t {
-      std::mutex mutex;  ///< Protects the other members, except `on`.
+    struct line_t {
+      std::mutex mutex;  ///< Protects the other members.
       std::condition_variable_any changed;  ///< Signals a new turn or packet.
-      std::list<std::shared_ptr<stream_t>> streams;  ///< Streams with permission.
-      std::shared_ptr<stream_t> owner;  ///< Stream whose microphone is on.
-      std::uint64_t turn = 0;  ///< Times the microphone was turned on or off.
-      std::string device;  ///< Name of the open device, percent-encoded.
-      bool ready = false;  ///< Whether the owner's device is open.
-      response_t waiting;  ///< Request of the owner that waits for the device.
+      std::uint64_t turn = 0;  ///< Times the microphone was turned on or off; changes with the mutex of the streams locked too.
+      std::shared_ptr<receiver_t> receiver;  ///< Receiver of the owner, or null.
       std::deque<std::string> packets;  ///< Packets of the owner, not decrypted yet.
-      std::atomic_bool on = false;  ///< Whether there is an owner, for the network thread.
+      std::atomic_bool open = false;  ///< Whether to accept packets; read without the mutex, so that nobody pays for an unused microphone.
     };
 
     /**
      * @brief Access the process-wide state.
      *
-     * @return State that is never destroyed: streams and the network thread may outlive static objects.
+     * @return State that is never destroyed: streams may outlive static objects.
      */
     state_t &state() {
       static auto *instance = new state_t;  // NOSONAR(cpp:S5025): intentionally leaked
@@ -86,7 +83,17 @@ namespace remote_ultra::microphone {
     }
 
     /**
-     * @brief Answer a request. The state must be locked.
+     * @brief Access the process-wide line.
+     *
+     * @return Line that is never destroyed: the network thread may outlive static objects.
+     */
+    line_t &line() {
+      static auto *instance = new line_t;  // NOSONAR(cpp:S5025): intentionally leaked
+      return *instance;
+    }
+
+    /**
+     * @brief Answer a request. The mutex of the streams must be locked.
      *
      * @param response Response to fill.
      * @param status HTTP status.
@@ -103,50 +110,36 @@ namespace remote_ultra::microphone {
     }
 
     /**
-     * @brief Give the microphone to a stream, or to nobody. The state must be locked.
+     * @brief Give the microphone to a stream, or to nobody. The mutex of the streams must be locked.
      *
      * @param owner New owner, or null.
      * @param status Answer to the request that still waits for the previous turn.
      * @param text Sentence for the user.
      */
-    void set_owner(std::shared_ptr<stream_t> owner, status_e status, std::string_view text) {
+    void set_owner(const stream_t *owner, status_e status, std::string_view text) {
       auto &state = microphone::state();
       state.ready = false;
       if (const auto waiting = std::exchange(state.waiting, nullptr)) {
         reply(waiting, status, text);
       }
-      ++state.turn;
-      state.on = owner != nullptr;
-      state.owner = std::move(owner);
-      state.packets.clear();
-      state.changed.notify_all();
+      state.owner = owner;
+
+      auto &line = microphone::line();
+      const std::scoped_lock lock {line.mutex};
+      ++line.turn;
+      line.receiver = owner ? state.receivers.at(owner) : nullptr;
+      line.packets.clear();
+      line.open = false;
+      line.changed.notify_all();
     }
 
     /**
-     * @brief Find the running stream a request belongs to. The state must be locked.
-     *
-     * @param request Request to authorize.
-     * @return The stream, or null when the request has no permission.
-     */
-    std::shared_ptr<stream_t> authorize(const request_t &request) {
-      const auto header = request->header.find("X-Remote-Ultra-Session");
-      if (header == request->header.end()) {
-        return nullptr;
-      }
-      const auto &streams = state().streams;
-      const auto found = std::ranges::find_if(streams, [&token = header->second](const auto &stream) {
-        return stream->token.size() == token.size() && CRYPTO_memcmp(stream->token.data(), token.data(), token.size()) == 0 && stream->is_running();
-      });
-      return found == streams.end() ? nullptr : *found;
-    }
-
-    /**
-     * @brief Turn the microphone of a stream on. The state must be locked.
+     * @brief Turn the microphone of a stream on. The mutex of the streams must be locked.
      *
      * @param response Response to fill, or to hold until the device is open.
      * @param stream Stream that asks.
      */
-    void turn_on(const response_t &response, const std::shared_ptr<stream_t> &stream) {
+    void turn_on(const response_t &response, const stream_t *stream) {
       auto &state = microphone::state();
       if (state.owner != stream) {
         // A client that reconnects takes over from its old stream.
@@ -167,15 +160,15 @@ namespace remote_ultra::microphone {
      * @brief Play the packets of one stream until its turn ends.
      *
      * @param stop Ends the playback.
-     * @param stream Stream to play.
-     * @param turn Turn of the stream.
+     * @param receiver Receiver of the stream to play.
+     * @param turn Its turn.
      * @param open Opens the virtual device.
      */
-    void serve(const std::stop_token &stop, const std::shared_ptr<stream_t> &stream, std::uint64_t turn, const std::function<opened_t()> &open) {
-      auto &state = microphone::state();
-      const auto give_up = [&state, turn](std::string_view text) {
-        const std::scoped_lock lock {state.mutex};
-        if (state.turn == turn) {
+    void serve(const std::stop_token &stop, receiver_t &receiver, std::uint64_t turn, const std::function<opened_t()> &open) {
+      auto &line = microphone::line();
+      const auto give_up = [&line, turn](std::string_view text) {
+        const std::scoped_lock lock {stream_access::mutex()};
+        if (line.turn == turn) {
           set_owner(nullptr, status_e::server_error_not_implemented, text);
         }
       };
@@ -191,10 +184,11 @@ namespace remote_ultra::microphone {
         return give_up("The host couldn't start the microphone.");
       }
       {
-        const std::scoped_lock lock {state.mutex};
-        if (state.turn != turn) {
+        const std::scoped_lock lock {stream_access::mutex()};
+        if (line.turn != turn) {
           return;
         }
+        auto &state = microphone::state();
         state.ready = true;
         state.device = SimpleWeb::Percent::encode((*device)->microphone);
         if (state.device.size() > MAX_DEVICE_HEADER) {
@@ -203,6 +197,7 @@ namespace remote_ultra::microphone {
         if (const auto waiting = std::exchange(state.waiting, nullptr)) {
           reply(waiting, status_e::success_no_content);
         }
+        line.open = true;
       }
       BOOST_LOG(info) << "The client's microphone is on"sv;
 
@@ -213,19 +208,19 @@ namespace remote_ultra::microphone {
       while (true) {
         std::deque<std::string> packets;
         {
-          std::unique_lock lock {state.mutex};
+          std::unique_lock lock {line.mutex};
           if (wait) {
-            state.changed.wait(lock, stop, [&state, turn]() {
-              return state.turn != turn || !state.packets.empty();
+            line.changed.wait(lock, stop, [&line, turn]() {
+              return line.turn != turn || !line.packets.empty();
             });
           }
-          if (state.turn != turn || stop.stop_requested()) {
+          if (line.turn != turn || stop.stop_requested()) {
             break;
           }
-          packets.swap(state.packets);
+          packets.swap(line.packets);
         }
         for (const auto &packet : packets) {
-          if (auto opened = stream->receiver.open(packet)) {
+          if (auto opened = receiver.open(packet)) {
             jitter.push(std::move(*opened));
           }
         }
@@ -258,23 +253,40 @@ namespace remote_ultra::microphone {
      */
     void run(const std::stop_token &stop, const std::function<opened_t()> &open) {
       platf::set_thread_name("microphone");
-      auto &state = microphone::state();
+      auto &line = microphone::line();
       while (true) {
-        std::shared_ptr<stream_t> stream;
+        std::shared_ptr<receiver_t> receiver;
         std::uint64_t turn;
         {
-          std::unique_lock lock {state.mutex};
-          state.changed.wait(lock, stop, [&state]() {
-            return state.owner != nullptr;
+          std::unique_lock lock {line.mutex};
+          line.changed.wait(lock, stop, [&line]() {
+            return line.receiver != nullptr;
           });
           if (stop.stop_requested()) {
             return;
           }
-          stream = state.owner;
-          turn = state.turn;
+          receiver = line.receiver;
+          turn = line.turn;
         }
-        serve(stop, stream, turn, open);
+        serve(stop, *receiver, turn, open);
       }
+    }
+
+    /**
+     * @brief Keep a receiver for every stream, and free the microphone when its stream ends.
+     */
+    void follow_streams() {
+      stream_access::observe({
+        [](const stream_t &stream) {
+          state().receivers.emplace(&stream, std::make_shared<receiver_t>(stream.key));
+        },
+        [](const stream_t &stream) {
+          if (state().owner == &stream) {
+            set_owner(nullptr, status_e::client_error_forbidden, NO_STREAM);
+          }
+          state().receivers.erase(&stream);
+        },
+      });
     }
 
     /**
@@ -404,37 +416,25 @@ namespace remote_ultra::microphone {
   }
 
   void receive(std::string_view packet) {
-    auto &state = microphone::state();
-    if (!state.on.load(std::memory_order_relaxed)) {
+    auto &line = microphone::line();
+    if (!line.open.load(std::memory_order_relaxed)) {
       return;
     }
-    const std::scoped_lock lock {state.mutex};
-    if (state.ready && state.packets.size() < MAX_QUEUED && state.owner->receiver.owns(packet)) {
-      state.packets.emplace_back(packet);
-      state.changed.notify_all();
+    const std::scoped_lock lock {line.mutex};
+    if (line.open && line.packets.size() < MAX_QUEUED && line.receiver->owns(packet)) {
+      line.packets.emplace_back(packet);
+      line.changed.notify_all();
     }
-  }
-
-  std::shared_ptr<void> track(std::function<bool()> is_running, const crypto::aes_t &rikey, std::string cert) {
-    auto stream = std::make_shared<stream_t>(std::move(is_running), clipboard::session_token(rikey), std::move(cert), receiver_t {rikey});
-    const std::scoped_lock lock {state().mutex};
-    state().streams.push_back(stream);
-    return {nullptr, [stream](std::nullptr_t) {
-              const std::scoped_lock lock {state().mutex};
-              state().streams.remove(stream);
-              if (state().owner == stream) {
-                set_owner(nullptr, status_e::client_error_forbidden, NO_STREAM);
-              }
-            }};
   }
 
   std::shared_ptr<void> mount(server_t &server, std::function<opened_t()> open) {
+    [[maybe_unused]] static const auto following = (follow_streams(), true);
     const auto thread = std::make_shared<std::jthread>();
 
     auto &resource = server.resource["^/remote-ultra/microphone$"];
     resource["POST"] = resource["DELETE"] = [thread, open = std::move(open)](const response_t &response, const request_t &request) {
-      const std::scoped_lock lock {state().mutex};
-      const auto stream = authorize(request);
+      const std::scoped_lock lock {stream_access::mutex()};
+      const auto *const stream = stream_access::authorize(request->header);
       if (!stream) {
         return reply(response, status_e::client_error_forbidden, NO_STREAM);
       }
@@ -452,7 +452,7 @@ namespace remote_ultra::microphone {
 
     return {nullptr, [thread](std::nullptr_t) {
               {
-                const std::scoped_lock lock {state().mutex};
+                const std::scoped_lock lock {stream_access::mutex()};
                 set_owner(nullptr, status_e::server_error_service_unavailable, "The host is shutting down.");
               }
               *thread = {};

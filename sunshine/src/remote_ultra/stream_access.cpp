@@ -57,7 +57,7 @@ namespace remote_ultra::stream_access {
 
   std::shared_ptr<void> track(std::function<bool()> is_running, const crypto::aes_t &key, std::string cert) {
     const std::scoped_lock lock {state().mutex};
-    const auto stream = state().streams.insert(state().streams.end(), {std::move(is_running), session_token(key), std::move(cert)});
+    const auto stream = state().streams.insert(state().streams.end(), {std::move(is_running), session_token(key), std::move(cert), key});
     for (const auto &observer : state().observers) {
       observer.on_start(*stream);
     }
