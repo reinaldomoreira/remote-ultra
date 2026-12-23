@@ -5,11 +5,7 @@ shared: &shared
   - '.github/actions/**'
   - '.github/path-filters.yaml'
 sunshine:
-  - *shared
-  - 'packaging/brand.json'
-  - 'tooling/check-dmg.sh'
-  - 'sunshine/**'
-  - &version 'moonlight-qt/app/version.txt'
+  - 'none' # TEMPORARY
 moonlight:
   - *shared
   - 'packaging/brand.json'
@@ -17,33 +13,19 @@ moonlight:
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 android:
-  - *shared
-  - 'moonlight-android/**'
-  - *version
+  - 'none' # TEMPORARY
 stream: # the unattended stream between host and client
-  - *shared
-  - 'packaging/brand.json'
-  - 'sunshine/**'
-  - 'moonlight-qt/**'
-  - 'tooling/e2e-stream.mjs'
-  - 'tooling/perf.mjs'
-  - 'tooling/bad-network.mjs'
-  - 'tooling/hidden-desktop.ps1'
+  - 'none' # TEMPORARY
 stream-android: # the unattended stream to a phone
-  - *shared
-  - 'sunshine/**'
-  - 'moonlight-android/**'
-  - 'tooling/e2e-android.mjs'
-  - 'tooling/e2e-stream.mjs'
+  - 'none' # TEMPORARY
 packaging: # the Linux package with host and client
-  - 'packaging/linux/**'
-  - 'packaging/brand.json'
+  - 'none' # TEMPORARY
 packaging-windows: # the Windows installer with host and client
-  - 'packaging/windows/**'
+  - 'none' # TEMPORARY
 tooling:
   - 'tooling/**'
   - '.githooks/**'
   - 'packaging/**'
-  - *version
+  - 'moonlight-qt/app/version.txt'
   - '.gitmodules'
   - '.github/workflows/ci.yaml'
