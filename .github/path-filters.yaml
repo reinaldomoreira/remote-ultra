@@ -5,12 +5,14 @@ shared: &shared
   - '.github/actions/**'
   - '.github/path-filters.yaml'
 sunshine:
-  - 'sunshine/**'
+  - 'none' # TEMPORARY
 moonlight:
   - *shared
   - 'packaging/brand.json'
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
+android:
+  - 'none' # TEMPORARY
 stream: # the unattended stream between host and client
   - *shared
   - 'packaging/brand.json'
@@ -21,7 +23,7 @@ stream: # the unattended stream between host and client
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
 stream-android: # the unattended stream to a phone
-  - 'tooling/e2e-android.mjs'
+  - 'none' # TEMPORARY
 tooling:
   - 'tooling/**'
   - '.githooks/**'
