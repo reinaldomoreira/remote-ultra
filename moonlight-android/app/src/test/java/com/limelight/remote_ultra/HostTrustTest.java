@@ -23,6 +23,7 @@ import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import okhttp3.Request;
 import okhttp3.Response;
+import okhttp3.internal.tls.OkHostnameVerifier;
 import okhttp3.tls.HandshakeCertificates;
 import okhttp3.tls.HeldCertificate;
 
@@ -61,9 +62,9 @@ public class HostTrustTest {
         }
         systemStore = System.getProperty(TRUST_STORE);
         System.setProperty(TRUST_STORE, file.toString());
-        // Java's own refuses every name, Android's compares it; here all certificates are for the right one
+        // Java's own refuses every name; this one compares it, as Android's does
         systemVerifier = HttpsURLConnection.getDefaultHostnameVerifier();
-        HttpsURLConnection.setDefaultHostnameVerifier((name, session) -> true);
+        HttpsURLConnection.setDefaultHostnameVerifier(OkHostnameVerifier.INSTANCE);
     }
 
     @After
@@ -78,8 +79,10 @@ public class HostTrustTest {
     }
 
     /** One request to a host that presents a certificate, by an app that has another or the same pinned, or none. */
-    private void request(HeldCertificate presented, X509Certificate pinned) throws IOException {
-        server.useHttps(new HandshakeCertificates.Builder().heldCertificate(presented).build().sslSocketFactory());
+    private void request(HeldCertificate presented, X509Certificate pinned, X509Certificate... intermediates)
+            throws IOException {
+        server.useHttps(new HandshakeCertificates.Builder().heldCertificate(presented, intermediates).build()
+                .sslSocketFactory());
         server.enqueue(new MockResponse.Builder().build());
         server.start();
         NvHTTP http = new NvHTTP(new ComputerDetails.AddressTuple("127.0.0.1", NvHTTP.DEFAULT_HTTP_PORT),
@@ -122,6 +125,14 @@ public class HostTrustTest {
     }
 
     @Test
+    public void pinnedCertificateWithAnIntermediate_isAccepted() throws IOException {
+        HeldCertificate intermediate = new HeldCertificate.Builder()
+                .certificateAuthority(0).signedBy(new HeldCertificate.Builder().certificateAuthority(1).build()).build();
+        HeldCertificate host = new HeldCertificate.Builder().signedBy(intermediate).build();
+        request(host, host.certificate(), intermediate.certificate());
+    }
+
+    @Test
     public void certificateRenewedWithTheSameKey_isAccepted() throws IOException {
         request(new HeldCertificate.Builder().commonName("host").serialNumber(2)
                 .keyPair(selfSigned.keyPair()).build(), selfSigned.certificate());
@@ -130,6 +141,11 @@ public class HostTrustTest {
     @Test
     public void withoutAPinnedCertificate_theSystemDecides() throws IOException {
         request(issued, null);
+    }
+
+    @Test
+    public void withoutAPinnedCertificate_theNameMustMatch() {
+        assertRefused(new HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.2").signedBy(authority).build(), null);
     }
 
     @Test
