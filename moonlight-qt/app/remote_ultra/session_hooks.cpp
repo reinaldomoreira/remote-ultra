@@ -171,11 +171,23 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
         y = geometry->y();
         width = geometry->width();
         height = geometry->height();
+        m_RestoredPosition = geometry->topLeft();
         windowFlags &= ~SDL_WINDOW_MAXIMIZED;
         if (saved && saved->maximized && !m_IsFullScreen) {
             windowFlags |= SDL_WINDOW_MAXIMIZED;
         }
     }
+}
+
+// Called once the renderer is ready, for which SDL may have replaced the window. On X11 the new one is higher by the title
+// bar and to the left by the border, so that a window would creep up each time it opens.
+void Session::windowRecreated()
+{
+    const Uint32 placed = SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | m_FullScreenFlag;
+    if (m_RestoredPosition && !(SDL_GetWindowFlags(m_Window) & placed) && strcmp(SDL_GetCurrentVideoDriver(), "x11") == 0) {
+        SDL_SetWindowPosition(m_Window, m_RestoredPosition->x(), m_RestoredPosition->y());
+    }
+    m_RestoredPosition.reset();
 }
 
 void Session::saveWindow()

@@ -38,8 +38,7 @@ export function withSettings(ini, settings) {
 }
 
 // The windows of streams in what `xwininfo -root -tree` prints: [{ id, monitor }].
-export const streamWindows = (tree) => [...tree.matchAll(/(0x[0-9a-f]+) "Monitor (\d+)\b.* - (.+?)"/g)]
-  .filter(([, , , name]) => name === brand.name)
+export const streamWindows = (tree) => [...tree.matchAll(new RegExp(`(0x[0-9a-f]+) "Monitor (\\d+)\\b[^"]* - ${brand.name}`, 'g'))]
   .map(([, id, monitor]) => ({ id, monitor: Number(monitor) }));
 
 // The place of a window's content on the screen, from what `xwininfo -id` prints.
@@ -64,13 +63,15 @@ export function colorAt(xwd, x, y) {
 
 const isColor = (found, wanted) => found.every((value, i) => Math.abs(value - parseInt(wanted.slice(i * 2, i * 2 + 2), 16)) < 24);
 
-// xwininfo fails when a window closes meanwhile
-function tree() {
-  for (;;) {
-    const { status, stdout } = spawnSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
+// A look at the whole screen fails when a window closes meanwhile
+function look(command, ...args) {
+  for (let tries = 0; tries < 20; tries++) {
+    const { status, stdout } = spawnSync(command, args, { maxBuffer: 2 ** 26 });
     if (status === 0) return stdout;
   }
+  throw new Error(`${command} fails`);
 }
+const tree = () => look('xwininfo', '-root', '-tree').toString();
 const windows = () => streamWindows(tree());
 const place = (id) => geometry(run('xwininfo', '-id', id));
 
@@ -105,7 +106,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
       let color;
       await until('the picture', 20, () => {
         const { x, y } = place(id);
-        color = colorAt(execFileSync('xwd', ['-silent', '-root'], { maxBuffer: 2 ** 26 }), x + 100, y + 100);
+        color = colorAt(look('xwd', '-silent', '-root'), x + 100, y + 100);
         return isColor(color, MONITORS[monitor].color);
       }).catch((error) => { throw new Error(`${error.message} of monitor ${monitor}: its window shows ${color}`); });
       return [monitor, id];
@@ -201,7 +202,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
     id = await reopen(monitor);
     const back = place(id);
     console.log(`monitor ${monitor}, closed at`, left, 'reopened at', back);
-    if (!isDeepStrictEqual(back, left)) console.log('MISMATCH'); if (0) throw new Error(`the window of monitor ${monitor} came back elsewhere`);
+    if (!isDeepStrictEqual(back, left)) throw new Error(`the window of monitor ${monitor} came back elsewhere`);
     await quit(id);
     id = null;
   }

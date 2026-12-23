@@ -455,7 +455,6 @@ jobs:
           retention-days: 7
 
   moonlight-linux:
-    if: false
     needs: changes
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
@@ -918,8 +917,6 @@ jobs:
         with:
           name: installer-moonlight-linux
           path: built
-          run-id: 51330408545
-          github-token: ${{ github.token }}
       - run: chmod +x built/*.AppImage && sudo apt-get update
       - name: The client's windows, one per monitor
         timeout-minutes: 8
@@ -979,7 +976,6 @@ jobs:
           pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix \
             --load='module-null-sink sink_name=client' --load='module-null-sink sink_name=speakers' --load='module-sine sink=speakers frequency=400'
           pactl set-default-sink client
-          ./built/*.AppImage --appimage-extract > /dev/null; env -u WAYLAND_DISPLAY SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH=squashfs-root/usr/lib python3 -u tooling/tmp_sdl.py # TEMP
           node tooling/e2e-windows.mjs --host /usr/bin/sunshine --client built/*.AppImage
       - uses: actions/upload-artifact@v7
         if: always()

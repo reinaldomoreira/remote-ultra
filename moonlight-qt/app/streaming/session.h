@@ -192,6 +192,7 @@ private:
     bool acquireLaunchLocks();
     bool shouldPlayAudio();
     void restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags);
+    void windowRecreated();
     void saveWindow();
     void startFiles();
     void stopFiles();
@@ -332,6 +333,7 @@ private:
     std::unique_ptr<AudioTurn> m_AudioTurn; // null: always our turn
     std::unique_ptr<HostLock> m_LaunchLock;
     std::unique_ptr<HostLock> m_WindowLock;
+    std::optional<QPoint> m_RestoredPosition;
     std::unique_ptr<Microphone> m_Microphone; // null on a stock host
     QString m_MicrophoneText; // in the status overlay
     std::atomic<bool> m_MicrophoneShown { false }; // that text is not empty
