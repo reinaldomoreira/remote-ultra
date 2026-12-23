@@ -203,7 +203,10 @@ namespace remote_ultra::virtual_display {
         }
 
         active.emplace(*id, request);
-        if (!arrange(*physical, restart ? std::nullopt : id)) {
+        // Right after the restart Windows can report success and still leave a screen on that was off.
+        if (!wait_until(restart ? 2s : 0s, [&]() {
+              return arrange(*physical, restart ? std::nullopt : id);
+            })) {
           remove(*id);
           return std::unexpected {"Windows refused the resolution or refresh rate of the virtual monitor."s};
         }
