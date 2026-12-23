@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyManagementException;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -66,14 +67,18 @@ public class ClipboardWorkerTest {
         server.close();
     }
 
-    /** Its client lets every certificate through, and like the app's names no authority it trusts. */
+    /** Its client accepts only the paired certificate, for any name, as the app's does (HostTrustTest). */
     private ClipboardWorker worker(HeldCertificate paired) throws NoSuchAlgorithmException, KeyManagementException {
         X509TrustManager trust = new X509TrustManager() {
             @Override
             public void checkClientTrusted(X509Certificate[] chain, String authType) {}
 
             @Override
-            public void checkServerTrusted(X509Certificate[] chain, String authType) {}
+            public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                if (!chain[0].equals(paired.certificate())) {
+                    throw new CertificateException();
+                }
+            }
 
             @Override
             public X509Certificate[] getAcceptedIssuers() {
@@ -84,12 +89,13 @@ public class ClipboardWorkerTest {
         tls.init(null, new TrustManager[] {trust}, new SecureRandom());
         OkHttpClient client = new OkHttpClient.Builder()
                 .sslSocketFactory(tls.getSocketFactory(), trust)
+                .hostnameVerifier((name, session) -> true)
                 .fastFallback(false)
                 .build();
         // One address: localhost has two, and the failure reported would be that of the one nobody listens on
         HttpUrl url = server.url("/").newBuilder().host("127.0.0.1").build();
         ClipboardWorker result = new ClipboardWorker(
-                () -> new ClipboardWorker.Host(() -> client, url, paired.certificate()), RI_KEY,
+                () -> new ClipboardWorker.Host(() -> client, url), RI_KEY,
                 new ClipboardWorker.Listener() {
                     @Override
                     public void onReady() {
@@ -299,6 +305,15 @@ public class ClipboardWorkerTest {
     public void certificateOtherThanThePairedOne_getsNoRequest() throws Exception {
         worker(new HeldCertificate.Builder().build()).run(); // returns
         assertEquals(0, server.getRequestCount());
+    }
+
+    @Test
+    public void handshakeThatBreaksOff_isTriedAgain() {
+        server.enqueue(new MockResponse.Builder().failHandshake().build());
+        server.enqueue(answer(204).build());
+        server.enqueue(answer(403).build());
+        worker.run();
+        assertEquals("ready", events.poll());
     }
 
     @Test

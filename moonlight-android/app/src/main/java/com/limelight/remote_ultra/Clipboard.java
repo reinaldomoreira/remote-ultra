@@ -20,14 +20,11 @@ import com.limelight.Game;
 import com.limelight.LimeLog;
 import com.limelight.nvstream.http.NvHTTP;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
 import java.util.concurrent.Callable;
 
 /**
@@ -64,9 +61,8 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
     void onConnected() {
         Game game = hooks.game;
         Intent intent = game.getIntent();
-        byte[] cert = intent.getByteArrayExtra(Game.EXTRA_SERVER_CERT);
         // Without a certificate the host was paired through a public CA: nothing here to recognize it by
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || worker != null || cert == null ||
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || worker != null || intent.getByteArrayExtra(Game.EXTRA_SERVER_CERT) == null ||
                 !PreferenceManager.getDefaultSharedPreferences(game).getBoolean(SETTING, true)) {
             return;
         }
@@ -76,10 +72,8 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
         manager = (ClipboardManager) game.getSystemService(Context.CLIPBOARD_SERVICE);
         manager.addPrimaryClipChangedListener(this);
         worker = new ClipboardWorker(() -> {
-            X509Certificate hostCert = (X509Certificate) CertificateFactory.getInstance("X.509")
-                    .generateCertificate(new ByteArrayInputStream(cert));
             NvHTTP http = hooks.conn.openHttp();
-            return new ClipboardWorker.Host(http::getPinnedClient, http.getHttpsUrl(true), hostCert);
+            return new ClipboardWorker.Host(http::getPinnedClient, http.getHttpsUrl(true));
         }, hooks.conn.getRiKey().getEncoded(), this);
         worker.start();
     }

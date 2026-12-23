@@ -8,7 +8,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.security.cert.X509Certificate;
+import java.security.cert.CertificateException;
 import java.util.Arrays;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -51,8 +51,8 @@ final class ClipboardWorker {
         }
     }
 
-    /** client: gives a new one each time. cert: the one the host was paired with; no other is accepted. */
-    record Host(Supplier<OkHttpClient> client, HttpUrl url, X509Certificate cert) {}
+    /** client: gives a new one each time, which accepts only the paired host. */
+    record Host(Supplier<OkHttpClient> client, HttpUrl url) {}
 
     /** All of these run on the worker's threads. */
     interface Listener {
@@ -197,10 +197,13 @@ final class ClipboardWorker {
                     while (!isStopped() && (next = poll(seq)) >= 0) {
                         seq = next;
                     }
-                } catch (SSLPeerUnverifiedException e) {
-                    LimeLog.warning("Not the paired host, clipboard not shared");
-                    stop();
                 } catch (Exception | OutOfMemoryError e) {
+                    // Any other SSLException may be a network that broke off
+                    if (e instanceof SSLPeerUnverifiedException || e.getCause() instanceof CertificateException) {
+                        LimeLog.warning("Not the paired host, clipboard not shared");
+                        stop();
+                        return;
+                    }
                     LimeLog.info("Clipboard: " + e.getClass().getSimpleName());
                 }
             } while (!stopped.await(retryMs, TimeUnit.MILLISECONDS));
@@ -219,16 +222,6 @@ final class ClipboardWorker {
                 .dispatcher(dispatcher)
                 .readTimeout(idleTimeoutMs, TimeUnit.MILLISECONDS)
                 .followRedirects(false)
-                // The client also accepts a certificate that a public CA issued for the address. Here only the
-                // paired one will do. Asked for every connection, before anything is sent. Not Handshake.peerCertificates():
-                // OkHttp empties that for a self-signed certificate.
-                .hostnameVerifier((name, session) -> {
-                    try {
-                        return session.getPeerCertificates()[0].equals(host.cert);
-                    } catch (SSLPeerUnverifiedException e) {
-                        return false;
-                    }
-                })
                 .build()
                 .newCall(request);
     }
