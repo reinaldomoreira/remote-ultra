@@ -601,7 +601,7 @@ void Account::takeOver(const Signed& theirs)
     }
     m_State = next;
 
-    if (m_Showing && !m_Showing->session.over && after["key"] != before["key"]) {
+    if (m_Showing && !m_Showing->session.over && !m_Showing->session.approvedAt && after["key"] != before["key"]) {
         endShowing("account_changed");
     }
     for (const QJsonObject& device : devicesOf(after)) {
@@ -1051,8 +1051,11 @@ QByteArray Account::answerJoin(const QByteArray& envelope)
     JoinShown& session = m_Showing->session;
     const qint64 now = elapsed(*m_Showing->since);
     const bool ended = session.ended(now);
-    QByteArray text;
+    QByteArray answer;
+    QVariantMap shown; // last, as whoever hears of it may end the session
+    QString failed;
     try {
+        QByteArray text;
         const QJsonObject message = parse(openShared(JOIN, m_Showing->keys.request, envelope));
         const JoinStep step = session.receive(now, envelope);
         if (step.code == "waiting" && session.waiting.isEmpty()) {
@@ -1064,7 +1067,7 @@ QByteArray Account::answerJoin(const QByteArray& envelope)
                 }
             }
             session.waiting = write({ { "reply_to", message["id"] }, { "code", "waiting" }, { "nonce", hex(randomBytes(32)) }, { "account", key() } });
-            setJoin({ { "state", "opening" } }); // the code is used
+            shown = { { "state", "opening" } }; // the code is used
         }
         if (step.code == "joined") {
             text = m_Showing->joined;
@@ -1073,20 +1076,27 @@ QByteArray Account::answerJoin(const QByteArray& envelope)
             text = session.waiting;
             if (!step.check.isEmpty() && m_Join["state"] == "opening") {
                 const QJsonObject& device = m_Showing->device;
-                setJoin({ { "state", "compare" }, { "digits", step.check }, { "name", device["name"].toString() }, { "kind", device["kind"].toString() },
-                          { "replaces", withCertificate(list(), device["certificate"])["name"].toString() } });
+                shown = { { "state", "compare" }, { "digits", step.check }, { "name", device["name"].toString() }, { "kind", device["kind"].toString() },
+                          { "replaces", withCertificate(list(), device["certificate"])["name"].toString() } };
             }
         }
         else {
             text = write({ { "reply_to", message["id"] }, { "code", "refused" } });
             if (!ended) {
-                endShowing(session.approvedAt ? "check_device" : "interrupted");
+                failed = session.approvedAt ? "check_device" : "interrupted";
             }
         }
+        answer = sealShared(JOIN, m_Showing->keys.answer, text);
     } catch (const Refusal&) {
         return {}; // of somebody without the code
     }
-    return sealShared(JOIN, m_Showing->keys.answer, text);
+    if (!failed.isEmpty()) {
+        endShowing(failed);
+    }
+    else if (!shown.isEmpty()) {
+        setJoin(shown);
+    }
+    return answer;
 }
 
 // The code is spent. Its address still answers, that it refuses
@@ -1174,8 +1184,8 @@ void Account::enterCode(const QString& typed)
     m_Typing->session.join = write({ { "type", "join" }, { "id", hex(randomBytes(16)) }, { "commit", joinCommit(m_Typing->session.nonce) },
                                      { "device", selfAs(m_Typing->session.device) } });
     setJoin({ { "state", "looking" } });
-    finish();
     sendJoin();
+    finish();
 }
 
 // Repeats itself until the join ends

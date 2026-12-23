@@ -205,7 +205,6 @@ bool isDevice(const QJsonValue& value, bool sealed = true)
                               : isHex(value["topic"], 16) && (!sealed || isHex(value["recovery"], 80)));
 }
 
-// A device that asks to join
 // Without half a surrogate pair, which Qt keeps and other libraries refuse
 bool isPlain(const QJsonValue& value)
 {
@@ -222,6 +221,7 @@ bool isPlain(const QJsonValue& value)
     return value.toString().isValidUtf16() && std::all_of(array.begin(), array.end(), isPlain);
 }
 
+// A device that asks to join
 bool isJoiner(const QJsonValue& device)
 {
     const QString kind = device["kind"].toString();
