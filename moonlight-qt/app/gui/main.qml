@@ -9,6 +9,7 @@ import AutoUpdateChecker 1.0
 import StreamingPreferences 1.0
 import SystemProperties 1.0
 import SdlGamepadKeyNavigation 1.0
+import Product 1.0
 
 ApplicationWindow {
     property bool pollingActive: false
@@ -318,6 +319,8 @@ ApplicationWindow {
                 verticalAlignment: Qt.AlignVCenter
             }
 
+            AboutButton {}
+
             NavigableToolButton {
                 id: discordButton
                 visible: SystemProperties.hasBrowser &&
@@ -337,6 +340,8 @@ ApplicationWindow {
                     stackView.currentItem.forceActiveFocus(Qt.TabFocus)
                 }
             }
+
+            ThisComputerButton {}
 
             NavigableToolButton {
                 id: addPcButton
@@ -486,7 +491,7 @@ ApplicationWindow {
         standardButtons: Dialog.Ok | Dialog.Cancel
         text: qsTr("This version of Moonlight isn't optimized for your PC. Please download the '%1' version of Moonlight for the best streaming performance.").arg(SystemProperties.friendlyNativeArchName)
         onAccepted: {
-            Qt.openUrlExternally("https://github.com/moonlight-stream/moonlight-qt/releases");
+            Qt.openUrlExternally(Product.homepage + "/releases");
         }
     }
 

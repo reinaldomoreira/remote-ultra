@@ -27,6 +27,7 @@ namespace remote_ultra::stream_access {
     std::string token;  ///< Token its requests carry.
     std::string cert;  ///< Certificate of its client.
     std::shared_ptr<const access::handle_t> permission;  ///< What its client may do now.
+    crypto::aes_t key;  ///< Raw `rikey` bytes, to derive the keys of what does not go over HTTPS.
   };
 
   /**

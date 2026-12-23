@@ -15,7 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { count, lostFrames, requestedApps, sentFrames } from './e2e-sessions.mjs';
-import { CLIENT, HOST, stream, until, videoStats } from './e2e-stream.mjs';
+import { CLIENT, HOST, settingsFile, stream, until, videoStats } from './e2e-stream.mjs';
 
 const LINK_KBPS = 100_000; // slow enough for the large file to take a while, and to compete with the video
 const OUTAGE_SECONDS = 15;
@@ -24,6 +24,7 @@ const FPS = 30; // as in perf.mjs
 const PART = /^\.[0-9a-f]{64}\.ru-part$/;
 
 const windows = process.platform === 'win32';
+const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 
 // Why the stream suffered from a transfer, as messages. Against the worse of the two moments without one, on the same
 // machine: a CI machine is too slow for fixed limits, and two such moments differ by some percent.
@@ -104,7 +105,7 @@ function recordPath(uuid, app) {
   const data = windows ? process.env.LOCALAPPDATA
     : process.platform === 'darwin' ? join(homedir(), 'Library/Application Support')
       : process.env.XDG_DATA_HOME || join(homedir(), '.local/share');
-  const folder = join(data, 'Moonlight Game Streaming Project/Moonlight/locks');
+  const folder = join(data, brand.name, brand.name, 'locks');
   mkdirSync(folder, { recursive: true });
   return join(folder, `files-${app}-${uuid}`);
 }
@@ -120,7 +121,7 @@ async function filesTest(rig, { megabytes }) {
   const problems = [];
   const check = (ok, problem) => { if (!ok) problems.push(problem); };
 
-  const ini = join(dir, process.platform === 'darwin' ? 'moonlight-stream.com' : 'Moonlight Game Streaming Project', 'Moonlight.ini');
+  const ini = join(dir, settingsFile(brand, process.platform));
   const saved = readFileSync(ini, 'utf8');
   // Host and client share one clipboard here, which they would send to each other
   writeFileSync(ini, saved.replace('[General]', '[General]\nshareclipboard=false'));

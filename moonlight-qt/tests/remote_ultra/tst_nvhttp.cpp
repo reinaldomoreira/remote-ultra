@@ -3,6 +3,7 @@
 #include "backend/nvhttp.h"
 #include "remote_ultra/clipboardworker.h"
 #include "remote_ultra/fileworker.h"
+#include "remote_ultra/microphone.h"
 
 #include <QBuffer>
 #include <QDir>
@@ -10,6 +11,7 @@
 #include <QSignalSpy>
 #include <QSslKey>
 #include <QSslSocket>
+#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -139,24 +141,34 @@ private slots:
     void neverSignsInToAHost_data()
     {
         QTest::addColumn<QByteArray>("scheme");
-        QTest::addColumn<bool>("clipboard");
+        QTest::addColumn<QByteArray>("sender");
         for (const char* scheme : { "NTLM", "Negotiate" }) {
-            QTest::addRow("%s, host requests", scheme) << QByteArray(scheme) << false;
-            QTest::addRow("%s, clipboard", scheme) << QByteArray(scheme) << true;
+            for (const char* sender : { "host requests", "clipboard", "microphone" }) {
+                QTest::addRow("%s, %s", scheme, sender) << QByteArray(scheme) << QByteArray(sender);
+            }
         }
     }
 
     void neverSignsInToAHost()
     {
         QFETCH(QByteArray, scheme);
-        QFETCH(bool, clipboard);
+        QFETCH(QByteArray, sender);
         Host host("401 Unauthorized", "WWW-Authenticate: " + scheme + "\r\n");
 
-        if (clipboard) {
+        if (sender == "clipboard") {
             ClipboardWorker worker(host.url(), QSslConfiguration(), QSslCertificate(), "token");
             QSignalSpy stopped(&worker, &ClipboardWorker::stopped);
             worker.start();
             QTRY_COMPARE(stopped.count(), 1);
+        }
+        else if (sender == "microphone") {
+            QStandardPaths::setTestModeEnabled(true);
+            MicrophoneWorker worker(host.url(), QSslConfiguration(), QSslCertificate(), "key", "sign-in", {});
+            MicrophoneData::State state = MicrophoneData::State::Starting;
+            connect(&worker, &MicrophoneWorker::changed, &worker, [&state](MicrophoneData::State changed) { state = changed; });
+            worker.start();
+            worker.setWanted(true);
+            QTRY_COMPARE(state, MicrophoneData::State::Off);
         }
         else {
             QVERIFY_EXCEPTION_THROWN(Client(host).getServerInfo(NvHTTP::NVLL_NONE), QtNetworkReplyException);
@@ -171,6 +183,7 @@ private slots:
     void cleanup()
     {
         QSslConfiguration::setDefaultConfiguration(m_DefaultConfig);
+        QStandardPaths::setTestModeEnabled(false);
     }
 
     void talksOnlyToThePairedHost_data()
@@ -265,6 +278,29 @@ private slots:
         worker.start();
 
         QTRY_VERIFY(host.closed > 0);
+        QCOMPARE(!host.received.isEmpty(), accepted);
+    }
+
+    void takesTheMicrophoneOnlyToThePairedHost_data()
+    {
+        talksOnlyToThePairedHost_data();
+    }
+
+    void takesTheMicrophoneOnlyToThePairedHost()
+    {
+        QFETCH(QSslCertificate, pinned);
+        QFETCH(QSslCertificate, served);
+        QFETCH(KeyPair, keys);
+        QFETCH(bool, accepted);
+        QStandardPaths::setTestModeEnabled(true);
+        trustServed();
+        TlsHost host(served, keys);
+        const QUrl url("https://127.0.0.1:" + QString::number(host.serverPort()));
+        MicrophoneWorker worker(url, QSslConfiguration::defaultConfiguration(), pinned, "key", "pinned", {});
+        worker.start();
+        worker.setWanted(true);
+
+        QTRY_VERIFY(host.closed >= (accepted ? 1 : 2)); // a refused request is followed by one to turn it off
         QCOMPARE(!host.received.isEmpty(), accepted);
     }
 

@@ -29,6 +29,7 @@
 #include "logging.h"
 #include "nvhttp.h"
 #include "platform/common.h"
+#include "remote_ultra/windows/stock.h"
 #include "rtsp.h"
 #include "sunshine/update_defaults.h"
 #include "utility.h"
@@ -2240,6 +2241,9 @@ namespace config {
     }
     if (shortcut_launch) {
       if (!service_ctrl::is_service_running()) {
+        if (remote_ultra::stock::warn_user()) {
+          return 1;
+        }
         // If the service isn't running, relaunch ourselves as admin to start it
         std::array<WCHAR, MAX_PATH> executable;
         GetModuleFileNameW(nullptr, executable.data(), executable.size());

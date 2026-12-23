@@ -39,6 +39,7 @@
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/files.h"
 #include "remote_ultra/keys.h"
+#include "remote_ultra/microphone.h"
 #include "remote_ultra/monitors.h"
 #include "remote_ultra/pairing_source.h"
 #include "remote_ultra/reachability.h"
@@ -2041,6 +2042,7 @@ namespace nvhttp {
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
     const auto clipboard = remote_ultra::clipboard::mount(https_server);
+    const auto microphone = remote_ultra::microphone::mount(https_server);
     const auto files = remote_ultra::files::mount(https_server);
 
     https_server.config.reuse_address = true;

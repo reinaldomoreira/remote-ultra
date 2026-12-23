@@ -2013,7 +2013,7 @@ void Session::exec()
 #ifdef Q_OS_DARWIN
     std::string windowName = QString(m_Computer->name).toStdString();
 #else
-    std::string windowName = QString(m_Computer->name + " - Moonlight").toStdString();
+    std::string windowName = QString(m_Computer->name + " - " + QCoreApplication::applicationName()).toStdString();
 #endif
     if (m_App.isMonitor) {
         windowName = m_App.name.toStdString() + " - " + windowName;
@@ -2430,6 +2430,9 @@ void Session::exec()
                 }
             }
 
+            // The new renderer has none of the overlays yet
+            m_OverlayManager.setOverlayTextUpdated(Overlay::OverlayStatusUpdate);
+
             // Request an IDR frame to complete the reset
             LiRequestIdrFrame();
 
@@ -2509,6 +2512,8 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    stopMicrophone();
+
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
 
