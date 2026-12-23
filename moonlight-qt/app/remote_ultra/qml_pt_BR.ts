@@ -345,8 +345,8 @@
         <translation>%1 %2 está disponível. Deseja instalar agora? O aplicativo será fechado e aberto novamente.</translation>
     </message>
     <message>
-        <source>macOS then forgets that this computer may be controlled. In its Privacy &amp; Security settings, remove %1 from Screen Recording and from Accessibility, then allow it there again. Until then, nobody can see or control this computer.</source>
-        <translation>Depois disso, o macOS esquece que este computador pode ser controlado. Nos ajustes de Privacidade e Segurança dele, remova o %1 de Gravação de Tela e de Acessibilidade e depois permita-o lá novamente. Até isso ser feito, ninguém poderá ver nem controlar este computador.</translation>
+        <source>macOS then forgets that this computer may be controlled. In its Privacy &amp; Security settings, remove %1 from Screen Recording and %2 from Accessibility, then allow both there again. Until then, nobody can see or control this computer.</source>
+        <translation>Depois disso, o macOS esquece que este computador pode ser controlado. Nos ajustes de Privacidade e Segurança dele, remova o %1 de Gravação de Tela e o %2 de Acessibilidade e depois permita os dois lá novamente. Até isso ser feito, ninguém poderá ver nem controlar este computador.</translation>
     </message>
     <message>
         <source>Installing %1 %2</source>

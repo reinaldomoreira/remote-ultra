@@ -50,7 +50,7 @@ Macs the app only connects to other computers, and *This computer* is hidden.
 - **With Sunshine:** it uses the same settings and paired devices, `~/.config/sunshine`. Only one of the two can run: while
   Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then choose *This computer* again.
 - **To remove it,** turn the host off before you delete the app, or it keeps running until you log out. Then remove *Remote
-  Ultra Host* from *Screen Recording* and *Accessibility*. The settings and paired devices stay in `~/.config/sunshine`.
+  Ultra* from *Screen Recording* and *Remote Ultra Host* from *Accessibility*. The settings and paired devices stay in `~/.config/sunshine`.
 
 ## Several monitors
 

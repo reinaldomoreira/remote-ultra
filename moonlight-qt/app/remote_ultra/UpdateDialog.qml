@@ -57,8 +57,9 @@ Item {
                 qsTr("%1 %2 is available. Do you want to install it now? The app closes and opens again.")
         standardButtons: Updater.canInstall ? Dialog.Yes | Dialog.No | Dialog.Help : Dialog.Ok | Dialog.Help
         text: question.arg(Qt.application.name).arg(Updater.version) + (resetsPermissions ? "\n\n" +
-                qsTr("macOS then forgets that this computer may be controlled. In its Privacy & Security settings, remove %1 from Screen Recording and from Accessibility, then allow it there again. Until then, nobody can see or control this computer.")
-                    .arg(Qt.application.name + " Host") : "")
+                // The host records the screen in the name of the app around it, but controls the Mac in its own
+                qsTr("macOS then forgets that this computer may be controlled. In its Privacy & Security settings, remove %1 from Screen Recording and %2 from Accessibility, then allow both there again. Until then, nobody can see or control this computer.")
+                    .arg(Qt.application.name).arg(Qt.application.name + " Host") : "")
         helpText: qsTr("Click the Help button to see what is new.")
         helpUrl: Product.homepage + "/releases/tag/v" + Updater.version
         onHelpRequested: Qt.callLater(open)

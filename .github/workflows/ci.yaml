@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push: # TEMPORARY
-    branches: [wt/mac-updates]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -82,7 +80,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -201,7 +199,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -280,7 +278,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -351,7 +349,7 @@ jobs:
           - os: macos
             qt_version: 6.11.3
     runs-on: ${{ matrix.os == 'windows' && (!inputs.release && vars.WINDOWS_RUNNER || 'windows-2025') || (!inputs.release && vars.MACOS_RUNNER || 'macos-26') }}
-    timeout-minutes: 120
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: moonlight-qt
@@ -441,30 +439,6 @@ jobs:
         run: bash tests/remote_ultra/run.sh
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-      - name: TEMPORARY update of the real app
-        if: runner.os == 'macOS'
-        timeout-minutes: 50
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          brew install coreutils openssl@3 > /dev/null
-          gh run download 51330408554 -n host-macos -D built-host
-          ssl="$(brew --prefix openssl@3)/bin/openssl"
-          $ssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/test-key.pem"
-          public=$($ssl pkey -in "$RUNNER_TEMP/test-key.pem" -pubout -outform DER | tail -c 32 | base64)
-          cp packaging/brand.json packaging/updates.json moonlight-qt/app/version.txt "$RUNNER_TEMP/"
-          plutil -replace homepage -string http://127.0.0.1:8098/ours packaging/brand.json
-          jq --arg k "$public" '.publicKeys = [$k]' "$RUNNER_TEMP/updates.json" > packaging/updates.json
-          echo 0.0.1 > moonlight-qt/app/version.txt
-          (cd moonlight-qt && bash scripts/generate-dmg.sh Release > "$RUNNER_TEMP/build.log" 2>&1) || tail -30 "$RUNNER_TEMP/build.log"
-          bash .github/tmp-mac-e2e.sh
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        with:
-          name: tmp-e2e
-          path: ${{ runner.temp }}/e2e/shots
-          retention-days: 3
       - uses: actions/upload-artifact@v7
         with:
           name: installer-moonlight-${{ matrix.os }}
@@ -650,7 +624,7 @@ jobs:
 
   android:
     needs: changes
-    if: false
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -710,7 +684,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -827,7 +801,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -923,7 +897,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
