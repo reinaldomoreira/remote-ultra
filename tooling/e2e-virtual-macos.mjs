@@ -113,8 +113,9 @@ async function main() {
       const { open, hostPid } = runs(rigged);
       let session = await open(ENTRY, '1600x900', 60);
       const { id } = session;
+      session.client.kill('SIGKILL');
       session.end();
-      session = await open(ENTRY, '1600x900', 60);
+      session = await open(ENTRY, '1600x900', 60); // before the host noticed
       if (session.id !== id || state().displays.length !== 2) problems.push('opening the virtual monitor again made another one');
       session.client.kill(); // it closes the stream first
       await goes('the client left');
@@ -128,21 +129,18 @@ async function main() {
       await goes('the host was killed');
       session.end();
     }),
-    sizes: async () => { // TEMPORARY
-      for (const [size, fps] of [['1600x900', 30], ['3840x2160', 60], ['3200x1800', 60], ['3440x1440', 60], ['3840x2160', 30]]) {
+    nap: async () => { // TEMPORARY
+      for (const idle of [5, 40, 90]) {
         await rig({}, async (rigged) => {
-          const { open, hostPid } = runs(rigged);
-          const start = Date.now();
-          const session = await Promise.race([open(ENTRY, size, fps), sleep(25_000)]).catch((error) => console.log(error.message));
-          console.log(`SIZE ${size}@${fps}: ${session ? 'works' : 'fails'} after ${(Date.now() - start) / 1000} s`);
+          const { hostPid } = runs(rigged);
+          await sleep(idle * 1000);
           const pid = hostPid();
+          const start = Date.now();
           process.kill(pid, 'SIGTERM');
-          await sleep(4500);
-          if (hostPid()) {
-            const text = spawnSync('sample', [String(pid), '1'], { encoding: 'utf8', maxBuffer: 1e8 }).stdout;
-            const threads = text.split(/\n(?= +\d+ Thread_)/).filter((thread) => /main-thread|MacVirtual|virtual_display|http/.test(thread));
-            console.log(threads.map((thread) => thread.split('\n').slice(0, 26).map((line) => line.replace(/ +[+!:| ]*\d+ /, ' ').slice(0, 130)).join('\n')).join('\n'));
-          }
+          await sleep(3000);
+          if (hostPid()) console.log(spawnSync('sample', [String(pid), '1'], { encoding: 'utf8', maxBuffer: 1e8 }).stdout.split('\n').slice(0, 260).map((line) => line.slice(0, 170)).join('\n'));
+          await until('gone', 15, () => !hostPid()).catch(() => {});
+          console.log(`NAP idle ${idle} s: quit in ${(Date.now() - start) / 1000} s`);
         }).catch((error) => console.log(error.message));
       }
     },
@@ -166,8 +164,9 @@ async function main() {
       const session = await open('Desktop', '1920x1200', 60);
       console.log('streaming:', state());
       await closeApp();
-      await sleep(8000);
+      await until('no virtual monitor', 40, () => state().displays.every(({ id }) => id !== session.id)).catch((error) => problems.push(error.message));
       console.log('after:', state());
+      console.log(rigged.hostLog().split('\n').filter((line) => /^\[/.test(line)).slice(-45).join('\n')); // TEMPORARY
       session.end();
       drop(off);
       await sleep(3000);
