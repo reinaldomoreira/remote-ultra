@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
-import { mismatches, submodules } from './upstream.mjs';
+import { FORKS, mismatches, submodules } from './upstream.mjs';
 
 const fork = '[submodule "a"]\n\tpath = third/a\n\turl = https://x/a.git\n\tbranch = master\n';
 
@@ -23,4 +24,9 @@ test('a changed url is reported', () => {
 
 test('a root entry no fork declares is reported', () => {
   assert.deepEqual(mismatches(new Map([['gone/b', 'u']]), { sunshine: '' }), ['not in any fork: gone/b']);
+});
+
+test('every fork is a directory of this repository', () => {
+  assert.deepEqual(Object.keys(FORKS), ['sunshine', 'moonlight-qt', 'moonlight-android']);
+  for (const fork of Object.keys(FORKS)) assert.ok(existsSync(new URL(`../${fork}/.gitmodules`, import.meta.url)), fork);
 });

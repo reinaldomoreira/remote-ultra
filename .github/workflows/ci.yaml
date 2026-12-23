@@ -4,9 +4,10 @@ name: CI
 # the `CI` workflow run succeeded on the PR head before merging.
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
-# The workflows inside sunshine/ and moonlight-qt/ are upstream's and never run from a subdirectory; the build
+# The workflows inside sunshine/, moonlight-qt/ and moonlight-android/ are upstream's and never run from a subdirectory; the build
 # steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml, ci-linux.yml and ci-web.yml,
-# moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml). Re-check them after an upstream sync.
+# moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml,
+# moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
   push: # TEMPORARY: build this branch before its PR; dropped in the last commit
@@ -30,6 +31,7 @@ jobs:
     outputs:
       sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
       moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'schedule' || steps.filter.outputs.android }}
       stream: ${{ steps.filter.outputs.stream }}
       stream-android: ${{ steps.filter.outputs.stream-android }}
     steps:
@@ -518,6 +520,51 @@ jobs:
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: moonlight-android
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the fork's submodules
+        run: git submodule update --init --recursive --depth 1 .
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+          cache-dependency-path: |
+            moonlight-android/**/*.gradle
+            moonlight-android/gradle/wrapper/gradle-wrapper.properties
+      - name: Accept the Android SDK licences
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+      # The release build is unsigned, the signing key is the owner's; it is built to see that shrinking works.
+      - name: Build, lint and test
+        # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
+        run: >-
+          ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
+          assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-android
+          path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - name: Reports
+        uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-reports
+          path: moonlight-android/app/build/reports
+          retention-days: 7
+          if-no-files-found: ignore
+
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
@@ -725,11 +772,15 @@ jobs:
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
 
-  stream-android: # stock Moonlight on an emulated phone against our host, which offers its monitors as apps
-    needs: [changes, sunshine-linux]
+  stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
+    needs: [changes, sunshine-linux, android]
     if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -739,6 +790,10 @@ jobs:
         with:
           name: installer-sunshine-linux
           path: host
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-android
+          path: app
       - name: Install the programs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -751,7 +806,7 @@ jobs:
           sudo apt-get install -y ./host/*.deb sway swaybg
       - uses: ./.github/actions/android-emulator
         with:
-          api: 35
+          api: ${{ matrix.api }}
       - name: Stream
         run: |
           # Two monitors, each of its own color. Twice the stream's 30 Hz would make the host send only what changes
@@ -764,8 +819,14 @@ jobs:
           WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
           export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
           timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
-          node tooling/e2e-android.mjs --apk moonlight.apk --host /usr/bin/sunshine \
-            --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
+          phone() {
+            echo "== $1"
+            node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
+              --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
+          }
+          phone moonlight.apk
+          adb uninstall com.limelight
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
       - name: Logs
         if: failure()
         run: |
