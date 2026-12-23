@@ -5,7 +5,7 @@ shared: &shared
   - '.github/actions/**'
   - '.github/path-filters.yaml'
 sunshine:
-  - 'none' # TEMPORARY
+  - 'sunshine/**' # TEMPORARY
 moonlight:
   - *shared
   - 'packaging/brand.json'

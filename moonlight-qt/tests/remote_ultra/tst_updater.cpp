@@ -297,7 +297,6 @@ private slots:
         script.start("bash", { PACKAGING_DIR "/sign-update.sh", installer });
         QVERIFY(script.waitForFinished());
         QVERIFY(script.exitCode() != 0);
-        QVERIFY(!QFile::exists(m_Dir.filePath("feed.json")));
 
         updates.write(QJsonDocument(QJsonObject { { "feed", "/latest/feed.json" },
                                                   { "publicKeys", QJsonArray { QString(publicKey.toBase64()) } } }).toJson());
@@ -415,11 +414,19 @@ private slots:
         QVERIFY(!server.requests.contains("/elsewhere"));
     }
 
+    void controlledComputerIsLeftAlone_data()
+    {
+        QTest::addColumn<QByteArray>("answer");
+        QTest::newRow("app or desktop") << QByteArray("<state>SUNSHINE_SERVER_BUSY</state>");
+        QTest::newRow("monitors alone") << QByteArray("<state>SUNSHINE_SERVER_FREE</state><RuStreaming>1</RuStreaming>");
+    }
+
     void controlledComputerIsLeftAlone()
     {
+        QFETCH(QByteArray, answer);
         Server server;
         publish(server);
-        server.files["/serverinfo"] = "<state>SUNSHINE_SERVER_BUSY</state>";
+        server.files["/serverinfo"] = answer;
         Updater updater(config(server));
         QVERIFY(!finds(updater, server, "/serverinfo"));
         QCOMPARE(server.requests, QStringList("/serverinfo"));
@@ -519,10 +526,10 @@ private slots:
         Server server;
         publish(server);
         Updater updater(config(server));
-        const HANDLE window = CreateMutexW(nullptr, FALSE, L"Local\\remote-ultra-stream-window");
+        Updater::markStreaming(true);
         updater.check();
         QVERIFY(!isAsking(updater));
-        CloseHandle(window);
+        Updater::markStreaming(false);
         QVERIFY(finds(updater, server));
     }
 

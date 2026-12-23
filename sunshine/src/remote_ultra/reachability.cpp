@@ -275,6 +275,12 @@ namespace remote_ultra::reachability {
     tree.put("root.state", "SUNSHINE_SERVER_FREE");
   }
 
+  void add_streaming(const ip::address &peer, int (*count_streams)(), boost::property_tree::ptree &tree) {
+    if (net::normalize_address(peer).is_loopback()) {
+      tree.put("root.RuStreaming", count_streams() > 0 ? 1 : 0);
+    }
+  }
+
   void add_server_info(boost::property_tree::ptree &tree) {
     const auto summary = summarize(get_state(), is_enabled(), config::nvhttp.external_ip);
     // The caller already sent an address typed by the user.

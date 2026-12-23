@@ -3,6 +3,7 @@
 #include "cli/commandlineparser.h"
 #include "clipboardwindow.h"
 #include "launcher.h"
+#include "updater.h"
 #include "utils.h"
 #include "windowstate.h"
 
@@ -28,6 +29,7 @@
 
 void Session::startHooks()
 {
+    Updater::markStreaming(true);
     {
         QReadLocker lock(&m_Computer->lock);
         for (const NvApp& app : std::as_const(m_Computer->appList)) {
@@ -249,6 +251,7 @@ void Session::pushQuitEvent()
 
 void Session::finishHooks()
 {
+    Updater::markStreaming(false);
     m_AudioTurn.reset();
     m_LaunchLock.reset();
     m_WindowLock.reset();

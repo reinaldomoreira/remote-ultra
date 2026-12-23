@@ -37,6 +37,8 @@ public:
     explicit Updater(const Config& config = Config::ours(), QObject* parent = nullptr);
 
     static void registerType();
+    // For the other processes of this app: no update while one of them streams. A process has one stream at a time
+    static void markStreaming(bool streaming);
 
     bool available() const;
     QString version() const;

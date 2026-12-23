@@ -30,7 +30,7 @@
 #define CHECK_INTERVAL_S (24 * 60 * 60)
 #define MAX_FEED_SIZE (64 * 1024)
 #define SERVER_TIMEOUT_MS 30000
-#define STREAM_WINDOW_MUTEX L"Local\\remote-ultra-stream-window"
+#define STREAMING_MUTEX L"Local\\remote-ultra-streaming"
 // shortcut: the host's default port, one on another port is not asked; upgrade when the host can tell
 #define HOST_ADDRESS "http://127.0.0.1:47989/serverinfo"
 
@@ -46,7 +46,8 @@ static const wchar_t* wide(const QString& text)
     return reinterpret_cast<const wchar_t*>(text.utf16());
 }
 
-// Only what our .msi installed is replaced by the next one: not a portable copy or one from another installer
+// A portable copy never is. shortcut: a second, unpacked copy beside the installed one also passes and offers to update
+// that one; compare the installed version if users keep such copies
 static bool isInstalledByUs()
 {
     wchar_t product[39];
@@ -89,15 +90,23 @@ Updater::Updater(const Config& config, QObject* parent)
 
 void Updater::registerType()
 {
-#ifdef Q_OS_WIN32
-    if (Launcher::isLaunchedProcess()) {
-        CreateMutexW(nullptr, FALSE, STREAM_WINDOW_MUTEX); // for askForStreams(), until this process ends
-    }
-#endif
     qmlRegisterSingletonType<Updater>("Updater", 1, 0, "Updater",
                                       [](QQmlEngine*, QJSEngine*) -> QObject* {
                                           return new Updater();
                                       });
+}
+
+void Updater::markStreaming(bool streaming)
+{
+#ifdef Q_OS_WIN32
+    static HANDLE mark = nullptr;
+    if (mark) {
+        CloseHandle(mark);
+    }
+    mark = streaming ? CreateMutexW(nullptr, FALSE, STREAMING_MUTEX) : nullptr;
+#else
+    Q_UNUSED(streaming)
+#endif
 }
 
 bool Updater::available() const
@@ -246,7 +255,7 @@ void Updater::download(const QUrl& url, qint64 limit, QIODevice* target, std::fu
 void Updater::askForStreams(std::function<void(bool)> done)
 {
 #ifdef Q_OS_WIN32
-    if (const HANDLE window = OpenMutexW(SYNCHRONIZE, FALSE, STREAM_WINDOW_MUTEX)) {
+    if (const HANDLE window = OpenMutexW(SYNCHRONIZE, FALSE, STREAMING_MUTEX)) {
         CloseHandle(window);
         done(true);
         return;
@@ -263,9 +272,10 @@ void Updater::askForStreams(std::function<void(bool)> done)
     reply->setReadBufferSize(MAX_FEED_SIZE);
     connect(reply, &QNetworkReply::finished, this, [network, reply, done] {
         network->deleteLater();
+        const QByteArray answer = reply->readAll();
         // Without an answer in time (the error depends on Qt's version), better to wait
         done(reply->error() == QNetworkReply::OperationCanceledError || reply->error() == QNetworkReply::TimeoutError ||
-             reply->readAll().contains("SUNSHINE_SERVER_BUSY"));
+             answer.contains("SUNSHINE_SERVER_BUSY") || answer.contains("<RuStreaming>1"));
     });
 }
 

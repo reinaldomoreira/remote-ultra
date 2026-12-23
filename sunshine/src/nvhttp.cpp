@@ -1376,6 +1376,7 @@ namespace nvhttp {
     tree.put("root.state", current_appid > 0 ? "SUNSHINE_SERVER_BUSY" : "SUNSHINE_SERVER_FREE");
     if constexpr (!std::is_same_v<SunshineHTTPS, T>) {
       remote_ultra::reachability::redact_server_info(request->remote_endpoint().address(), local_endpoint.address(), tree);
+      remote_ultra::reachability::add_streaming(request->remote_endpoint().address(), rtsp_stream::session_count, tree);
     }
 
     std::ostringstream data;

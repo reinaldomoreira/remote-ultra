@@ -39,9 +39,9 @@ Item {
             Qt.quit()
         }
         function onFailed(streaming) {
-            progressDialog.close()
             failedDialog.streaming = streaming
-            failedDialog.open()
+            progressDialog.failed = true
+            progressDialog.close()
         }
     }
 
@@ -55,7 +55,7 @@ Item {
         helpUrl: Product.homepage + "/releases/tag/v" + Updater.version
         onHelpRequested: Qt.callLater(open)
         onAccepted: wanted = true
-        // Not in onAccepted: closing takes the focus from the next dialog
+        // Not in onAccepted: closing takes the focus from a dialog that is already open
         onClosed: {
             if (wanted) {
                 wanted = false
@@ -67,11 +67,18 @@ Item {
 
     NavigableMessageDialog {
         id: progressDialog
+        property bool failed: false
         showSpinner: true
         standardButtons: Dialog.Cancel
         closePolicy: Popup.CloseOnEscape
         text: qsTr("Downloading %1 %2: %3%").arg(Qt.application.name).arg(Updater.version).arg(Updater.percent)
         onRejected: Updater.cancel()
+        onClosed: {
+            if (failed) {
+                failed = false
+                failedDialog.open()
+            }
+        }
     }
 
     NavigableMessageDialog {
