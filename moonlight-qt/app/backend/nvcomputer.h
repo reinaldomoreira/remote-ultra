@@ -128,6 +128,7 @@ public:
     ConnectionPath connectionPath;
     QString legacyUniqueId;
     bool pairingRefused = false; // see NvHTTP::pairingRefused()
+    QString refusalReason;
 
     // Persisted traits
     NvAddress localAddress;

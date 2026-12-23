@@ -249,6 +249,7 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
     this->isSupportedServerVersion = CompatFetcher::isGfeVersionSupported(this->gfeVersion);
 
     this->pairingRefused = http.pairingRefused();
+    this->refusalReason = http.refusalReason();
     if (this->pairingRefused) {
         // Only an answer over HTTPS says where a paired host is. update() keeps what is known for an empty field.
         this->pairState = PS_NOT_PAIRED;
@@ -627,6 +628,7 @@ bool NvComputer::update(const NvComputer& that)
         ASSIGN_IF_CHANGED(externalPort);
     }
     ASSIGN_IF_CHANGED(pairState);
+    ASSIGN_IF_CHANGED(refusalReason);
     ASSIGN_IF_CHANGED(serverCodecModeSupport);
     ASSIGN_IF_CHANGED(currentGameId);
     ASSIGN_IF_CHANGED(activeAddress);

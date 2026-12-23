@@ -172,6 +172,9 @@ public:
     // The paired host refused the last getServerInfo() over HTTPS, so that answer came over plain HTTP
     bool pairingRefused() const { return m_PairingRefused; }
 
+    // Why it did, in the words of the host over HTTPS, for the user. Empty if it gave no reason of its own.
+    QString refusalReason() const { return m_RefusalReason; }
+
     static
     QVector<int>
     parseQuad(QString quad);
@@ -244,4 +247,5 @@ private:
     bool m_PreferHttps;
     bool m_UseTrueUid;
     bool m_PairingRefused = false;
+    QString m_RefusalReason;
 };

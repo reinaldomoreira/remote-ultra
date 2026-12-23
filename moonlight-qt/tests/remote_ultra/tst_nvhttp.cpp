@@ -359,6 +359,59 @@ private slots:
         QCOMPARE(int(host.remoteAddress.port()), ("4000" + id).toInt());
     }
 
+    void tellsWhyThePairedHostRefuses_data()
+    {
+        const QByteArray ended = "Your access to this computer has ended. Ask its owner to renew it.";
+        QTest::addColumn<bool>("pinned");
+        QTest::addColumn<QByteArray>("message"); // over HTTPS
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("guest whose time ended") << true << ended << QString(ended);
+        QTest::newRow("stock host") << true << QByteArray("The client is not authorized. Certificate verification failed.") << QString();
+        QTest::newRow("no message") << true << QByteArray() << QString();
+        QTest::newRow("not paired") << false << ended << QString();
+        QTest::newRow("line breaks and other characters") << true << QByteArray("A&#10;B\xE2\x80\xAE!") << "A B!";
+        QTest::newRow("too long") << true << QByteArray(1000, 'a') << QString(300, 'a');
+    }
+
+    void tellsWhyThePairedHostRefuses()
+    {
+        QFETCH(bool, pinned);
+        QFETCH(QByteArray, message);
+        QFETCH(QString, reason);
+        const KeyPair keys = newKeyPair();
+        const QSslCertificate cert = certificate(keys, 1);
+        trust({});
+        TlsHost https(cert, keys);
+        https.body = "<root status_code=\"401\" status_message=\"" + message + "\"/>";
+        Host plain("200 OK", {}, serverInfo("http", "3").replace("\"200\"", "\"200\" status_message=\"Over HTTP\""));
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), plain.server.serverPort()), https.serverPort(),
+                    pinned ? cert : QSslCertificate(), true);
+
+        NvComputer host(http, serverInfo("known", "1"));
+        host.update(NvComputer(http, http.getServerInfo(NvHTTP::NVLL_NONE)));
+
+        QCOMPARE(host.refusalReason, reason);
+    }
+
+    void forgetsWhyThePairedHostRefusedOnceItAccepts()
+    {
+        const KeyPair keys = newKeyPair();
+        const QSslCertificate cert = certificate(keys, 1);
+        trust({});
+        TlsHost https(cert, keys);
+        Host plain("200 OK", {}, serverInfo("http", "3"));
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), plain.server.serverPort()), https.serverPort(), cert, true);
+        https.body = "<root status_code=\"401\" status_message=\"Ended\"/>";
+        NvComputer host(http, http.getServerInfo(NvHTTP::NVLL_NONE));
+        QCOMPARE(host.refusalReason, QString("Ended"));
+
+        https.body = serverInfo("https", "2");
+        host.update(NvComputer(http, http.getServerInfo(NvHTTP::NVLL_NONE)));
+
+        QCOMPARE(host.refusalReason, QString());
+        QCOMPARE(host.pairState, NvComputer::PS_PAIRED);
+    }
+
     void ignoresAnAnswerFromBeforePairing()
     {
         const NvAddress address(QHostAddress(QHostAddress::LocalHost), 47989);
