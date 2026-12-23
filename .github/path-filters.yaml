@@ -17,6 +17,11 @@ stream: # TEMPORARY: without *shared and moonlight-qt, restore in the last commi
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
+stream-android: # the unattended stream to a phone
+  - *shared
+  - 'sunshine/**'
+  - 'tooling/e2e-android.mjs'
+  - 'tooling/e2e-stream.mjs'
 tooling:
   - 'tooling/**'
   - '.githooks/**'
