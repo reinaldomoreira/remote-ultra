@@ -43,6 +43,11 @@ try {
     Assert ((Start-Msi '/i' $Older 'ADDLOCAL=Host') -eq 1603) 'refused'
     Assert ((Get-Content "$work\msi.log" -Raw) -match 'Add REPLACE_STOCK=1') 'the log says what to do'
     Assert (-not (Get-Service $ourService -ErrorAction SilentlyContinue) -and (Get-HostInfo) -eq $info) 'nothing has changed'
+    Assert ((Start-Msi '/i' $Older 'ADDLOCAL=Host REPLACE_STOCK=1 WIXFAILWHENDEFERRED=1') -eq 1603) 'an installation that fails at its end'
+    Assert (Test-Path "$ourDir\config\sunshine_state.json") 'had come as far as the copy'
+    Assert ((Get-Service $stockService).StartType -eq 'Automatic' -and -not (Get-Service $ourService -ErrorAction SilentlyContinue)) 'turns stock on again'
+    Wait-For 'stock goes on as before' { (Get-RunningHost) -eq "$stockDir\sunshine.exe" -and (Get-HostInfo) -eq $info }
+    Remove-Item "$ourDir\config" -Recurse -Force
     Invoke-Msi '/i' $Older 'ADDLOCAL=Host REPLACE_STOCK=1'
     $service = Get-Service $stockService
     Assert ($service.Status -eq 'Stopped' -and $service.StartType -eq 'Disabled') 'stock is turned off'
@@ -101,6 +106,21 @@ try {
     Invoke-Msi '/x' $StockHost
     Restart-Service $ourService
     Wait-For 'also without stock' { (Get-HostInfo) -eq $info }
+
+    Write-Host 'An upgrade adds the host'
+    Invoke-Msi '/x' $Newer
+    Invoke-Msi '/i' $Older
+    Assert (-not (Get-Service $ourService -ErrorAction SilentlyContinue)) 'the client alone'
+    Invoke-Msi '/i' $Newer 'HOST=1'
+    Wait-For 'the host runs, with its old pairing' { (Get-HostInfo) -eq $info }
+
+    Write-Host 'A repair'
+    Set-Service $ourService -StartupType Disabled
+    Stop-Service $ourService
+    Invoke-Msi '/fa' $Newer
+    Assert ((Get-StartType) -eq 'Disabled') 'a disabled host stays disabled'
+    Assert ((Get-State $ourService) -eq 'Stopped') 'and off'
+    Assert (Test-Path "$ourDir\LICENSE") 'the licence is there'
     Write-Host 'All passed'
 } catch {
     Show-Logs

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Upstream's "always" makes Android 11 itself crash now and then on x86, as on the emulator of the tests: it then
+         gets memory with a wrong alignment, probably the bug of https://reviews.llvm.org/D95884 -->
+    <application android:gwpAsanMode="default" tools:replace="android:gwpAsanMode" />
+</manifest>

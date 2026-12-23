@@ -42,7 +42,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland), so GNOME on Wayland waits for a portal version; the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built: the GNOME gap on Wayland is accepted for this version]*
 - **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: only our desktop client tells a guest that their time ended; others show the host as unpaired]*
 - **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts, accepted for this version]*
-- **3.5** File transfer. *[Open]*
+- **3.5** File transfer, without folders; Wayland hosts receive files but do not offer them. *[Built, not yet measured during a stream on real hardware]*
 - **3.6** Client microphone on the host. *[Built: not tried with a real microphone or call app yet]*
 
 ## Phase 4: Away from home
@@ -58,12 +58,12 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 5: Product
 
-- **5.1** One installer and one app, with host and client together. *[Partial: one Windows installer (x64) and one Linux package for Ubuntu 24.04; the client opens the page of the host on the same computer; macOS open]*
-- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the Windows host and the desktop client have their own names, service and settings; one version number and a [draft release by hand](docs/releasing.md), which makes a signed apt repository once it has a key; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md); an updater for Windows that waits for its key; final name, icon, certificates and updates on macOS open]*
+- **5.1** One installer and one app, with host and client together. *[Partial: one Windows installer (x64), one Linux package for Ubuntu 24.04 and one app on macOS, not tried on a real Mac yet; the client opens the page of the host on the same computer]*
+- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the Windows host and the desktop client have their own name and settings, the host also its service and installer; the macOS app has its own name and ids; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md) written; one version number and a [draft release by hand](docs/releasing.md), which makes a signed apt repository once it has a key; an updater for Windows that waits for its key; final name, certificates and updates on macOS open]*
 
 ## Phase 6: Own mobile app
 
-- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon, without new features; design approved]*
+- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon; monitors have their own section in the app list, and a menu over the stream switches between them, shows the quality, opens the keyboard and disconnects, the clipboard is shared, fingers have work gestures and a local zoom, hardware and on-screen keyboards type with a bar of extra keys, and a lost stream comes back, also on return to the app; tested on emulated Android 11 and 15 against a Linux host, not on a real phone; login open]*
 - **6.2** The same for iOS. *[Open]*
 
 Until then the stock apps work with PIN pairing and an address or VPN, without the account.

@@ -70,6 +70,7 @@
 #include "remote_ultra/brand.h"
 #include "remote_ultra/product.h"
 #include "remote_ultra/settingsimport.h"
+#include "remote_ultra/tlssettings.h"
 #include "remote_ultra/updater.h"
 
 #if defined(Q_OS_WIN32)
@@ -469,6 +470,8 @@ void configureSignalHandlers()
 
 int main(int argc, char *argv[])
 {
+    TlsSettings::useBuiltin();
+
     SDL_SetMainReady();
 
     // Set the app version for the QCommandLineParser's showVersion() command

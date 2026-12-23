@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { framesShown, nodes, pixel } from './e2e-android.mjs';
+import { framesShown, isColor, nodes, pixel } from './e2e-android.mjs';
 
 test('nodes gives the text, id and center of each node', () => {
   const xml = '<hierarchy rotation="0"><node index="0" text="" resource-id="a:id/box" bounds="[0,0][720,1280]"><node text="Monitor 1" bounds="[10,20][30,60]" /></node></hierarchy>';
@@ -33,4 +33,13 @@ test('pixel has no color for a picture cut short', () => {
   raw.writeUInt32LE(4, 0);
   raw.writeUInt32LE(4, 4);
   assert.deepEqual(pixel(raw), [undefined, undefined, undefined]);
+});
+
+test('isColor allows the small shift of the video', () => {
+  assert.equal(isColor([40, 90, 200], '2060c0'), true);
+});
+
+test('isColor refuses another color and a missing one', () => {
+  assert.equal(isColor([192, 96, 32], '2060c0'), false);
+  assert.equal(isColor([undefined, undefined, undefined], '2060c0'), false);
 });
