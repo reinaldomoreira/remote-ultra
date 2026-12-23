@@ -34,6 +34,8 @@ export function videoStats(log) {
     networkDropPercent: number('Frames dropped by your network connection'),
     hostMs: host ? Number(host[1]) : NaN,
     decodeMs: number('Average decoding time'),
+    queueMs: number('Average frame queue delay'),
+    renderMs: number('Average rendering time \\(including monitor V-sync latency\\)'),
   };
 }
 
@@ -277,7 +279,13 @@ export async function stream({
     // The client saves the pairing, then waits on a dialog. Before pairing it saves an empty
     // certificate, and until the backup is gone the save is incomplete: the next start would restore the backup.
     await until('the client saves the pairing', 30, () => {
-      const saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
+      let saved;
+      try {
+        saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
+      } catch (error) {
+        if (error.code !== 'EBUSY') throw error; // Windows: the client is writing it right now
+        return false;
+      }
       return /srvcert=.*BEGIN CERTIFICATE-----\\n\w/.test(saved) && !saved.includes('hostsbackup');
     });
     await stop(pairing);
