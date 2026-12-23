@@ -80,6 +80,21 @@ jobs:
           node tooling/upstream.mjs check
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/nat-lab/run.sh
 
+  tmp-toggle: # TEMPORARY
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          gh run download 51330408554 -n host-macos -D built
+          gh run download 51367920225 -n client-macos -D built
+          for app in built/*.tar; do tar -xf "$app" -C built; done
+          packaging/macos/build-dmg.sh built/Moonlight.app built/Sunshine.app app.dmg
+          tooling/check-dmg.sh app.dmg
+          packaging/macos/test-host-toggle.sh app.dmg
+
   sunshine-windows:
     needs: changes
     if: false
@@ -341,7 +356,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false
     strategy:
       fail-fast: false
       matrix:
