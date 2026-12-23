@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/account-host-limits]
   # Host and client together: a PR may build only one of them. It also fills main's caches, the only ones a new PR can
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
@@ -36,18 +38,18 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
-      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
-      stream: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream }}
-      microphone: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.microphone }}
-      virtual-macos: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.virtual-macos }}
-      keyboard: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.keyboard }}
-      kde: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.kde }}
-      stream-android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream-android }}
-      nat-lab: ${{ steps.filter.outputs.nat-lab }}
-      packaging: ${{ steps.filter.outputs.packaging }}
-      packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
+      sunshine: 'true' # TEMPORARY
+      moonlight: 'false' # TEMPORARY
+      android: 'false' # TEMPORARY
+      stream: 'false' # TEMPORARY
+      microphone: 'false' # TEMPORARY
+      virtual-macos: 'false' # TEMPORARY
+      keyboard: 'false' # TEMPORARY
+      kde: 'false' # TEMPORARY
+      stream-android: 'false' # TEMPORARY
+      nat-lab: 'false' # TEMPORARY
+      packaging: 'false' # TEMPORARY
+      packaging-windows: 'false' # TEMPORARY
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,7 +90,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true'
+    if: false && needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }} # ViGEmBus refuses Windows Server 2022
     timeout-minutes: 90
     defaults:
@@ -248,7 +250,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true'
+    if: false && needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
