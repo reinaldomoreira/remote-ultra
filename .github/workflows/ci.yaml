@@ -280,7 +280,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false # TEMPORARY
+    if: true # TEMPORARY
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -1078,7 +1078,7 @@ jobs:
           name: test-bundle
           path: bundle
           github-token: ${{ github.token }}
-          run-id: 51364518324
+          run-id: ${{ github.run_id }}
       - run: tar -xzf bundle/bundle.tgz
       - name: Experiment
         run: bash tooling/temporary-rotation.sh
@@ -1094,7 +1094,7 @@ jobs:
           name: test-bundle
           path: bundle
           github-token: ${{ github.token }}
-          run-id: 51364518324
+          run-id: ${{ github.run_id }}
       - run: tar -xzf bundle/bundle.tgz
       - name: KWin
         run: |
