@@ -61,6 +61,9 @@ sign_contents() {
   done
   find "$1/Contents/Frameworks" -depth -name '*.framework' -print0 | while IFS= read -r -d '' framework; do sign "$framework"; done
 }
+# Qt's database drivers: nothing uses them, and they load libraries from /usr/local, where any program may put its own
+rm -rf "$app/Contents/PlugIns/sqldrivers"
+
 xattr -cr "$app"
 sign_contents "$host"
 sign --entitlements "$here/../../sunshine/src_assets/macos/entitlements.plist" "$host"

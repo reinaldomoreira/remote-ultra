@@ -18,8 +18,8 @@ They replace an installed stock Sunshine or Moonlight, except the Windows host, 
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
      Then click *Open Anyway* at the bottom of *System Settings > Privacy & Security* and confirm with your password.
      It asks once per installed version.
-3. **macOS host only:** allow Sunshine under *Screen Recording* and *Accessibility* in *Privacy & Security*, then restart it.
-   macOS may ask again after each update.
+3. **macOS host only:** allow it (*Sunshine*, or *Remote Ultra Host* in the [single app](#one-app-on-macos)) under *Screen
+   Recording* and *Accessibility* in *Privacy & Security*, then restart it. macOS may ask again after each update.
 4. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://localhost:47990/pin` instead.
@@ -36,7 +36,21 @@ the original. Later changes in one don't reach the other.
   `~/.config/Remote Ultra` on Linux; on macOS run `defaults delete "io.github.reinaldomoreira.remoteultra.Remote Ultra"`.
 
 With our host installed on the same computer, *This computer* at the top of the client starts it and opens its settings page.
-So far the button exists on Windows only.
+So far the button exists on Windows and in the single app for macOS.
+
+## One app on macOS
+
+A `CI` run that builds host and client for macOS also has `installer-macos`: one app, *Remote Ultra*, with both. Drag it to
+*Applications* first; from the `.dmg` it can't turn the host on. The host inside it needs Apple Silicon and macOS 15. On other
+Macs the app only connects to other computers, and *This computer* is hidden.
+
+- **Let this Mac be controlled:** choose *This computer* and confirm. The host starts at once and after every login, until you
+  turn it off in the same place. It is off until you do this. If you turned it off under *Login Items* in *System
+  Settings*, only you can allow it again there.
+- **After an update,** the old host keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
+- **With Sunshine:** it uses the same settings and paired devices, `~/.config/sunshine`. Only one of the two can run: while
+  Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then choose *This computer* again.
+- **To remove it,** turn the host off before you delete the app.
 
 ## Several monitors
 
@@ -84,7 +98,7 @@ If the copy failed, for example because a file was in use: stop our service, del
 ## Installers
 
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
-`.msi` and `.exe` for Windows, `.dmg` for macOS, `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
+`.msi` and `.exe` for Windows, `.dmg` for macOS (host and client apart, or [both in one app](#one-app-on-macos)), `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
 
 `installer-android` holds a test build of the Android app, *Remote Ultra*. So far it does what stock Moonlight does and
 installs beside it. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
