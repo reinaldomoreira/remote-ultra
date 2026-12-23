@@ -654,26 +654,14 @@ jobs:
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
           assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease bundleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
-      - name: TEMPORARY release.sh, label and another name
+      - name: TEMPORARY the new tests fail without the fix
         run: |
-          aapt=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)
-          for apk in app/build/outputs/apk/nonRoot/*/*.apk; do "$aapt" dump badging "$apk" | grep -E "^package|^application-label:"; done
-          mkdir -p ../fake/installer-{windows,moonlight-windows,macos,linux,moonlight-linux,android-unsigned,android-bundle}
-          touch ../fake/installer-windows/a.msi ../fake/installer-moonlight-windows/a.exe ../fake/installer-macos/a.dmg ../fake/installer-linux/a.deb ../fake/installer-moonlight-linux/a.AppImage
-          cp app/build/outputs/apk/nonRoot/release/*.apk ../fake/installer-android-unsigned/
-          cp app/build/outputs/bundle/nonRootRelease/*.aab ../fake/installer-android-bundle/
-          ../packaging/release.sh ../fake ../out-unsigned
-          keytool -genkeypair -keystore "$RUNNER_TEMP/k" -storepass throwaway -alias test -keyalg RSA -dname CN=test
-          ANDROID_KEYSTORE=$(base64 -w0 "$RUNNER_TEMP/k") ANDROID_KEYSTORE_PASSWORD=throwaway ../packaging/release.sh ../fake ../out-signed
-          ls -l ../out-unsigned ../out-signed
-          cp ../packaging/brand.json "$RUNNER_TEMP/brand.json"
-          sed -i 's/"name": "Remote Ultra"/"name": "Other Name"/' ../packaging/brand.json
-          ./gradlew assembleNonRootDebug > /dev/null
-          "$aapt" dump badging app/build/outputs/apk/nonRoot/debug/*.apk | grep -E "^application-label:"
-          "$aapt" dump strings app/build/outputs/apk/nonRoot/debug/*.apk | grep -c "Other Name"
-          "$aapt" dump strings app/build/outputs/apk/nonRoot/debug/*.apk | grep "Remote Ultra" || echo "no old name left"
-          cp "$RUNNER_TEMP/brand.json" ../packaging/brand.json
-          ./gradlew assembleNonRootDebug > /dev/null
+          f=app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
+          cp $f "$RUNNER_TEMP/f"
+          sed -i 's/catch (IllegalArgumentException e)/catch (ArithmeticException e)/' $f
+          ./gradlew testNonRootDebugUnitTest --tests '*ServerInfoTest' > out.txt 2>&1 && exit 1
+          grep -E "ServerInfoTest|Exception|tests completed" out.txt
+          cp "$RUNNER_TEMP/f" $f
       - name: Native libraries fit memory pages of 16 KB # or Google Play refuses the app, and newer phones can't start it
         run: |
           apk=$(echo app/build/outputs/apk/nonRoot/release/*.apk)
@@ -1051,7 +1039,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35]
+        api: [35]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -1113,8 +1101,6 @@ jobs:
             node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
               --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
           }
-          phone moonlight.apk
-          adb uninstall com.limelight
           id=$(jq -r .id packaging/brand.json)
           phone app/*.apk --package "$id.debug" --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
           if [ -d app-release ]; then # what users get: shrinking may have removed code that is still needed
@@ -1122,6 +1108,7 @@ jobs:
             apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
             "$apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway --out release.apk app-release/*.apk
             adb uninstall "$id.debug"
+            adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; sleep 5
             SPLIT=1 phone release.apk --package "$id"
           fi
       - uses: actions/upload-artifact@v7

@@ -512,8 +512,6 @@ async function main() {
       }
       if (process.env.SPLIT) { // TEMPORARY
         try {
-          shell('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton');
-          await sleep(3000);
           await openMenu();
           await tap('Show extra keys', 20, is('Show extra keys'));
           const where = (what) => {
