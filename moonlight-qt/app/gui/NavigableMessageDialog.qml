@@ -2,6 +2,8 @@ import QtQuick 2.0
 import QtQuick.Controls 2.2
 import QtQuick.Layouts 1.2
 
+import Product 1.0
+
 NavigableDialog {
     id: dialog
 
@@ -10,7 +12,7 @@ NavigableDialog {
     property alias imageSrc: dialogImage.source
 
     property string helpText
-    property string helpUrl : "https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting"
+    property string helpUrl : Product.homepage + "#readme"
     property string helpTextSeparator : " "
 
     onOpened: {

@@ -459,16 +459,13 @@ namespace remote_ultra::microphone {
       const std::scoped_lock lock {stream_access::mutex()};
       const auto *const stream = stream_access::authorize(request->header, nvhttp::client_cert(*request));
       if (!stream) {
-        return reply(response, status_e::client_error_forbidden, NO_STREAM);
+        return reply(response, status_e::client_error_forbidden, config::input.keyboard ? NO_STREAM : NO_INPUT);
       }
       if (request->method == "DELETE") {
         if (state().owner == stream) {
           set_owner(nullptr, status_e::client_error_conflict, "The microphone was turned off.");
         }
         return reply(response, status_e::success_no_content);
-      }
-      if (!config::input.keyboard) {
-        return reply(response, status_e::client_error_forbidden, NO_INPUT);
       }
       if (!thread->joinable()) {
         *thread = std::jthread {run, open};

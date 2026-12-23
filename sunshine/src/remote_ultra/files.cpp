@@ -51,6 +51,7 @@ namespace remote_ultra::files {
     };
 
     using status_e = SimpleWeb::StatusCode;
+    using stream_access::sha256;
     using stream_access::stream_t;
 
     constexpr auto part_suffix = ".ru-part"sv;  ///< End of the name of a file still being received.
@@ -108,29 +109,6 @@ namespace remote_ultra::files {
     }
 
     /**
-     * @brief Check whether a stream may send and fetch files. The streams must be locked.
-     *
-     * Every piece is a request of its own and asks again, so a transfer stops as soon as this says no.
-     *
-     * @param stream Running stream to check.
-     * @return True while its client has access, on a host that lets clients type: files are no less than that.
-     */
-    bool has_access(const stream_t &stream) {
-      return config::input.keyboard && stream_access::may_use(stream);
-    }
-
-    /**
-     * @brief Find the stream a request belongs to. The streams must be locked.
-     *
-     * @param request Request to authorize.
-     * @return The stream, or null when the request has no access.
-     */
-    const stream_t *authorize(const request_t &request) {
-      const auto *const stream = stream_access::find(request->header, request.cert);
-      return stream && has_access(*stream) ? stream : nullptr;
-    }
-
-    /**
      * @brief Send an answer.
      *
      * @param response Response to fill.
@@ -145,20 +123,6 @@ namespace remote_ultra::files {
         headers.emplace("Content-Type", answer.type);
       }
       response->write(answer.status, answer.body, headers);
-    }
-
-    /**
-     * @brief Hash a text.
-     *
-     * @param text Text to hash.
-     * @return Lowercase hexadecimal SHA-256.
-     */
-    std::string sha256(std::string_view text) {
-      std::string result;
-      for (const auto byte : crypto::hash(text)) {
-        result += std::format("{:02x}", byte);
-      }
-      return result;
     }
 
     /**
@@ -438,7 +402,7 @@ namespace remote_ultra::files {
 
       // Asked again: the stream may have ended meanwhile, and its offers with it.
       const std::scoped_lock lock {stream_access::mutex()};
-      const auto *const stream = authorize(request);
+      const auto *const stream = stream_access::authorize(request->header, request.cert);
       if (!stream) {
         return {status_e::client_error_forbidden};
       }
@@ -460,7 +424,7 @@ namespace remote_ultra::files {
      */
     std::variant<offered_t, status_e> find(const request_t &request, const std::string &id, std::uintmax_t index) {
       const std::scoped_lock lock {stream_access::mutex()};
-      const auto *const stream = authorize(request);
+      const auto *const stream = stream_access::authorize(request->header, request.cert);
       if (!stream) {
         return status_e::client_error_forbidden;
       }
@@ -551,7 +515,7 @@ namespace remote_ultra::files {
         if (!stream) {
           return {status_e::client_error_forbidden};
         }
-        allowed = has_access(*stream);
+        allowed = stream_access::may_use(*stream);  // Every piece asks again, so a transfer stops as soon as this says no.
         lost = !allowed && stream->is_running();  // Asked last: a stream may end between two questions.
       }
       if (!allowed) {
