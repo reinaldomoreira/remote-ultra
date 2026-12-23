@@ -6,9 +6,8 @@ import { once } from 'node:events';
 import { ServerResponse, createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { Limits, MAX_ENVELOPE, PER_MINUTE, Topic, route, sourceOf } from './mailbox.mjs';
+import { Limits, MAX_FRAME, PER_MINUTE, Topic, route, sourceOf } from './mailbox.mjs';
 
-const MAX_FRAME = 16 + MAX_ENVELOPE;
 const [BINARY, CLOSE, PING, PONG] = [2, 8, 9, 10];
 
 function frame(opcode, bytes) {

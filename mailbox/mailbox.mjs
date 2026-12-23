@@ -1,11 +1,11 @@
 // The mailbox of docs/account-format.md, section 7: what node.mjs and worker.mjs share. Only web standards here, no Node.
 // It never logs or stores anything: addresses, secrets and messages live in memory while a request waits.
 export const MAX_ENVELOPE = 196608;
-export const MAX_LISTENERS = 32;
+const MAX_LISTENERS = 32;
 export const REPLACED = 4000;
 export const PER_MINUTE = { source: 120, sourceAndTopic: 60, topic: 600 };
 const TAG = 16;
-const MAX_FRAME = TAG + MAX_ENVELOPE;
+export const MAX_FRAME = TAG + MAX_ENVELOPE;
 const MAX_HELD = 64 * 2 ** 20; // bytes of all waiting requests of one topic: a Durable Object dies at 128 MiB, with all its listeners
 const MAX_UNREAD = 2 ** 20; // bytes queued for one listener: a dead or hostile one would collect every request
 
