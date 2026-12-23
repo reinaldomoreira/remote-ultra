@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -147,16 +148,20 @@ private slots:
     {
         // Each window writes once, when its stream ends
         constexpr int WRITERS = 8;
+        std::atomic<int> refused{0};
         std::vector<std::unique_ptr<QThread>> writers;
         for (int writer = 0; writer < WRITERS; writer++) {
-            writers.emplace_back(QThread::create([this, writer] {
-                NetworkReport::add(m_Path, attempt(Kind::Vpn, writer));
+            writers.emplace_back(QThread::create([this, writer, &refused] {
+                if (!NetworkReport::add(m_Path, attempt(Kind::Vpn, writer))) {
+                    refused++;
+                }
             }));
             writers.back()->start();
         }
         for (auto& writer : writers) {
             QVERIFY(writer->wait(60000));
         }
+        QCOMPARE(refused.load(), 0);
 
         QSet<int> times;
         for (const Attempt& read : NetworkReport::read(m_Path)) {
