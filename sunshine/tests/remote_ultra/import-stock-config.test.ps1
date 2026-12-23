@@ -28,7 +28,7 @@ try {
     Write-File "$stock\config\sunshine.log" 'log'
     Write-File "$stock\config\sunshine.log.1" 'log'
     Write-File "$root\elsewhere\cert.pem" 'certificate elsewhere'
-    Write-File "$stock\config\sunshine.conf" "sunshine_name = Caf$unusual`r`ncert = $root\elsewhere\cert.pem # mine`r`nfile_apps = $root\elsewhere\apps.json`r`nlog_path = $root\elsewhere\my.log`r`npkey = credentials/cakey.pem`r`n"
+    Write-File "$stock\config\sunshine.conf" "sunshine_name = Caf$unusual`r`nupdate_command_enabled = enabled`r`nupdate_command = winget.exe install`r`ncert = $root\elsewhere\cert.pem # mine`r`nfile_apps = $root\elsewhere\apps.json`r`nlog_path = $root\elsewhere\my.log`r`npkey = credentials/cakey.pem`r`n"
     $json = "$stock".Replace('\', '\\')
     Write-File "$stock\config\apps.json" "{`"a`":`"$json\\config\/covers\/1.png`",`"b`":`"$($stock.Replace('\', '\/'))\/assets\/steam.png`",`"c`":`"$json\\my script.bat`"}"
     Write-File "$root\elsewhere\apps.json" "{`"a`":`"$json\\config\/covers\/2.png`"}"

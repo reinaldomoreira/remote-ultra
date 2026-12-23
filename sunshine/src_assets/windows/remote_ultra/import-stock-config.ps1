@@ -89,7 +89,9 @@ try {
     $ourPath = { param($match) $Target.Replace('\', $match.Groups[1].Value) }
     $conf = "$staging\sunshine.conf"
     if (Test-Path -LiteralPath $conf) {
-        [IO.File]::WriteAllText($conf, (Copy-OutsideFiles ([IO.File]::ReadAllText($conf)) $stockConfig $staging))
+        $text = Copy-OutsideFiles ([IO.File]::ReadAllText($conf)) $stockConfig $staging
+        # The update settings would have our host install stock Sunshine.
+        [IO.File]::WriteAllText($conf, ($text -replace '(?m)^[ \t]*update_\w+[ \t]*=.*\n?'))
     }
     foreach ($file in Get-ChildItem -LiteralPath $staging, "$staging\credentials" -File -Force | Where-Object { $_.Extension -in '.conf', '.json' }) {
         $text = [IO.File]::ReadAllText($file.FullName)
