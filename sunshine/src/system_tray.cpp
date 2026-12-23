@@ -894,6 +894,11 @@ namespace system_tray {
       return;
     }
 
+    // Not the signal handler's job: it may interrupt this thread while it holds the tray's lock
+    std::jthread tray_stopper([&shutdown_event]() {
+      shutdown_event->view();
+      end_tray();
+    });
     while (process_tray_events() == 0);
     shutdown_event->raise(true);
   }
