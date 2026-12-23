@@ -37,11 +37,7 @@
 // shortcut: the host's default address, one on another is not asked; upgrade when the host can tell. On macOS, such a host is
 // at least not stopped: it runs in its old version until the next login
 #define HOST_ADDRESS "http://127.0.0.1:47989/serverinfo"
-#ifdef Q_OS_DARWIN
-#define DOWNLOAD_NAME "/update.dmg"
-#else
-#define DOWNLOAD_NAME "/update.msi"
-#endif
+#define DOWNLOAD_NAME "/update.dmg" // where Config::updated is set, as that needs it before a feed is read
 
 // In the user's profile, which other users can't change, unlike some temporary folders
 static QString updatesFolder()
@@ -115,7 +111,11 @@ Updater::Updater(const Config& config, QObject* parent)
 {
     m_File.setFileName(updatesFolder() + DOWNLOAD_NAME);
     if (available() && !m_Config.updated) {
-        m_File.remove(); // it brought this version, or was not installed
+        // They brought this version, or were not installed
+        QDir folder(updatesFolder());
+        for (const QString& name : folder.entryList({ "*.msi" }, QDir::Files)) {
+            folder.remove(name);
+        }
     }
 }
 
@@ -267,6 +267,10 @@ void Updater::install()
 
     askForStreams([this](bool streaming) {
         QDir().mkpath(updatesFolder());
+        if (!m_Config.updated) {
+            // Under its public name: to add or remove a part later, Windows accepts only a file of the name that it installed
+            m_File.setFileName(updatesFolder() + '/' + m_Update->url.fileName());
+        }
         m_File.remove();
         if (streaming || m_Canceled || !m_File.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
             fail(streaming);

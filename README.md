@@ -214,6 +214,7 @@ Every pull request that touches a fork builds its installers, kept for 7 days as
 
 A run that builds both also has `installer-windows`, one `.msi` (x64) with host and client. To add or remove the host later,
 open *Apps*, *Remote Ultra*, *Modify*. Silent: `msiexec /i <file> /qn HOST=1`, or `ADDLOCAL=Host` instead of `HOST=1` if the same version is installed without it.
+Keep the name of the file: Windows changes an installed version only from a file of the same name.
 It also asks whether the client may [contact servers on the internet](PRIVACY.md#desktop-client); silent: `CONTACT_INTERNET=0`,
 or with the same version already installed `ADDLOCAL=Offline` for no and `REMOVE=Offline` for yes. `ADDLOCAL=ALL` also means no.
 
