@@ -34,7 +34,8 @@ cat > "$work/main.mm" <<'CPP'
 #include <cstdio>
 #include <cstring>
 int main(int, char **argv) {
-  const bool done = !strcmp(argv[1], "on") ? HostToggle::turnOn() : !strcmp(argv[1], "off") ? HostToggle::turnOff() : true;
+  const bool done = !strcmp(argv[1], "on") ? HostToggle::turnOn() : !strcmp(argv[1], "off") ? HostToggle::turnOff() :
+      !strcmp(argv[1], "updated") ? HostToggle::replaceOld() : true;
   const char *states[] = {"Unavailable", "Off", "On", "NeedsApproval"};
   puts(done ? states[static_cast<int>(HostToggle::state())] : "failed");
 }
@@ -53,7 +54,7 @@ install() {
   codesign --force --sign - --preserve-metadata=entitlements,flags,runtime "$host"
   codesign --force --sign - "$app"
 }
-expect() { # <on|off|state> <state>
+expect() { # <on|off|updated|state> <state>
   local got
   got=$("$client" "$1")
   [ "$got" = "$2" ] || fail "$1 gave $got, not $2"
@@ -88,13 +89,15 @@ is pid "$pid" || fail 'it was started again'
 echo '== quit by the user: it stays off until asked, and starts again'
 kill "$pid"
 wait_for 20 is state 'not running'
+expect updated On
+is state 'not running' || fail 'an update started it'
 expect on On
 wait_for 60 page
 
 echo '== the app is replaced by a newer build while its host runs'
 install 2
 expect state On
-expect on On
+expect updated On
 wait_for 60 page
 is 'parent bundle version' 2 || fail 'the old build still runs'
 

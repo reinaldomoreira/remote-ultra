@@ -78,7 +78,8 @@ static bool isCurrent(NSRunningApplication* running, NSBundle* host)
     return current;
 }
 
-// shortcut: the window stands still until the host is gone, about a second; use a thread if that grows
+// shortcut: the window stands still until the host is gone, about a second, or 11 for one that
+// does not end; use a thread if that grows
 static bool stop(NSBundle* host, SMAppService* service)
 {
     std::vector<pid_t> hosts;
@@ -142,6 +143,14 @@ bool HostToggle::isRunning()
     }
 }
 
+bool HostToggle::isAnyRunning()
+{
+    @autoreleasepool {
+        NSBundle* host = findHost();
+        return host && runningHosts(host).count > 0;
+    }
+}
+
 bool HostToggle::turnOn()
 {
     @autoreleasepool {
@@ -165,9 +174,23 @@ bool HostToggle::turnOn()
     }
 }
 
+// Stored when it ended the old host and couldn't start the new one: neither its state nor a running host tells that any more
+static NSString* const REPLACEMENT_FAILED = @"hostreplacementfailed";
+
+bool HostToggle::replaceOld()
+{
+    @autoreleasepool {
+        NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+        const bool failed = ([defaults boolForKey:REPLACEMENT_FAILED] || (isAnyRunning() && state() == State::On)) && !turnOn();
+        [defaults setBool:failed forKey:REPLACEMENT_FAILED];
+        return !failed;
+    }
+}
+
 bool HostToggle::turnOff()
 {
     @autoreleasepool {
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:REPLACEMENT_FAILED];
         if (state() == State::Unavailable) {
             return false;
         }
