@@ -654,7 +654,17 @@ jobs:
           path: built
           run-id: 51361081408
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        if: matrix.system == 'arch'
+        with:
+          name: installer-arch
+          path: package
+          run-id: 51365895403
+          github-token: ${{ github.token }}
+      - if: matrix.system == 'arch'
+        run: mkdir package/older && cp package/*.zst package/older
       - name: Build the host and the package
+        if: matrix.system != 'arch'
         run: |
           version=$(cat moonlight-qt/app/version.txt)
           ${{ inputs.release || false }} || version+="~${GITHUB_SHA::7}" # sorts before the release
