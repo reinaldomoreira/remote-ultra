@@ -67,7 +67,7 @@ namespace remote_ultra::virtual_display::kwin {
   void set_live(const std::string &name, bool exists);
 
   /**
-   * @brief List the monitors of this backend that KWin has, whatever captures the physical ones.
+   * @brief List the monitors of this backend, whatever captures the physical ones.
    *
    * @return Connector names.
    */

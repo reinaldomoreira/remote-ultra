@@ -283,16 +283,6 @@ TEST_F(VirtualDisplayKwinCaptureSessionTest, EncodersAreProbedWithTheVirtualMoni
   EXPECT_EQ(probe_output("DP-1"), ours);
 }
 
-TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorThatKwinTurnedOffDoesNotExist) {
-  const auto name = output_name(4);  // KWin may remember that it is off
-  const auto monitor = backend->create(make_request(1280, 720, 60000, 4));
-  ASSERT_TRUE(monitor) << monitor.error();
-  EXPECT_EQ(existing(), std::vector<std::string> {name});
-  output_of(std::format("kscreen-doctor output.{}.disable", name).c_str());
-  EXPECT_EQ(existing(), std::vector<std::string> {});
-  EXPECT_EQ(captured(name), "nothing");
-}
-
 TEST_F(VirtualDisplayKwinSessionTest, ForcedCaptureOfAnotherKindHasAReason) {
   const auto capture = std::exchange(config::video.capture, "kms");
   EXPECT_FALSE(make_backend());

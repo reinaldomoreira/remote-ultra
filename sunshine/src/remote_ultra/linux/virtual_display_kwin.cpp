@@ -83,18 +83,8 @@ namespace remote_ultra::virtual_display {
     }
 
     std::vector<std::string> existing() {
-      std::vector<std::string> names;
-      {
-        std::scoped_lock lock {live_mutex};
-        names = live;
-      }
-      if (!names.empty()) {
-        const auto outputs = platf::kwin_display_names();
-        std::erase_if(names, [&outputs](const std::string &name) {
-          return !std::ranges::contains(outputs, name);
-        });
-      }
-      return names;
+      std::scoped_lock lock {live_mutex};
+      return live;
     }
 
     std::string probe_output(const std::string &configured) {
