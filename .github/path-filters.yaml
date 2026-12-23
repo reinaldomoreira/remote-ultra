@@ -13,6 +13,7 @@ moonlight: # TEMPORARY: without the shared files, so that wt/access builds only 
 stream: # the unattended stream between host and client
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
+  - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
 tooling:
