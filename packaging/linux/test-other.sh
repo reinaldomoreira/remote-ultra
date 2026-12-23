@@ -32,6 +32,7 @@ case $system in
     remove() { quiet dnf -y remove "$1"; }
     installed() { rpm -qa --qf '%{VERSION}\n' "$1"; } # `-q` says so when it is missing
     version_of() { rpm -qp --qf '%{VERSION}\n' "$1"; }
+    remove_leftovers() { quiet dnf -y autoremove; }
     stock=Sunshine
     install curl desktop-file-utils jq openssl procps-ng util-linux
     xvfb='xorg-x11-server-Xvfb xorg-x11-xauth nodejs'
@@ -44,6 +45,8 @@ case $system in
     remove() { quiet pacman -R --noconfirm "$1"; }
     installed() { pacman -Q "$1" 2> /dev/null | sed 's/.* \(.*\)-.*/\1/'; }
     version_of() { pacman -Qp "$1" | sed 's/.* \(.*\)-.*/\1/'; }
+    # What only stock Sunshine needed must not hide a need that ours forgot
+    remove_leftovers() { pacman -Qdtq | quiet xargs -r pacman -Rns --noconfirm; }
     stock=sunshine
     quiet pacman -Sy --noconfirm archlinux-keyring # the image's keys may be older than the packages
     quiet pacman -Su --noconfirm
@@ -64,6 +67,7 @@ prepare_stock
 step 'ours replaces it'
 install /packages/older/*
 [ -z "$(installed "$stock")" ] || fail 'stock Sunshine is still installed'
+remove_leftovers
 expect_version /packages/older/*
 check_host
 

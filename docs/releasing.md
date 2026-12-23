@@ -29,7 +29,7 @@ one, release that signed with the old key, and change the secret afterwards; who
 user's computer. macOS will need an updater of its own; whether Sparkle can use the same key is not checked.
 
 **A new Fedora** comes out twice a year, and the `.rpm` is for one version: change the image in `packaging/linux/image.sh` and
-the stock package beside `fedora` in `ci.yaml`. `sunshine/scripts/linux_build.sh` must know that version; an upstream sync brings it.
+the stock package beside `fedora` in `ci.yaml`, and the number in the README and the roadmap. `sunshine/scripts/linux_build.sh` must know that version; an upstream sync brings it.
 
 Windows and macOS installers are not signed yet: the certificates are still to be chosen.
 

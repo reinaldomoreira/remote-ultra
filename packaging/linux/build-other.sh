@@ -2,7 +2,7 @@
 # Builds our package for another distribution than Ubuntu, host included, in a throwaway container of it (Docker needed).
 #   packaging/linux/build-other.sh <fedora|arch> <client.AppImage> <version> <output folder>
 # Takes tens of minutes. Also writes the same package as version 0.0.1 to <output folder>/older, for test-other.sh.
-# Commit first: Arch builds what git has.
+# Arch builds what git has: commit first, and run it from an ordinary clone, as a worktree's .git points out of the container.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 

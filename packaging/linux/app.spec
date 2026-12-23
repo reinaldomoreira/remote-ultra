@@ -24,6 +24,7 @@ Conflicts: Sunshine
 
 # Both programs are packed as they were built
 %global debug_package %{nil}
+%global _build_id_links none
 %global __os_install_post %{nil}
 
 %description
@@ -35,7 +36,13 @@ installed Sunshine and keeps its settings and paired devices.
 cp -a %{root}/. %{buildroot}/
 
 %post
-%{host_post}
+# The capabilities come with the file, below
+modprobe uhid || :
+udevadm control --reload-rules || :
+udevadm trigger --property-match=DEVNAME=/dev/uinput || :
+udevadm trigger --property-match=DEVNAME=/dev/uhid || :
+udevadm trigger --subsystem-match=hidraw || :
+udevadm trigger --subsystem-match=input || :
 
 %files
 %defattr(-,root,root)

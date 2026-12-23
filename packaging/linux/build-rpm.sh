@@ -21,5 +21,4 @@ rpmbuild -bb --quiet \
   --define "_topdir $work/rpmbuild" --define "_rpmdir $out" --define '_rpmfilename %{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm' \
   --define "slug $(brand slug)" --define "publisher $(brand publisher)" --define "homepage $(brand homepage)" \
   --define "app_version $version" --define "root $root" --define "host_requires $requires" \
-  --define "host_post %(cat '$here/../../sunshine/src_assets/linux/misc/postinst')" \
   "$here/app.spec"
