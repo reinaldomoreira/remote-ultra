@@ -20,10 +20,15 @@ fi
 if [ "$(id -u)" = 0 ]; then
   # shellcheck disable=SC2016 # pacman expands these
   echo 'Server = https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch' > /etc/pacman.d/mirrorlist
-  pacman -Syu --noconfirm --needed kwin libkscreen mesa pipewire wireplumber wl-clipboard > /tmp/pacman.log 2>&1 || {
-    cat /tmp/pacman.log
-    exit 1
-  }
+  # The archive stalls at times; what was downloaded stays, so another try goes on from there
+  for try in 1 2 3; do
+    pacman -Syu --noconfirm --needed kwin libkscreen mesa pipewire wireplumber wl-clipboard > /tmp/pacman.log 2>&1 && break
+    if [ "$try" = 3 ]; then
+      cat /tmp/pacman.log
+      exit 1
+    fi
+    sleep 10
+  done
   setcap -r /usr/bin/kwin_wayland # a container has no CAP_SYS_NICE to give, and the program would not start
   chmod a+rw /dev/dri/*
   useradd -m tester # KWin refuses to run as root
