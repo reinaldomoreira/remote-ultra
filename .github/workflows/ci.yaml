@@ -428,7 +428,7 @@ jobs:
           npm install --global create-dmg@8.1.0
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
-          cache: true
+          cache: false # 2 GB for each branch, which pushed the compiler caches out
           set-env: ${{ runner.os != 'Windows' }}
           add-tools-to-path: ${{ runner.os != 'Windows' }}
           tools: ${{ runner.os == 'Windows' && 'tools_qtcreator_gui' || '' }}
@@ -438,7 +438,7 @@ jobs:
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         if: runner.os == 'Windows'
         with:
-          cache: true
+          cache: false # 2 GB for each branch, which pushed the compiler caches out
           set-env: false
           add-tools-to-path: false
           arch: win64_msvc2022_arm64_cross_compiled
