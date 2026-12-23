@@ -148,7 +148,7 @@ test('the proxy answers each UDP client from the address it used', { timeout: 30
     return `${data} from ${from.address}:${from.port}`;
   }));
   assert.deepEqual(answers, ['a', 'b'].map((name) => `echo ${name} from 127.0.0.2:${port}`));
-  assert.equal(running.udpFromHost(), 2);
+  assert.equal(running.udpFromHost.length, 2);
 });
 
 test('the proxy changes the rate limit after the first UDP packet', { timeout: 30_000 }, async (t) => {

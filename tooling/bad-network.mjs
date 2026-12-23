@@ -51,7 +51,7 @@ export function link(conditions, seed) {
   };
 }
 
-// Delivers in order what a link lets through. Timers can be a system tick late (16 ms on Windows).
+// Delivers in order what a link lets through; `send` returns how many ms the packet takes, Infinity when it is lost. Timers can be a system tick late (16 ms on Windows).
 function pipe(way) {
   const waiting = [];
   let timer;
@@ -62,10 +62,12 @@ function pipe(way) {
   };
   return {
     send(bytes, deliver, options) {
-      const at = way.admit(bytes, performance.now(), options);
-      if (at === null) return;
+      const now = performance.now();
+      const at = way.admit(bytes, now, options);
+      if (at === null) return Infinity;
       waiting.push({ at, deliver });
       if (!timer) pump();
+      return at - now;
     },
     stop() {
       clearTimeout(timer);
@@ -76,14 +78,14 @@ function pipe(way) {
 
 // Starts the proxy. `conditions` ({ loss, kbps, delay }) may be changed while it runs.
 // `outages`: [{ after, length }] and `changes`: [{ after, kbps }], in ms from the first UDP packet, when a stream starts.
-// The result's `udpFromHost()` counts the UDP packets the host has sent through the proxy.
+// The result's `udpFromHost` has the ms that each UDP packet of the host took through the proxy, Infinity for a lost one.
 export async function startProxy({ tcp, udp, conditions = {}, outages = [], changes = [], seed = 1 }) {
   const links = [link(conditions, seed), link(conditions, seed + 1)];
   const [toHost, toClient] = links.map(pipe);
   const outage = (ms) => links.forEach((way) => way.outage(performance.now(), ms));
   const closers = [toHost.stop, toClient.stop];
   let timers;
-  let udpFromHost = 0;
+  const udpFromHost = [];
 
   const listenTcp = async (port) => {
     const sockets = new Set();
@@ -124,8 +126,7 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
       let flow = flows.get(key);
       if (!flow) {
         flow = socket((reply) => {
-          udpFromHost++;
-          toClient.send(reply.length, () => server.send(reply, from.port, from.address));
+          udpFromHost.push(toClient.send(reply.length, () => server.send(reply, from.port, from.address)));
         });
         flow.on('error', () => {}); // the host is not listening yet: the packet is lost, as on a real network
         flow.bind(0, HOST);
@@ -148,7 +149,7 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
     close();
     throw error;
   }
-  return { conditions, outage, close, udpFromHost: () => udpFromHost };
+  return { conditions, outage, close, udpFromHost };
 }
 
 // The options of startProxy from the command line.
