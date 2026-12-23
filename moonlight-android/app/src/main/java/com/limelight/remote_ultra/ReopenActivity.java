@@ -50,6 +50,14 @@ public class ReopenActivity extends Activity {
                 .putExtra(EXTRA_FULL_BITRATE, attempt.fullBitrateKbps);
     }
 
+    /** Makes the copy of a stream's intent open as a stream that the user chose: own quality, no attempt. */
+    static void removeAttempt(Intent intent) {
+        intent.removeExtra(EXTRA_DEADLINE);
+        intent.removeExtra(EXTRA_NOT_BEFORE);
+        intent.removeExtra(EXTRA_BITRATE);
+        intent.removeExtra(EXTRA_FULL_BITRATE);
+    }
+
     /** Null for a stream that the user opened. */
     static Attempt readAttempt(Intent intent) {
         if (!intent.hasExtra(EXTRA_DEADLINE)) {
