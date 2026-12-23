@@ -131,7 +131,8 @@
       <Custom Action="StopStock" Before="DisableStock" Condition="Stock AND &amp;Host=3" />
       <Custom Action="DisableStock" Before="SetUpHost" Condition="Stock AND &amp;Host=3" />
       <Custom Action="SetUpHost" Before="InstallServices" Condition="&amp;Host=3" />
-      <Custom Action="KeepHostType" After="InstallServices" Condition="HostType AND &amp;Host=3" />
+      <!-- Also in a repair, which sets the service to automatic too, but for which &Host isn't 3. -->
+      <Custom Action="KeepHostType" After="InstallServices" Condition="HostType AND (&amp;Host=3 OR (REINSTALL AND !Host=3))" />
       <Custom Action="InstallDriver" After="InstallFinalize" Condition="&amp;Host=3 AND UILevel=5" />
       <Custom Action="Reopen" After="InstallDriver" Condition="REOPEN=&quot;1&quot; AND &amp;Client=3" />
     </InstallExecuteSequence>

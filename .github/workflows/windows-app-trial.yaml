@@ -1,4 +1,4 @@
-# TEMPORARY: tries the Windows installer with programs of finished runs; dropped in the last commit
+# TEMPORARY: the installer test with the programs of run 51286214800; dropped in the last commit
 name: Windows installer trial
 on:
   push:
@@ -20,144 +20,44 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v8
         with:
+          name: host-windows
+          path: built/host-windows
+          run-id: 51286214800
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
           name: client-windows
           path: built/client-windows
-          run-id: 51269313051
+          run-id: 51286214800
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
           name: installer-sunshine-windows
           path: host-only
-          run-id: 51267199356
+          run-id: 51286214800
           github-token: ${{ github.token }}
       - name: Build
         shell: pwsh
         run: |
-          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/a `"$(Convert-Path host-only/Sunshine.msi)`" /qn TARGETDIR=`"$PWD\x`""
-          if ($p.ExitCode) { throw $p.ExitCode }
-          $hostDir = (Get-ChildItem x -Recurse -Filter sunshine.exe | Select-Object -First 1).DirectoryName
-          Get-ChildItem $hostDir | Out-Host
-          Copy-Item sunshine/src_assets/windows/remote_ultra/import-stock-config.ps1 "$hostDir\scripts\"
-          Copy-Item sunshine/src_assets/windows/misc/sunshine-setup.ps1 "$hostDir\scripts\"
-          # as windows_identity.cmake writes it now
-          $cmake = Get-Content sunshine/cmake/remote_ultra/windows_identity.cmake -Raw
-          $lines = [regex]::Match($cmake, '(?s)set\(_import "(.*?[^\\])"\)').Groups[1].Value -replace '\\n\\\r?\n', "`n" -replace '\\n', "`n" -replace '\\"', '"' -replace '\\\\', '\'
-          $bat = "$hostDir\scripts\migrate-config.bat"
-          $text = (Get-Content $bat -Raw) -replace '(?s)^@echo off.*?import-stock-config.ps1"\r?\n', ("@echo off`n" + $lines.Replace('$', '$$'))
-          Set-Content $bat $text -NoNewline
-          Get-Content $bat -TotalCount 12 | Out-Host
-          $dirs = @{ HostDir = $hostDir; ClientDir = 'built/client-windows' }
+          mkdir built/host-windows/config
+          $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
           packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
-          mkdir "$($dirs.HostDir)/config" | Out-Null
-          Set-Content "$($dirs.HostDir)/config/secret-marker.txt" x
           packaging/windows/build.ps1 @dirs -Out installer/app.msi
-          $db = (New-Object -ComObject WindowsInstaller.Installer).OpenDatabase("$PWD\installer\app.msi", 0)
-          $v = $db.OpenView('SELECT FileName FROM File'); $v.Execute(); $n = 0
-          while ($f = $v.Fetch()) { $n++; if ($f.StringData(1) -match 'secret-marker') { throw 'config is in the package' } }
-          Write-Host "files in the package: $n"
-      - name: Test the copy of stock's settings
-        shell: powershell
-        run: sunshine/tests/remote_ultra/import-stock-config.test.ps1
-      - name: Dialogs
+      # Last: it installs ours and stock.
+      - name: Install, change, upgrade and remove
         shell: pwsh
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
           SUNSHINE_SHA256: 1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: ee2a1b56ec83010f4f8a275bb71892a7dc7a3bc874dfaebe706b74d5d10831bd
         run: |
-          gh release download v2026.914.233613 --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output stock-host.msi
-          if ((Get-FileHash stock-host.msi).Hash -ne $env:SUNSHINE_SHA256) { throw 'hash' }
-          Start-Process msiexec -Wait -ArgumentList "/i stock-host.msi /qn"
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
-          Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
-          mkdir shots | Out-Null
-          $script:n = 0
-          function Shot($name) {
-            Start-Sleep 2
-            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
-            [Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
-            $script:n++
-            $bmp.Save("$PWD\shots\$($script:n)-$name.png")
+          gh release download $env:SUNSHINE --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output stock-host.msi
+          gh release download "v$env:MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "MoonlightSetup-$env:MOONLIGHT.exe" --output stock-client.exe
+          if ((Get-FileHash stock-host.msi).Hash -ne $env:SUNSHINE_SHA256 -or (Get-FileHash stock-client.exe).Hash -ne $env:MOONLIGHT_SHA256) {
+            throw 'Not the stock installers we expect'
           }
-          $A = [Windows.Automation.AutomationElement]
-          function Find($name) {
-            foreach ($try in 1..60) {
-              foreach ($win in $A::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
-                if ($win.Current.ClassName -notlike 'MsiDialog*') { continue }
-                foreach ($e in $win.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)) {
-                  if ($e.Current.Name -replace '&' -like $name -and $e.Current.IsEnabled -and -not $e.Current.IsOffscreen) { return $e }
-                }
-              }
-              Start-Sleep 1
-            }
-            Shot 'missing'
-            throw "No $name"
-          }
-          function Press($name) {
-            $e = Find $name
-            Write-Host "$name : $($e.Current.ControlType.ProgrammaticName)"
-            $p = $null
-            if ($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle() }
-            else { [W.U]::PostMessage($e.Current.NativeWindowHandle, 0xF5, 0, 0) | Out-Null }
-          }
-          function State($when) {
-            Write-Host "== $when"
-            Get-Service SunshineService, RemoteUltraService -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType | Out-Host
-            Test-Path 'C:\Program Files\Remote Ultra\client\Moonlight.exe' | Out-Host
-          }
-          Start-Process msiexec -ArgumentList "/i `"$PWD\installer\app.msi`" /l*v shots\ui.log"
-          Find 'Next*' | Out-Null
-          Shot 'welcome'
-          Press 'Next*'
-          Find 'Let this*' | Out-Null
-          Shot 'choice'
-          Press 'Next*'
-          Find 'Install*' | Out-Null
-          Shot 'ready'
-          Press 'Back*'
-          Press 'Let this*'
-          Shot 'ticked'
-          Press 'Next*'
-          Press 'Install*'
-          Start-Sleep 45
-          Shot 'progress'
-          State 'host ticked'
-          # the driver's question about its publisher
-          Get-Process rundll32, remote_ultra_vdd -ErrorAction SilentlyContinue | Out-Host
-          Stop-Process -Name remote_ultra_vdd, rundll32 -Force -ErrorAction SilentlyContinue
-          Press 'Finish*'
-          Start-Sleep 5
-          Start-Process msiexec -ArgumentList "/i `"$PWD\installer\app.msi`""
-          Press 'Next*'
-          Find 'Change*' | Out-Null
-          Shot 'maintenance'
-          Press 'Change*'
-          Find 'Let this*' | Out-Null
-          Shot 'change'
-          Press 'Let this*'
-          Press 'Next*'
-          Find 'Change*' | Out-Null
-          Shot 'ready-change'
-          Press 'Change*'
-          Start-Sleep 20
-          Shot 'in-use'
-          try { Press 'OK' } catch { Write-Host 'no question about files in use' }
-          Press 'Finish*'
-          State 'host unticked'
-          (Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$PWD\older.msi`" /qn HOST=1 REPLACE_STOCK=1").ExitCode
-          (Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$PWD\installer\app.msi`" /qn").ExitCode
-          (Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$PWD\older.msi`" /qn HOST=1 REPLACE_STOCK=1").ExitCode
-          Start-Sleep 15
-          State 'older with host'
-          $u = Start-Process msiexec -PassThru -ArgumentList "/i `"$PWD\installer\app.msi`" /passive /norestart REOPEN=1 /l*v shots\passive.log"
-          foreach ($i in 1..4) { Start-Sleep 12; Shot "passive-$i" }
-          Write-Host "passive ended: $($u.HasExited) $($u.ExitCode)"
-          State 'after passive'
-          Get-Process Moonlight -ErrorAction SilentlyContinue | Out-Host
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: shots
-          path: shots
-          retention-days: 1
+          packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
+            -StockHost stock-host.msi -StockClient stock-client.exe

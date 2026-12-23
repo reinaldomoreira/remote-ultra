@@ -118,7 +118,8 @@ try {
     Set-Service $ourService -StartupType Disabled
     Stop-Service $ourService
     Invoke-Msi '/fa' $Newer
-    Assert ((Get-StartType) -eq 'Disabled' -and (Get-State $ourService) -eq 'Stopped') 'a host that was turned off stays off'
+    Assert ((Get-StartType) -eq 'Disabled') 'a disabled host stays disabled'
+    Assert ((Get-State $ourService) -eq 'Stopped') 'and off'
     Assert (Test-Path "$ourDir\LICENSE") 'the licence is there'
     Write-Host 'All passed'
 } catch {
