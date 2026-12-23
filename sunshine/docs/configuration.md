@@ -2070,7 +2070,7 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
             Delay alone, without lost packets, lowers it to half at most, because the cause may be traffic that a lower
             bitrate doesn't help against.
             @note{NVENC (native), VideoToolbox, QuickSync and x264 change their bitrate while running. The other encoders
-            are replaced, so they change it less often and in larger steps.}
+            are replaced, so they change it in larger steps.}
         </td>
     </tr>
     <tr>

@@ -2921,7 +2921,8 @@ namespace video {
     }
 
     int encoder_bitrate = config.bitrate;
-    // Queued packets point into the session that encoded them, so a replaced one outlives them by a second or two
+    // Queued packets point into the session that encoded them, so a replaced one outlives them. No replacement starts
+    // meanwhile, so this must end before the raise that comes a second after the last one.
     std::unique_ptr<encode_session_t> replaced_session;
     int replaced_session_end = 0;
 
@@ -3026,7 +3027,7 @@ namespace video {
         }
       }
 
-      if (latest_img && config.bitrate != encoder_bitrate && !next_session.valid() && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
+      if (latest_img && config.bitrate != encoder_bitrate && !next_session.valid() && !replaced_session && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
         next_bitrate = config.bitrate;
         // The first image an encoder converts takes several times longer than the next ones, so do that off this thread too
         next_session = std::async(replacement_policy, [disp, &encoder, config, first_img = device_type == platf::mem_type_e::dxgi ? latest_img : nullptr]() -> std::unique_ptr<encode_session_t> {
@@ -3046,15 +3047,13 @@ namespace video {
           if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(session.get())) {
             encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, std::nullopt, true);
           }
-          if (replaced_session) {
-            close_replaced_session();
-          }
           replaced_session = std::exchange(session, std::move(new_session));
-          replaced_session_end = frame_nr + config.framerate;
+          replaced_session_end = frame_nr + config.framerate * 3 / 4;
           encoder_bitrate = next_bitrate;
           convert_image = true;
           BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
         } else {
+          replacements.failed(std::chrono::steady_clock::now());
           BOOST_LOG(warning) << "Could not replace the encoder to change its bitrate"sv;
         }
       }
