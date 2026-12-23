@@ -34,8 +34,8 @@ cat > "$work/main.mm" <<'CPP'
 #include <cstdio>
 #include <cstring>
 int main(int, char **argv) {
-  if (!strcmp(argv[1], "updated")) HostToggle::replaceOld();
-  const bool done = !strcmp(argv[1], "on") ? HostToggle::turnOn() : !strcmp(argv[1], "off") ? HostToggle::turnOff() : true;
+  const bool done = !strcmp(argv[1], "on") ? HostToggle::turnOn() : !strcmp(argv[1], "off") ? HostToggle::turnOff() :
+      !strcmp(argv[1], "updated") ? HostToggle::replaceOld() : true;
   const char *states[] = {"Unavailable", "Off", "On", "NeedsApproval"};
   puts(done ? states[static_cast<int>(HostToggle::state())] : "failed");
 }

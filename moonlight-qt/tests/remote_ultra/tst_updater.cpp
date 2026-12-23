@@ -597,8 +597,8 @@ private slots:
         publish(server);
         Updater::Config values = config(server);
         int tries = 0;
-        bool works = false;
-        values.updated = [&] { tries++; return works; };
+        bool works = false, answers = true;
+        values.updated = [&](bool hostAnswers) { tries++; answers = hostAnswers; return works; };
         Updater updater(values);
         QVERIFY(finds(updater, server));
         QSignalSpy started(&updater, &Updater::started);
@@ -612,59 +612,24 @@ private slots:
         QTRY_VERIFY(!isAsking(next));
         QCOMPARE(tries, 0);
 
-        server.files["/serverinfo"] = "<state>SUNSHINE_SERVER_FREE</state>";
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("old host"));
+        server.files.remove("/serverinfo"); // it runs on another port, or another program has this one
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("not replaced yet"));
         next.check();
         QTRY_COMPARE(tries, 1);
+        QVERIFY(!answers);
         QTRY_VERIFY(!isAsking(next));
         QCOMPARE(leftovers().size(), 1); // to try again
 
         works = true;
+        server.files["/serverinfo"] = "<state>SUNSHINE_SERVER_FREE</state>";
         next.check();
         QTRY_COMPARE(tries, 2);
+        QVERIFY(answers);
         QVERIFY(leftovers().isEmpty());
         QTRY_VERIFY(!isAsking(next));
         next.check();
         QTRY_VERIFY(!isAsking(next));
         QCOMPARE(tries, 2);
-    }
-
-    void hostThatRunsWithoutAnAnswerIsLeftAlone()
-    {
-        Server server;
-        publish(server);
-        server.files.remove("/serverinfo");
-        Updater::Config values = config(server);
-        bool isRunning = true;
-        values.isHostRunning = [&] { return isRunning; };
-        Updater updater(values);
-        QVERIFY(!finds(updater, server, "/serverinfo"));
-        isRunning = false;
-        QVERIFY(finds(updater, server));
-    }
-
-    void hostPortComesFromItsSettings_data()
-    {
-        QTest::addColumn<QByteArray>("settings");
-        QTest::addColumn<int>("port");
-        QTest::newRow("no settings") << QByteArray() << 47989;
-        QTest::newRow("other settings") << QByteArray("sunshine_name = port = 1\nexternal_port = 5\n") << 47989;
-        QTest::newRow("port") << QByteArray("min_log_level = 2\nport = 48100\nupnp = on\n") << 48100;
-        QTest::newRow("comment") << QByteArray("# port = 1\nport=48100 # ours\n") << 48100;
-        QTest::newRow("not a port") << QByteArray("port = 99999\n") << 47989;
-    }
-
-    void hostPortComesFromItsSettings()
-    {
-        QFETCH(QByteArray, settings);
-        QFETCH(int, port);
-        QTemporaryDir folder;
-        QFile file(folder.filePath("sunshine.conf"));
-        if (!settings.isEmpty()) {
-            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(settings) == settings.size());
-            file.close();
-        }
-        QCOMPARE(int(Updater::hostPort(file.fileName())), port);
     }
 
 #ifdef Q_OS_DARWIN

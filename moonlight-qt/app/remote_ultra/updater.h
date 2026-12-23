@@ -37,8 +37,7 @@ public:
         // Only on macOS:
         std::function<bool(const QString& path, const Update& update)> prepare; // takes seconds, on a thread of its own
         std::function<bool()> isOpenElsewhere;
-        std::function<bool()> isHostRunning;
-        std::function<bool()> updated; // once in the new version, while nobody streams; again later if it returns false
+        std::function<bool(bool hostAnswers)> updated; // once in the new version, while nobody streams; again later if it returns false
         std::function<QString()> problem = [] { return QString(); }; // what the user can do if prepare or start failed
         bool canInstall = true;
 
@@ -69,9 +68,6 @@ public:
     Q_INVOKABLE void install();
     Q_INVOKABLE void cancel();
 
-    // The port that the host's settings file names, or its default
-    static quint16 hostPort(const QString& settings);
-
     // Starts the Windows installer at path if it is the one of the update, and of the product with this upgrade code
     static bool startInstaller(const QString& path, const Update& update, const QString& upgradeCode);
 
@@ -99,6 +95,7 @@ private:
     bool m_Prepared = false;
     QString m_Problem;
     int m_Percent = 0;
+    bool m_HostAnswers = false;
     bool m_Busy = false;
     bool m_Canceled = false;
 };

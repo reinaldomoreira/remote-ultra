@@ -78,7 +78,8 @@ static bool isCurrent(NSRunningApplication* running, NSBundle* host)
     return current;
 }
 
-// shortcut: the window stands still until the host is gone, about a second; use a thread if that grows
+// shortcut: the window stands still until the host is gone, about a second, or 11 for one that
+// does not end; use a thread if that grows
 static bool stop(NSBundle* host, SMAppService* service)
 {
     std::vector<pid_t> hosts;
@@ -173,14 +174,19 @@ bool HostToggle::turnOn()
     }
 }
 
+// It ended the old host and couldn't start the new one: neither its state nor a running host tells that any more
+static bool s_ReplacementFailed = false;
+
 bool HostToggle::replaceOld()
 {
-    return !isAnyRunning() || state() != State::On || turnOn();
+    s_ReplacementFailed = (s_ReplacementFailed || (isAnyRunning() && state() == State::On)) && !turnOn();
+    return !s_ReplacementFailed;
 }
 
 bool HostToggle::turnOff()
 {
     @autoreleasepool {
+        s_ReplacementFailed = false;
         if (state() == State::Unavailable) {
             return false;
         }

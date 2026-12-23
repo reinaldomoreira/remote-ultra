@@ -46,7 +46,7 @@ Macs the app only connects to other computers, and *This computer* is hidden.
   It waits while somebody streams from this Mac or another window of the app is open. It can't update itself from the `.dmg`,
   straight from *Downloads*, or if another user of the Mac installed it: it then only tells you.
   If macOS doesn't let it replace itself, allow *Remote Ultra* under *App Management* in *Privacy & Security* (not tried on a real Mac yet).
-- **After replacing the app by hand,** the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
+- **After replacing the app by hand,** or an update while the host uses another port than the usual one, the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
 - **With Sunshine:** it uses the same settings and paired devices, `~/.config/sunshine`. Only one of the two can run: while
   Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then choose *This computer* again.
 - **To remove it,** turn the host off before you delete the app, or it keeps running until you log out. Then remove *Remote
