@@ -916,7 +916,9 @@ jobs:
         shell: pwsh
         run: |
           $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
-          packaging/windows/build.ps1 @dirs -Out "installer/$((Get-Content packaging/brand.json | ConvertFrom-Json).slug).msi"
+          # Its public name: Windows changes an installed version only from a file of the name that it was installed from
+          $name = "$((Get-Content packaging/brand.json | ConvertFrom-Json).slug)-$((Get-Content moonlight-qt/app/version.txt -Raw).Trim())-windows-x64.msi"
+          packaging/windows/build.ps1 @dirs -Out "installer/$name"
           if ($env:TEST_UPDATE -eq 'true') { Copy-Item update-client/Moonlight.exe built/client-windows -Force }
           packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -993,7 +995,7 @@ jobs:
         env:
           CLIENT: ${{ needs.moonlight.result == 'success' && 'built/client-windows/Moonlight.exe' || 'stock-client/Moonlight.exe --stock-client' }}
         run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $CLIENT
-      # The update test leaves it installed from a file of another name, over which Windows doesn't install this one.
+      # Over what the update test left, without removing it first: as somebody who downloads the same version by hand.
       # A step of its own: if the machine is lost here, as it was before while installing, its name is all that is left.
       - name: Install both again
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
@@ -1001,10 +1003,6 @@ jobs:
         timeout-minutes: 5
         run: |
           . sunshine/tests/remote_ultra/stock.ps1
-          foreach ($entry in Get-Entries) {
-            $code = (Start-Process msiexec -Wait -PassThru -ArgumentList "/x $($entry.PSChildName) /qn /norestart").ExitCode
-            if ($code -notin 0, 3010) { throw "msiexec /x exited with $code" }
-          }
           Invoke-Msi /i (Get-Item installer/*.msi) 'ADDLOCAL=Client,Host'
       # Last: this session loses the screen.
       - name: Sign-in screen, UAC prompt and lock screen
