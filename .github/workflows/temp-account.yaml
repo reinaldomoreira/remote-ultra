@@ -23,8 +23,6 @@ jobs:
           sudo apt-get install -y qt6-base-dev qt6-declarative-dev libqt6svg6-dev libqt6websockets6-dev qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtquick-layouts \
             qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick qml6-module-qtquick-dialogs libgl1-mesa-dev libgl-dev libegl1-mesa-dev libopus-dev libssl-dev libsdl2-dev libx11-dev fonts-dejavu-core
       - name: Test
-        env:
-          REMOTE_ULTRA_TEST_X11: '1'
         run: xvfb-run -a bash tests/remote_ultra/run.sh
       - name: Pictures
         if: ${{ !cancelled() }}
