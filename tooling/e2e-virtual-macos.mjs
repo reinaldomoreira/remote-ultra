@@ -38,7 +38,7 @@ async function main() {
   const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: { host: { type: 'string' }, client: { type: 'string' } } });
   const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-screens-'));
   const tool = join(dir, 'screens');
-  const built = spawnSync('clang', ['-fobjc-arc', '-Wno-deprecated-declarations', ...['AppKit', 'ScreenCaptureKit'].flatMap((name) => ['-framework', name]),
+  const built = spawnSync('clang', ['-fobjc-arc', '-Wno-deprecated-declarations', ...['AppKit', 'QuartzCore', 'ScreenCaptureKit'].flatMap((name) => ['-framework', name]),
     fileURLToPath(new URL('macos-screens.m', import.meta.url)), '-o', tool], { encoding: 'utf8' });
   if (built.status !== 0) throw new Error(built.stderr);
 
@@ -185,6 +185,7 @@ async function main() {
       const { open, closeApp, killHost, hostLog } = runs(rigged);
       const red = await paintPhysical();
       const session = await open('Desktop', '1600x900', 60);
+      process.env.HALF = '1'; keep('paint', physical.id, '2020c0'); delete process.env.HALF; // TEMPORARY
       const watched = await watch(physical.id);
       await closeApp();
       await until('the Mac locks and its screen comes back', 30, () => {
@@ -195,7 +196,9 @@ async function main() {
       // Removing a monitor from a locked Mac isn't safe, so it stays until somebody unlocks it or the host is gone
       await until('the host keeps the virtual monitor of a locked Mac', 15, () => hostLog().includes(`Keeping virtual display ${session.id} `));
       if (!state().displays.some(({ id }) => id === session.id)) problems.push('lock: the virtual monitor was removed while the Mac was locked');
+      await new Promise((done) => setTimeout(done, 4000)); // TEMPORARY
       const seen = await watched();
+      { let last = {}, t0 = seen.find((s) => !s.captured)?.t; for (const s of seen) { const k = JSON.stringify([s.captured, s.locked, s.shown, s.over]); if (last[s.region] !== k) console.log('T', s.t - t0, 'x', s.region, s.captured ? 'captured' : 'released', s.locked ? 'locked' : 'open', JSON.stringify(s.shown), s.over.join(' | ')); last[s.region] = k; } }
       const uncovered = seen.filter(({ captured, locked }) => !captured && !locked);
       console.log(`lock: ${seen.length} pictures of the screen, ${uncovered.length} of them between its return and the lock`);
       if (!uncovered.length) problems.push('lock: no picture from before the lock, so this proves nothing');

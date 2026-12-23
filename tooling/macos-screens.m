@@ -7,6 +7,7 @@
 //   disable <display>          disconnects a display until it is killed
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <QuartzCore/QuartzCore.h>
 #include <dlfcn.h>
 
 static int fail(NSString *text) {
@@ -70,6 +71,11 @@ static int paint(CGDirectDisplayID display, unsigned rgb) {
   NSWindow *window = [[NSWindow alloc] initWithContentRect:screen.frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
   window.backgroundColor = [NSColor colorWithSRGBRed:(rgb >> 16 & 255) / 255.0 green:(rgb >> 8 & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
   window.level = NSScreenSaverWindowLevel;
+  if (getenv("HALF")) {  // TEMPORARY
+    window.level = CGShieldingWindowLevel();
+    NSRect half = screen.frame; half.origin.x += half.size.width / 2; half.size.width /= 2;
+    [window setFrame:half display:YES];
+  }
   [window orderFrontRegardless];
   // Screens move and change size as others come and go, and the windows of one that went move to another
   [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
@@ -77,7 +83,9 @@ static int paint(CGDirectDisplayID display, unsigned rgb) {
     if (!now) {
       exit(0);
     }
-    [window setFrame:now.frame display:YES];
+    NSRect frame = now.frame;
+    if (getenv("HALF")) { frame.origin.x += frame.size.width / 2; frame.size.width /= 2; }
+    [window setFrame:frame display:YES];
   }];
   [NSApp run];
   return 0;
@@ -118,6 +126,7 @@ static SCContentFilter *filter_of(BOOL of_window, uint32_t number, NSString **pr
   return filter;
 }
 
+static CGFloat region = 0.4;  // TEMPORARY
 // The color now, or nil
 static NSArray *color_of(SCContentFilter *filter, NSString **problem) {
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -139,7 +148,7 @@ static NSArray *color_of(SCContentFilter *filter, NSString **problem) {
   }
   // A part below the middle, where dialogs don't reach, drawn onto a single pixel
   const CGFloat width = CGImageGetWidth(image), height = CGImageGetHeight(image);
-  CGImageRef part = CGImageCreateWithImageInRect(image, CGRectMake(width * 0.4, height * 0.7, width * 0.2, height * 0.2));
+  CGImageRef part = CGImageCreateWithImageInRect(image, CGRectMake(width * region, height * 0.7, width * 0.2, height * 0.2));
   uint8_t pixel[4] = {0};
   CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
   CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
@@ -177,7 +186,15 @@ static int watch(CGDirectDisplayID display) {
         NSString *ignored = nil;  // a picture can fail while the screens change
         NSArray *shown = color_of(filter, &ignored);
         if (shown) {
-          print_json(@{@"captured": @(captured), @"shown": shown, @"locked": @(is_locked())});
+          NSMutableArray *over = [NSMutableArray array];
+          for (NSDictionary *w in CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID))) {
+            if ([w[(id) kCGWindowLayer] intValue] > 900) {
+              NSDictionary *b = w[(id) kCGWindowBounds];
+              [over addObject:[NSString stringWithFormat:@"%@:%@@%@,%@ %@x%@ a%@", w[(id) kCGWindowOwnerName], w[(id) kCGWindowLayer], b[@"X"], b[@"Y"], b[@"Width"], b[@"Height"], w[(id) kCGWindowAlpha]]];
+            }
+          }
+          print_json(@{@"captured": @(captured), @"shown": shown, @"locked": @(is_locked()), @"region": @(region), @"t": @((long) (CACurrentMediaTime() * 1000) % 1000000), @"over": over});
+          region = region < 0.5 ? 0.7 : 0.2;
           fflush(stdout);
         }
       }

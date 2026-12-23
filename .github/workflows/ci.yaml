@@ -33,7 +33,7 @@ jobs:
       - name: Virtual monitors and privacy mode
         env:
           VULKAN_IS_SLOW: '1'
-        run: node tooling/e2e-virtual-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
+        run: node tooling/e2e-virtual-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight lock
       - name: Logs
         if: failure()
         run: |
