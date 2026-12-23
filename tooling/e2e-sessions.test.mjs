@@ -126,3 +126,11 @@ test('virtualProblems rejects a screen that is not virtual', () => {
 test('virtualProblems rejects a session that captured another screen, whatever the encoder tests captured before', () => {
   assert.match(virtualProblems([asked], [real, added], own + session + captured(['1024x768', '0x0']))[0], /never captured the virtual monitor of 1920x1080 at 1024x0/);
 });
+
+test('virtualProblems rejects another client whose monitor is not captured again', () => {
+  const second = { ...added, x: 1920, width: 1600, height: 900 };
+  const both = [asked, { width: 1600, height: 900, hz: 60 }];
+  const log = session + captured(['1600x900', '2944x0']);
+  assert.deepEqual(virtualProblems(both, [real, added, second], own + log), []);
+  assert.match(virtualProblems(both, [real, added, second], log)[0], /never captured the virtual monitor of 1920x1080 at 1024x0/);
+});

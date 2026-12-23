@@ -74,8 +74,8 @@ export function captures(log) {
 
 export const isVirtual = ({ monitor }) => monitor.startsWith('MONITOR\\MTT1337\\');
 
-// Why the virtual monitors among the screens that Windows reports are not those that the clients asked for, or the last
-// client's was not captured, as messages. `modes`: [{ width, height, hz }]; `log`: the host's, since that client came.
+// Why the virtual monitors among the screens that Windows reports are not those that the clients asked for, or are not
+// captured, as messages. `modes`: [{ width, height, hz }], each once; `log`: the host's, since the last client came.
 export function virtualProblems(modes, screens, log) {
   const text = ({ width, height, hz }) => `${width}x${height}@${hz}`;
   const found = screens.filter(isVirtual);
@@ -85,11 +85,14 @@ export function virtualProblems(modes, screens, log) {
   }
   const left = Math.min(...screens.map(({ x }) => x));
   const top = Math.min(...screens.map(({ y }) => y));
-  const last = found.find((screen) => text(screen) === text(modes.at(-1)));
-  // Before that line the host tries its encoders on the main screen, whatever the session then shows
-  const captured = captures(log.split('Session pinned to monitor [').slice(1).at(-1) ?? '');
-  if (last && !captured.some(({ x, y, width, height }) => width === last.width && height === last.height && x === last.x - left && y === last.y - top)) {
-    out.push(`the host never captured the virtual monitor of ${last.width}x${last.height} at ${last.x - left}x${last.y - top}, but ${JSON.stringify(captured)}`);
+  for (const { width, height, x, y } of found) {
+    // Before that line the host tries its encoders on the main screen, whatever the new session then shows. Those of the
+    // other clients start to capture again as soon as the new monitor is there.
+    const isNew = width === modes.at(-1).width && height === modes.at(-1).height;
+    const captured = captures(isNew ? log.split('Session pinned to monitor [').slice(1).at(-1) ?? '' : log);
+    if (!captured.some((one) => one.width === width && one.height === height && one.x === x - left && one.y === y - top)) {
+      out.push(`the host never captured the virtual monitor of ${width}x${height} at ${x - left}x${y - top}, but ${JSON.stringify(captured)}`);
+    }
   }
   return out;
 }
