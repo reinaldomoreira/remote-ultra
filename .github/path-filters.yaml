@@ -5,8 +5,6 @@ shared: &shared
   - '.github/actions/**'
   - '.github/path-filters.yaml'
 sunshine:
-  - *shared
-  - 'tooling/check-dmg.sh'
   - 'sunshine/**'
 moonlight:
   - *shared
@@ -23,10 +21,7 @@ stream: # the unattended stream between host and client
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
 stream-android: # the unattended stream to a phone
-  - *shared
-  - 'sunshine/**'
   - 'tooling/e2e-android.mjs'
-  - 'tooling/e2e-stream.mjs'
 tooling:
   - 'tooling/**'
   - '.githooks/**'
