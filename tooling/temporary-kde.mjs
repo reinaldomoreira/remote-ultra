@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const [, , PROGRAM, CAPTURE, DIR] = process.argv;
 let W = 1280, H = 720;
+const T = `/tmp/${CAPTURE}`;
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 60000, ...opts });
 const inside = (...args) => run('docker', ['exec', '-u', process.env.TESTER, 'remote-ultra-kde', ...args]);
 const OUTPUT = basename(readlinkSync(`${DIR}/connector`)).replace(/^card\d+-/, '');
@@ -16,22 +17,23 @@ const rect = () => { const o = state().find((m) => m.name === OUTPUT); return { 
 const COLORS = { red: [255, 0, 0], green: [0, 255, 0], blue: [0, 0, 255], white: [255, 255, 255] };
 const ppm = Buffer.alloc(400 * 400 * 3);
 for (let y = 0; y < 400; y += 1) for (let x = 0; x < 400; x += 1) ppm.set(COLORS[[['red', 'green'], ['blue', 'white']][+(y >= 200)][+(x >= 200)]], (y * 400 + x) * 3);
-writeFileSync('/tmp/bg.ppm', Buffer.concat([Buffer.from('P6\n400 400\n255\n'), ppm]));
-run('ffmpeg', ['-y', '-i', '/tmp/bg.ppm', `${DIR}/bg.png`]);
+writeFileSync(`${DIR}/${CAPTURE}.ppm`, Buffer.concat([Buffer.from('P6\n400 400\n255\n'), ppm]));
+run('ffmpeg', ['-y', '-i', `${DIR}/${CAPTURE}.ppm`, `${DIR}/bg.png`]);
 run('chmod', ['a+r', `${DIR}/bg.png`]);
 const background = async () => {
   run('docker', ['exec', 'remote-ultra-kde', 'pkill', 'swaybg']);
-  run('docker', ['exec', '-d', '-u', process.env.TESTER, 'remote-ultra-kde', 'swaybg', '-i', `${DIR}/bg.png`, '-m', 'stretch']);
-  await sleep(2000);
+  run('docker', ['exec', 'remote-ultra-kde', 'pkill', 'mpv']);
+  spawn('docker', ['exec', '-u', process.env.TESTER, 'remote-ultra-kde', 'mpv', '--no-config', '--fs', '--no-keepaspect', '--vo=wlshm', '--image-display-duration=inf', '--no-osc', '--no-input-default-bindings', '--really-quiet', '--msg-level=all=error', `${DIR}/bg.png`], { stdio: ['ignore', 'inherit', 'inherit'] }).unref();
+  await sleep(4000);
 };
 const script = (path, method, ...args) => inside('gdbus', 'call', '--session', '-d', 'org.kde.KWin', '-o', path, '-m', method, ...args).stdout;
-writeFileSync(`${DIR}/pointer.js`, 'workspace.cursorPosChanged.connect(() => print("pointer", workspace.cursorPos.x, workspace.cursorPos.y));\n');
+writeFileSync(`${DIR}/pointer.js`, 'workspace.cursorPosChanged.connect(() => console.log("pointer", workspace.cursorPos.x, workspace.cursorPos.y));\n');
 run('chmod', ['a+r', `${DIR}/pointer.js`]);
-script('/Scripting', 'org.kde.kwin.Scripting.loadScript', `${DIR}/pointer.js`);
-script('/Scripting', 'org.kde.kwin.Scripting.start');
+const [id] = /\d+/.exec(script('/Scripting', 'org.kde.kwin.Scripting.loadScript', `${DIR}/pointer.js`, `pointer-${CAPTURE}`));
+script(`/Scripting/Script${id}`, 'org.kde.kwin.Script.run');
 const pointer = () => readFileSync(`${DIR}/kwin.log`, 'utf8').match(/pointer (-?[\d.]+) (-?[\d.]+)/g)?.at(-1)?.split(' ').slice(1).map(Number);
 
-const log = openSync('/tmp/driver.log', 'a');
+const log = openSync(`${T}.driver`, 'a');
 const host = spawn(PROGRAM, ['--gtest_filter=TemporaryRotation.*'], { env: { ...process.env, LD_LIBRARY_PATH: process.env.TEST_LIBS, ROTATION_CAPTURE: CAPTURE }, stdio: ['pipe', log, log, 'pipe'] });
 let output = '';
 host.stdio[3].on('data', (part) => { output += part; });
@@ -39,10 +41,10 @@ let closed = null;
 host.on('close', (...how) => { closed = how; });
 const fail = (why) => {
   console.log('FAILED', why, 'ended with', closed, output);
-  console.log(readFileSync('/tmp/driver.log', 'utf8').slice(-3000));
+  console.log(readFileSync(`${T}.driver`, 'utf8').slice(-3000));
   if (existsSync('test_sunshine.log')) console.log(readFileSync('test_sunshine.log', 'utf8').split('\n').filter((l) => !/Verbose/.test(l)).slice(-120).join('\n'));
   host.kill('SIGKILL');
-  process.exit(1);
+  run('docker', ['exec', 'remote-ultra-kde', 'pkill', 'mpv']); process.exit(1);
 };
 const said = async (pattern) => {
   for (let i = 0; i < 600; i += 1) {
@@ -55,7 +57,7 @@ const said = async (pattern) => {
 };
 const send = async (line, answer = /done/) => { output = ''; host.stdin.write(`${line}\n`); const m = await said(answer); if (/could/.test(output)) console.log(output); await sleep(100); return m; };
 const frames = async () => Number((await send('frames', /frames (\d+)/))[1]);
-const start = async (w, h) => { W = w; H = h; await send(`start ${OUTPUT} ${W} ${H} /tmp/stream.h264`); await sleep(4000); };
+const start = async (w, h) => { W = w; H = h; await send(`start ${OUTPUT} ${W} ${H} ${T}.h264`); await sleep(4000); };
 const TURNS = {
   'red,green,blue,white': ['upright', (u, v) => [u, v]],
   'green,white,red,blue': ['turned 90 left', (u, v) => [1 - v, u]],
@@ -63,14 +65,14 @@ const TURNS = {
   'blue,red,white,green': ['turned 90 right', (u, v) => [v, 1 - u]],
 };
 const picture = async () => {
-  await send('record /tmp/stream.h264');
+  await send(`record ${T}.h264`);
   await send(`move ${W / 2} ${H / 2 + 10}`);
   await send(`move ${W / 2} ${H / 2}`);
   await sleep(1500);
-  rmSync('/tmp/frame.rgb', { force: true });
-  const { stderr } = run('ffmpeg', ['-y', '-i', '/tmp/stream.h264', '-update', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '/tmp/frame.rgb']);
-  if (!existsSync('/tmp/frame.rgb')) { console.log(stderr.slice(-600)); return ['?']; }
-  const all = readFileSync('/tmp/frame.rgb');
+  rmSync(`${T}.rgb`, { force: true });
+  const { stderr } = run('ffmpeg', ['-y', '-i', `${T}.h264`, '-update', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', `${T}.rgb`]);
+  if (!existsSync(`${T}.rgb`)) { console.log(stderr.slice(-600)); return ['?']; }
+  const all = readFileSync(`${T}.rgb`);
   const last = all.subarray(all.length - W * H * 3);
   // Black bars are part of the stream when its shape is not the monitor's
   const at = (x, y) => last.subarray((y * W + x) * 3, (y * W + x) * 3 + 3);
@@ -140,4 +142,6 @@ await send('stop');
 host.stdin.end();
 for (let i = 0; i < 200 && !closed; i += 1) await sleep(100);
 console.log('host ended with', closed);
+run('docker', ['exec', 'remote-ultra-kde', 'pkill', 'mpv']);
+console.log(readFileSync('test_sunshine.log', 'utf8').split('\n').filter((l) => /pipewire\] (Size|Using neg|Streaming)|turned|einitiali|orientation/.test(l)).map((l) => l.slice(26)).join('\n'));
 if (!closed) fail('end');

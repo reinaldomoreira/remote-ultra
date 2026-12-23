@@ -34,7 +34,7 @@ if [ "$(id -u)" = 0 ]; then
   echo "Server = $3" > /etc/pacman.d/mirrorlist
   # The archive stalls at times; what was downloaded stays, so another try goes on from there
   for try in 1 2 3; do
-    pacman -Syu --noconfirm --needed kwin libkscreen mesa mesa-utils pipewire wireplumber wl-clipboard swaybg > /tmp/pacman.log 2>&1 && break
+    pacman -Syu --noconfirm --needed kwin libkscreen mesa mesa-utils pipewire wireplumber wl-clipboard swaybg mpv > /tmp/pacman.log 2>&1 && break
     if [ "$try" = 3 ]; then
       cat /tmp/pacman.log
       exit 1
