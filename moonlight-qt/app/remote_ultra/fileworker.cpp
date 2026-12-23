@@ -1,6 +1,5 @@
 #include "fileworker.h"
 #include "brand.h"
-#include "hostrequest.h"
 #include "backend/nvhttp.h"
 
 #include <QCryptographicHash>
@@ -234,7 +233,7 @@ void FileWorker::start()
     m_Timer->setSingleShot(true);
     connect(m_Timer, &QTimer::timeout, this, [this]() { (this->*m_Step)(); });
 
-    probe();
+    later(m_StartDelayMs, &FileWorker::probe);
 }
 
 // Asks for a file that no offer has: any answer with our header tells that the host exchanges files
