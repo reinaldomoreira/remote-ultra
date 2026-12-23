@@ -32,7 +32,8 @@ Windows and macOS installers are not signed yet: the certificates are still to b
 
 ## Google Play
 
-Optional, and nothing here is automatic: the workflow never uploads. Google's rules and names below are as of December 2026.
+Optional, and nothing here is automatic: the workflow never uploads. Google's rules and names below are as of
+December 2026.
 
 1. **Open a [developer account](https://support.google.com/googleplay/android-developer/answer/6112435):** US$ 25 once, a
    check of your identity, and of an Android phone for a personal account. Google Play
@@ -41,19 +42,19 @@ Optional, and nothing here is automatic: the workflow never uploads. Google's ru
    in this repository.
 2. **Create the app** (*Create app*): an app, not a game; free. The package name is `id` in `packaging/brand.json` and can
    never change.
-3. **Choose the signing key before the first release to open testing or production.** By default Google makes its own key: then a phone can't
-   update between the app from GitHub and the one from Google Play. To let it, choose *Change key* on the *Play app
-   signing* page and give Google a copy of the key in `ANDROID_KEYSTORE` (RSA, 2048 bits or more, valid beyond
-   October 2033). It can't be taken back, and Google recommends a separate key for uploads
+3. **Choose the signing key before the first release to open testing or production.** By default Google makes its own key:
+   then a phone can't update between the app from GitHub and the one from Google Play. To let it, choose *Change key* on
+   the *Play app signing* page and give Google a copy of the key in `ANDROID_KEYSTORE` (RSA, 2048 bits or more, valid
+   beyond October 2033). It can't be taken back, and Google recommends a separate key for uploads
    ([details](https://support.google.com/googleplay/android-developer/answer/9842756)).
 4. **Fill in the store page:** icon of 512 x 512, feature graphic of 1024 x 500, two to eight screenshots, short and full
    description. It may not use Moonlight's name or icon as ours; crediting it is right.
 5. **Fill in *App content*** with the answers below.
 6. **Upload `<name>-<version>-google-play.aab`** from the draft release to a *closed testing* track. It is signed with
    `ANDROID_KEYSTORE`, and it is not for users: phones can't install it. Each upload needs a higher version.
-7. **Test it, if the account is personal and newer than 13 November 2023:** at least
-   [12 testers](https://support.google.com/googleplay/android-developer/answer/14151465), in the test without a break for
-   14 days. Then *Apply for production*, with questions about the test and the app; the answer usually takes up to 7 days.
+7. **Test it, if the account is personal and newer than 13 November 2023:** at least [12
+   testers](https://support.google.com/googleplay/android-developer/answer/14151465), in the test without a break for 14
+   days. Then *Apply for production*, with questions about the test and the app; the answer usually takes up to 7 days.
 
 ### Answers for *App content*
 
@@ -66,15 +67,15 @@ Optional, and nothing here is automatic: the workflow never uploads. Google's ru
 | Content rating | The questionnaire asks for an e-mail address and the kind of app. A tool; no content of its own, no purchases, no contact between strangers. What it shows comes from the user's own computer. Answer again when a feature changes this |
 | Data safety | See below |
 
-**[Data safety](https://support.google.com/googleplay/android-developer/answer/10787469).** The form is due from the closed
-test on. "Collected" there means sent off the phone, also by a library, whoever gets it. It follows from [PRIVACY.md](../PRIVACY.md); check it against
-that page at each release:
+**[Data safety](https://support.google.com/googleplay/android-developer/answer/10787469).** The form is due from the
+closed test on. "Collected" there means sent off the phone, also by a library, whoever gets it. It follows from
+[PRIVACY.md](../PRIVACY.md); check it against that page at each release:
 
 - **To the user's own computer:** what they type, and text and images they copy. Both travel encrypted from the phone to
   that computer, and Google leaves out what only sender and receiver can read.
-- **To `stun.` and `android.conntest.moonlight-stream.org`:** the phone's internet address, as with any server, to find the
-  address for connections from outside and to test ports. The form has no entry for an address in itself: it asks to declare
-  the use. Ours derives neither a place nor an identity from it, and the user can turn it off.
+- **To `stun.` and `android.conntest.moonlight-stream.org`:** the phone's internet address, as with any server, to find
+  the address for connections from outside and to test ports. The form has no entry for an address in itself: it asks to
+  declare the use. Ours derives neither a place nor an identity from it, and the user can turn it off.
 - **So the proposed answer** is that no data is collected or shared. You sign it, and Google holds you to it: read
   Google's page first, and if in doubt about the two servers, declare more rather than less.
 
