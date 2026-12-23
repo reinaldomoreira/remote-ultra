@@ -1453,7 +1453,7 @@ Flickable {
                     ToolTip.delay: 1000
                     ToolTip.timeout: 10000
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to.")
+                    ToolTip.text: qsTr("Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to. Needs a remote-ultra host.")
                 }
 
                 Row {
@@ -1487,7 +1487,7 @@ Flickable {
                         ToolTip.delay: 1000
                         ToolTip.timeout: 10000
                         ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Characters types what your own keyboard layout produces, for when the host uses another layout. Games and input methods (IMEs), such as those for Chinese, Japanese and Korean, need Physical keys. Linux hosts always use Physical keys.")
+                        ToolTip.text: qsTr("Characters types what your own keyboard layout produces, for when the host uses another layout. Games and input methods (IMEs), such as those for Chinese, Japanese and Korean, need Physical keys. Linux hosts always use Physical keys. Needs a remote-ultra host.")
                     }
                 }
 

@@ -21,6 +21,7 @@
 #include "src/platform/common.h"
 #include "src/process.h"
 #include "src/utility.h"
+#include "virtual_display_manager.h"
 #if !defined(_WIN32) && !defined(__APPLE__)
   #include "src/platform/linux/wayland.h"
 
@@ -30,7 +31,17 @@ namespace platf {
 #endif
 
 namespace remote_ultra::monitors {
+  using namespace std::literals;
+
   namespace {
+    // Longer than a client tries to reconnect, which is about 2 minutes
+    constexpr auto RECENT = 5min;
+
+    opened_t &opened() {
+      static const auto instance = std::make_shared<opened_t>();
+      return *instance;
+    }
+
     /**
      * @brief Describe where a monitor is, relative to the primary one.
      */
@@ -62,7 +73,8 @@ namespace remote_ultra::monitors {
         }
       }
   #endif
-      return active(devices);
+      // Asked after the enumeration, which may already show a monitor that is still being created
+      return active(devices, virtual_display::selectors());
 #else
       std::vector<monitor_t> monitors;
       const auto names = platf::monitor_names();
@@ -70,7 +82,11 @@ namespace remote_ultra::monitors {
       if (!names.empty() && !wl::init()) {
         outputs = wl::monitors();
       }
+      const auto virtual_monitors = virtual_display::selectors();
       for (const auto &name : names) {
+        if (std::ranges::contains(virtual_monitors, name)) {
+          continue;
+        }
         monitor_t monitor {.device_id = name, .name = name};
         if (const auto output = std::ranges::find(outputs, name, [](const auto &candidate) {
               return candidate->name;
@@ -87,12 +103,43 @@ namespace remote_ultra::monitors {
       return monitors;
 #endif
     }
+
+    std::vector<entry_t> all() {
+      std::set<int> app_ids;
+      for (const auto &app : proc::proc.get_apps()) {
+        app_ids.insert(static_cast<int>(util::from_view(app.id)));
+      }
+      return entries(read(), app_ids);
+    }
   }  // namespace
 
-  std::vector<monitor_t> active(const display_device::EnumeratedDeviceList &devices) {
+  opened_t::opened_t(std::function<clock_t::time_point()> now):
+      now_ {std::move(now)} {
+  }
+
+  std::shared_ptr<void> opened_t::hold(const std::string &client, const std::string &device_id) {
+    const std::pair key {client, device_id};
+    std::scoped_lock lock {mutex_};
+    ++uses_[key].sessions;
+    return {static_cast<void *>(this), [self = shared_from_this(), key](void *) {
+              std::scoped_lock lock {self->mutex_};
+              auto &use = self->uses_[key];
+              --use.sessions;
+              use.ended = self->now_();
+            }};
+  }
+
+  bool opened_t::has(const std::string &client, const std::string &device_id) {
+    std::scoped_lock lock {mutex_};
+    const auto use = uses_.find({client, device_id});
+    return use != uses_.end() && (use->second.sessions > 0 || now_() - use->second.ended < RECENT);
+  }
+
+  std::vector<monitor_t> active(const display_device::EnumeratedDeviceList &devices, const std::vector<std::string> &virtual_monitors) {
     std::vector<monitor_t> monitors;
     for (const auto &device : devices) {
-      if (!device.m_info) {
+      // A selector is a device id or a display name, depending on the platform
+      if (!device.m_info || std::ranges::contains(virtual_monitors, device.m_device_id) || std::ranges::contains(virtual_monitors, device.m_display_name)) {
         continue;
       }
       const auto &info = *device.m_info;
@@ -147,9 +194,6 @@ namespace remote_ultra::monitors {
     std::erase_if(monitors, [&seen](const auto &monitor) {
       return !seen.insert(monitor.device_id).second;
     });
-    if (monitors.size() < 2) {
-      return {};
-    }
     const auto ordered = order(std::move(monitors));
     auto taken = app_ids;
     std::vector<entry_t> entries;
@@ -161,16 +205,27 @@ namespace remote_ultra::monitors {
     return entries;
   }
 
-  std::vector<entry_t> list() {
-    std::set<int> app_ids;
-    for (const auto &app : proc::proc.get_apps()) {
-      app_ids.insert(static_cast<int>(util::from_view(app.id)));
+  std::vector<entry_t> offered(std::vector<entry_t> entries, const std::function<bool(const std::string &)> &opened) {
+    if (entries.size() < 2) {
+      std::erase_if(entries, [&opened](const entry_t &entry) {
+        return !opened(entry.device_id);
+      });
     }
-    return entries(read(), app_ids);
+    return entries;
+  }
+
+  std::vector<entry_t> list(const std::string &client) {
+    return offered(all(), [&client](const std::string &device_id) {
+      return opened().has(client, device_id);
+    });
+  }
+
+  std::shared_ptr<void> hold(const std::string &client, const std::string &device_id) {
+    return opened().hold(client, device_id);
   }
 
   std::optional<std::string> find(int appid) {
-    for (auto &entry : list()) {
+    for (auto &entry : all()) {
       if (entry.appid == appid) {
         return std::move(entry.device_id);
       }

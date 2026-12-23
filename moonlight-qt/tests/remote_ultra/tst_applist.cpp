@@ -25,6 +25,20 @@ private slots:
         QCOMPARE(apps[1].name, QString("Monitor 1: DELL (primary, 2560x1440)"));
     }
 
+    void virtualMonitorEntryIsAMonitorOfItsOwnKind()
+    {
+        const auto apps = NvHTTP::parseAppList(
+            "<root status_code=\"200\">"
+            "<App><AppTitle>Monitor 1</AppTitle><ID>1</ID><RemoteUltraMonitor>1</RemoteUltraMonitor></App>"
+            "<App><AppTitle>Virtual monitor</AppTitle><ID>2</ID><RemoteUltraMonitor>2</RemoteUltraMonitor></App>"
+            "</root>");
+
+        QCOMPARE(apps.count(), 2);
+        QVERIFY(!apps[0].isVirtualMonitor);
+        QVERIFY(apps[1].isMonitor);
+        QVERIFY(apps[1].isVirtualMonitor);
+    }
+
     void stockAppListHasNoMonitors()
     {
         const auto apps = NvHTTP::parseAppList(
@@ -54,23 +68,28 @@ private slots:
     void savedAppIsReadBackUnchanged_data()
     {
         QTest::addColumn<bool>("isMonitor");
-        QTest::newRow("monitor") << true;
-        QTest::newRow("app") << false;
+        QTest::addColumn<bool>("isVirtualMonitor");
+        QTest::newRow("monitor") << true << false;
+        QTest::newRow("virtual monitor") << true << true;
+        QTest::newRow("app") << false << false;
     }
 
     void savedAppIsReadBackUnchanged()
     {
         QFETCH(bool, isMonitor);
+        QFETCH(bool, isVirtualMonitor);
         QTemporaryDir dir;
         QSettings settings(dir.filePath("apps.ini"), QSettings::IniFormat);
         NvApp app;
         app.id = 7;
         app.name = "Monitor 1";
         app.isMonitor = isMonitor;
+        app.isVirtualMonitor = isVirtualMonitor;
 
         app.serialize(settings);
 
         QCOMPARE(NvApp(settings).isMonitor, isMonitor);
+        QCOMPARE(NvApp(settings).isVirtualMonitor, isVirtualMonitor);
         QVERIFY(NvApp(settings) == app);
     }
 

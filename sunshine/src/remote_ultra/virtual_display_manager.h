@@ -86,6 +86,13 @@ namespace remote_ultra::virtual_display {
     bool in_use() const;
 
     /**
+     * @brief Implementation of virtual_display::selectors().
+     *
+     * @return One selector per monitor.
+     */
+    std::vector<std::string> selectors();
+
+    /**
      * @brief Remove every monitor and the backend.
      */
     void shutdown();
@@ -153,6 +160,13 @@ namespace remote_ultra::virtual_display {
    * @return Whether one does. Never waits.
    */
   bool in_use();
+
+  /**
+   * @brief List the live virtual monitors. Waits for one that is being created.
+   *
+   * @return Their selectors, which name them on the capture side.
+   */
+  std::vector<std::string> selectors();
 
   /**
    * @brief Remove every monitor; call it on exit, once nothing else runs.

@@ -6,8 +6,8 @@ Working name. Free, open-source remote desktop for games and work, built on fork
 
 ## First use
 
-The installers have no paid certificate, so the system warns about them. Download them only from this repository's
-[releases](https://github.com/reinaldomoreira/remote-ultra/releases) and never turn the protection off for the whole system.
+There are no releases yet: use the [installers](#installers) of a `CI` run. They have no paid certificate, so the system
+warns about them. Download them only from this repository and never turn the protection off for the whole system.
 They replace an installed stock Sunshine or Moonlight.
 
 1. **Install** Sunshine on the computer you want to control (the host) and Moonlight on the one you will use (the client).
@@ -31,9 +31,23 @@ A monitor window never moves to another monitor: if its own is unplugged, the pi
 session showing that same monitor shares its capture, so it freezes too and can't switch monitors with
 Ctrl+Alt+Shift+F1 to F12 until it reconnects without the window open.
 
+A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that can create one: macOS, Linux with KDE
+Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
+*Open All Monitors* leaves it out.
+
 During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality or quit. Use the arrow keys, Enter and Esc.
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
+
+## Clipboard, keyboard and privacy
+
+- **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; files are
+  not shared. Linux needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+- **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
+  positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
+- **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
+  and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
+  on a Windows host: it can't do it yet and refuses every connection.
 
 ## Installers
 
