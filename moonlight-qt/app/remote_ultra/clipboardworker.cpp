@@ -1,4 +1,5 @@
 #include "clipboardworker.h"
+#include "backend/nvhttp.h"
 
 #include <QBuffer>
 #include <QColorSpace>
@@ -206,26 +207,6 @@ void ClipboardWorker::start()
     m_Nam = new QNetworkAccessManager(this);
     m_Nam->setProxy(QNetworkProxy::NoProxy);
 
-    // Only the certificate pinned when pairing is accepted. A host with none is one whose certificate comes
-    // from a CA, for which every error counts.
-    connect(m_Nam, &QNetworkAccessManager::sslErrors, this, [this](QNetworkReply* reply, const QList<QSslError>& errors) {
-        if (m_ServerCert.isNull()) {
-            return;
-        }
-        for (const QSslError& error : errors) {
-            if (error.certificate() != m_ServerCert) {
-                return;
-            }
-        }
-        reply->ignoreSslErrors(errors);
-    });
-    // A certificate from a public CA raises no error above. Nothing has been sent yet at this point.
-    connect(m_Nam, &QNetworkAccessManager::encrypted, this, [this](QNetworkReply* reply) {
-        if (!m_ServerCert.isNull() && reply->sslConfiguration().peerCertificate() != m_ServerCert) {
-            stop();
-        }
-    });
-
     probe();
 }
 
@@ -423,11 +404,16 @@ QNetworkReply* ClipboardWorker::request(const QString& query, const QByteArray& 
     request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
 #endif
 
+    QNetworkReply* reply;
     if (contentType == nullptr) {
-        return m_Nam->get(request);
+        reply = m_Nam->get(request);
     }
-    request.setHeader(QNetworkRequest::ContentTypeHeader, contentType);
-    return m_Nam->post(request, body);
+    else {
+        request.setHeader(QNetworkRequest::ContentTypeHeader, contentType);
+        reply = m_Nam->post(request, body);
+    }
+    NvHTTP::pinServerCert(reply, m_ServerCert, [this]() { stop(); });
+    return reply;
 }
 
 int ClipboardWorker::finish(QNetworkReply* reply)

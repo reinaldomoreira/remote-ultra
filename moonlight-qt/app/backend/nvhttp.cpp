@@ -556,15 +556,11 @@ NvHTTP::getXmlString(QString xml,
     return QString();
 }
 
-void NvHTTP::handleSslErrors(QNetworkReply* reply, const QList<QSslError>& errors)
+void NvHTTP::handleSslErrors(QNetworkReply* reply, const QList<QSslError>& errors, const QSslCertificate& serverCert)
 {
-    if (m_ServerCert.isNull()) {
-        return;
-    }
-
     bool ignoreErrors = true;
     for (const QSslError& error : errors) {
-        if (m_ServerCert != error.certificate()) {
+        if (serverCert != error.certificate()) {
             ignoreErrors = false;
             break;
         }
@@ -592,9 +588,29 @@ void NvHTTP::handleSslErrors(QNetworkReply* reply, const QList<QSslError>& error
         }
     }
 
-    if (isSameSelfSignedSpki(m_ServerCert, peerCert)) {
+    if (isSameSelfSignedSpki(serverCert, peerCert)) {
         reply->ignoreSslErrors(errors);
     }
+}
+
+void NvHTTP::pinServerCert(QNetworkReply* reply, const QSslCertificate& serverCert, std::function<void()> onMismatch)
+{
+    if (serverCert.isNull()) {
+        return;
+    }
+
+    connect(reply, &QNetworkReply::sslErrors, reply, [reply, serverCert](const QList<QSslError>& errors) {
+        handleSslErrors(reply, errors, serverCert);
+    });
+
+    // A certificate that the system trusts raises no error above
+    connect(reply, &QNetworkReply::encrypted, reply, [reply, serverCert, onMismatch = std::move(onMismatch)]() {
+        const QList<QSslCertificate> peerChain = reply->sslConfiguration().peerCertificateChain();
+        const QSslCertificate peerCert = reply->sslConfiguration().peerCertificate();
+        if (peerCert != serverCert && (peerChain.size() != 1 || !isSameSelfSignedSpki(serverCert, peerCert))) {
+            onMismatch();
+        }
+    });
 }
 
 QString
@@ -687,7 +703,6 @@ NvHTTP::openConnection(QUrl url,
     request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
 #endif
 
-    auto sslErrorsConnection = connect(m_Nam, &QNetworkAccessManager::sslErrors, this, &NvHTTP::handleSslErrors);
     QNetworkReply* reply;
     if (postBody != nullptr) {
         if (!contentType.isEmpty()) {
@@ -698,6 +713,7 @@ NvHTTP::openConnection(QUrl url,
     else {
         reply = m_Nam->get(request);
     }
+    pinServerCert(reply, m_ServerCert, [reply]() { reply->abort(); });
     QEventLoop loop;
 
     // Connect the quit signals
@@ -745,7 +761,6 @@ NvHTTP::openConnection(QUrl url,
     // If we couldn't use fine-grained connection idle timeouts, kill them all now
     m_Nam->clearAccessCache();
 #endif
-    disconnect(sslErrorsConnection);
 
     // Handle error
     if (reply->error() != QNetworkReply::NoError)

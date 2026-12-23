@@ -13,6 +13,7 @@
 #include <QVector>
 
 #include <exception>
+#include <functional>
 
 class NvComputer;
 
@@ -201,11 +202,18 @@ public:
     QVector<NvDisplayMode>
     getDisplayModeList(QString serverInfo);
 
+    // Accepts only the server certificate pinned when pairing, or one renewed with the same key. onMismatch must
+    // abort the request, which has not been sent yet. With no pinned certificate, the system's rules apply.
+    static
+    void
+    pinServerCert(QNetworkReply* reply, const QSslCertificate& serverCert, std::function<void()> onMismatch);
+
     QUrl m_BaseUrlHttp;
     QUrl m_BaseUrlHttps;
 private:
+    static
     void
-    handleSslErrors(QNetworkReply* reply, const QList<QSslError>& errors);
+    handleSslErrors(QNetworkReply* reply, const QList<QSslError>& errors, const QSslCertificate& serverCert);
 
     QNetworkReply*
     openConnection(QUrl baseUrl,
