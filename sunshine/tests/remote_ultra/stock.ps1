@@ -72,6 +72,8 @@ function Install-PairedStock([string]$Msi) {
     Wait-For 'stock knows the client' { "$(Get-HostInfo)".StartsWith('1 ') }
 }
 function Show-Logs {
+    Write-Host '== what the last installer ran'
+    Get-Content "$work\msi.log" -ErrorAction SilentlyContinue | Select-String 'WixQuietExec64:|returned actual error|Return value 3' | Out-String -Width 400 | Write-Host
     foreach ($log in "$ourDir\config\sunshine.log", "$stockDir\config\sunshine.log") {
         Write-Host "== $log"
         Get-Content $log -Tail 40 -ErrorAction SilentlyContinue

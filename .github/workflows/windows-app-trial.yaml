@@ -41,7 +41,7 @@ jobs:
           Copy-Item sunshine/src_assets/windows/misc/sunshine-setup.ps1 "$hostDir\scripts\"
           # as windows_identity.cmake writes it now
           $cmake = Get-Content sunshine/cmake/remote_ultra/windows_identity.cmake -Raw
-          $lines = [regex]::Match($cmake, '(?s)set\(_import "(.*?[^\\])"\)').Groups[1].Value.Replace("\n\`n", "`n").Replace("\n", "`n").Replace('\"', '"').Replace('\\', '\')
+          $lines = [regex]::Match($cmake, '(?s)set\(_import "(.*?[^\\])"\)').Groups[1].Value -replace '\\n\\\r?\n', "`n" -replace '\\n', "`n" -replace '\\"', '"' -replace '\\\\', '\'
           $bat = "$hostDir\scripts\migrate-config.bat"
           $text = (Get-Content $bat -Raw) -replace '(?s)^@echo off.*?import-stock-config.ps1"\r?\n', ("@echo off`n" + $lines.Replace('$', '$$'))
           Set-Content $bat $text -NoNewline
@@ -74,8 +74,5 @@ jobs:
         if: always()
         with:
           name: trial-logs
-          path: |
-            ${{ runner.temp }}/beside-stock/msi.log
-            C:/Windows/Temp/Sunshine/logs/**
-            installer/*.msi
+          path: ${{ runner.temp }}/beside-stock/msi.log
           retention-days: 1
