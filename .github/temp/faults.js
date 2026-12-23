@@ -12,10 +12,10 @@ const fault = (name) => `(std::getenv("FAULT") && std::string(std::getenv("FAULT
 if (process.argv[2] === 'host') {
   edit('sunshine/src/remote_ultra/account.cpp', [
     ['x509 && list) {', `x509 && list && !${fault('host-does-not-pair')}) {`],
-    ['const bool goes = std::ranges', `const bool goes = !${fault('host-keeps-client')} && std::ranges`],
+    ['const bool goes = std::ranges', `const bool goes = !${fault('host-keeps-client')} && (std::ranges`],
+    ['is_leftover(client.uuid, der, list);\n        if (goes)', 'is_leftover(client.uuid, der, list));\n        if (goes)'],
     ['        rtsp_stream::terminate_sessions_by_cert(cert);', `        if (!${fault('host-keeps-stream')}) rtsp_stream::terminate_sessions_by_cert(cert);`],
   ]);
-  edit('sunshine/src/remote_ultra/account.cpp', [[`is_leftover(client.uuid, der, list);\n        if (goes)`, `(!${fault('host-keeps-client')} && is_leftover(client.uuid, der, list));\n        if (goes)`]]);
 } else {
   edit('moonlight-qt/app/backend/nvhttp.cpp', [
     ['    if (serverCert.isNull()) {\n        return;\n    }\n\n    connect(reply, &QNetworkReply::sslErrors', `    if (serverCert.isNull()) {\n        return;\n    }\n    if ${fault('client-trusts-any-certificate')} { connect(reply, &QNetworkReply::sslErrors, reply, [reply](const QList<QSslError>& errors) { reply->ignoreSslErrors(errors); }); return; }\n\n    connect(reply, &QNetworkReply::sslErrors`],
