@@ -136,6 +136,11 @@ bool Session::shouldPlayAudio()
 
 void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags)
 {
+    if (windowFlags & SDL_WINDOW_MINIMIZED) {
+        windowFlags &= ~SDL_WINDOW_MINIMIZED; // left to minimizeWindow()
+        m_Minimized = true;
+    }
+
     // A launched process that shows no monitor continues the window of another process
     if (!m_App.isMonitor && !Launcher::isLaunchedProcess()) {
         return;
@@ -183,11 +188,11 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
     }
 }
 
-// Minimizes the window if it continues one that was. Called once it has a decoder: on Windows a minimized window gets
-// none, and then nothing takes the frames that arrive.
+// Minimizes a window that should open minimized. Called each time it gets a decoder, not before the first: on Windows a
+// minimized window gets none, and then nothing takes the frames that arrive.
 void Session::minimizeWindow()
 {
-    if (m_Minimized) {
+    if (m_Minimized && !m_WindowState) { // with a state it was already open, and the user may be restoring it
         SDL_MinimizeWindow(m_Window);
         m_AudioMuted = m_Preferences->muteOnFocusLoss; // it may never have had the focus to lose
     }
