@@ -162,9 +162,8 @@ If two clients removed each other at once, each host keeps the first, and the pe
 A client that is no longer in an accepted list erases seed and account. Hosts don't send it that list (section 4), so it
 usually only sees `unknown_sender` from a host that had confirmed a list with it. That may mean a removal, or a bad host:
 the client erases nothing, says so, and changes nothing until a host answers with its own list or a newer one that has it,
-or until the app starts again.
-Each client also tells the hosts that a list it takes over no longer has. It pins the certificate of each `host`, and never
-replaces a different one it already pinned without asking.
+or until the app starts again. Each client also tells the hosts that a list it takes over no longer has. It pins the
+certificate of each `host`, and never replaces a different one it already pinned without asking.
 
 ## 4. Envelopes
 
