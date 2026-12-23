@@ -1,4 +1,5 @@
 #include "sdl.h"
+#include "remote_ultra/audiosubsystem.h"
 
 #include <Limelight.h>
 
@@ -6,7 +7,7 @@ SdlAudioRenderer::SdlAudioRenderer()
     : m_AudioDevice(0),
       m_AudioBuffer(nullptr)
 {
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+    if (AudioSubsystem::init() != 0) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                      "SDL_InitSubSystem(SDL_INIT_AUDIO) failed: %s",
                      SDL_GetError());
@@ -82,7 +83,7 @@ SdlAudioRenderer::~SdlAudioRenderer()
         SDL_free(m_AudioBuffer);
     }
 
-    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    AudioSubsystem::quit();
 }
 
 void* SdlAudioRenderer::getAudioBuffer(int*)

@@ -152,7 +152,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
       const pid = run('xdotool', 'getwindowpid', id).trim();
       const own = streams.filter(({ properties }) => properties['application.process.id'] === pid);
       if (own.length !== 1) throw new Error(`a window has ${own.length} audio streams`);
-      return toneReport(record(`--monitor-stream=${own[0].index}`, 2)).amplitude > 0.05;
+      return toneReport(record(`--monitor-stream=${own[0].index}`, 2)[0]).amplitude > 0.05;
     }).map(([monitor]) => Number(monitor));
   };
 

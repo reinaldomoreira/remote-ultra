@@ -161,6 +161,24 @@ QString StreamMenu::text() const
     return lines.join('\n');
 }
 
+QString StreamMenu::wrapped(const QString& text, int columns)
+{
+    const QString indent = "  ";
+    columns = qMax(columns, 8); // a window can be narrower than any word
+    QStringList lines;
+    for (QString line : text.split('\n')) {
+        while (line.size() > columns) {
+            const int space = line.lastIndexOf(' ', columns);
+            // Not one of the spaces that the line begins with, or nothing would be left of it here
+            const bool atSpace = space > indent.size();
+            lines << line.left(atSpace ? space : columns);
+            line = indent + line.mid(atSpace ? space + 1 : columns);
+        }
+        lines << line;
+    }
+    return lines.join('\n');
+}
+
 QStringList StreamMenu::relaunchArguments(const QStringList& current, const QString& hostUuid,
                                           const QString& app, int bitrateKbps,
                                           const QStringList& newOptions)

@@ -33,7 +33,10 @@
 // Tells a process that continues a stream that the microphone was on
 #define MICROPHONE_VARIABLE "REMOTE_ULTRA_MICROPHONE_CUT_OFF"
 
-// How long the outcome of a file transfer stays
+// Tells a process that continues a stream that its window was minimized
+#define MINIMIZED_VARIABLE "REMOTE_ULTRA_MINIMIZED"
+
+// How long the outcome of a file transfer stays, or a problem with the clipboard
 #define FILES_NOTICE_MS 10000
 
 // Drawing the text takes time from the stream, and small files change it often
@@ -63,6 +66,8 @@ void Session::startHooks()
 
     m_MicrophoneCutOff = qEnvironmentVariableIsSet(MICROPHONE_VARIABLE);
     qunsetenv(MICROPHONE_VARIABLE); // not for the processes that this one starts
+    m_Minimized = qEnvironmentVariableIsSet(MINIMIZED_VARIABLE);
+    qunsetenv(MINIMIZED_VARIABLE);
     if (!m_Computer->remoteUltraPlatform.isEmpty()) {
         NvHTTP http(m_Computer.data());
         m_Microphone = std::make_unique<Microphone>(new MicrophoneWorker(
@@ -131,6 +136,11 @@ bool Session::shouldPlayAudio()
 
 void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags)
 {
+    if (windowFlags & SDL_WINDOW_MINIMIZED) {
+        windowFlags &= ~SDL_WINDOW_MINIMIZED; // left to minimizeWindow()
+        m_Minimized = true;
+    }
+
     // A launched process that shows no monitor continues the window of another process
     if (!m_App.isMonitor && !Launcher::isLaunchedProcess()) {
         return;
@@ -194,19 +204,42 @@ void Session::windowRecreated()
     m_RestoredPosition.reset();
 }
 
-void Session::saveWindow()
+// Minimizes a window that should open minimized. Called each time it gets a decoder, not before the first: on Windows a
+// minimized window gets none, and then nothing takes the frames that arrive.
+void Session::minimizeWindow()
 {
-    Uint32 flags = SDL_GetWindowFlags(m_Window);
-    if ((!m_App.isMonitor && m_RelaunchArguments.isEmpty()) || (flags & SDL_WINDOW_MINIMIZED)) {
+    if (m_Minimized && !m_WindowState) { // with a state it was already open, and the user may be restoring it
+        SDL_MinimizeWindow(m_Window);
+        m_AudioMuted = m_Preferences->muteOnFocusLoss; // it may never have had the focus to lose
+    }
+}
+
+// Called on each event of the window: once minimized, SDL no longer knows that it was maximized
+void Session::rememberWindow()
+{
+    if (m_VideoDecoder == nullptr) {
+        return; // before minimizeWindow()
+    }
+
+    const Uint32 flags = SDL_GetWindowFlags(m_Window);
+    m_Minimized = (flags & SDL_WINDOW_MINIMIZED) != 0;
+    if (m_Minimized) {
         return;
     }
 
     int x, y, width, height;
     SDL_GetWindowPosition(m_Window, &x, &y);
     SDL_GetWindowSize(m_Window, &width, &height);
-    WindowState::save(m_Computer->uuid, m_App.id,
-                      { QRect(x, y, width, height), (flags & m_FullScreenFlag) != 0,
-                        (flags & SDL_WINDOW_MAXIMIZED) != 0, m_Preferences->windowMode, QRect() });
+    m_WindowState = WindowState::State { QRect(x, y, width, height), (flags & m_FullScreenFlag) != 0,
+                                         (flags & SDL_WINDOW_MAXIMIZED) != 0, m_Preferences->windowMode, QRect() };
+}
+
+void Session::saveWindow()
+{
+    rememberWindow();
+    if (m_WindowState && (m_App.isMonitor || !m_RelaunchArguments.isEmpty())) {
+        WindowState::save(m_Computer->uuid, m_App.id, *m_WindowState);
+    }
 }
 
 // What a stream leaves for the process that continues it in the window of this app
@@ -250,24 +283,33 @@ void Session::showFilesStatus()
     const FileTransfer::Status status = m_Files->status();
     const Uint32 now = SDL_GetTicks();
     if (status.changes != m_FilesChanges) {
-        if (status.busy && m_FilesNotice && now - m_FilesChangeTicks < FILES_PROGRESS_INTERVAL_MS) {
+        if (status.busy && !m_FilesText.isEmpty() && now - m_FilesChangeTicks < FILES_PROGRESS_INTERVAL_MS) {
             return;
         }
         m_FilesChanges = status.changes;
         m_FilesChangeTicks = now;
         m_FilesText = status.text.toUtf8();
     }
-    else if (m_FilesNotice && !status.busy && now - m_FilesChangeTicks >= FILES_NOTICE_MS) {
+    else if (!m_FilesText.isEmpty() && !status.busy && now - m_FilesChangeTicks >= FILES_NOTICE_MS) {
         m_FilesText.clear();
     }
     else {
         return;
     }
 
-    m_FilesNotice = !m_FilesText.isEmpty();
     if (!m_MenuOpen) {
         refreshStatusOverlay();
     }
+}
+
+// What the status overlay can show of this text, which it would cut off at the window's edge
+static QByteArray fitted(SDL_Window* window, const QString& text)
+{
+    // OverlayManager: each letter of its font, at the size of the status overlay, takes 22 pixels, the outline 8 more,
+    // and beyond 1024 pixels it wraps lines itself and leaves out the outline
+    int width, height;
+    SDL_GetWindowSize(window, &width, &height);
+    return StreamMenu::wrapped(text, (qMin(width, 1024) - 8) / 22).toUtf8();
 }
 
 bool Session::handleMenuEvent(const SDL_Event& event)
@@ -276,6 +318,13 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         m_Files->send({ QString::fromUtf8(event.drop.file) });
         SDL_free(event.drop.file);
         return true;
+    }
+
+    if (event.type == SDL_WINDOWEVENT) {
+        rememberWindow();
+        if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && !m_MenuOpen) {
+            refreshStatusOverlay(); // its lines may break elsewhere now
+        }
     }
 
     const FileTransfer::Status files = m_Files->status();
@@ -297,7 +346,7 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         m_MenuOpen = true;
         m_MenuNotice = false;
 
-        QByteArray text = (m_Menu->text() + microphoneLine()).toUtf8();
+        QByteArray text = fitted(m_Window, m_Menu->text() + microphoneLine());
         bool changed = text != m_OverlayManager.getOverlayText(Overlay::OverlayStatusUpdate);
         if (changed) {
             m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
@@ -368,7 +417,7 @@ void Session::relaunch(const NvApp& app, int bitrateKbps)
         m_MenuOpen = true;
         m_MenuNotice = true;
         m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
-                                           ("This monitor is already open in another window" + microphoneLine()).toUtf8().constData());
+                                           fitted(m_Window, "This monitor is already open in another window" + microphoneLine()).constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         return;
     }
@@ -381,6 +430,11 @@ void Session::relaunch(const NvApp& app, int bitrateKbps)
     m_RelaunchArguments = StreamMenu::relaunchArguments(QCoreApplication::arguments().mid(1), m_Computer->uuid,
                                                         appArgument(app), bitrateKbps, newOptions);
     m_RelaunchAppId = app.id;
+    if (m_NoVideo) {
+        // Keeps trying as after a loss, and doesn't wake a host that was put to sleep
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        m_ReconnectAttempt = Reconnect::Attempt { now + Reconnect::WINDOW_MS, now }.encode();
+    }
     pushQuitEvent();
 }
 
@@ -419,10 +473,14 @@ void Session::finishHooks()
             if (m_MicrophoneCutOff) {
                 qputenv(MICROPHONE_VARIABLE, "1");
             }
+            if (m_Minimized) {
+                qputenv(MINIMIZED_VARIABLE, "1");
+            }
             if (!m_Interrupted && !Launcher::start(m_RelaunchArguments, m_ReconnectAttempt, true)) {
                 emit displayLaunchError(tr("Unable to reopen the stream."));
             }
             qunsetenv(MICROPHONE_VARIABLE);
+            qunsetenv(MINIMIZED_VARIABLE);
             emit sessionFinished(m_PortTestResults);
         }, Qt::QueuedConnection);
     }
@@ -533,9 +591,14 @@ bool Session::checkConnection()
     const Uint32 now = SDL_GetTicks();
     const bool noVideo = m_Terminated || (lastFrame != 0 && now - lastFrame >= Reconnect::NO_VIDEO_AFTER_MS);
     const bool loweredNotice = fullBitrateKbps() > 0 && lastFrame != 0 && now - m_FirstFrameTicks < LOWERED_NOTICE_MS;
+    const bool poorNotice = m_PoorConnection;
 
-    if (noVideo != m_NoVideo || loweredNotice != m_LoweredNotice) {
+    if (!m_ClipboardNotice.isEmpty() && now - m_ClipboardNoticeTicks >= FILES_NOTICE_MS) {
+        showClipboardNotice(QString());
+    }
+    if (noVideo != m_NoVideo || loweredNotice != m_LoweredNotice || poorNotice != m_PoorNotice) {
         m_NoVideo = noVideo;
+        m_PoorNotice = poorNotice;
         m_LoweredNotice = loweredNotice;
         if (loweredNotice) {
             const QString suffix = " " + tr("(quality lowered: slow network)");
@@ -588,10 +651,13 @@ int Session::fullBitrateKbps() const
     return attempt ? attempt->fullBitrateKbps : 0;
 }
 
-// Whether something more important than a warning uses the status overlay
-bool Session::isStatusOverlayTaken() const
+void Session::showClipboardNotice(const QString& text)
 {
-    return m_MenuOpen || m_NoVideo || m_LoweredNotice || m_MicrophoneShown || m_FilesNotice;
+    m_ClipboardNotice = text;
+    m_ClipboardNoticeTicks = SDL_GetTicks();
+    if (!m_MenuOpen) {
+        refreshStatusOverlay();
+    }
 }
 
 // Called on each pass of the event loop: keeps what the overlay says about the microphone up to date
@@ -609,7 +675,6 @@ void Session::updateMicrophone()
     const QString text = m_Microphone->overlayText(SDL_GetTicks());
     if (text != m_MicrophoneText) {
         m_MicrophoneText = text;
-        m_MicrophoneShown = !text.isEmpty();
         if (!m_MenuOpen) {
             refreshStatusOverlay();
         }
@@ -619,7 +684,7 @@ void Session::updateMicrophone()
 void Session::stopMicrophone()
 {
     // A host that restarted may have refused it before the loss of the stream was noticed
-    if (m_Microphone && (m_Microphone->state() != MicrophoneData::State::Off || (m_NoVideo && m_MicrophoneShown))) {
+    if (m_Microphone && (m_Microphone->state() != MicrophoneData::State::Off || (m_NoVideo && !m_MicrophoneText.isEmpty()))) {
         m_MicrophoneCutOff = true;
     }
     m_Microphone.reset();
@@ -646,23 +711,27 @@ void Session::refreshStatusOverlay()
     else if (m_LoweredNotice) {
         lines << "Slow network: quality lowered";
     }
+    else if (m_PoorNotice) {
+        lines << (m_StreamConfig.bitrate > 5000 ? "Slow connection to PC\nReduce your bitrate" : "Poor connection to PC");
+    }
     if (!m_MicrophoneText.isEmpty()) {
         lines << m_MicrophoneText;
     }
-    if (m_FilesNotice) {
+    if (!m_FilesText.isEmpty()) {
         lines << QString::fromUtf8(m_FilesText);
     }
+    if (!m_ClipboardNotice.isEmpty()) {
+        lines << m_ClipboardNotice;
+    }
+    if (m_MouseEmulationRefCount > 0) {
+        lines << "Gamepad mouse mode active\nLong press Start to deactivate";
+    }
     if (!lines.isEmpty()) {
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, lines.join('\n').toUtf8().constData());
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, fitted(m_Window, lines.join('\n')).constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         redrawOverlay();
         return;
     }
 
     m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
-    if (m_MouseEmulationRefCount > 0) {
-        // Show again the message that was replaced
-        m_MouseEmulationRefCount--;
-        notifyMouseEmulationMode(true);
-    }
 }

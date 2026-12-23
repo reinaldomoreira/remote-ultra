@@ -172,6 +172,11 @@ void Session::handleConnectionTerminated(int errorCode)
                                 tr("Try disabling HDR mode, changing the streaming resolution, or changing your host PC's display resolution."));
         break;
 
+    case Reconnect::HOST_ASKS_TO_REOPEN:
+        m_UnexpectedTermination = true;
+        emit displayLaunchError(tr("The host's screen changed. Open the stream again."));
+        break;
+
     default:
         m_UnexpectedTermination = true;
 
@@ -207,23 +212,8 @@ void Session::clConnectionStatusUpdate(int connectionStatus)
         return;
     }
 
-    if (s_ActiveSession->m_MouseEmulationRefCount > 0 || s_ActiveSession->isStatusOverlayTaken()) {
-        // Don't display the overlay if something else is already using it
-        return;
-    }
-
-    switch (connectionStatus)
-    {
-    case CONN_STATUS_POOR:
-        s_ActiveSession->m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
-                                                            s_ActiveSession->m_StreamConfig.bitrate > 5000 ?
-                                                                "Slow connection to PC\nReduce your bitrate" : "Poor connection to PC");
-        s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
-        break;
-    case CONN_STATUS_OKAY:
-        s_ActiveSession->m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
-        break;
-    }
+    // checkConnection() shows it on the main thread, with whatever else is there
+    s_ActiveSession->m_PoorConnection = connectionStatus == CONN_STATUS_POOR;
 }
 
 void Session::clSetHdrMode(bool enabled)
@@ -1655,17 +1645,9 @@ void Session::notifyMouseEmulationMode(bool enabled)
     m_MouseEmulationRefCount += enabled ? 1 : -1;
     SDL_assert(m_MouseEmulationRefCount >= 0);
 
-    if (isStatusOverlayTaken()) {
-        return;
-    }
-
     // We re-use the status update overlay for mouse mode notification
-    if (m_MouseEmulationRefCount > 0) {
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, "Gamepad mouse mode active\nLong press Start to deactivate");
-        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
-    }
-    else {
-        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, false);
+    if (!m_MenuOpen) {
+        refreshStatusOverlay();
     }
 }
 
@@ -2130,7 +2112,8 @@ void Session::exec()
     // Start rich presence to indicate we're in game
     RichPresenceManager presence(*m_Preferences, m_App.name);
 
-    ClipboardSync clipboard(m_Computer.data(), m_StreamConfig.remoteInputAesKey, m_Preferences->shareClipboard);
+    ClipboardSync clipboard(m_Computer.data(), m_StreamConfig.remoteInputAesKey, m_Preferences->shareClipboard,
+                            [this](const QString& text) { showClipboardNotice(text); });
     startFiles();
 
     // Toggle the stats overlay if requested by the user
@@ -2449,6 +2432,7 @@ void Session::exec()
             m_InputHandler->updatePointerRegionLock();
 
             SDL_UnlockMutex(m_DecoderLock);
+            minimizeWindow();
             break;
 
         case SDL_KEYUP:

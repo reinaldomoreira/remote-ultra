@@ -32,8 +32,8 @@ public:
     // away with the login, so that what is kept of it on disk says nothing about the content.
     QByteArray identity() const;
 
-    // Images need their PNG
-    void write(const ClipboardItem& item);
+    // Images need their PNG. False if the clipboard keeps its old content.
+    bool write(const ClipboardItem& item);
 
 private:
     static int onEvent(void* self, SDL_Event* event);

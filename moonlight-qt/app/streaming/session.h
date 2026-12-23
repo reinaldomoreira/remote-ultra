@@ -19,6 +19,7 @@
 #include "remote_ultra/microphone.h"
 #include "remote_ultra/networkreport.h"
 #include "remote_ultra/reconnect.h"
+#include "remote_ultra/windowstate.h"
 
 #include <atomic>
 #include <memory>
@@ -193,7 +194,9 @@ private:
     bool shouldPlayAudio();
     void restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags);
     void windowRecreated();
+    void rememberWindow();
     void saveWindow();
+    void minimizeWindow();
     void startFiles();
     void stopFiles();
     void showFilesStatus();
@@ -209,9 +212,9 @@ private:
     std::optional<Reconnect::Retry> planReconnect(int errorCode) const;
     void reconnect(const Reconnect::Retry& retry);
     int fullBitrateKbps() const;
-    bool isStatusOverlayTaken() const;
     void redrawOverlay();
     void refreshStatusOverlay();
+    void showClipboardNotice(const QString& text);
     QString microphoneLine() const;
     void updateMicrophone();
     void stopMicrophone();
@@ -328,7 +331,7 @@ private:
     QVector<NvApp> m_Monitors;
     std::unique_ptr<StreamMenu> m_Menu;
     bool m_CanReopen = true;
-    std::atomic<bool> m_MenuOpen { false }; // the menu, or its notice, uses the overlay
+    bool m_MenuOpen = false; // the menu, or its notice, uses the overlay
     bool m_MenuNotice = false;
     std::unique_ptr<AudioTurn> m_AudioTurn; // null: always our turn
     std::unique_ptr<HostLock> m_LaunchLock;
@@ -336,13 +339,13 @@ private:
     std::optional<QPoint> m_RestoredPosition;
     std::unique_ptr<Microphone> m_Microphone; // null on a stock host
     QString m_MicrophoneText; // in the status overlay
-    std::atomic<bool> m_MicrophoneShown { false }; // that text is not empty
     bool m_MicrophoneCutOff = false; // the stream ended with it on, and the user was not told yet
     std::unique_ptr<FileTransfer> m_Files;
     int m_FilesChanges = 0; // FileTransfer::Status::changes on the overlay
     Uint32 m_FilesChangeTicks = 0;
-    QByteArray m_FilesText;
-    std::atomic<bool> m_FilesNotice { false }; // the status overlay is about files
+    QByteArray m_FilesText; // in the status overlay
+    QString m_ClipboardNotice; // in the status overlay
+    Uint32 m_ClipboardNoticeTicks = 0;
     int m_RelaunchAppId = 0;
     QStringList m_RelaunchArguments; // not empty: reopen the stream when this one ends
     QString m_ReconnectAttempt; // for the process that they start, empty if the user asked for it
@@ -353,8 +356,12 @@ private:
     std::atomic<Uint32> m_LastFrameTicks { 0 };
     std::atomic<Uint32> m_LastAudioTicks { 0 };
     std::atomic<Uint32> m_ConnectedTicks { 0 }; // 0: not yet
-    std::atomic<bool> m_NoVideo { false }; // the status overlay says so
-    std::atomic<bool> m_LoweredNotice { false }; // the status overlay tells that the bitrate was lowered
+    bool m_NoVideo = false; // the status overlay says so
+    bool m_LoweredNotice = false; // the status overlay tells that the bitrate was lowered
+    bool m_PoorNotice = false; // the status overlay warns about the connection
+    std::atomic<bool> m_PoorConnection { false }; // and the user wants to know
+    std::optional<WindowState::State> m_WindowState; // while it was last not minimized
+    bool m_Minimized = false; // the window, or the one that this process continues
     std::atomic<bool> m_Interrupted { false };
     std::atomic<bool> m_Terminated { false };
     Reconnect::Retry m_TerminationRetry; // valid once m_Terminated is set
