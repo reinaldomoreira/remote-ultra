@@ -1331,6 +1331,17 @@ namespace stream {
   }
 
   /**
+   * @brief Unplug the gamepads kept from an earlier stream of a client that may not use them any more.
+   *
+   * @param session Session that starts; the control stream must not know it yet.
+   */
+  void unplug_refused_gamepads(const session_t &session) {
+    if (session.access_level < remote_ultra::access::level_e::gamepad) {
+      input::release(session.input, true);
+    }
+  }
+
+  /**
    * @brief Send input to the host, if the client may.
    *
    * @param session Session the input came from.
@@ -2755,6 +2766,7 @@ namespace stream {
 
       const auto addr = boost::asio::ip::make_address(addr_string);
       session.input = input::alloc(session.mail, session.input_session_id, session.is_monitor ? session.config.monitor.output_name : std::string {}, session.access_level == remote_ultra::access::level_e::full || !any_running());
+      unplug_refused_gamepads(session);
       session.control.expected_peer_address = addr_string;
       BOOST_LOG(debug) << "Expecting incoming session connections from "sv << addr_string;
 
@@ -2907,6 +2919,7 @@ namespace stream {
     session->access_level = session->permission->level();
     session->is_monitor = true;
     session->input = input::alloc(session->mail, cert, "monitor");
+    unplug_refused_gamepads(*session);
     session->videoThread = std::jthread {[]() {
     }};
     session->audioThread = std::jthread {[]() {

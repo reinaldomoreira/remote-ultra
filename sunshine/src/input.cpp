@@ -451,7 +451,8 @@ namespace input {
    * @param input Retained input session whose gamepads should be destroyed.
    */
   void destroy_gamepads(const std::shared_ptr<input_t> &input) {
-    for (auto &gamepad : input->gamepads) {
+    for (std::uint16_t client_index = 0; client_index < input->gamepads.size(); ++client_index) {
+      auto &gamepad = input->gamepads[client_index];
       if (gamepad.back_timeout_id) {
         task_pool.cancel(gamepad.back_timeout_id);
         gamepad.back_timeout_id = nullptr;
@@ -459,6 +460,12 @@ namespace input {
       if (gamepad.id >= 0) {
         ::input::free_gamepad(platf_input, gamepad.id);
         gamepad.id = -1;
+        // The game can't stop these any more, and the client's stream may go on.
+        const auto &feedback = input->gamepad_set->feedback_queue;
+        feedback->raise(platf::gamepad_feedback_msg_t::make_rumble(client_index, 0, 0));
+        feedback->raise(platf::gamepad_feedback_msg_t::make_rumble_triggers(client_index, 0, 0));
+        feedback->raise(platf::gamepad_feedback_msg_t::make_motion_event_state(client_index, LI_MOTION_TYPE_ACCEL, 0));
+        feedback->raise(platf::gamepad_feedback_msg_t::make_motion_event_state(client_index, LI_MOTION_TYPE_GYRO, 0));
       }
       gamepad.gamepad_state = {};
       gamepad.back_button_state = button_state_e::NONE;
@@ -1780,8 +1787,8 @@ namespace input {
         gamepad.back_timeout_id = nullptr;
         ::input::free_gamepad(platf_input, gamepad.id);
         gamepad.id = -1;
-        gamepad.arrival = {};
       }
+      gamepad.arrival = {};
       return;
     }
 

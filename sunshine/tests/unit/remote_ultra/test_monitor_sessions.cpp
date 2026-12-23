@@ -330,6 +330,24 @@ TEST_F(MonitorInputTest, SendsFeedbackToTheSessionInUse) {
   EXPECT_FALSE(take_feedback(left_mail));
 }
 
+TEST_F(MonitorInputTest, UnpluggedGamepadStopsVibrating) {
+  auto mail = std::make_shared<safe::mail_raw_t>();
+  auto session = input::alloc(mail, "client");
+  ASSERT_GE(input::testing::alloc_gamepad(session, 0, xbox_arrival), 0);
+  ASSERT_NO_FATAL_FAILURE(rumble(session, 1000));
+
+  input::release(session, true);
+
+  std::optional<std::uint16_t> strength;
+  const auto feedback = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);
+  while (const auto message = feedback->pop(std::chrono::milliseconds {0})) {
+    if (message->type == platf::gamepad_feedback_e::rumble) {
+      strength = message->data.rumble.lowfreq;
+    }
+  }
+  EXPECT_EQ(strength, 0);
+}
+
 TEST_F(MonitorInputTest, TerminatingAClientClearsAllItsSessions) {
   auto desktop = input::alloc(std::make_shared<safe::mail_raw_t>(), "client");
   auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
@@ -553,6 +571,20 @@ TEST_F(GuestSessionTest, ViewAccessUnplugsTheGamepad) {
   set_access(level_e::view);
   EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
   EXPECT_EQ(platf::virtualhid::gamepad_adapter_for_testing(*context_, id), nullptr);
+}
+
+TEST_F(GuestSessionTest, GuestLoweredBetweenStreamsComesBackWithoutTheGamepad) {
+  send_buttons(input_, A_FLAG);
+  stream::session::stop(*session_);
+  stream::session::join(*session_);
+  while (auto task = task_pool.pop()) {
+    (*task)->run();
+  }
+  ASSERT_GE(input::testing::gamepad_id(input_, 0), 0);
+  session_.reset();
+  set_access(level_e::view);
+  session_ = stream::test_monitor_session("guest");
+  EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
 }
 
 TEST_F(GuestSessionTest, GamepadPluggedInAgainIsOfTheSameKind) {
