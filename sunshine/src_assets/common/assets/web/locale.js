@@ -3,6 +3,7 @@ import {createParser, defaultOnError} from "@intlify/message-compiler";
 
 // Import only the fallback language files
 import en from './public/assets/locale/en.json'
+import { name, rebrand } from './remote_ultra/brand.js'
 
 const localePaths = new Map([
     ['bg', './assets/locale/bg.json'],
@@ -93,7 +94,7 @@ export async function loadLocaleMessages(
         locale = 'en';
     }
 
-    return { locale, messages };
+    return { locale, messages: rebrand(messages) };
 }
 
 /**
@@ -107,6 +108,7 @@ export default async function createSunshineI18n() {
     const { locale, messages } = await loadLocaleMessages(configuredLocale);
 
     document.documentElement.setAttribute('lang', locale);
+    document.title = name;
     const i18n = createI18n({
         locale: locale, // set locale
         fallbackLocale: 'en', // set fallback locale

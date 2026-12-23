@@ -21,7 +21,8 @@ class ComputerModel : public QAbstractListModel
         ServerSupportedRole,
         DetailsRole,
         ConnectionRole,
-        UuidRole
+        UuidRole,
+        RefusalReasonRole
     };
 
 public:

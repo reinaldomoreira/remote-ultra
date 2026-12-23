@@ -73,7 +73,7 @@ find $BUILD_FOLDER/app/Moonlight.app/ -name '*.dSYM' | xargs rm -rf
 
 if [ "$SIGNING_IDENTITY" != "" ]; then
   echo Signing app bundle
-  codesign --force --deep --options runtime --timestamp --sign "$SIGNING_IDENTITY" $BUILD_FOLDER/app/Moonlight.app || fail "Signing failed!"
+  codesign --force --deep --options runtime --entitlements $SOURCE_ROOT/app/Moonlight.entitlements --timestamp --sign "$SIGNING_IDENTITY" $BUILD_FOLDER/app/Moonlight.app || fail "Signing failed!"
 else
   # Apple Silicon refuses to run unsigned code. No hardened runtime: its library validation rejects ad-hoc signed libraries.
   echo Signing app bundle ad hoc
