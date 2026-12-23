@@ -1,8 +1,10 @@
 #include "runner.h"
 #include "remote_ultra/brand.h"
+#include "remote_ultra/streamtext.h"
 
 #include <QDir>
 #include <QDirIterator>
+#include <QRawFont>
 #include <QSettings>
 #include <QXmlStreamReader>
 
@@ -228,6 +230,54 @@ private slots:
         }
         QVERIFY(found >= 12);
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
+    }
+
+    // A letter that it lacks would be an empty box over the stream
+    void overlayFontHasEveryLetter()
+    {
+        const QRawFont font(":/data/bedstead.otf", 36);
+        QVERIFY(font.isValid());
+
+        for (ushort c = ' '; c <= 0xFF; c++) {
+            const QChar letter(c); // what FileRules::displayName() lets through
+            if (c <= '~' || (c >= 0xC0 && letter.isLetter())) {
+                QVERIFY2(font.supportsCharacter(letter), qPrintable(letter));
+            }
+        }
+
+        QFile ts(APP_DIR "/remote_ultra/qml_pt_BR.ts");
+        QVERIFY(ts.open(QIODevice::ReadOnly));
+        QString context;
+        int found = 0;
+        QXmlStreamReader xml(&ts);
+        while (!xml.atEnd()) {
+            if (xml.readNext() != QXmlStreamReader::StartElement) {
+                continue;
+            }
+            if (xml.name() == QLatin1String("name")) {
+                context = xml.readElementText();
+            }
+            else if (context == "StreamText" && xml.name() == QLatin1String("translation")) {
+                const QString text = xml.readElementText();
+                found++;
+                for (const QChar c : text) {
+                    QVERIFY2(c == '\n' || font.supportsCharacter(c), qPrintable(text));
+                }
+            }
+        }
+        QVERIFY(!xml.hasError());
+        QVERIFY(found > 80);
+    }
+
+    void overlayTextsAreTranslated()
+    {
+        BrandTranslator translator;
+        QVERIFY(translator.load(":/languages/qml_pt_BR"));
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+
+        const QString text = StreamText::tr("Quality");
+        QCoreApplication::removeTranslator(&translator);
+        QCOMPARE(text, "Qualidade");
     }
 
     void ourPortugueseIsCompiledAndKeepsThePlaceholders()

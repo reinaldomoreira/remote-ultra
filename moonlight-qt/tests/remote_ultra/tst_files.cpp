@@ -241,7 +241,7 @@ private slots:
 
     void displayNameFitsTheOverlay()
     {
-        QCOMPARE(FileRules::displayName(QString::fromUtf8("caf\xc3\xa9.txt")), QString("caf?.txt"));
+        QCOMPARE(FileRules::displayName(QString::fromUtf8("cafe\xcc\x81 \xd0\xb4.txt")), QString::fromUtf8("caf\xc3\xa9 ?.txt"));
         QCOMPARE(int(FileRules::displayName(QString(40, 'a') + ".jpeg").size()), 32);
     }
 

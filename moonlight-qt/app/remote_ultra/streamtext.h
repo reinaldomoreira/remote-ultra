@@ -1,15 +1,9 @@
 #pragma once
 
-#include <QString>
+#include <QCoreApplication>
 
-// The texts over the stream, all in one translation context of qml_pt_BR.ts.
-// English for now: the overlay's font has no letters beyond ASCII. With one that has them, this class is only
-// Q_DECLARE_TR_FUNCTIONS(StreamText).
+// The texts over the stream, all in one translation context of qml_pt_BR.ts
 class StreamText
 {
-public:
-    static QString tr(const char* text)
-    {
-        return QString::fromUtf8(text);
-    }
+    Q_DECLARE_TR_FUNCTIONS(StreamText)
 };

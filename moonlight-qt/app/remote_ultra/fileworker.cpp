@@ -135,9 +135,10 @@ std::optional<QString> FileRules::publish(const QString& partPath, const QString
 
 QString FileRules::displayName(const QString& name)
 {
-    QString text = name;
+    QString text = name.normalized(QString::NormalizationForm_C); // macOS keeps accents apart from their letters
     for (QChar& c : text) {
-        if (c < QChar(' ') || c > QChar('~')) {
+        const bool latin = c >= QChar(0xC0) && c <= QChar(0xFF) && c.isLetter();
+        if ((c < QChar(' ') || c > QChar('~')) && !latin) {
             c = '?';
         }
     }
