@@ -390,7 +390,7 @@ jobs:
         timeout-minutes: 30
         run: |
           set -o pipefail
-          (cd build/tests && ./test_sunshine --gtest_filter='PipeWirePlugins*:*ReleasesHeldGamepadButtonsAfterAnotherSessionTookTheFeedback')
+          (cd build/tests && ./test_sunshine --gtest_filter='PipeWirePlugins*:*ReleasesHeldGamepadButtonsAfterAnotherSession*')
           git fetch -q --depth 1 origin wt/batch-2
           git checkout FETCH_HEAD -- src/platform/linux/pipewire.cpp
           ninja -C build test_sunshine
