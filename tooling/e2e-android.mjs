@@ -83,7 +83,7 @@ async function main() {
   });
   adb('install', '-r', opt.apk);
   if (opt['test-app']) adb('install', '-r', opt['test-app']);
-  shell('logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
+  shell('logcat -c; logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
   shell('settings put secure show_ime_with_hard_keyboard 1'); // the emulator has one
   // What a CI machine can encode, decode and draw at once; warnings would cover the picture
   const settings = (more = '') => shell(`d=/data/data/${opt.package}; mkdir -p $d/shared_prefs
@@ -448,7 +448,7 @@ async function main() {
       }
       // Android shows the screen below a crashed one, which looks like a stream that ended
       const crashes = shell('logcat -d -b crash');
-      if (crashes.includes(`Process: ${opt.package},`)) throw new Error(`the app crashed:\n${crashes}`);
+      if (crashes.includes(`Process: ${opt.package},`) || crashes.includes(`>>> ${opt.package} <<<`)) throw new Error(`the app crashed:\n${crashes}`);
       return measured;
     },
   });

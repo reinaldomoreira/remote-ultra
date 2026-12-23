@@ -48,7 +48,7 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
     private boolean ready;
     private boolean focused;
     private long lastSeen; // when what we last looked at was copied
-    private Arrival arrived; // not yet known to be in the clipboard
+    private Arrival arrived; // waits until the stream has the focus
 
     /** From the host: a text or else a PNG. at: when it was announced. */
     private record Arrival(String text, byte[] png, long at) {}
@@ -263,12 +263,12 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
                             decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
                         });
-                if ((long) bitmap.getWidth() * bitmap.getHeight() > most) {
+                pixels = (long) bitmap.getWidth() * bitmap.getHeight();
+                if (pixels > most) {
                     throw new IOException("Image too narrow to make smaller");
                 }
                 LimitedOutput png = new LimitedOutput();
                 boolean encoded = bitmap.compress(Bitmap.CompressFormat.PNG, 100, png);
-                pixels = (long) bitmap.getWidth() * bitmap.getHeight();
                 bitmap.recycle();
                 if (!encoded) {
                     throw new IOException("Image not encoded");
