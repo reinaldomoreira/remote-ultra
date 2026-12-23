@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push: # TEMPORARY
-    branches: [wt/android-clipboard]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -22,7 +20,6 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read # TEMPORARY
   pull-requests: read # dorny/paths-filter lists the PR's files
 
 jobs:
@@ -249,7 +246,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -570,7 +567,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
     timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
@@ -642,7 +639,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -712,7 +709,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -774,7 +771,7 @@ jobs:
           done
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
-    needs: [changes, android] # TEMPORARY
+    needs: [changes, sunshine-linux, android]
     if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 25
@@ -790,8 +787,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: installer-sunshine-linux
-          run-id: 51252423404 # TEMPORARY
-          github-token: ${{ github.token }}
           path: host
       - uses: actions/download-artifact@v8
         with:
@@ -831,6 +826,8 @@ jobs:
             node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
               --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
           }
+          phone moonlight.apk
+          adb uninstall com.limelight
           phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --clipboard-peer peer/*.apk
       - name: Logs
         if: failure()
