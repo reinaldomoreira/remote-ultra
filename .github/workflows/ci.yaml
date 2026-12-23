@@ -1155,11 +1155,15 @@ jobs:
           for _ in {1..30}; do ! SwitchAudioSource -t input -s 'BlackHole 16ch' || break; sleep 1; done
           # The host plays into the one with 2 channels; the client records a tone from the other
           sox -q -n -c 16 -t coreaudio 'BlackHole 16ch' synth 600 sine 400 gain -6 &
-          (while sleep 3; do screencapture -x "shot-$(date +%H%M%S).png"; done) &
+          sed 's/^where .*{$/{/; s/^  print.*/  print(values(process, kAudioProcessPropertyPID, pid_t(0)), values(process, kAudioProcessPropertyIsRunningInput, UInt32(0)), values(process, kAudioProcessPropertyIsRunningOutput, UInt32(0)), values(process, kAudioProcessPropertyIsRunning, UInt32(0)))/' tooling/macos-recorders.swift > debug.swift
+          cat debug.swift
+          swiftc -o debug debug.swift
+          (while sleep 3; do date; ps -axo pid,comm | grep -E 'MacOS/|sox' | grep -v System; ./debug; timeout 5 true; sox -q -t coreaudio 'BlackHole 2ch' -t wav -c 1 probe.wav trim 0 1 & sleep 0.5; echo with sox; ./debug; wait %%; sox probe.wav -n stat 2>&1 | grep -E 'Maximum amp|RMS     amp|frequency'; screencapture -x "shot-$(date +%H%M%S).png"; done) > debug.log 2>&1 &
           node tooling/e2e-microphone.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
       - name: Logs
         if: always()
         run: |
+          cat debug.log
           for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
             [ -f "$log" ] || continue
             echo "== $log"
