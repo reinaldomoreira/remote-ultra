@@ -138,6 +138,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
     console.log(`input in the window of monitor ${monitor}:`, JSON.stringify(got));
     const { at, buttons, keys } = got[monitor];
     const other = got[3 - monitor];
+    // wev repeats an event for each virtual mouse of the host; a second click would come after the releases
     if (!(Math.hypot(at?.x - PROBE.width / 2, at?.y - PROBE.height / 2) < 4) || !/^(\+272 )+(-272 ?)+$/.test(buttons) || !keys.includes('a')) {
       throw new Error(`the click or the key did not arrive on monitor ${monitor}`);
     }
