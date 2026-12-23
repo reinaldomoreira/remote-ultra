@@ -123,6 +123,18 @@ export async function checkKeyboard({ shell, tap, find, hostLog, packageName }) 
       type('commit:c');
     });
 
+    // TEMPORARY: the emulator's real keyboard
+    shell('ime set com.android.inputmethod.latin/.LatinIME');
+    await sleep(8000);
+    console.log(shell('dumpsys window InputMethod | grep -i -E "mFrame|touchable|frame=" | head -5'));
+    log = '';
+    for (const [x, y] of [[576, 520], [320, 520], [704, 520]]) { shell(`input tap ${x} ${y}`); await sleep(500); }
+    await sleep(1500);
+    console.log('latin', received(log), texts(hostLog()).slice(-3));
+    await sleep(4000);
+    shell(`ime set ${input}`);
+    await sleep(3000);
+    await show();
     const lock = async () => {
       log = '';
       await key('Shift');
