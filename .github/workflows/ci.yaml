@@ -31,12 +31,12 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: 'false' # TEMPORARY
-      moonlight: 'false' # TEMPORARY
-      android: 'false' # TEMPORARY
-      stream: 'false' # TEMPORARY
-      stream-android: 'false' # TEMPORARY
-      packaging: 'false' # TEMPORARY
+      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
+      stream: ${{ inputs.release || steps.filter.outputs.stream }}
+      stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
+      packaging: ${{ steps.filter.outputs.packaging }}
       packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
     steps:
       - uses: actions/checkout@v7
@@ -331,7 +331,8 @@ jobs:
         include:
           - os: windows
             qt_version: 6.12.1
-          # TEMPORARY: no macOS
+          - os: macos
+            qt_version: 6.11.3
     runs-on: ${{ matrix.os == 'windows' && (!inputs.release && vars.WINDOWS_RUNNER || 'windows-2025') || (!inputs.release && vars.MACOS_RUNNER || 'macos-26') }}
     timeout-minutes: 90
     defaults:
