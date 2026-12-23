@@ -644,7 +644,7 @@ public class NvHTTP {
         }
         
         if (response.code() == 404) {
-            throw new FileNotFoundException(completeUrl.toString());
+            throw new FileNotFoundException(completeUrl.encodedPath());
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());

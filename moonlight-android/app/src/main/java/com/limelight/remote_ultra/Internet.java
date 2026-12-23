@@ -8,7 +8,7 @@ import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.utils.ServerHelper;
 
-/** Contact with servers other than the user's own computers needs their consent. PRIVACY.md lists every contact: update it when one is added. */
+/** The user can switch off contact with servers other than their own computers. PRIVACY.md lists every contact: update it when one is added. */
 public final class Internet {
     static final String SETTING = "remote_ultra_contact_internet";
 
