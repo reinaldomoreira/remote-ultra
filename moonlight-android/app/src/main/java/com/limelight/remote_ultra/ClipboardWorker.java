@@ -248,10 +248,15 @@ final class ClipboardWorker {
                 stop();
                 return -1;
             }
-            Item item = new Item(response.header("Content-Type", ""), source.readByteArray());
-            if (!isStopped() && item.body.length > 0 &&
-                    (item.isText() || (item.type.equals(PNG_TYPE) && isPngWithinLimit(item.body)))) {
-                listener.onReceived(item, arrivedAt);
+            try {
+                Item item = new Item(response.header("Content-Type", ""), source.readByteArray());
+                if (!isStopped() && item.body.length > 0 &&
+                        (item.isText() || (item.type.equals(PNG_TYPE) && isPngWithinLimit(item.body)))) {
+                    listener.onReceived(item, arrivedAt);
+                }
+            } catch (OutOfMemoryError e) {
+                // Skipped: asking again would only download it again
+                LimeLog.warning("Not enough memory for the clipboard item");
             }
             return hostSeq;
         } catch (SocketTimeoutException e) {

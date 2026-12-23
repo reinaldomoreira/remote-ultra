@@ -49,6 +49,7 @@ public class ClipboardWorkerTest {
     private final HeldCertificate hostCert = new HeldCertificate.Builder().build(); // self-signed, as the host's
     private final BlockingQueue<Object> events = new LinkedBlockingQueue<>();
     private final CountDownLatch end = new CountDownLatch(1);
+    private volatile boolean tooBigForMemory;
     private ClipboardWorker worker;
 
     @Before
@@ -98,6 +99,9 @@ public class ClipboardWorkerTest {
                     @Override
                     public void onReceived(ClipboardWorker.Item item, long arrivedAt) {
                         events.add(item);
+                        if (tooBigForMemory) {
+                            throw new OutOfMemoryError();
+                        }
                     }
 
                     @Override
@@ -194,6 +198,15 @@ public class ClipboardWorkerTest {
         enqueueItem("text/plain", new byte[0]);
         enqueueItem("image/png", pngHeader(1, 1));
         assertArrayEquals(pngHeader(1, 1), ((ClipboardWorker.Item) events.take()).body());
+    }
+
+    @Test
+    public void itemTooBigForTheMemory_isNotAskedForAgain() throws Exception {
+        tooBigForMemory = true;
+        becomeReady();
+        server.takeRequest(); // the poll that gets it
+        enqueueItem("text/plain", new byte[] {'a'});
+        assertEquals("/remote-ultra/clipboard?after=8", server.takeRequest().getTarget());
     }
 
     @Test

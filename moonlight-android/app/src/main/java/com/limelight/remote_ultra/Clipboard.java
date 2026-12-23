@@ -118,7 +118,7 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
     @Override
     public void onReady() {
         hooks.game.runOnUiThread(() -> {
-            ready = true;
+            ready = worker != null;
             share();
         });
     }
