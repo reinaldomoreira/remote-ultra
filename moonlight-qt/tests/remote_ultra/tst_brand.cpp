@@ -2,6 +2,7 @@
 #include "remote_ultra/brand.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QSettings>
 #include <QXmlStreamReader>
 
@@ -146,6 +147,93 @@ private slots:
         }
         QVERIFY(!xml.hasError());
         QVERIFY(renamed > 0);
+    }
+
+    // Upstream's file or ours has it. Add what is missing to app/remote_ultra/qml_pt_BR.ts and run lrelease on it.
+    void everyTextHasPortuguese()
+    {
+        BrandTranslator translator;
+        QVERIFY(translator.load(":/languages/qml_pt_BR"));
+
+        static const QRegularExpression comment("^\\s*//.*$", QRegularExpression::MultilineOption);
+        static const QRegularExpression call(R"re((?:(\w+)::)?\b(qsTr|tr|translate|qsTranslate)\(\s*(?:"(\w+)",\s*)?("(?:[^"\\]|\\.)*"(?:\s*\+?\s*"(?:[^"\\]|\\.)*")*))re");
+        static const QRegularExpression method("^\\w[^;=\\n]*?(\\w+)::~?\\w+\\(", QRegularExpression::MultilineOption);
+        static const QRegularExpression join(R"re("\s*\+?\s*")re");
+
+        QStringList missing;
+        int found = 0;
+        QDirIterator files(APP_DIR, { "*.qml", "*.cpp", "*.h", "*.mm" }, QDir::Files, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QString code = QString::fromUtf8(file.readAll()).remove(comment);
+            auto calls = call.globalMatch(code);
+            while (calls.hasNext()) {
+                const auto match = calls.next();
+                QString context = match.captured(3); // given to translate(), else the file in QML and the class in C++
+                if (context.isEmpty() && file.fileName().endsWith(".qml")) {
+                    context = QFileInfo(file).baseName();
+                }
+                else if (context.isEmpty()) {
+                    context = match.captured(1);
+                }
+                if (context.isEmpty()) {
+                    auto methods = method.globalMatch(code.left(match.capturedStart()));
+                    while (methods.hasNext()) {
+                        context = methods.next().captured(1);
+                    }
+                }
+
+                QString text = match.captured(4).remove(join);
+                text = text.mid(1, text.size() - 2).replace("\\n", "\n").replace("\\\"", "\"");
+                found++;
+                if (translator.translate(qPrintable(context), text.toUtf8().constData()).isEmpty()) {
+                    missing << context + ": " + text;
+                }
+            }
+        }
+        QVERIFY(found > 300);
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
+    }
+
+    void ourPortugueseIsCompiledAndKeepsThePlaceholders()
+    {
+        QTranslator compiled;
+        QVERIFY(compiled.load(":/remote_ultra/qml_pt_BR"));
+        QFile ts(APP_DIR "/remote_ultra/qml_pt_BR.ts");
+        QVERIFY(ts.open(QIODevice::ReadOnly));
+
+        const auto placeholders = [](const QString& text) {
+            static const QRegularExpression placeholder("%\\d");
+            QStringList list;
+            auto matches = placeholder.globalMatch(text);
+            while (matches.hasNext()) {
+                list << matches.next().captured();
+            }
+            list.sort();
+            return list;
+        };
+
+        QString context, source;
+        QXmlStreamReader xml(&ts);
+        while (!xml.atEnd()) {
+            if (xml.readNext() != QXmlStreamReader::StartElement) {
+                continue;
+            }
+            if (xml.name() == QLatin1String("name")) {
+                context = xml.readElementText();
+            }
+            else if (xml.name() == QLatin1String("source")) {
+                source = xml.readElementText();
+            }
+            else if (xml.name() == QLatin1String("translation")) {
+                const QString translation = xml.readElementText();
+                QCOMPARE(compiled.translate(qPrintable(context), source.toUtf8().constData()), translation);
+                QCOMPARE(placeholders(translation), placeholders(source));
+            }
+        }
+        QVERIFY(!xml.hasError());
+        QVERIFY(!source.isEmpty());
     }
 };
 
