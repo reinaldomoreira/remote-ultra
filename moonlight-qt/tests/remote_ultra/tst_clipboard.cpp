@@ -308,18 +308,10 @@ private slots:
         QVERIFY(!ClipboardData::decode(type, body));
     }
 
-    void stopsWhenTheHostDoesNotShare_data()
+    void stopsOnAStockHost()
     {
-        QTest::addColumn<QByteArray>("answer");
-        QTest::newRow("stock host") << FakeHost::answer("200 OK", {}, "<root status_code=\"404\"/>");
-        QTest::newRow("no desktop") << FakeHost::answer("501 Not Implemented", SEQ_7);
-    }
-
-    void stopsWhenTheHostDoesNotShare()
-    {
-        QFETCH(QByteArray, answer);
         FakeHost host;
-        host.onRequest = [&](const FakeHost::Request&) { return answer; };
+        host.onRequest = [](const FakeHost::Request&) { return FakeHost::answer("200 OK", {}, "<root status_code=\"404\"/>"); };
         const std::unique_ptr<ClipboardWorker> client(worker(host));
         QSignalSpy ready(client.get(), &ClipboardWorker::ready);
         QSignalSpy stopped(client.get(), &ClipboardWorker::stopped);
@@ -328,6 +320,23 @@ private slots:
         QVERIFY(stopped.wait());
         QCOMPARE(ready.count(), 0);
         QCOMPARE(host.requests.size(), 1);
+    }
+
+    void probesAgainUntilTheHostHasADesktop()
+    {
+        FakeHost host;
+        host.onRequest = [&](const FakeHost::Request&) {
+            return host.requests.size() == 1 ? FakeHost::answer("501 Not Implemented", SEQ_7)
+                                             : FakeHost::answer("204 No Content", SEQ_7);
+        };
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        client->m_RetryMs = 60 * 60 * 1000; // not at the pace of other failures
+        client->m_NoDesktopRetryMs = 0;
+        QSignalSpy ready(client.get(), &ClipboardWorker::ready);
+
+        client->start();
+        QVERIFY(ready.wait());
+        QCOMPARE(host.requests[1].line, QByteArray("GET " + PATH));
     }
 
     void probesAgainWhileTheSessionIsNotRunning()
@@ -424,23 +433,36 @@ private slots:
     void refusedSendIsNotReportedAsSent()
     {
         FakeHost host;
-        bool refused = false;
-        host.onRequest = [&](const FakeHost::Request& request) {
-            if (request.line.startsWith("POST")) {
-                refused = true;
-                return FakeHost::answer("403 Forbidden", SEQ_7);
-            }
-            return refused ? FakeHost::answer("501 Not Implemented", SEQ_7) : FakeHost::answer("204 No Content", SEQ_7);
+        host.onRequest = [](const FakeHost::Request& request) {
+            return request.line.contains("after")      ? QByteArray()
+                   : request.line.startsWith("POST") ? FakeHost::answer("403 Forbidden", SEQ_7)
+                                                       : FakeHost::answer("204 No Content", SEQ_7);
         };
         const std::unique_ptr<ClipboardWorker> client(worker(host));
-        client->m_RetryMs = 0;
         QSignalSpy sent(client.get(), &ClipboardWorker::sent);
-        QSignalSpy stopped(client.get(), &ClipboardWorker::stopped);
+        QSignalSpy failed(client.get(), &ClipboardWorker::failed);
         connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }, "id"); });
 
         client->start();
-        QVERIFY(stopped.wait());
+        QVERIFY(failed.wait());
         QCOMPARE(sent.count(), 0);
+    }
+
+    void itemOverTheLimitIsReported()
+    {
+        FakeHost host;
+        host.onRequest = [](const FakeHost::Request& request) {
+            return request.line.contains("after") ? QByteArray() : FakeHost::answer("204 No Content", SEQ_7);
+        };
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        client->m_Encode = [](const ClipboardItem&) -> std::optional<QByteArray> { return std::nullopt; };
+        QSignalSpy failed(client.get(), &ClipboardWorker::failed);
+        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }, "id"); });
+
+        client->start();
+        QVERIFY(failed.wait());
+        QVERIFY(std::none_of(host.requests.cbegin(), host.requests.cend(),
+                             [](const FakeHost::Request& request) { return request.line.startsWith("POST"); }));
     }
 
     // The host has item 9, larger than what a window in the background downloads

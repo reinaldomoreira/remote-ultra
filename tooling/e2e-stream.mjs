@@ -140,6 +140,11 @@ async function freePort() {
   }
 }
 
+export function serviceCommand(command, service) {
+  const done = spawnSync('powershell', ['-NoProfile', '-Command', command, service], { encoding: 'utf8', timeout: 60_000 });
+  if (done.status !== 0) throw new Error(`${command} ${service}: ${done.error ?? done.stderr}`);
+}
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export const HOST = join(root, 'sunshine/build/sunshine.exe');
@@ -174,15 +179,17 @@ export const exitReason = (code, signal) => signal ?? (code > 255 ? `code 0x${co
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
+// `service`: the name of the Windows service that runs the host, which then replaces its settings.
 // With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith,
+  stockHost = false, stockClient = false, pairWith, port, service,
 }) {
+  if (service && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('only a throwaway machine may lose the settings of its installed host');
   const hostExe = resolve(hostPath);
   const clientExe = clientPath && resolve(clientPath);
-  const port = await freePort();
+  port ??= await freePort();
   const badNetwork = network !== undefined;
   if (badNetwork) bitrateKbps ??= 10_000; // the client's own default for this resolution, needed to judge the host
   const conditions = badNetwork && networkOptions(['--port', String(port), ...network.split(/\s+/).filter(Boolean)]);
@@ -192,7 +199,8 @@ export async function stream({
   const children = [];
 
   let host;
-  let hostStopped;
+  let hostStopped = new Promise(() => {}); // a service has no process to watch
+  let hostKilled = false;
   const start = (name, exe, args, options) => {
     // What ran beside a host that stopped may go on, and nobody would stop a client it starts now
     if (host && gone(host)) throw new Error('the host is gone');
@@ -209,6 +217,11 @@ export async function stream({
     if (gone(child)) return;
     child.kill();
     await until('the program quits', 12, () => gone(child)).catch(() => child.kill('SIGKILL'));
+  };
+  // For a test of what a dead host leaves behind: any other end of the host fails the run
+  const killHost = () => {
+    hostKilled = true;
+    host.kill('SIGKILL');
   };
   const api = (method, path, body) => new Promise((done, fail) => {
     const req = request({
@@ -231,7 +244,7 @@ export async function stream({
     .filter((file) => /^(.+-\d+\.log|stream\.out)$/.test(file))
     .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
 
-  const hostLog = () => readFileSync(join(dir, 'host.out'), 'utf8');
+  const hostLog = () => readFileSync(join(dir, service ? 'sunshine.log' : 'host.out'), 'utf8');
   const report = () => hostReport(hostLog());
 
   let passed = false;
@@ -239,7 +252,7 @@ export async function stream({
   try {
     if (badNetwork) proxy = await startProxy(conditions);
     writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
-    const conf = join(dir, 'sunshine.conf');
+    const conf = service ? join(dirname(hostExe), 'config/sunshine.conf') : join(dir, 'sunshine.conf');
     writeFileSync(conf, Object.entries({
       port,
       file_apps: join(dir, 'apps.json'),
@@ -266,15 +279,22 @@ export async function stream({
     const inBuild = { cwd: dirname(hostExe) };
     const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
-    host = start('host', hostExe, [conf], inBuild);
-    hostStopped = new Promise((_, fail) => {
-      host.once('error', fail);
-      host.once('exit', (code, signal) => fail(new Error(`the host stopped with ${exitReason(code, signal)}`)));
-    });
     const waiting = new AbortController();
-    hostStopped.catch(() => waiting.abort()); // it also stops at the end of every run
+    if (service) {
+      serviceCommand('Restart-Service', service);
+    } else {
+      host = start('host', hostExe, [conf], inBuild);
+      hostStopped = new Promise((_, fail) => {
+        host.once('error', fail);
+        host.once('exit', (code, signal) => {
+          waiting.abort(); // it also stops at the end of every run
+          if (!hostKilled) fail(new Error(`the host stopped with ${exitReason(code, signal)}`));
+        });
+      });
+      hostStopped.catch(() => {}); // seen by whatever waits for it
+    }
     await until('the host answers', 60, async () => {
-      if (gone(host)) throw new Error('the host stopped at startup');
+      if (host && gone(host)) throw new Error('the host stopped at startup');
       return api('GET', 'clients/list').catch(() => null);
     });
     console.log('host: running');
@@ -343,7 +363,7 @@ export async function stream({
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await Promise.race([hostStopped, run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy })]);
+      const result = await Promise.race([hostStopped, run({ dir, address, api, killHost, startClient, pairClient, hostLog, gone, proxy })]);
       passed = true;
       return result;
     }
@@ -421,9 +441,14 @@ export async function stream({
       await api('POST', 'apps/close', {}).catch(() => {});
       await sleep(2000);
     }
-    const crashed = passed && host && gone(host); // closing the app closes the encoders, which can crash it too
+    const crashed = passed && host && gone(host) && !hostKilled; // closing the app closes the encoders, which can crash it too
     if (crashed) passed = false;
     if (host) await stop(host);
+    try {
+      if (service) serviceCommand('Stop-Service', service);
+    } catch (error) {
+      console.error(error.message); // not thrown: it would hide why the test failed
+    }
     proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
