@@ -43,7 +43,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: our desktop client and Android app tell a guest that their time ended, the app tested on emulated Android 11 and 15; other clients show the host as unpaired]*
 - **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts, accepted for this version]*
 - **3.5** File transfer, without folders; Wayland hosts receive files but do not offer them. *[Built, not yet measured during a stream on real hardware]*
-- **3.6** Client microphone on the host. *[Built: not tried with a real microphone or call app yet]*
+- **3.6** Client microphone on the host. *[Tested: from client to host on Linux and macOS; on Windows only the host's sound output, with a stand-in for the closed drivers. Not tried with a real microphone or call app yet]*
 
 ## Phase 4: Away from home
 
