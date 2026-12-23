@@ -1,8 +1,8 @@
 #include "streamingpreferences.h"
 #include "utils.h"
+#include "remote_ultra/brand.h"
 
 #include <QSettings>
-#include <QTranslator>
 #include <QCoreApplication>
 #include <QLocale>
 #include <QReadWriteLock>
@@ -214,7 +214,7 @@ bool StreamingPreferences::retranslate()
     }
 #endif
 
-    QTranslator* newTranslator = new QTranslator();
+    BrandTranslator* newTranslator = new BrandTranslator();
     QString languageSuffix = getSuffixFromLanguage(language);
 
     // Remove the old translator, even if we can't load a new one.

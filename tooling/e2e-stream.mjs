@@ -1,6 +1,6 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
 //   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client] [--pair-with <moonlight>]
-//   --pair-with pairs with a stock client, whose saved hosts --client then uses: a pairing must survive an update.
+//   --pair-with pairs with a stock client, from which --client must take over the pairing and leave the original alone.
 //   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
 //   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to. It
 //   fails when the link is slower than the bitrate and the host never lowered it, so keep something moving on the screen.
@@ -47,6 +47,18 @@ export function hitsKeyBug(hostLog, pin) {
   if (!salt) return false;
   return createHash('sha256').update(Buffer.from(salt, 'hex')).update(pin).digest().subarray(0, 16).includes(0);
 }
+
+// Where a client keeps its settings, relative to its portable folder. Qt names the folder after the organization, on macOS
+// after its domain. `brand`: packaging/brand.json, null for stock Moonlight.
+export function settingsFile(brand, platform) {
+  const folder = platform === 'darwin'
+    ? brand?.id.split('.').reverse().join('.') ?? 'moonlight-stream.com'
+    : brand?.name ?? 'Moonlight Game Streaming Project';
+  return `${folder}/${brand?.name ?? 'Moonlight'}.ini`;
+}
+
+// The certificate and key of a client, from its settings
+export const identity = (ini) => ini.match(/^(certificate|key)=.+$/gm)?.sort().join('\n') ?? '';
 
 // Why the stream is not acceptable, as messages.
 export function problems(stats, { badNetwork = false } = {}) {
@@ -201,7 +213,7 @@ export async function stream({
     req.end(body && JSON.stringify(body));
   });
   const clientLogs = () => readdirSync(dir)
-    .filter((file) => /^(Moonlight-.*\.log|stream\.out)$/.test(file))
+    .filter((file) => /^(.+-\d+\.log|stream\.out)$/.test(file))
     .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
 
   const hostLog = () => readFileSync(join(dir, 'host.out'), 'utf8');
@@ -234,9 +246,11 @@ export async function stream({
       ...hostSettings,
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
     writeFileSync(join(dir, 'portable.dat'), '');
-    // Qt names the folder after the organization, on macOS after its domain
-    const settings = join(dir, process.platform === 'darwin' ? 'moonlight-stream.com' : 'Moonlight Game Streaming Project');
-    mkdirSync(settings);
+    const brand = JSON.parse(readFileSync(join(root, 'packaging/brand.json'), 'utf8'));
+    const stockSettings = join(dir, settingsFile(null, process.platform));
+    const ourSettings = join(dir, settingsFile(brand, process.platform));
+    const settings = stockClient || pairWith ? stockSettings : ourSettings; // of the client that pairs
+    mkdirSync(dirname(settings));
 
     // Sunshine finds its assets relative to the working directory
     const inBuild = { cwd: dirname(hostExe) };
@@ -270,7 +284,7 @@ export async function stream({
     for (;;) {
       // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
       // attempt: a client that already knows the host may miss it (see below).
-      writeFileSync(join(settings, 'Moonlight.ini'), '[General]\nrichpresence=false\nmdns=false\n');
+      writeFileSync(settings, '[General]\nrichpresence=false\nmdns=false\n');
       pairing = startClient('pair', ['pair', address, '--pin', pin], resolve(pairWith ?? clientPath));
       const pending = await until('the client asks to pair', 60, async () => {
         if (gone(pairing)) throw new Error('the client stopped before pairing');
@@ -288,7 +302,7 @@ export async function stream({
     await until('the client saves the pairing', 30, () => {
       let saved;
       try {
-        saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
+        saved = readFileSync(settings, 'utf8');
       } catch (error) {
         if (error.code !== 'EBUSY') throw error; // Windows: the client is writing it right now
         return false;
@@ -299,8 +313,7 @@ export async function stream({
     console.log('pairing: ok');
     if (proxy) {
       // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
-      const ini = join(settings, 'Moonlight.ini');
-      writeFileSync(ini, readFileSync(ini, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
+      writeFileSync(settings, readFileSync(settings, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
     }
 
     if (run) {
@@ -309,6 +322,7 @@ export async function stream({
       return result;
     }
 
+    const paired = readFileSync(settings, 'utf8');
     const streaming = startClient('stream', [
       'stream', address, 'Desktop', '--resolution', resolution, '--fps', String(fps), '--display-mode', 'windowed',
       '--video-codec', codec, '--video-decoder', decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
@@ -335,6 +349,14 @@ export async function stream({
     if (gone(streaming)) throw new Error('the client stopped during the stream');
     await api('POST', 'apps/close', {});
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
+    if (pairWith) {
+      await stop(streaming); // it may still be writing
+      if (readFileSync(stockSettings, 'utf8') !== paired) throw new Error("the client changed stock Moonlight's settings");
+      if (!identity(paired) || identity(readFileSync(ourSettings, 'utf8')) !== identity(paired)) {
+        throw new Error("the client did not take over stock Moonlight's key");
+      }
+      console.log('import: ok');
+    }
     const found = [
       ...problems(stats, { badNetwork }),
       ...(proxy ? networkProblems(conditions, { bitrates: after.bitrates, bitrateKbps: Number(bitrateKbps), seconds: Number(seconds) }) : []),
