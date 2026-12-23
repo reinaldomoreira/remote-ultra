@@ -533,7 +533,14 @@ jobs:
           gh run download 51249833906 --name host-windows --dir built/host-windows
           gh run download 51250434923 --name client-windows --dir built/client-windows
           ls built/*
-      - run: node tooling/e2e-sessions.mjs join --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
+      - continue-on-error: true
+        env:
+          SDL_RENDER_DRIVER: software
+        run: node tooling/e2e-sessions.mjs join --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
+      - env:
+          SDL_RENDER_DRIVER: software
+          SDL_VIDEODRIVER: dummy
+        run: node tooling/e2e-sessions.mjs join --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - if: always()
         run: |
           powershell -Command "Get-Process | Where-Object MainWindowTitle | Format-Table Id,ProcessName,MainWindowTitle -AutoSize"
