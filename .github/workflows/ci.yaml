@@ -818,7 +818,7 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020
       - name: Logs
         if: failure()
         run: |

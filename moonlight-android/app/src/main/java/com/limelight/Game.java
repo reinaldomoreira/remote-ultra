@@ -770,6 +770,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public void onBackPressed() {
+        if (!remoteUltra.menu.open()) {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
 
@@ -1266,6 +1273,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         }
                         break;
 
+                    // Stream menu, as in the desktop client
+                    case KeyEvent.KEYCODE_O:
+                        remoteUltra.menu.open();
+                        break;
+
                     // Quit
                     case KeyEvent.KEYCODE_Q:
                         finish();
@@ -1300,6 +1312,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 (down && nonModifierKeyCode != KeyEvent.KEYCODE_UNKNOWN)) {
             switch (androidKeyCode) {
                 case KeyEvent.KEYCODE_Z:
+                case KeyEvent.KEYCODE_O:
                 case KeyEvent.KEYCODE_Q:
                 case KeyEvent.KEYCODE_C:
                     // Remember that a special key combo was activated, so we can consume all key

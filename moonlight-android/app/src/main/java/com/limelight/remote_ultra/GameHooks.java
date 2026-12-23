@@ -33,12 +33,14 @@ public class GameHooks {
     public void onWindowFocusChanged(boolean hasFocus) {
         clipboard.onWindowFocusChanged(hasFocus);
         keyboard.onWindowFocusChanged(hasFocus);
+        menu.onWindowFocusChanged(hasFocus);
     }
 
     /** UI thread: the stream runs. */
     public void onConnected() {
         reconnect.onConnected();
         clipboard.onConnected();
+        menu.onConnected();
     }
 
     /** UI thread: the screen went away, whoever closed it. Also runs when nothing was ever connected. */
@@ -47,5 +49,6 @@ public class GameHooks {
         clipboard.onStop();
         keyboard.onStop();
         gestures.onStop();
+        menu.onStop();
     }
 }

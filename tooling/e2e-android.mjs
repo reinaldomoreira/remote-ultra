@@ -1,8 +1,10 @@
 // Moonlight for Android in an emulator against a host on this machine: pairs, checks the app list, streams, counts the
 // frames Android showed and compares the colour of the picture. For CI (Linux with KVM); starts neither emulator nor screen.
-//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20]
+//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
+// `--switch-to`, for our own app: `--entry` and it are monitors. Opens the first beside a running Desktop, changes to the
+// other from the stream menu and tries the rest of the menu.
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +40,11 @@ export function pixel(raw) {
   return [0, 1, 2].map((i) => raw[start + i]); // undefined, never a match, in a picture cut short
 }
 
+// Android and the video each shift colours a little
+export function isColor(measured, hex) {
+  return [...Buffer.from(hex, 'hex')].every((value, i) => Math.abs(measured[i] - value) <= 40);
+}
+
 const adb = (...args) => execFileSync('adb', args, { timeout: 60_000, maxBuffer: 64 << 20 });
 const shell = (command) => adb('shell', command).toString();
 
@@ -51,6 +58,8 @@ async function main() {
       entries: { type: 'string', default: 'Desktop' },
       entry: { type: 'string', default: 'Desktop' },
       seconds: { type: 'string', default: '20' },
+      'switch-to': { type: 'string' },
+      'switch-color': { type: 'string' },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -65,22 +74,116 @@ async function main() {
   });
   adb('install', '-r', opt.apk);
   shell('logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
+  shell('settings put secure show_ime_with_hard_keyboard 1'); // the emulator has one
   // What a CI machine can encode, decode and draw at once; warnings would cover the picture
   shell(`d=/data/data/${opt.package}; mkdir -p $d/shared_prefs
-    echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/></map>' > $d/shared_prefs/${opt.package}_preferences.xml
+    echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/><boolean name="checkbox_enable_pip" value="true"/></map>' > $d/shared_prefs/${opt.package}_preferences.xml
     chown -R $(stat -c %u:%g $d) $d/shared_prefs; restorecon -R $d`);
 
   // The screen, once something on it matches; `uiautomator` fails while the screen changes
-  const find = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => {
+  const screen = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => {
     try {
-      return nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString()).find(match);
+      const all = nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString());
+      return all.some(match) && all;
     } catch {
       return null;
     }
   });
+  const find = async (what, seconds, match) => (await screen(what, seconds, match)).find(match);
   const tap = async (...args) => {
     const { x, y } = await find(...args);
     shell(`input tap ${x} ${y}`);
+  };
+  const starts = (name) => ({ text }) => text.startsWith(name);
+  const is = (name) => ({ text }) => text === name;
+  const color = () => pixel(adb('exec-out', 'screencap'));
+  const streaming = () => /ResumedActivity.*com\.limelight\.Game/.test(shell('dumpsys activity activities'));
+
+  // The app list, then Desktop left running on the host, and the entry opened beside it
+  const openBesideDesktop = async (hostLog) => {
+    const list = await screen('the monitors', 60, starts(opt.entry));
+    const y = (match) => list.find(match)?.y;
+    const rows = [is('Monitors'), starts(opt.entry), is('Apps'), is('Desktop')].map(y);
+    if (!rows.every((value, i) => i === 0 ? value > 0 : value > rows[i - 1])) throw new Error(`the sections are at ${rows}`);
+    if (y(starts(opt['switch-to'])) !== rows[1]) throw new Error('the monitors are not side by side');
+    console.log('phone: monitors in their own section');
+
+    const sentBefore = hostReport(hostLog()).sent;
+    await tap('Desktop', 20, is('Desktop'));
+    await until('the host sends the desktop', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
+    shell('input keyevent BACK');
+    await tap('Disconnect', 30, is('Disconnect'));
+    const hold = async (match) => {
+      const { x, y } = await find('the app list', 30, match);
+      shell(`input swipe ${x} ${y} ${x} ${y} 1500`);
+    };
+    // Only once the app knows that Desktop still runs is there something to end
+    await until('Desktop offers to resume', 60, async () => {
+      await hold(is('Desktop'));
+      const menu = await screen('the menu of Desktop', 20, is('View Details'));
+      shell('input keyevent BACK');
+      return menu.some(is('Resume Session'));
+    });
+    await hold(starts(opt.entry));
+    const menu = await screen('the menu of the monitor', 20, is('Open Monitor'));
+    if (menu.some(({ text }) => /quit/i.test(text))) throw new Error('opening a monitor offers to quit');
+    shell(`input tap ${menu.find(is('Open Monitor')).x} ${menu.find(is('Open Monitor')).y}`);
+    console.log('phone: opens a monitor beside the running desktop');
+  };
+
+  const tryMenu = async (hostLog) => {
+    const clicks = () => hostLog().split('--begin mouse button packet--').length;
+    const handle = () => tap('the handle', 30, ({ id }) => id.endsWith('/remoteUltraMenuHandle'));
+
+    await handle();
+    await find('the current monitor', 30, ({ text }) => text.startsWith(opt.entry) && text.endsWith(', on screen'));
+    await tap(opt['switch-to'], 20, starts(opt['switch-to']));
+    await until(`the picture of ${opt['switch-to']}`, 60, () => isColor(color(), opt['switch-color']));
+    console.log('phone: changes to', opt['switch-to'], 'inside the stream');
+    await sleep(5000);
+
+    let before = clicks();
+    shell('input tap 640 360');
+    await until('a tap beside the closed menu reaches the host', 20, () => clicks() > before);
+    await sleep(2000);
+    before = clicks();
+    shell('input keyevent BACK');
+    await tap('Show quality', 30, is('Show quality'));
+    const { text } = await find('the quality', 60, ({ text }) => /^360p, \d+ fps, (Good|Reduced by the network)$/.test(text));
+    console.log('phone:', text);
+    if (Number(shell('getprop ro.build.version.sdk')) >= 33) {
+      shell('input keycombination CTRL_LEFT ALT_LEFT SHIFT_LEFT O');
+    } else {
+      shell('input keyevent BACK');
+    }
+    const { x, y } = await find('Hide quality', 30, is('Hide quality'));
+    shell(`input mouse tap ${x} ${y}`);
+    await sleep(3000);
+    if (clicks() !== before) throw new Error('the open menu let a click through to the host');
+    console.log('phone: the menu works by touch, keys and mouse and keeps them from the host');
+
+    shell('input keyevent BACK');
+    await tap('Show keyboard', 30, is('Show keyboard'));
+    await until('the keyboard shows', 30, () => /mInputShown=true/.test(shell('dumpsys input_method')));
+    shell('input keyevent BACK');
+    await until('the keyboard goes', 30, () => !/mInputShown=true/.test(shell('dumpsys input_method')));
+    if (!streaming()) throw new Error('hiding the keyboard ended the stream');
+    console.log('phone: shows the keyboard');
+
+    shell('input keyevent BACK');
+    await find('Disconnect', 30, is('Disconnect'));
+    shell('input keyevent DPAD_DOWN MOVE_END ENTER');
+    await find('the app list', 60, is('Desktop'));
+    console.log('phone: disconnects with the keyboard');
+
+    await tap(opt.entry, 20, starts(opt.entry));
+    await until(`the picture of ${opt.entry}`, 60, () => isColor(color(), opt.color));
+    await sleep(5000);
+    const layer = () => /\{\S+ (\S)\S* .*remoteUltraLayer/.exec(shell('dumpsys activity top'))?.[1];
+    if (layer() !== 'V') throw new Error(`the handle is not shown: ${layer()}`);
+    shell('input keyevent HOME');
+    await until('the handle hides in picture-in-picture', 30, () => layer() === 'G');
+    console.log('phone: nothing over the picture in picture-in-picture');
   };
 
   const seconds = Number(opt.seconds);
@@ -103,8 +206,9 @@ async function main() {
 
       for (const entry of opt.entries.split(',')) await find(`the entry ${entry}`, 60, ({ text }) => text.startsWith(entry));
       console.log('phone: lists', opt.entries);
+      if (opt['switch-to']) await openBesideDesktop(hostLog);
       const sentBefore = hostReport(hostLog()).sent;
-      await tap(`the entry ${opt.entry}`, 20, ({ text }) => text.startsWith(opt.entry));
+      if (!opt['switch-to']) await tap(`the entry ${opt.entry}`, 20, ({ text }) => text.startsWith(opt.entry));
       await until('the host sends video', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
       await sleep(5000); // the app's window opens
       shell('dumpsys SurfaceFlinger --timestats -clear -enable');
@@ -113,14 +217,13 @@ async function main() {
       const shown = framesShown(shell('dumpsys SurfaceFlinger --timestats -dump'));
       const elapsed = (Date.now() - start.at) / 1000;
       const report = hostReport(hostLog());
-      const measured = { encoder: report.encoder, sentFps: (report.sent - start.sent) / elapsed, shownFps: shown / elapsed, color: pixel(adb('exec-out', 'screencap')) };
+      const measured = { encoder: report.encoder, sentFps: (report.sent - start.sent) / elapsed, shownFps: shown / elapsed, color: color() };
       console.log('phone:', measured);
-      const wanted = [...Buffer.from(opt.color, 'hex')];
       const problems = [];
       if (!(measured.shownFps >= 10)) problems.push(`too few frames shown per second: ${measured.shownFps}`);
-      // Android and the video each shift colours a little
-      if (!measured.color.every((value, i) => Math.abs(value - wanted[i]) <= 40)) problems.push(`the picture is ${measured.color}, not ${wanted}`);
+      if (!isColor(measured.color, opt.color)) problems.push(`the picture is ${measured.color}, not ${opt.color}`);
       if (problems.length) throw new Error(problems.join('; '));
+      if (opt['switch-to']) await tryMenu(hostLog);
       return measured;
     },
   });

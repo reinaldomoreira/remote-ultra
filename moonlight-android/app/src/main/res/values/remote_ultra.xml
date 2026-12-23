@@ -4,4 +4,17 @@
     <string name="remote_ultra_about">About Remote Ultra</string>
     <string name="remote_ultra_credit_title">Built on Moonlight for Android</string>
     <string name="remote_ultra_credit">Remote Ultra is a modified version of Moonlight for Android, by the Moonlight contributors, and is not affiliated with them. Both are free software under the GNU General Public License v3, without any warranty. Tap for the source code and the licence.</string>
+    <string name="remote_ultra_monitors">Monitors</string>
+    <string name="remote_ultra_apps">Apps</string>
+    <string name="remote_ultra_open_monitor">Open Monitor</string>
+    <string name="remote_ultra_menu">Stream menu</string>
+    <string name="remote_ultra_current_monitor">%1$s, on screen</string>
+    <string name="remote_ultra_show_quality">Show quality</string>
+    <string name="remote_ultra_hide_quality">Hide quality</string>
+    <string name="remote_ultra_show_keyboard">Show keyboard</string>
+    <string name="remote_ultra_disconnect">Disconnect</string>
+    <!-- For example: 1080p, 60 fps, Good -->
+    <string name="remote_ultra_quality">%1$s, %2$d fps, %3$s</string>
+    <string name="remote_ultra_quality_good">Good</string>
+    <string name="remote_ultra_quality_reduced">Reduced by the network</string>
 </resources>
