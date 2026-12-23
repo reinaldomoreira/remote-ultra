@@ -53,25 +53,42 @@ jobs:
           path: built/client-windows
           run-id: 51330408554
           github-token: ${{ github.token }}
-      - name: Install the driver
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-sunshine-windows
+          path: built
+          run-id: 51330408554
+          github-token: ${{ github.token }}
+      - name: Install
         shell: pwsh
         run: |
           $s = Get-AuthenticodeSignature built/host-windows/drivers/virtual-display/MttVDD.cat
           if ($s.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'signer' }
           $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
           $store.Open('ReadWrite'); $store.Add($s.SignerCertificate); $store.Close()
-          built/host-windows/tools/remote_ultra_vdd.exe install --silent
+          if ('${{ matrix.os }}' -eq 'windows-2025') {
+            $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$(Convert-Path built/Sunshine.msi)`" /qn /norestart /l*v msi.log"
+            if ($p.ExitCode) { throw $p.ExitCode }
+            'HOST=C:/Program Files/Remote Ultra/sunshine.exe', "SERVICE=--service=$((Get-Content packaging/brand.json | ConvertFrom-Json).windowsService)" >> $env:GITHUB_ENV
+          } else {
+            built/host-windows/tools/remote_ultra_vdd.exe install --silent
+            'HOST=built/host-windows/sunshine.exe' >> $env:GITHUB_ENV
+          }
+          Get-PnpDevice -Class Display | Format-List FriendlyName, InstanceId, Status
       - name: Virtual monitors
         shell: bash
-        run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
+        run: node tooling/e2e-sessions.mjs virtual $SERVICE --host "$HOST" --client built/client-windows/Moonlight.exe
       - name: No screen
         if: always()
         shell: pwsh
         run: |
-          pnputil /disable-device (Get-PnpDevice -Class Display -PresentOnly | Where-Object InstanceId -Like 'VMBUS\*').InstanceId
-          Start-Sleep 5
-          tooling/displays.ps1
-          node tooling/e2e-sessions.mjs headless --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
+          foreach ($id in (Get-PnpDevice -Class Display -PresentOnly | Where-Object InstanceId -Like 'VMBUS\*').InstanceId, 'ROOT\BASICDISPLAY\0000') {
+            pnputil /disable-device $id
+            Start-Sleep 4
+            tooling/displays.ps1
+          }
+          Get-PnpDevice -Class Display, Monitor, System | Where-Object { $_.Class -ne 'System' -or $_.InstanceId -match 'BASIC' } | Format-List FriendlyName, InstanceId, Status, Problem
+          node tooling/e2e-sessions.mjs headless $env:SERVICE --host "$env:HOST" --client built/client-windows/Moonlight.exe
       - name: Logs
         if: always()
         shell: bash
