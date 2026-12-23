@@ -65,7 +65,7 @@ start_pipewire() {
   wireplumber > /tmp/wireplumber.log 2>&1 &
 }
 
-# Each filter in a process of its own; a skipped test is a failure.
+# Each filter in a process of its own; a filter without tests and a skipped test are failures.
 run_tests() {
   for filter in "$@"; do
     /libs/ld-linux-x86-64.so.2 --library-path /libs /tests/test_sunshine --gtest_color=yes --gtest_filter="$filter" | tee -a out.log || {
@@ -73,8 +73,8 @@ run_tests() {
       exit 1
     }
   done
-  if grep -q SKIPPED out.log; then
-    echo "The session tests were skipped"
+  if grep -E 'SKIPPED|PASSED.*[^0-9]0 tests' out.log; then
+    echo "Session tests did not run"
     exit 1
   fi
 }
