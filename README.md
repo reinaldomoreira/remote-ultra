@@ -97,7 +97,8 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   A host that [refuses the client's keyboard](sunshine/docs/configuration.md#keyboard) also refuses its microphone.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
-  on a Windows host: it can't do it yet and refuses every connection.
+  on a Windows host: it can't do it yet and refuses every connection. On other hosts, guests with view or gamepad access then
+  connect only while a device with full control does.
 
 ## Files
 
