@@ -171,11 +171,12 @@ async function main() {
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
+// `showClient`: on Windows too the client's window is on the desktop, where it gets the focus and real input.
 // With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith,
+  stockHost = false, stockClient = false, pairWith, showClient = false,
 }) {
   const hostExe = resolve(hostPath);
   const clientExe = clientPath && resolve(clientPath);
@@ -279,7 +280,7 @@ export async function stream({
         env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
       };
       // Only Windows has hidden desktops: elsewhere the client's window shows
-      return process.platform === 'win32'
+      return process.platform === 'win32' && !showClient
         ? start(name, 'powershell', [
           '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), exe, ...args,
         ], hidden)

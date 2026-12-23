@@ -1,7 +1,9 @@
 # The two ends of e2e-keyboard.mjs on Windows.
 #   keyboard.ps1 field <layout>: a text field in front; prints as JSON its text and the keys that are down
-#   keyboard.ps1 press <process id of hidden-desktop.ps1>: posts key messages to the program's window. Reads lines:
-#     focus | leave | layout <layout> | keys as scan codes in hex, 0x100 for extended ones: 2a+ 1e+ 1e- 2a-
+#   keyboard.ps1 post <process id of hidden-desktop.ps1>: posts key messages to the program's window
+#   keyboard.ps1 press <process id>: presses keys as a keyboard does
+#     Both read lines: layout <layout> | keys as scan codes in hex, 0x100 for extended ones: 2a+ 1e+ 1e- 2a-
+#     and `press` also: front | leave
 $ErrorActionPreference = 'Stop'
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System;
@@ -11,6 +13,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -23,7 +26,13 @@ public static class Keyboard {
     [DllImport("user32", SetLastError = true)] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string name, uint flags);
     [DllImport("user32")] static extern uint MapVirtualKeyEx(uint code, uint kind, IntPtr layout);
-    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, out Rectangle area);
+    [DllImport("user32")] static extern IntPtr GetShellWindow();
+    [DllImport("user32")] static extern IntPtr GetKeyboardLayout(uint thread);
+    [DllImport("user32")] static extern IntPtr ActivateKeyboardLayout(IntPtr layout, uint flags);
+    [DllImport("user32")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32", SetLastError = true)] static extern bool AttachThreadInput(uint thread, uint to, bool attach);
     [DllImport("user32")] static extern bool SetKeyboardState(byte[] state);
     [DllImport("user32")] static extern short GetAsyncKeyState(int key);
@@ -39,8 +48,8 @@ public static class Keyboard {
         Console.WriteLine("{\"" + name + "\":\"" + string.Concat(value.Select(c => "\\u" + ((int)c).ToString("x4"))) + "\"}");
     }
 
-    public static void Field(string layout) {
-        LoadKeyboardLayout(layout, 1);
+    static void Field(string name) {
+        IntPtr layout = LoadKeyboardLayout(name, 0);
         var box = new TextBox { Dock = DockStyle.Fill };
         var form = new Form { TopMost = true, StartPosition = FormStartPosition.CenterScreen, Size = new Size(400, 200) };
         form.Controls.Add(box);
@@ -50,6 +59,8 @@ public static class Keyboard {
         var timer = new System.Windows.Forms.Timer { Interval = 50 };
         timer.Tick += (sender, args) => {
             if (!ready && GetForegroundWindow() == form.Handle && box.Focused) {
+                // Not before: a window that comes to the front takes over the layout of the one before
+                if (GetKeyboardLayout(0) != layout) { ActivateKeyboardLayout(layout, 0x100); return; }
                 ready = true;
                 Console.WriteLine("{\"ready\":true}");
             }
@@ -71,21 +82,22 @@ public static class Keyboard {
     static uint thread;
     static byte[] state = new byte[256];
 
-    static void Key(uint scan, bool down) {
-        bool extended = scan >= 0x100;
-        uint code = scan & 0xff;
+    static void PostKey(uint code, bool extended, bool down) {
         byte sided = (byte)MapVirtualKeyEx(extended ? 0xe000 | code : code, 3, layout);
         byte key = sided == 0xa0 || sided == 0xa1 ? (byte)0x10 : sided == 0xa2 || sided == 0xa3 ? (byte)0x11 : sided == 0xa4 || sided == 0xa5 ? (byte)0x12 : sided;
-        bool altGr = sided == 0xa5 && ((long)layout & 0xffff) != 0x409;
-        IntPtr suspended = IntPtr.Zero;
-        if (altGr) { // comes with a left Ctrl of the same instant, which is how SDL tells it from a real one
-            suspended = OpenThread(2, false, thread);
+        uint own = GetCurrentThreadId();
+        if (!AttachThreadInput(own, thread, true)) throw new Win32Exception();
+        if (sided == 0xa5 && ((long)layout & 0xffff) != 0x409) {
+            // AltGr comes with a left Ctrl of the same instant, by which SDL tells it from a real one
+            IntPtr suspended = OpenThread(2, false, thread);
             SuspendThread(suspended);
             Post(0xa2, 0x11, 0x1d, false, down);
+            Post(sided, key, code, extended, down);
+            ResumeThread(suspended);
         }
-        Post(sided, key, code, extended, down);
-        if (altGr) ResumeThread(suspended);
+        else Post(sided, key, code, extended, down);
         Thread.Sleep(30);
+        AttachThreadInput(own, thread, false);
     }
 
     static void Post(byte sided, byte key, uint code, bool extended, bool down) {
@@ -97,44 +109,69 @@ public static class Keyboard {
         if (!PostMessage(window, message, (IntPtr)key, (IntPtr)(int)data)) throw new Win32Exception();
     }
 
-    static void Front(IntPtr target) {
-        SetForegroundWindow(target);
-        Thread.Sleep(500);
-        Application.DoEvents();
-        if (GetForegroundWindow() != target) Console.WriteLine("the window did not come to the front");
+    static bool IsStream(IntPtr found) {
+        var name = new StringBuilder(64);
+        GetClassName(found, name, name.Capacity);
+        return IsWindowVisible(found) && name.ToString() == "SDL_app";
     }
 
-    static void Press(string name) {
-        IntPtr desktop = OpenDesktop(name, 0, false, 0x10000000);
-        if (desktop == IntPtr.Zero || !SetThreadDesktop(desktop)) throw new Win32Exception();
+    static void Type(bool post, string argument) {
+        IntPtr desktop = IntPtr.Zero;
+        if (post) {
+            desktop = OpenDesktop("remote-ultra-" + argument, 0, false, 0x10000000);
+            if (desktop == IntPtr.Zero || !SetThreadDesktop(desktop)) throw new Win32Exception();
+        }
         EnumDesktopWindows(desktop, (found, data) => {
-            if (IsWindowVisible(found)) window = found;
-            return !IsWindowVisible(found);
+            uint process;
+            thread = GetWindowThreadProcessId(found, out process);
+            if (IsStream(found) && (post || process == uint.Parse(argument))) window = found;
+            return window == IntPtr.Zero;
         }, IntPtr.Zero);
         if (window == IntPtr.Zero) throw new Exception("the program has no window");
-        thread = GetWindowThreadProcessId(window, IntPtr.Zero);
         layout = LoadKeyboardLayout("00000409", 0);
-        if (!AttachThreadInput(GetCurrentThreadId(), thread, true)) throw new Win32Exception();
         string line;
         while ((line = Console.ReadLine()) != null) {
             string[] words = line.Split(' ');
-            if (words[0] == "focus") Front(window);
-            else if (words[0] == "leave") { var other = new Form(); other.Show(); Front(other.Handle); }
+            if (words[0] == "front") {
+                keybd_event(0, 0, 2, UIntPtr.Zero); // only the program with the last input may do the next
+                SetForegroundWindow(window);
+                Thread.Sleep(500);
+                Rectangle area;
+                GetWindowRect(window, out area); // its width and height are the right and bottom edges
+                Cursor.Position = new Point((area.X + area.Width) / 2, (area.Y + area.Height) / 2);
+                mouse_event(2, 0, 0, 0, UIntPtr.Zero); // a click makes the client capture the system's keys
+                mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+                Thread.Sleep(500);
+                if (GetForegroundWindow() != window) Console.WriteLine("the client is not in front");
+            }
+            else if (words[0] == "leave") {
+                SetForegroundWindow(GetShellWindow());
+                Thread.Sleep(500);
+                if (GetForegroundWindow() == window) Console.WriteLine("the client is still in front");
+            }
             else if (words[0] == "layout") {
                 layout = LoadKeyboardLayout(words[1], 0);
                 PostMessage(window, 0x50, IntPtr.Zero, layout);
                 Thread.Sleep(300);
             }
-            else foreach (string word in words) Key(uint.Parse(word.TrimEnd('+', '-'), NumberStyles.HexNumber), word.EndsWith("+"));
+            else foreach (string word in words) {
+                uint scan = uint.Parse(word.TrimEnd('+', '-'), NumberStyles.HexNumber);
+                bool extended = scan >= 0x100, down = word.EndsWith("+");
+                if (post) PostKey(scan & 0xff, extended, down);
+                else {
+                    keybd_event(0, (byte)scan, 8u | (extended ? 1u : 0) | (down ? 0u : 2u), UIntPtr.Zero);
+                    Thread.Sleep(30);
+                }
+            }
             Console.WriteLine("ok");
         }
     }
 
-    // Both on a thread of their own: one needs a single-threaded apartment, the other a thread without windows
     public static void Run(string what, string argument) {
         Exception error = null;
+        // On a new thread: SetThreadDesktop refuses one that has windows
         var worker = new Thread(() => {
-            try { if (what == "field") Field(argument); else Press("remote-ultra-" + argument); }
+            try { if (what == "field") Field(argument); else Type(what == "post", argument); }
             catch (Exception e) { error = e; }
         });
         worker.SetApartmentState(ApartmentState.STA);

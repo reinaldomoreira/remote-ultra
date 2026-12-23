@@ -1,14 +1,14 @@
 // The client's keyboard through to a text field on the host, unattended, in real streams on one machine:
 //   node tooling/e2e-keyboard.mjs --host <sunshine> --client <moonlight>
 // Types into whatever has the focus and changes keyboard layouts: only on a machine nobody is using.
-// Client and host must not get each other's keys, so the keys go to the client alone:
-//   Linux: pressed on the client's own X server (run it under xvfb-run); the host types into a headless Sway with a seat for
-//   real input devices, as .github/workflows/ci.yaml sets it up. Needs xdotool, setxkbmap, python3-gi and GTK 4.
-//   Windows: posted to the client's window on its hidden desktop as the messages of a keyboard, so the client's hook for
-//   system keys is not tested. macOS: posted to the client's process; the layout is the same for both sides there.
-//   macOS needs `sudo ifconfig lo0 alias 127.0.0.2` first.
-// Between a Mac and another system only what the client sends is checked: the host it streams from names another system
-// than its own. That these same keys then copy or paste on that system is checked where the host runs on it.
+// First the host types into a text field. It and the client must not get each other's keys, so these go to the client alone:
+//   Linux: pressed on the client's own X server (run this under xvfb-run); the host types into a headless Sway with a seat for
+//   real input devices, as .github/workflows/ci.yaml sets it up. Needs xdotool, setxkbmap, xwininfo, python3-gi and GTK 4.
+//   Windows: posted to the client's window on its hidden desktop, as the messages of a keyboard.
+//   macOS: posted to the client's process. Both sides have the same layout there. Needs `sudo ifconfig lo0 alias 127.0.0.2`.
+// Then the host only logs, and the keys are pressed as a keyboard does, with the client in front: system keys, the loss of the
+// focus, and the shortcuts between a Mac and another system. For these the host names another system than its own; that the
+// same keys copy, paste and undo on that system is checked by the first part, when it runs there.
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:https';
@@ -25,16 +25,18 @@ import { CLIENT, HOST, settingsFile, stream, until } from './e2e-stream.mjs';
 
 const OS = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux';
 const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
+const SWIFT = join(process.env.RUNNER_TEMP ?? '/tmp', 'keyboard'); // keyboard.swift, compiled
 const tool = (name) => fileURLToPath(new URL(`keyboard/${name}`, import.meta.url));
 
 // Keys by position: evdev code, Windows scan code (0x100: extended), macOS key code
 const KEYS = {
   KeyA: [30, 0x1e, 0x00], KeyB: [48, 0x30, 0x0b], KeyC: [46, 0x2e, 0x08], KeyE: [18, 0x12, 0x0e], KeyI: [23, 0x17, 0x22],
-  KeyL: [38, 0x26, 0x25], KeyQ: [16, 0x10, 0x0c], KeyU: [22, 0x16, 0x20], KeyV: [47, 0x2f, 0x09], KeyY: [21, 0x15, 0x10], KeyZ: [44, 0x2c, 0x06],
+  KeyL: [38, 0x26, 0x25], KeyQ: [16, 0x10, 0x0c], KeyU: [22, 0x16, 0x20],
+  KeyV: [47, 0x2f, 0x09], KeyW: [17, 0x11, 0x0d], KeyX: [45, 0x2d, 0x07], KeyY: [21, 0x15, 0x10], KeyZ: [44, 0x2c, 0x06],
   Digit1: [2, 0x02, 0x12], Digit2: [3, 0x03, 0x13], Digit6: [7, 0x07, 0x16], Minus: [12, 0x0c, 0x1b], Equal: [13, 0x0d, 0x18],
   BracketLeft: [26, 0x1a, 0x21], Semicolon: [39, 0x27, 0x29], Quote: [40, 0x28, 0x27], Backslash: [43, 0x2b, 0x2a], Slash: [53, 0x35, 0x2c],
   IntlBackslash: [86, 0x56, 0x0a], IntlRo: [89, 0x73, 0x5e], NumpadComma: [121, 0x7e, 0x5f], NumpadDecimal: [83, 0x53, 0x41],
-  Tab: [15, 0x0f, 0x30], End: [107, 0x14f, 0x77], ArrowRight: [106, 0x14d, 0x7c], NumLock: [69, 0x145, 0x47],
+  Tab: [15, 0x0f, 0x30], ArrowRight: [106, 0x14d, 0x7c], NumLock: [69, 0x145, 0x47],
   ShiftLeft: [42, 0x2a, 0x38], ControlLeft: [29, 0x1d, 0x3b], ControlRight: [97, 0x11d, 0x3e], AltLeft: [56, 0x38, 0x3a],
   AltRight: [100, 0x138, 0x3d], MetaLeft: [125, 0x15b, 0x37],
 };
@@ -45,10 +47,11 @@ export const events = (steps) => steps.split(' ').flatMap((chord) => {
   return [...keys.map((key) => [key, true]), ...keys.toReversed().map((key) => [key, false])];
 });
 
-// The keys a client sent, from the host's log: 'a2 v43/2' is Ctrl down, then C down with the modifiers it named
+// The keys a client sent, from the host's log, with the modifiers it named: '43/2 -43/2' is C down and up while Ctrl is
+// down. Modifiers: 1 Shift, 2 Ctrl, 4 Alt, 8 Meta
 export const sentKeys = (log) => [...log.matchAll(
   /begin keyboard packet--\s+keyAction \[(\w+)\]\s+keyCode \[80(\w+)\]\s+modifiers \[(\w+)\]\s+flags \[(\w+)\]/g,
-)].map(([, action, code, modifiers]) => ({ down: Number.parseInt(action, 16) === 3, code: code.toLowerCase(), modifiers: Number.parseInt(modifiers, 16) }));
+)].map(([, action, code, modifiers]) => `${Number.parseInt(action, 16) === 3 ? '' : '-'}${code.toLowerCase()}/${Number.parseInt(modifiers, 16) & 15}`).join(' ');
 
 const LAYOUTS = {
   linux: { br: 'br', de: 'de', us: 'us' },
@@ -62,7 +65,8 @@ const TYPED = {
     ['dead keys', 'Quote KeyA ShiftLeft+Quote KeyE BracketLeft KeyI ShiftLeft+BracketLeft KeyA ShiftLeft+Digit6 KeyU', 'ãêíàü'],
     ['/ and ? beside the right Shift', 'IntlRo ShiftLeft+IntlRo', '/?'],
     ['\\ and | beside the left Shift', 'IntlBackslash ShiftLeft+IntlBackslash', '\\|'],
-    ['the dot of the numeric keypad', 'NumpadComma', '.'],
+    // SDL's X11 driver takes this key for the one below, so a Linux client can't send it
+    ...(OS === 'linux' ? [] : [['the dot of the numeric keypad', 'NumpadComma', '.']]),
     ['the comma of the numeric keypad', 'NumLock NumpadDecimal NumLock', ','],
     ['AltGr', 'AltRight+Digit1 AltRight+KeyQ', '¹/'],
   ],
@@ -96,7 +100,7 @@ async function openField(layout) {
   const [program, args] = {
     linux: () => ['python3', [tool('field.py')]],
     windows: () => powershell('field', LAYOUTS[layout]),
-    macos: () => [join(process.env.RUNNER_TEMP ?? '/tmp', 'keyboard'), ['field', LAYOUTS[layout]]],
+    macos: () => [SWIFT, ['field', LAYOUTS[layout]]],
   }[OS]();
   const child = lines(spawn(program, args, { stdio: ['ignore', 'pipe', 'inherit'] }), (line) => {
     const said = JSON.parse(line);
@@ -112,14 +116,15 @@ async function openField(layout) {
   return { text: () => text, held: () => held, close: () => child.kill() };
 }
 
-// Presses keys in the client alone. `send` takes [key, down] pairs
-async function openKeyboard(launcher) {
+// Presses keys in the client, `alone` or as a keyboard does. `send` takes [key, down] pairs
+async function openKeyboard(pid, alone) {
   const code = (key) => KEYS[key][{ linux: 0, windows: 1, macos: 2 }[OS]];
   if (OS === 'linux') {
     const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
     const window = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${brand.name}"`).exec(windows)?.[1];
     if (!window) throw new Error(`the stream has no window:\n${windows}`);
-    execFileSync('xdotool', ['windowfocus', '--sync', window]);
+    // The click makes the client capture the system's keys
+    execFileSync('xdotool', ['windowfocus', '--sync', window, 'mousemove', '--window', window, '200', '200', 'click', '1']);
     return {
       layout: async (name) => execFileSync('setxkbmap', ['-layout', LAYOUTS[name]]),
       send: async (list) => execFileSync('xdotool', list.flatMap(([key, down]) => [down ? 'keydown' : 'keyup', String(code(key) + 8), 'sleep', '0.03'])),
@@ -129,8 +134,8 @@ async function openKeyboard(launcher) {
     };
   }
   let answers = 0;
-  const [program, args] = OS === 'windows' ? powershell('press', String(launcher.pid)) : [join(process.env.RUNNER_TEMP ?? '/tmp', 'keyboard'), ['press', String(launcher.pid)]];
-  const child = lines(spawn(program, args, { stdio: ['pipe', 'pipe', 'inherit'] }), (line) => {
+  const args = [alone ? 'post' : 'press', String(pid)];
+  const child = lines(spawn(...(OS === 'windows' ? powershell(...args) : [SWIFT, args]), { stdio: ['pipe', 'pipe', 'inherit'] }), (line) => {
     if (line === 'ok') answers++;
     else console.log('  keyboard:', line);
   });
@@ -142,9 +147,9 @@ async function openKeyboard(launcher) {
       return answers > before;
     });
   };
-  await ask('focus');
+  if (!alone) await ask('front');
   return {
-    layout: async (name) => { if (OS === 'windows') await ask(`layout ${LAYOUTS[name]}`); },
+    layout: (name) => ask(`layout ${LAYOUTS[name]}`),
     send: (list) => ask(list.map(([key, down]) => `${code(key).toString(16)}${down ? '+' : '-'}`).join(' ')),
     leave: () => ask('leave'),
     close: () => child.stdin.end(),
@@ -184,41 +189,10 @@ async function pretend({ dir, address }, platform, identity) {
   };
 }
 
-function rigTools(rig) {
-  const { dir, api, startClient, hostLog, gone } = rig;
-  const settings = join(dir, settingsFile(brand, process.platform));
-  const paired = readFileSync(settings, 'utf8');
-  return {
-    identity: { cert: savedPem(paired, 'certificate'), key: savedPem(paired, 'key') },
-    async open(name, { address = rig.address, characters = false } = {}) {
-      // Host and client share one clipboard here, which they would send to each other
-      const wanted = `[General]\nshareclipboard=false\nsendcharacters=${characters}`;
-      writeFileSync(settings, paired.replace('[General]', wanted).replaceAll('127.0.0.1', address.split(':')[0]));
-      const launcher = startClient(name, [
-        'stream', '--resolution', '1280x720', '--fps', '30', '--display-mode', 'windowed', '--video-codec', 'H.264',
-        '--video-decoder', 'software', '--audio-on-host', '--capture-system-keys', 'always', '--', address, 'Desktop',
-      ]);
-      await until(`the first frame of ${name}`, 60, () => {
-        if (gone(launcher)) throw new Error(`${name} stopped before the first frame`);
-        return readFileSync(join(dir, `${name}.out`), 'utf8').includes('Received first video packet');
-      });
-      await sleep(2000);
-      return { launcher, keyboard: await openKeyboard(launcher) };
-    },
-    async close({ launcher, keyboard }) {
-      keyboard.close();
-      await api('POST', 'apps/close', {});
-      await until('the client ends', 30, () => gone(launcher));
-    },
-    ended: (launcher) => until('the client ends', 30, () => gone(launcher)),
-    sessionsEnded: () => count(hostLog(), 'CLIENT DISCONNECTED'),
-  };
-}
-
 const problems = [];
-function check(what, got, wanted) {
+function check(what, got, wanted, sent = '') {
   const ok = got === wanted;
-  console.log(`${ok ? 'ok   ' : 'WRONG'} ${what}: ${JSON.stringify(got)}${ok ? '' : `, not ${JSON.stringify(wanted)}`}`);
+  console.log(`${ok ? 'ok   ' : 'WRONG'} ${what}: ${JSON.stringify(got)}${ok ? '' : `, not ${JSON.stringify(wanted)}${sent && `; the client sent ${sent}`}`}`);
   if (!ok) problems.push(what);
 }
 
@@ -227,107 +201,141 @@ const settled = async (value, wanted, seconds = 5) => {
   return value();
 };
 
-async function type(keyboard, field, what, steps, wanted) {
-  const before = field.text();
-  await keyboard.send(events(steps));
-  check(what, (await settled(field.text, before + wanted)).slice(before.length), wanted);
+function clients({ dir, api, startClient, hostLog, gone, address: hostAddress }, alone) {
+  const settings = join(dir, settingsFile(brand, process.platform));
+  const paired = readFileSync(settings, 'utf8');
+  const frames = () => readdirSync(dir).filter((file) => /\.(log|out)$/.test(file) && !/^(host|pair|sunshine)/.test(file))
+    .reduce((sum, file) => sum + count(readFileSync(join(dir, file), 'utf8'), 'Received first video packet'), 0);
+  return {
+    identity: { cert: savedPem(paired, 'certificate'), key: savedPem(paired, 'key') },
+    async open(name, { address = hostAddress, characters = false } = {}) {
+      // Host and client share one clipboard here, which they would send to each other
+      const wanted = `[General]\nshareclipboard=false\nsendcharacters=${characters}`;
+      writeFileSync(settings, paired.replace('[General]', wanted).replaceAll('127.0.0.1', address.split(':')[0]));
+      const before = frames();
+      const launcher = startClient(name, [
+        'stream', '--resolution', '1280x720', '--fps', '30', '--display-mode', 'windowed', '--video-codec', 'H.264',
+        '--video-decoder', 'software', '--audio-on-host', '--capture-system-keys', 'always', '--', address, 'Desktop',
+      ]);
+      await until(`the first frame of ${name}`, 60, () => {
+        if (gone(launcher)) throw new Error(`${name} stopped before the first frame`);
+        return frames() > before;
+      });
+      await sleep(2000);
+      const keyboard = await openKeyboard(launcher.pid, alone);
+      return {
+        ...keyboard,
+        // Checks what the keys lead to: `value` by what the host has, or by default what the client sent
+        async expect(what, steps, wanted, value) {
+          const start = hostLog().length;
+          const sent = () => sentKeys(hostLog().slice(start));
+          await keyboard.send(events(steps));
+          check(what, await settled(value ?? sent, wanted), wanted, value && sent());
+        },
+        kill: () => launcher.kill('SIGKILL'),
+        ended: () => until(`${name} ends`, 30, () => gone(launcher)),
+        async close() {
+          keyboard.close();
+          await api('POST', 'apps/close', {});
+          await until('the host ends the stream', 30, async () => sessions(hostLog()) === 0);
+          launcher.kill();
+          await until(`${name} ends`, 30, () => gone(launcher));
+        },
+      };
+    },
+  };
 }
 
-// What the host's shortcuts are made with, by the client's keys when both run the same system
-const COMMAND = OS === 'macos' ? 'MetaLeft' : 'ControlLeft';
+const sessions = (log) => count(log, 'CLIENT CONNECTED') - count(log, 'CLIENT DISCONNECTED');
 
-async function edit(keyboard, field, name, command, undo) {
-  const after = async (what, steps, wanted) => {
-    await keyboard.send(events(steps));
-    check(`${name}: ${what}`, await settled(field.text, wanted), wanted);
-  };
-  await after('typed', 'KeyA KeyB KeyC', 'abc');
-  await after('copy and paste', `${command}+KeyA ${command}+KeyC ArrowRight ${command}+KeyV`, 'abcabc');
-  await after('undo', `${command}+${undo}`, 'abc');
+async function typeAll(client, field, name, cases) {
+  for (const [what, steps, wanted] of cases) {
+    const before = field.text();
+    await client.expect(`${name}: ${what}`, steps, wanted, () => field.text().slice(before.length));
+  }
 }
 
 async function typingTest(rig) {
-  const { open, close, ended } = rigTools(rig);
-  const { hostLog } = rig;
-  let session = await open('positions');
-  let { keyboard } = session;
-
-  for (const [host, client] of [['br', 'br'], ['de', 'us'], ['us', 'br']]) {
-    await keyboard.layout(client);
-    const field = await openField(host);
-    for (const [what, steps, wanted] of TYPED[host]) await type(keyboard, field, `${client} client, ${host} host: ${what}`, steps, wanted);
+  const { open } = clients(rig, true);
+  let client = await open('positions');
+  let field;
+  // On the host the keys have the characters of its own layout, whatever the client's is
+  for (const [host, own] of [['br', 'br'], ['de', 'us'], ['us', 'br']]) {
+    await client.layout(own);
+    field = await openField(host);
+    await typeAll(client, field, `${own} client, ${host} host`, TYPED[host]);
     field.close();
   }
 
-  let field = await openField('de');
-  await edit(keyboard, field, 'shortcuts, de host', COMMAND, 'KeyY');
-  field.close();
+  field = await openField('de');
+  const command = OS === 'macos' ? 'MetaLeft' : 'ControlLeft';
+  await client.expect('typed', 'KeyA KeyB KeyC', 'abc', field.text);
+  await client.expect('copy and paste', `${command}+KeyA ${command}+KeyC ArrowRight ${command}+KeyV`, 'abcabc', field.text);
+  await client.expect('cut', `${command}+KeyA ${command}+KeyX`, '', field.text);
+  await client.expect('undo, by the place of Z on the host', `${command}+KeyY`, 'abcabc', field.text);
+  await client.close();
 
-  field = await openField('us');
-  await keyboard.send([['ControlLeft', true], ['ShiftLeft', true]]);
-  await until('the host holds Ctrl and Shift', 5, () => field.held()).catch(() => {});
-  console.log('held:', field.held());
-  await keyboard.leave();
-  check('nothing is held once the client loses the focus', await settled(field.held, ''), '');
-  await keyboard.send([['ShiftLeft', false], ['ControlLeft', false]]);
-  await close(session);
-
-  session = await open('quit');
-  ({ keyboard } = session);
-  await keyboard.send([['ControlLeft', true], ['AltLeft', true], ['ShiftLeft', true], ['KeyQ', true]]);
-  await ended(session.launcher);
+  client = await open('quit');
+  const quit = events('ControlLeft+AltLeft+ShiftLeft+KeyQ');
+  await client.send(quit.slice(0, 4));
+  await client.ended();
   check('nothing is held after Ctrl+Alt+Shift+Q', await settled(field.held, ''), '');
-  await keyboard.send([['KeyQ', false], ['ShiftLeft', false], ['AltLeft', false], ['ControlLeft', false]]).catch(() => {});
-  keyboard.close();
+  await client.send(quit.slice(4)).catch(() => {});
+  await client.close();
 
-  session = await open('killed');
-  ({ keyboard } = session);
-  await keyboard.send([['ControlLeft', true]]);
+  client = await open('killed');
+  await client.send([['ControlLeft', true]]);
   await until('the host holds Ctrl', 5, () => field.held());
-  session.launcher.kill('SIGKILL');
+  client.kill();
   check('nothing is held after the client was killed', await settled(field.held, '', 40), '');
-  await keyboard.send([['ControlLeft', false]]).catch(() => {});
-  keyboard.close();
+  await client.send([['ControlLeft', false]]).catch(() => {});
+  await client.close();
   field.close();
 
   if (OS === 'linux') return; // its hosts type positions only
-  session = await open('characters', { characters: true });
-  ({ keyboard } = session);
-  await keyboard.layout('br');
+  client = await open('characters', { characters: true });
+  await client.layout('br');
   field = await openField(OS === 'macos' ? 'br' : 'us');
-  const before = texts(hostLog()).length;
+  const before = texts(rig.hostLog()).length;
   const written = TYPED.br.filter(([what]) => !what.includes('comma'));
-  for (const [what, steps, wanted] of written) await type(keyboard, field, `characters of a br client, us host: ${what}`, steps, wanted);
-  check('characters: sent as text', texts(hostLog()).slice(before).join(''), written.map(([, , wanted]) => wanted).join(''));
+  await typeAll(client, field, 'as characters, br client', written);
+  check('sent as text', texts(rig.hostLog()).slice(before).join(''), written.map(([, , text]) => text).join(''));
   field.close();
-  await close(session);
+  await client.close();
 }
 
-// The same shortcuts between a Mac and another system, by what the client sends
-async function otherSystemTest(rig) {
-  const { hostLog } = rig;
-  const { identity, open, close } = rigTools(rig);
+async function pressingTest(rig) {
+  const { identity, open } = clients(rig, false);
   const other = OS === 'macos' ? 'windows' : 'macos';
   const proxy = await pretend(rig, other, identity);
   try {
-    const session = await open('other-system', { address: proxy.address });
-    const sent = async (what, steps, wanted) => {
-      const before = hostLog().length;
-      await session.keyboard.send(events(steps));
-      const got = () => sentKeys(hostLog().slice(before)).map(({ down, code, modifiers }) => `${down ? '' : '-'}${code}/${modifiers & 15}`).join(' ');
-      check(`${OS} client, ${other} host: ${what}`, await settled(got, wanted), wanted);
-    };
-    // Modifiers: 1 Shift, 2 Ctrl, 4 Alt, 8 Meta
+    const client = await open('other-system', { address: proxy.address });
+    const name = (what) => `${OS} client, ${other} host: ${what}`;
+    const chord = (modifier, key, bit) => `${modifier}/${bit} ${key}/${bit} -${key}/${bit} -${modifier}/0`;
     if (OS === 'macos') {
-      await sent('Cmd+C is Ctrl+C', 'MetaLeft+KeyC', 'a3/2 43/2 -43/2 -a3/0');
-      await sent('Ctrl+C stays', 'ControlLeft+KeyC', 'a2/2 43/2 -43/2 -a2/0');
+      for (const [key, code] of [['C', '43'], ['V', '56'], ['Z', '5a'], ['W', '57'], ['Q', '51']]) {
+        await client.expect(name(`Cmd+${key} is Ctrl+${key}`), `MetaLeft+Key${key}`, chord('a3', code, 2));
+      }
+      await client.expect(name('Ctrl+C stays'), 'ControlLeft+KeyC', chord('a2', '43', 2));
     } else {
-      await sent('Ctrl+C is Cmd+C', 'ControlLeft+KeyC', '5b/8 43/8 -43/8 -5b/0');
-      await sent('the right Ctrl+C stays', 'ControlRight+KeyC', 'a3/2 43/2 -43/2 -a3/0');
-      await sent('Win is Ctrl', 'MetaLeft+KeyC', 'a2/2 43/2 -43/2 -a2/0');
+      for (const [key, code] of [['C', '43'], ['V', '56'], ['Z', '5a']]) {
+        await client.expect(name(`Ctrl+${key} is Cmd+${key}`), `ControlLeft+Key${key}`, chord('5b', code, 8));
+      }
+      await client.expect(name('the right Ctrl+C stays'), 'ControlRight+KeyC', chord('a3', '43', 2));
+      await client.expect(name('Win is Ctrl'), 'MetaLeft+KeyC', chord('a2', '43', 2));
+      await client.layout('br');
+      await client.expect('AltGr is the right Alt alone', 'AltRight+KeyQ', chord('a5', '51', 4));
+      await client.layout('us');
     }
-    await sent('Alt+Tab', 'AltLeft+Tab', 'a4/4 09/4 -09/4 -a4/0');
-    await close(session);
+    await client.expect(name('Alt+Tab'), 'AltLeft+Tab', chord('a4', '09', 4));
+
+    const start = rig.hostLog().length;
+    await client.send([['ShiftLeft', true]]);
+    await client.leave();
+    const sent = () => sentKeys(rig.hostLog().slice(start));
+    check('a held Shift is released once the client loses the focus', await settled(sent, 'a0/1 -a0/0'), 'a0/1 -a0/0');
+    await client.send([['ShiftLeft', false]]);
+    await client.close();
   } finally {
     proxy.close();
   }
@@ -335,7 +343,7 @@ async function otherSystemTest(rig) {
 
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string', default: HOST }, client: { type: 'string', default: CLIENT } } });
-  if (OS === 'macos') execFileSync('swiftc', ['-o', join(process.env.RUNNER_TEMP ?? '/tmp', 'keyboard'), tool('keyboard.swift')], { stdio: 'inherit' });
+  if (OS === 'macos') execFileSync('swiftc', ['-o', SWIFT, tool('keyboard.swift')], { stdio: 'inherit' });
   const options = {
     ...values, encoder: 'software',
     // The host's screen may be a Wayland session; the client's window belongs on another one
@@ -349,8 +357,7 @@ async function main() {
   const failures = [];
   const attempt = (what) => what.catch((error) => failures.push(error.message));
   await attempt(stream({ ...options, hostSettings: { keyboard: 'enabled' }, run: (rig) => tests(rig, typingTest) }));
-  // The host only logs these keys: it runs on another system than the one they are for
-  await attempt(stream({ ...options, run: (rig) => tests(rig, otherSystemTest) }));
+  await attempt(stream({ ...options, showClient: true, run: (rig) => tests(rig, pressingTest) }));
   if (failures.length) throw new Error(failures.join('; '));
   console.log('PASS');
 }

@@ -1,7 +1,9 @@
 // The two ends of e2e-keyboard.mjs on macOS.
 //   field <input source>: a text field in front; prints as JSON its text and the keys that are down
-//   press <process id>: posts key events to that program alone. Reads lines:
-//     focus | leave | keys as macOS key codes in hex: 38+ 0+ 0- 38-
+//   post <process id>: posts key events to that program alone
+//   press <process id>: presses keys as a keyboard does
+//     Both read lines: layout <input source> | keys as macOS key codes in hex: 38+ 0+ 0- 38-
+//     and `press` also: front | leave
 import AppKit
 import Carbon
 
@@ -69,20 +71,35 @@ let modifiers: [CGKeyCode: UInt64] = [ // generic and sided flags
   0x38: 0x20002, 0x3b: 0x40001, 0x3e: 0x42000, 0x3a: 0x80020, 0x3d: 0x80040, 0x37: 0x100008,
 ]
 
-func press(_ pid: pid_t) {
-  let source = CGEventSource(stateID: .privateState)
+func select(_ id: String) {
+  let wanted = [kTISPropertyInputSourceID as String: id] as CFDictionary
+  guard let list = TISCreateInputSourceList(wanted, true)?.takeRetainedValue() as? [TISInputSource], let layout = list.first else {
+    fatalError("no input source \(id)")
+  }
+  TISEnableInputSource(layout)
+  let result = TISSelectInputSource(layout)
+  if result != noErr { fatalError("could not select the input source: \(result)") }
+}
+
+func front(_ app: NSRunningApplication?) {
+  app?.activate(options: [.activateIgnoringOtherApps])
+  RunLoop.current.run(until: Date(timeIntervalSinceNow: 1)) // it also learns there which app is in front
+  if NSWorkspace.shared.frontmostApplication != app {
+    print("in front is \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing"), not \(app?.localizedName ?? "nothing")")
+  }
+}
+
+func type(into pid: pid_t, alone: Bool) {
+  let source = CGEventSource(stateID: alone ? .privateState : .hidSystemState)
   var held: [CGKeyCode] = []
   while let line = readLine() {
-    if line == "leave" {
-      // The client was never in front, because the host types there: give it the focus and take it away
-      let field = NSWorkspace.shared.frontmostApplication
-      NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
-      Thread.sleep(forTimeInterval: 1)
-      print("in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing")")
-      field?.activate(options: [.activateIgnoringOtherApps])
-      Thread.sleep(forTimeInterval: 1)
-    } else if line != "focus" {
-      for word in line.split(separator: " ") {
+    let words = line.split(separator: " ")
+    switch words[0] {
+    case "front": front(NSRunningApplication(processIdentifier: pid))
+    case "leave": front(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+    case "layout": select(String(words[1]))
+    default:
+      for word in words {
         let code = CGKeyCode(word.dropLast(), radix: 16)!
         let down = word.hasSuffix("+")
         let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)!
@@ -92,7 +109,7 @@ func press(_ pid: pid_t) {
           event.type = .flagsChanged
         }
         event.flags = CGEventFlags(rawValue: held.reduce(0) { $0 | modifiers[$1]! })
-        event.postToPid(pid)
+        if alone { event.postToPid(pid) } else { event.post(tap: .cghidEventTap) }
         Thread.sleep(forTimeInterval: 0.03)
       }
     }
@@ -102,18 +119,12 @@ func press(_ pid: pid_t) {
 }
 
 switch CommandLine.arguments[1] {
-case "press":
-  press(pid_t(CommandLine.arguments[2])!)
-default:
-  let wanted = [kTISPropertyInputSourceID as String: CommandLine.arguments[2]] as CFDictionary
-  guard let list = TISCreateInputSourceList(wanted, true)?.takeRetainedValue() as? [TISInputSource], let layout = list.first else {
-    fatalError("no input source \(CommandLine.arguments[2])")
-  }
-  TISEnableInputSource(layout)
-  let changed = TISSelectInputSource(layout)
-  if changed != noErr { fatalError("could not select the input source: \(changed)") }
+case "field":
+  select(CommandLine.arguments[2])
   let field = Field()
   NSApplication.shared.delegate = field
   NSApp.setActivationPolicy(.regular)
   NSApp.run()
+default:
+  type(into: pid_t(CommandLine.arguments[2])!, alone: CommandLine.arguments[1] == "post")
 }
