@@ -1,5 +1,7 @@
 # What the tests with installed programs share. To be dot-sourced, and only on a throwaway machine.
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only for a throwaway machine' }
+# Restart Manager off: GitHub's own process (provjobd) opens every new program for some seconds; msiexec would end it for that, and the machine is lost
+reg.exe add HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer /v DisableAutomaticApplicationShutdown /t REG_DWORD /d 1 /f | Out-Null; if ($LASTEXITCODE) { throw "reg.exe exited with $LASTEXITCODE" }
 
 $brand = Get-Content "$PSScriptRoot\..\..\..\packaging\brand.json" -Raw | ConvertFrom-Json
 $stockService = 'SunshineService'

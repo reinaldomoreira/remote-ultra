@@ -243,7 +243,7 @@ export async function stream({
   const stop = async (child) => {
     if (gone(child)) return;
     child.kill();
-    await until('the program quits', process.env.KEEP_LOGS ? 60 : 12, () => gone(child)).catch(() => child.kill('SIGKILL'));
+    await until('the program quits', 12, () => gone(child)).catch(() => child.kill('SIGKILL'));
   };
   // For a test of what a dead host leaves behind: any other end of the host fails the run
   const killHost = (signal = 'SIGKILL') => {
@@ -305,7 +305,7 @@ export async function stream({
 
     // Sunshine finds its assets relative to the working directory
     const inBuild = { cwd: hostInLinux ? dir : dirname(hostExe) };
-    const setLogin = [hostExe, [forHost('sunshine.conf'), '--creds', 'e2e', password], inBuild];
+    const setLogin = [hostExe, [hostInLinux ? forHost('sunshine.conf') : conf, '--creds', 'e2e', password], inBuild];
     const [exe, args, options] = hostInLinux ? inLinux(...setLogin) : setLogin;
     const creds = spawnSync(exe, args, { ...options, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
@@ -496,8 +496,7 @@ export async function stream({
     }
     proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
-    console.log('host exit:', host?.exitCode, host?.signalCode);
-    if (passed && !process.env.KEEP_LOGS) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     else console.error(`logs kept in ${dir}`);
     if (crashed) await hostStopped;
   }
