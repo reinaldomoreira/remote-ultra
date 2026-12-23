@@ -14,7 +14,8 @@ moonlight:
   - 'packaging/brand.json'
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
-android: # TEMPORARY: without *shared, restored by the last commit
+android:
+  - *shared
   - 'moonlight-android/**'
 stream: # the unattended stream between host and client
   - *shared
