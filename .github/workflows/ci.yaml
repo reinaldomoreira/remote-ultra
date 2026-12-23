@@ -309,7 +309,7 @@ jobs:
           sudo udevadm control --reload
           session=$RUNNER_TEMP/kde
           bash tooling/kde-session.sh "$session"
-          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-kde.mjs --session "$session" --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+          xvfb-run -a -s '-screen 0 1600x900x24' node tooling/e2e-kde.mjs --session "$session" --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Logs
         if: failure()
         run: |

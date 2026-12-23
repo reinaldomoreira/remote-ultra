@@ -1,7 +1,7 @@
 // Virtual monitors, privacy mode and the clipboard of a KDE Plasma host, streamed for real and unattended, on top of
 // e2e-stream.mjs. Only on a machine for tests: it adds a monitor to the kernel (vkms), and reads and moves real pointers.
 //   tooling/kde-session.sh <dir>
-//   DISPLAY=<X server for the client, 1280x720> node tooling/e2e-kde.mjs --session <dir> --host <sunshine> --client <AppRun>
+//   DISPLAY=<X server for the client, larger than 1280x720> node tooling/e2e-kde.mjs --session <dir> --host <sunshine> --client <AppRun>
 // .github/workflows/ci.yaml prepares the rest. Needs xdotool, xwininfo, xwd and xclip. The monitor of the machine is the one of
 // vkms, whose state the kernel tells, so a dark one is really off. Not tested: a GPU, HDR, real monitors.
 import { spawn, spawnSync } from 'node:child_process';
@@ -22,7 +22,7 @@ const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/bran
 
 // The monitors that are on, from `kscreen-doctor --json`: { [name]: { x, y, width, height, hz } }
 export function monitorsOn(json) {
-  return Object.fromEntries(JSON.parse(json).outputs.filter(({ connected, enabled }) => connected && enabled).map((output) => {
+  return Object.fromEntries(JSON.parse(json).outputs.filter(({ enabled }) => enabled).map((output) => {
     const mode = output.modes.find(({ id }) => id === output.currentModeId);
     return [output.name, { x: output.pos.x, y: output.pos.y, ...mode?.size, hz: mode?.refreshRate }];
   }));
@@ -83,7 +83,7 @@ function tools(rig, session, checks) {
   const window = () => {
     const tree = run('xwininfo', ['-root', '-tree']);
     const [, id] = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}"`).exec(tree) ?? [];
-    if (!id) throw new Error(`the stream has no window:\n${tree}`);
+    if (!id) return null;
     const text = run('xwininfo', ['-id', id]);
     const [x, y, width, height] = ['Absolute upper-left X', 'Absolute upper-left Y', 'Width', 'Height'].map((label) => Number(new RegExp(`${label}: +(-?\\d+)`).exec(text)[1]));
     return { id, x, y, width, height };
@@ -99,7 +99,7 @@ function tools(rig, session, checks) {
       ]);
       await until(`the first frame of ${name}`, 60, () => {
         if (gone(launcher)) throw new Error(`${name} stopped before the first frame`);
-        return output(name).includes('Received first video packet');
+        return output(name).includes('Received first video packet') && window();
       });
       return launcher;
     },
@@ -112,7 +112,7 @@ function tools(rig, session, checks) {
     monitorGone: (why) => until(`the virtual monitor goes after ${why}`, 40, () => !ours()),
     // The stream shows the background of our monitor, not of the other
     async picture(when) {
-      let color;
+      let color = '000000';
       await until('the picture', 15, () => {
         const { x, y, width, height } = window();
         color = pixel(run('xwd', ['-root', '-silent'], { encoding: 'buffer' }), x + (width >> 1), y + (height >> 3));
@@ -163,6 +163,7 @@ async function virtualTest(rig, session, checks) {
 
   const first = await open('virtual', app);
   const during = session.on();
+  console.log(JSON.stringify(JSON.parse(session.tool('kscreen-doctor', ['--json'])).outputs.map(({ modes, ...rest }) => ({ ...rest, modes: modes.length }))));
   const monitor = ours();
   console.log('monitors:', during);
   check(monitor?.width === MODE.width && monitor.height === MODE.height && Math.abs(monitor.hz - MODE.hz) < 0.5, `the virtual monitor has the mode asked for: ${JSON.stringify(monitor)}`);
