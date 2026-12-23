@@ -19,11 +19,8 @@ multi-factor authentication on GitHub and on SignPath.
 
 ## Privacy and system changes
 
-[PRIVACY.md](../PRIVACY.md) lists every server the programs contact and how to avoid it. Before the first signed release,
-the installer must:
-
-- link that page and let the user turn those contacts off;
-- say what it changes in the system, including the Microsoft components (Visual C++ runtime, GameInput) that stay after
-  an uninstall.
+[PRIVACY.md](../PRIVACY.md) lists every server the programs contact and how to avoid it. The common Windows installer links
+that page, lets the user turn those contacts off, and says what it changes in the system and what stays after an uninstall
+([list](../README.md#installers)). The client's own `.exe` does none of it: it must before it is signed.
 
 To report a signed file that looks wrong, open an [issue](https://github.com/reinaldomoreira/remote-ultra/issues).

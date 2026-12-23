@@ -2,6 +2,7 @@
 #include "remote_ultra/brand.h"
 
 #include <QDir>
+#include <QSettings>
 #include <QXmlStreamReader>
 
 class TestBrand : public QObject
@@ -9,6 +10,24 @@ class TestBrand : public QObject
     Q_OBJECT
 
 private slots:
+#ifdef Q_OS_WIN32
+    void installerWritesWhereTheSettingsAreRead()
+    {
+        const QString organization = QCoreApplication::organizationName();
+        const QString domain = QCoreApplication::organizationDomain();
+        const QString name = QCoreApplication::applicationName();
+        Brand::setApplicationNames();
+        const QSettings machine(QSettings::NativeFormat, QSettings::SystemScope,
+                                QCoreApplication::organizationName(), QCoreApplication::applicationName());
+        QCoreApplication::setOrganizationName(organization);
+        QCoreApplication::setOrganizationDomain(domain);
+        QCoreApplication::setApplicationName(name);
+
+        // As in packaging/windows/App.wxs
+        QCOMPARE(machine.fileName(), "\\HKEY_LOCAL_MACHINE\\Software\\" + Brand::value("name") + "\\" + Brand::value("name"));
+    }
+#endif
+
     void englishTextGetsOurName()
     {
         BrandTranslator translator;
