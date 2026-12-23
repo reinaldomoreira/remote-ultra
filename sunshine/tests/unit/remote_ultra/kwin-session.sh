@@ -25,8 +25,8 @@ wait_for kwin_renders
 
 # Arch's libraries first, because PipeWire loads its plugins from there
 loader=(/lib64/ld-linux-x86-64.so.2 --library-path /usr/lib:/libs)
-# The layout's thread never ends, so it stays out of the tests that fork
-for filter in 'DesktopLayoutKwinSessionTest.*' 'VirtualDisplayKwinSessionTest.*:ClipboardWaylandSessionTest.*'; do
+# The layout's thread never ends, so it stays out of the tests that fork; those lock the session for good, so they are last
+for filter in 'DesktopLayoutKwinSessionTest.*' 'VirtualDisplayKwinCaptureSessionTest.*' 'VirtualDisplayKwinSessionTest.*:ClipboardWaylandSessionTest.*'; do
   wait_for kwin_renders
   run_tests "$filter"
 done

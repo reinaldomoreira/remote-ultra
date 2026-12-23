@@ -59,6 +59,36 @@ namespace remote_ultra::virtual_display::kwin {
   bool is_ours(std::string_view name);
 
   /**
+   * @brief Record that a monitor of this backend exists, or no longer does.
+   *
+   * @param name Connector name.
+   * @param exists Whether it exists.
+   */
+  void set_live(const std::string &name, bool exists);
+
+  /**
+   * @brief List the monitors of this backend, whatever captures the physical ones.
+   *
+   * @return Connector names.
+   */
+  std::vector<std::string> existing();
+
+  /**
+   * @brief Choose the monitor to probe the encoders with.
+   *
+   * @param configured Name from the settings; may be empty.
+   * @return One of ours if the host has no others, which no other capture method than KWin's could open, or `configured`.
+   */
+  std::string probe_output(const std::string &configured);
+
+  /**
+   * @brief Explain why a Plasma host with a forced capture method has no virtual monitors.
+   *
+   * @return The reason, shown to the client, or an empty text when that is not why.
+   */
+  std::string capture_blocker();
+
+  /**
    * @brief Read the output of `kscreen-doctor --json`.
    *
    * @param json Text to parse.
@@ -106,3 +136,14 @@ namespace remote_ultra::virtual_display::kwin {
    */
   std::vector<std::string> enable_arguments(const std::vector<output_t> &outputs, const std::vector<std::string> &names, bool enabled);
 }  // namespace remote_ultra::virtual_display::kwin
+
+namespace platf {
+  /**
+   * @brief Check whether a stream must wait for its monitor. Defined in misc.cpp, which knows the capture method.
+   *
+   * @param current Monitor of the stream; empty when it has none yet.
+   * @param names Monitors left.
+   * @return Whether only virtual ones are left, which other clients opened, and the stream is of a physical one.
+   */
+  bool waits_for_monitor(const std::string &current, const std::vector<std::string> &names);
+}  // namespace platf
