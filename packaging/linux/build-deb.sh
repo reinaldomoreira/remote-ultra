@@ -24,6 +24,7 @@ chmod 755 "$root/DEBIAN/postinst" # CPack keeps the mode of the source file, whi
 # One app, one entry: the host's own stays, hidden. Its store page describes stock Sunshine
 sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$share/applications/dev.lizardbyte.app.Sunshine.desktop"
 rm "${share:?}/metainfo/dev.lizardbyte.app.Sunshine.metainfo.xml"
+rmdir "$share/metainfo"
 
 install -m 755 "$client" "$work/client"
 (cd "$work" && ./client --appimage-extract > /dev/null)
@@ -41,7 +42,7 @@ Version: $version
 Architecture: $arch
 Maintainer: $publisher <$homepage>
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)
-Depends: $(dpkg-deb -f "$host" Depends), libasound2t64, libegl1, libfontconfig1, libfreetype6, libgl1, libopengl0
+Depends: $(dpkg-deb -f "$host" Depends), libasound2t64, libegl1, libfontconfig1, libfreetype6, libgl1, libopengl0, libva-wayland2, libva-x11-2
 Conflicts: sunshine
 Replaces: sunshine
 Section: net

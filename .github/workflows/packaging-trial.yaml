@@ -49,6 +49,7 @@ jobs:
       - name: Stream with the installed programs
         if: ${{ !cancelled() }}
         run: |
+          sudo apt-get update -q > /dev/null
           sudo apt-get install -y ./package/*.deb > /dev/null
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software --stock-host --stock-client \
             --host /usr/bin/sunshine --client /opt/remote-ultra/AppRun
