@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { modeProblems, near } from './e2e-virtual-macos.mjs';
+import { lockProblems, modeProblems, near } from './e2e-virtual-macos.mjs';
 
 const display = { points: '1600x900', pixels: '1600x900', hz: 60, mirrored: false };
 const asked = { size: '1600x900', fps: 60 };
@@ -28,4 +28,23 @@ test('another refresh rate is reported', () => {
 
 test('a mirror of the real screen is reported', () => {
   assert.equal(modeProblems({ ...display, mirrored: true }, asked).length, 1);
+});
+
+const dark = { captured: true, shown: [0, 0, 0], locked: false };
+const locked = { captured: false, shown: [18, 18, 19], locked: true };
+
+test('a screen that stays black until the lock screen has no problems', () => {
+  assert.deepEqual(lockProblems([dark, { ...dark, captured: false }, locked]), []);
+});
+
+test('the desktop before the lock is reported, whatever its color', () => {
+  assert.match(lockProblems([dark, { captured: false, shown: [90, 90, 90], locked: false }, locked])[0], /visible in 1 pictures/);
+});
+
+test('the desktop under a lock screen that still fades in is reported', () => {
+  assert.match(lockProblems([dark, { ...locked, shown: [64, 11, 11] }, locked])[0], /visible in 1 pictures/);
+});
+
+test('pictures that end before the screen was turned on prove nothing', () => {
+  assert.match(lockProblems([dark])[0], /proves nothing/);
 });

@@ -357,6 +357,12 @@ namespace remote_ultra::virtual_display {
         if (dark && !locked) {
           set_physical_dark(true);
         }
+        if (dark && locked) {
+          // macOS reports the lock a second or more before its lock screen hides the desktop. That one shows over the cover.
+          for (int checks = 0; checks < 30; ++checks) {
+            desktop_->pause();
+          }
+        }
         return locked;
       }
 

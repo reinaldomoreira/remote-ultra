@@ -103,7 +103,8 @@ namespace {
     int pauses = 0;
     bool can_cover = true;
     bool covered = false;
-    bool exposed = false;  ///< A monitor was turned on with nothing over it.
+    bool exposed = false;  ///< A monitor was on with nothing over it, not even the lock screen.
+    int pauses_locked = 0;
   };
 
   class fake_desktop_t: public rvd::desktop_t {
@@ -143,6 +144,8 @@ namespace {
       state_.covered = true;
       return {&state_, [](desktop_state_t *state) {
                 state->covered = false;
+                // As on the slowest Mac measured: its lock screen came 1.6 s after the lock.
+                state->exposed |= state->captured.empty() && state->pauses_locked < 16;
               }};
     }
 
@@ -151,6 +154,7 @@ namespace {
     }
 
     void pause() override {
+      state_.pauses_locked += system_.locked;
       // As macOS does: a session with a captured display never locks.
       if (state_.captured.empty() && ++state_.pauses == state_.pauses_until_locked) {
         system_.locked = true;

@@ -34,6 +34,16 @@ export function modeProblems(display, { size, fps }) {
   ];
 }
 
+// Whether the desktop, in the color PHYSICAL, showed at any moment: [{ captured, shown, locked }]. The lock screen fades in,
+// a second or more after the lock, so a mixture with that color counts too.
+export function lockProblems(seen) {
+  const bare = seen.filter(({ shown: [red, green, blue], locked }) => red - Math.max(green, blue) > 30 || (!locked && !near([red, green, blue], '000000')));
+  return [
+    ...(seen.some(({ captured, locked }) => !captured && locked) ? [] : ['lock: no picture of the screen after it was turned on, so this proves nothing']),
+    ...(bare.length ? [`lock: the desktop was visible in ${bare.length} pictures, first ${JSON.stringify(bare[0])}`] : []),
+  ];
+}
+
 async function main() {
   const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: { host: { type: 'string' }, client: { type: 'string' } } });
   const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-screens-'));
@@ -122,11 +132,10 @@ async function main() {
     const lines = createInterface({ input: child.stdout }).on('line', (line) => seen.push(JSON.parse(line)));
     const read = once(lines, 'close');
     await until('the first picture of the screen', 15, () => seen.length);
-    return async () => {
+    return { seen, stop: async () => {
       drop(child);
       await read; // what it printed while this program was waiting for another
-      return seen;
-    };
+    } };
   };
 
   const tests = {
@@ -195,12 +204,12 @@ async function main() {
       // Removing a monitor from a locked Mac isn't safe, so it stays until somebody unlocks it or the host is gone
       await until('the host keeps the virtual monitor of a locked Mac', 15, () => hostLog().includes(`Keeping virtual display ${session.id} `));
       if (!state().displays.some(({ id }) => id === session.id)) problems.push('lock: the virtual monitor was removed while the Mac was locked');
-      const seen = await watched();
-      const uncovered = seen.filter(({ captured, locked }) => !captured && !locked);
-      console.log(`lock: ${seen.length} pictures of the screen, ${uncovered.length} of them between its return and the lock`);
-      if (!uncovered.length) problems.push('lock: no picture from before the lock, so this proves nothing');
-      const bright = seen.filter(({ shown, locked }) => near(shown, PHYSICAL) || (!locked && !near(shown, '000000')));
-      if (bright.length) problems.push(`lock: the desktop was visible: ${JSON.stringify(bright)}`);
+      const { seen, stop } = watched;
+      const kept = seen.length; // The host uncovers the screen about now
+      await until('more pictures of the locked Mac', 15, () => seen.length > kept + 20);
+      await stop();
+      console.log(`lock: ${seen.length} pictures of the screen, ${seen.filter(({ captured }) => !captured).length} of them after it was turned on`);
+      problems.push(...lockProblems(seen));
       killHost();
       await goes('the host of a locked Mac was killed');
       drop(red);
