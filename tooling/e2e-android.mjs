@@ -126,6 +126,7 @@ async function main() {
       const answer = await api('POST', 'pin', { pairing_id: pending.id, pin: /: (\d{4})/.exec(text)[1], name: 'phone' });
       if (!answer.status) throw new Error('the phone and the host disagree on the PIN');
       console.log('phone: paired');
+      if (process.env.PAIR_ONLY) return 'paired'; // TEMPORARY
 
       for (const entry of opt.entries.split(',')) await find(`the entry ${entry}`, 60, ({ text }) => text.startsWith(entry));
       console.log('phone: lists', opt.entries);
