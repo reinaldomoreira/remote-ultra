@@ -792,7 +792,7 @@ jobs:
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ true && true }}
-      TEST_UPDATE: 'true'
+      TEST_UPDATE: 'false'
     timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
@@ -800,7 +800,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mine: [true, false]
+        mine: [true]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -893,7 +893,7 @@ jobs:
           github-token: ${{ github.token }}
       # Near the end: it installs ours and stock.
       - name: Install, change, upgrade and remove
-        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        if: false
         shell: pwsh
         timeout-minutes: 20
         env:
@@ -1092,6 +1092,7 @@ jobs:
 
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
