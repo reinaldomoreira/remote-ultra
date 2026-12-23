@@ -302,28 +302,12 @@ jobs:
           path: sunshine/build/cpack_artifacts/*.deb
           retention-days: 7
           if-no-files-found: error
-      - name: Test
-        timeout-minutes: 15
-        working-directory: sunshine/build/tests
-        env:
-          REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
-        run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
-      - name: Test the virtual microphone
-        timeout-minutes: 5
-        working-directory: sunshine/build/tests
-        env:
-          REMOTE_ULTRA_TEST_PULSE: '1'
-        run: |
-          sudo apt-get install -y pulseaudio
-          # Its own empty configuration: no hardware, and no fallback to another server.
-          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
-          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
       - name: TEMPORARY desktop size
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         working-directory: .
         run: |
-          sudo apt-get install -y sway seatd wev
+          sudo apt-get install -y sway seatd wev gdb
           cat > sway.conf <<'EOF'
           output HEADLESS-1 mode --custom 1280x720@60Hz position 0 0
           output HEADLESS-2 mode --custom 1280x720@60Hz position 1280 0
@@ -341,6 +325,22 @@ jobs:
           export SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*)
           cd sunshine/build/tests
           timeout 600 node ../../../tooling/temporary-desktop-size.mjs ./test_sunshine || { tail -n 40 "$GITHUB_WORKSPACE/sway.log"; exit 1; }
+      - name: Test
+        timeout-minutes: 15
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
+        run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Test the virtual microphone
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_PULSE: '1'
+        run: |
+          sudo apt-get install -y pulseaudio
+          # Its own empty configuration: no hardware, and no fallback to another server.
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |

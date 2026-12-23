@@ -1,5 +1,6 @@
 // TEMPORARY proof: where clicks land when the monitors change while two streams run
 import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const ROUNDS = 10;
@@ -19,14 +20,19 @@ for (const i of [0, 1]) {
 const host = spawn(process.argv[2], ['--gtest_filter=TemporaryDesktopSize.*'], { env: { ...process.env, DESKTOP_SIZE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
 let output = '';
 host.stdout.on('data', (part) => { output += part; });
+let closed = null;
+host.on('close', (...how) => { closed = how; });
+const hostLog = () => { try { console.log(readFileSync('test_sunshine.log', 'utf8').slice(-12000)); } catch (error) { console.log(error.message); } };
 const said = async (pattern) => {
   for (let i = 0; i < 300; i += 1) {
     const match = output.match(pattern);
     if (match) return match;
-    if (host.exitCode !== null) break;
+    if (closed) break;
     await sleep(100);
   }
-  console.log(output.slice(-6000));
+  hostLog();
+  console.log(output.slice(-6000), 'ended with', closed);
+  host.kill('SIGKILL');
   process.exit(1);
 };
 const send = async (line, pause = 100) => { host.stdin.write(`${line}\n`); await sleep(pause); };
@@ -92,8 +98,8 @@ console.log('pictures per second', [0, 1].map((i) => ((after[i] - before[i]) / s
 output = '';
 host.stdin.end();
 const killer = setTimeout(() => host.kill('SIGKILL'), 30000);
-const code = await new Promise((resolve) => { host.on('exit', resolve); });
+const code = await new Promise((resolve) => { host.on('close', resolve); });
 clearTimeout(killer);
-if (code !== 0) console.log(output.slice(-6000));
+if (code !== 0) { hostLog(); console.log(output.slice(-6000)); }
 const good = code === 0 && drags === ROUNDS && Object.values(count).every((c) => c.position === c.of && c.press === c.of);
 process.exit(good ? 0 : 1);
