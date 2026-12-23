@@ -8,7 +8,6 @@
 #include <QDebug>
 #include <QNetworkProxy>
 #include <QThread>
-#include "csoff.h"
 #include <QTimer>
 #include <QtEndian>
 
@@ -205,7 +204,6 @@ ClipboardWorker::ClipboardWorker(const QUrl& hostUrl, const QSslConfiguration& s
 
 void ClipboardWorker::start()
 {
-    csNote("clipboard start");
     // Created here to belong to the worker thread
     m_Nam = new QNetworkAccessManager(this);
     m_Nam->setProxy(QNetworkProxy::NoProxy);
@@ -285,14 +283,10 @@ void ClipboardWorker::fetch(quint64 seq)
 // Learns the current sequence number, so that content older than this stream is never delivered
 void ClipboardWorker::probe()
 {
-    csNote("clipboard probe");
     QNetworkReply* reply = request(QString());
-    csNote("clipboard probe sent");
-    connect(reply, &QNetworkReply::encrypted, this, []() { csNote("clipboard encrypted"); });
     m_Get = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         const int status = finish(reply);
-        csNote(qPrintable(QString("clipboard answer %1 stopped %2").arg(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()).arg(m_Stopped)));
         if (m_Stopped) {
             return;
         }

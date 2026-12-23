@@ -2,7 +2,6 @@
 
 #include <Limelight.h>
 #include <SDL.h>
-#include "csoff.h"
 
 #include <QFile>
 #include <QTextStream>
@@ -40,11 +39,7 @@ public:
                                    std::chrono::steady_clock::now().time_since_epoch()).count() -
                                (int64_t)LiGetMicroseconds();
         QTextStream out(&file);
-        size_t e = 0;
         for (const Row& row : m_Rows) {
-            while (e < csEnqueued.size() && csEnqueued[e].first != row.pts) e++;
-            if (e == csEnqueued.size()) break;
-            out << csEnqueued[e].second + offset << ',';
             out << row.pts << ',' << row.decoded + offset << ',' << row.render + offset << ',' << row.present + offset << '\n';
         }
     }

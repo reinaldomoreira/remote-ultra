@@ -1,5 +1,4 @@
 #include "fileworker.h"
-#include "csoff.h"
 #include "hostrequest.h"
 #include "backend/nvhttp.h"
 
@@ -213,7 +212,6 @@ FileWorker::FileWorker(const QUrl& hostUrl, const QSslConfiguration& sslConfig, 
 
 void FileWorker::start()
 {
-    csNote("files start");
     // Created here to belong to the worker thread
     m_Nam = new QNetworkAccessManager(this);
     m_Nam->setProxy(QNetworkProxy::NoProxy);
@@ -227,7 +225,6 @@ void FileWorker::start()
 // Asks for a file that no offer has: any answer with our header tells that the host exchanges files
 void FileWorker::probe()
 {
-    csNote("files probe");
     run(m_Nam->get(request("offer=0&index=0&offset=0")), FileRules::CHUNK_BYTES, [this](int status, QNetworkReply*) {
         if (status == 0) {
             later(m_RetryMs, &FileWorker::probe);
@@ -758,7 +755,6 @@ void FileWorker::stop()
         return;
     }
     m_Stopped = true;
-    csNote("files stopped");
     qInfo() << "Host does not exchange files";
     const bool busy = m_Running;
     const bool refused = !m_Ready && !m_Jobs.isEmpty();

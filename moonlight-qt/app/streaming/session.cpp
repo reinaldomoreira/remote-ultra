@@ -4,7 +4,6 @@
 #include "backend/richpresencemanager.h"
 #include "remote_ultra/clipboardsync.h"
 #include "remote_ultra/internet.h"
-#include "remote_ultra/csoff.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -2131,8 +2130,8 @@ void Session::exec()
     // Start rich presence to indicate we're in game
     RichPresenceManager presence(*m_Preferences, m_App.name);
 
-    ClipboardSync clipboard(m_Computer.data(), m_StreamConfig.remoteInputAesKey, m_Preferences->shareClipboard && !csOff<'C'>());
-    if (!csOff<'F'>()) startFiles();
+    ClipboardSync clipboard(m_Computer.data(), m_StreamConfig.remoteInputAesKey, m_Preferences->shareClipboard);
+    startFiles();
 
     // Toggle the stats overlay if requested by the user
     m_OverlayManager.setOverlayState(Overlay::OverlayDebug, m_Preferences->showPerformanceOverlay);
@@ -2144,7 +2143,7 @@ void Session::exec()
     // because we want to suspend all Qt processing until the stream is over.
     SDL_Event event;
     for (;;) {
-        if (!csOff<'L'>() && checkConnection()) {
+        if (checkConnection()) {
             break;
         }
 
@@ -2179,7 +2178,7 @@ void Session::exec()
             continue;
         }
 #endif
-        if (!csOff<'L'>() && handleMenuEvent(event)) {
+        if (handleMenuEvent(event)) {
             continue;
         }
 
