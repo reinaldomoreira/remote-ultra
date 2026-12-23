@@ -1824,6 +1824,8 @@ settings below have no effect.}
         <td colspan="2">
             Turn the host's own screens off while a client is connected. Every session then streams a virtual monitor.
             A connection is refused when the host can't create one or can't turn its screens off.
+            A guest with limited access can't create a virtual monitor: they are refused until a device with full
+            control is connected, and their stream ends when the last virtual monitor goes.
             A screen that is plugged in during a session stays on for up to a few seconds.
             @note{Not available on Windows yet, where connections are refused while it is enabled.}
             @warning{The keyboard and mouse of the host keep working.}
