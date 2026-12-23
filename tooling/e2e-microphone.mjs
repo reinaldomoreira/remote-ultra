@@ -65,10 +65,11 @@ function linux() {
   const record = (source, seconds) => samples(spawnSync('timeout', [
     String(seconds), 'parec', `--device=${source}`, '--format=s16le', `--rate=${RATE}`, '--channels=1', '--latency-msec=20',
   ], { maxBuffer: 2 ** 28 }), seconds);
+  // The host's virtual microphone exists only while it is on
+  const offered = () => rows('sources').some(([, name]) => name === SOURCE);
   return {
     clientEnv: { SDL_AUDIODRIVER: 'pulseaudio' },
-    // Whether the host offers its virtual microphone, which exists only while it is on
-    offered: () => rows('sources').some(([, name]) => name === SOURCE),
+    offered,
     // Whether any program records the default input
     isRecorded() {
       const name = pactl('get-default-source');
@@ -76,7 +77,7 @@ function linux() {
       return rows('source-outputs').some(([, source]) => source === index);
     },
     record: (seconds) => record(SOURCE, seconds),
-    off: () => until('the microphone goes away', 10, () => !rows('sources').some(([, name]) => name === SOURCE)),
+    off: () => until('the microphone goes away', 10, () => !offered()),
     checkEcho() {
       const { amplitude } = toneReport(record('@DEFAULT_MONITOR@', 2)[0]);
       if (amplitude > 0.001) throw new Error(`the host streams the microphone back: amplitude ${amplitude}`);
@@ -109,7 +110,7 @@ function macos() {
     clientEnv: { SDL_AUDIODRIVER: 'coreaudio' },
     // The host would press the keys of the menu's shortcut again on the same desktop, in the client's window: map them to none
     hostSettings: { keybindings: '[0xA0, 0, 0xA2, 0, 0xA4, 0]' },
-    offered: () => true, // BlackHole is always there
+    offered: () => true, // the driver is always there
     isRecorded: (client) => execFileSync(recorders, { encoding: 'utf8' }).split('\n').includes(String(client)),
     record: (seconds) => samples(spawnSync('sox', [
       '-q', '-t', 'coreaudio', 'BlackHole 2ch', '-t', 'raw', '-e', 'signed', '-b', '16', '-r', String(RATE), '-c', '2', '-', 'trim', '0', String(seconds),
@@ -118,7 +119,7 @@ function macos() {
       const amplitude = Math.max(...this.record(2).map((channel) => toneReport(channel).amplitude));
       if (amplitude > 0.001) throw new Error(`the microphone still sounds when off: amplitude ${amplitude}`);
     },
-    checkEcho() {},
+    checkEcho() {}, // here the host hears the program that plays the tone as well
     async press(keys, client) {
       execFileSync('osascript', ['-e', `tell application "System Events"
         set frontmost of (first process whose unix id is ${client}) to true
