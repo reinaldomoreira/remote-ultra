@@ -26,7 +26,7 @@ an earlier test build, first. That deletes Moonlight's paired computers and pref
    if the host is listed there but doesn't work, remove it from the list and allow it again.
 4. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
-   `https://localhost:47990/pin` instead.
+   `https://127.0.0.1:47990/pin` instead.
 
 ## This computer
 
@@ -129,7 +129,7 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
   microphone, send or fetch files, create virtual monitors, close a game or change your screens, but quitting closes the
   plain desktop once nobody streams it. A monitor nobody else is watching can stay black until something moves on it.
 - You approve a guest once; until their time ends they can connect again without asking, even while you are away.
-- *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
+- *Troubleshooting* in the web page `https://127.0.0.1:47990` changes, renews or removes the access of each device, at once
   even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.
 - When a guest's time ends, their stream closes and our desktop client tells them why. In other clients, and for a host
   with a certificate from a public authority, the computer looks unpaired. Renew the time there; they don't need to pair again.
