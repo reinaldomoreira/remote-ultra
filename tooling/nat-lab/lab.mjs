@@ -367,7 +367,8 @@ const rows = {
   // A router that does not listen to the lasting address opens the temporary one
   async 'ipv6-upnp-temporary'(lab) {
     lab.build();
-    lab.run('router', `nft 'table ip6 deaf { chain input { type filter hook input priority 0; ip6 saddr ${HOST_V6} meta l4proto { tcp, udp } reject; }; }'`);
+    // Names only the host's half of the address, or openings() would take the rule for a pinhole
+    lab.run('router', "nft 'table ip6 deaf { chain input { type filter hook input priority 0; ip6 saddr & ::ffff:ffff:ffff:ffff == ::10 meta l4proto { tcp, udp } reject; }; }'");
     await lab.openRouter({ enable_upnp: 'yes' });
     lab.startHost();
     const temporary = lab.temporaryAddress();
