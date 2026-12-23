@@ -33,6 +33,8 @@ KeyMap::KeyMap(Os client, Os host, bool matchShortcuts, bool characters)
     : m_Client(client),
       m_CommandToCtrl(matchShortcuts && client == Os::MacOS && (host == Os::Windows || host == Os::Linux)),
       m_CtrlToCommand(matchShortcuts && client != Os::MacOS && host == Os::MacOS),
+      // A Mac's own shortcuts are Cmd too: without it Cmd+C would type a c on a Mac host. Elsewhere the right one is the Win key.
+      m_LocalGui(client == Os::MacOS && host == Os::MacOS ? KMOD_NONE : m_CommandToCtrl ? KMOD_RGUI : KMOD_GUI),
       // Linux hosts type text as Ctrl+Shift+U codes, which many apps ignore
       m_Characters(characters && (host == Os::Windows || host == Os::MacOS))
 {
@@ -102,10 +104,10 @@ bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, b
 
     // Without capture, this computer handles the GUI keys itself
     if (!systemKeysCaptured) {
-        if (!wasSent && (key.scancode == SDL_SCANCODE_RGUI || (key.scancode == SDL_SCANCODE_LGUI && !m_CommandToCtrl))) {
+        if (gui && !wasSent && (m_LocalGui & (key.scancode == SDL_SCANCODE_LGUI ? KMOD_LGUI : KMOD_RGUI))) {
             return false;
         }
-        key.mod &= m_CommandToCtrl ? ~KMOD_RGUI : ~KMOD_GUI;
+        key.mod &= ~m_LocalGui;
     }
     if (gui && pressed) {
         m_HeldGui.insert(key.scancode);

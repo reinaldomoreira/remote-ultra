@@ -46,6 +46,7 @@ private:
     Os m_Client;
     bool m_CommandToCtrl;
     bool m_CtrlToCommand;
+    int m_LocalGui; // the GUI keys that need the capture of system keys to reach the host
     bool m_Characters;
     bool m_AcceptsText = false;
     QHash<int, SentKey> m_HeldPrintable;

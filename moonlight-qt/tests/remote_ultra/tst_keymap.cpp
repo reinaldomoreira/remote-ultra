@@ -181,6 +181,14 @@ private slots:
                  sent(SDL_SCANCODE_C, KMOD_RCTRL));
     }
 
+    void uncapturedCommandReachesAMacFromAMac()
+    {
+        KeyMap map(Os::MacOS, Os::MacOS, true, false);
+        QCOMPARE(press(map, SDL_SCANCODE_LGUI, KMOD_LGUI, 0, true, false), sent(SDL_SCANCODE_LGUI, KMOD_LGUI));
+        QCOMPARE(press(map, SDL_SCANCODE_C, KMOD_LGUI, SDLK_c, true, false), sent(SDL_SCANCODE_C, KMOD_LGUI));
+        QCOMPARE(press(map, SDL_SCANCODE_LGUI, 0, 0, false, false), sent(SDL_SCANCODE_LGUI));
+    }
+
     void charactersNeedAWindowsOrMacHost()
     {
         QVERIFY(KeyMap(Os::Linux, Os::Windows, true, true).sendsCharacters());

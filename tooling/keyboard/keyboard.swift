@@ -86,13 +86,26 @@ func front(_ app: NSRunningApplication?) {
   }
 }
 
+// In the middle of the program's window, which makes the client capture the system's keys
+func click(_ pid: pid_t) {
+  let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+  guard let window = windows.first(where: { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }),
+    let area = CGRect(dictionaryRepresentation: window[kCGWindowBounds as String] as! CFDictionary) else { fatalError("the program has no window") }
+  for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+    CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: CGPoint(x: area.midX, y: area.midY), mouseButton: .left)!.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.2)
+  }
+}
+
 func press(into pid: pid_t) {
   let source = CGEventSource(stateID: .hidSystemState)
   var held: [CGKeyCode] = []
   while let line = readLine() {
     let words = line.split(separator: " ")
     switch words[0] {
-    case "front": front(NSRunningApplication(processIdentifier: pid))
+    case "front":
+      front(NSRunningApplication(processIdentifier: pid))
+      click(pid)
     case "leave": front(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
     case "layout":
       let layout = inputSource(String(words[1]))

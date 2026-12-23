@@ -36,6 +36,8 @@ stream: # the unattended stream between host and client
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/e2e-sessions.mjs'
   - 'tooling/e2e-files.mjs'
+  - 'tooling/e2e-keyboard.mjs'
+  - 'tooling/keyboard/**'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
