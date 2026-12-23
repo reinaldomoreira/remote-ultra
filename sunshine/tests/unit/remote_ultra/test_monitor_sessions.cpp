@@ -36,14 +36,22 @@ extern "C" {
 #include "src/input.h"
 #include "src/platform/virtualhid_input.h"
 #include "src/process.h"
+#include "src/remote_ultra/access.h"
+#include "src/stream.h"
 #include "src/utility.h"
 
 namespace stream {
   std::vector<bool> test_app_exit(const std::vector<bool> &monitors);
   std::optional<std::vector<std::uint16_t>> test_stop_messages(bool on_purpose);
+  std::shared_ptr<session_t> test_monitor_session(const std::string &cert);
+  void test_apply_access(session_t &session);
+  void test_pass_input(session_t &session, std::vector<std::uint8_t> packet);
+  std::shared_ptr<input::input_t> test_input(const session_t &session);
 }  // namespace stream
 
 namespace {
+  using remote_ultra::access::level_e;
+
   constexpr platf::gamepad_arrival_t xbox_arrival {LI_CTYPE_XBOX, 0, 0};  ///< Controller without motion sensors.
 
   /**
@@ -271,6 +279,106 @@ TEST_F(MonitorInputTest, OnlyTheEndOfTheSessionInUseReleasesGamepadButtons) {
   EXPECT_TRUE(holds_a(left));
   end_stream(left);
   EXPECT_FALSE(holds_a(left));
+}
+
+/**
+ * @brief A running session of a guest, whose access each test changes.
+ */
+class GuestSessionTest: public MonitorInputTest {
+protected:
+  void SetUp() override {
+    MonitorInputTest::SetUp();
+    set_access(level_e::full);
+    session_ = stream::test_monitor_session("guest");
+    input_ = stream::test_input(*session_);
+  }
+
+  void TearDown() override {
+    stream::session::stop(*session_);
+    stream::session::join(*session_);
+    while (auto task = task_pool.pop()) {
+      (*task)->run();
+    }
+    session_.reset();
+    input_.reset();
+    remote_ultra::access::sync({});
+    MonitorInputTest::TearDown();
+  }
+
+  /**
+   * @brief Change the access of the guest and let its session notice.
+   *
+   * @param level New level.
+   */
+  void set_access(level_e level) const {
+    remote_ultra::access::sync({{"guest", "", "", level != level_e::none, {level}}});
+    if (session_) {
+      stream::test_apply_access(*session_);
+    }
+  }
+
+  /**
+   * @brief Send a controller packet as the control stream does, without processing it yet.
+   */
+  void send_controller() const {
+    NV_MULTI_CONTROLLER_PACKET packet {};
+    packet.header.size = util::endian::big<std::uint32_t>(sizeof(packet) - sizeof(packet.header.size));
+    packet.header.magic = util::endian::little<std::uint32_t>(MULTI_CONTROLLER_MAGIC_GEN5);
+    packet.activeGamepadMask = 1;
+    std::vector<std::uint8_t> bytes(sizeof(packet));
+    std::memcpy(bytes.data(), &packet, sizeof(packet));
+    stream::test_pass_input(*session_, std::move(bytes));
+  }
+
+  std::shared_ptr<stream::session_t> session_;  ///< Session of the guest.
+  std::shared_ptr<input::input_t> input_;  ///< Its input.
+};
+
+TEST_F(GuestSessionTest, GamepadAccessLetsTheControllerThrough) {
+  set_access(level_e::gamepad);
+  send_controller();
+  input::testing::process_queued_messages(input_);
+  EXPECT_GE(input::testing::gamepad_id(input_, 0), 0);
+}
+
+TEST_F(GuestSessionTest, ViewAccessDropsTheController) {
+  set_access(level_e::view);
+  send_controller();
+  input::testing::process_queued_messages(input_);
+  EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
+}
+
+TEST_F(GuestSessionTest, LoweredAccessDropsWhatIsQueued) {
+  send_controller();
+  set_access(level_e::view);
+  input::testing::process_queued_messages(input_);
+  EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
+}
+
+TEST_F(GuestSessionTest, LoweredAccessReleasesTheHeldKey) {
+  std::vector<input::testing::keyboard_event_t> events;
+  input::testing::set_keyboard_sink([&events](const auto &event) {
+    events.push_back(event);
+  });
+  const auto restore = util::fail_guard([]() {
+    input::testing::reset_keyboard_state();
+    input::testing::set_keyboard_sink({});
+  });
+  input::testing::reset_keyboard_state();
+  config::input.keyboard = true;
+  config::input.key_repeat_delay = std::chrono::milliseconds {0};
+  input::testing::send_keyboard_packet(input_, 'W', 0, 0, false);
+  events.clear();
+
+  set_access(level_e::gamepad);
+  ASSERT_EQ(events.size(), 1);
+  EXPECT_TRUE(events.front().release);
+}
+
+TEST_F(GuestSessionTest, AccessThatEndsEndsTheSession) {
+  EXPECT_EQ(stream::session::state(*session_), stream::session::state_e::RUNNING);
+  set_access(level_e::none);
+  EXPECT_NE(stream::session::state(*session_), stream::session::state_e::RUNNING);
 }
 
 TEST_F(MonitorInputTest, EndingOneSessionKeepsTheKeysHeldInAnother) {

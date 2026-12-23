@@ -32,7 +32,9 @@
 #include <src/crypto.h>
 #include <src/nvhttp.h>
 #include <src/process.h>
+#include <src/remote_ultra/access.h>
 #include <src/remote_ultra/clipboard.h>
+#include <src/remote_ultra/stream_access.h>
 #include <src/utility.h>
 #include <src/uuid.h>
 
@@ -548,16 +550,52 @@ namespace {
   }
 
   /**
+   * @brief A guest whose access ended is told so, unlike a stranger.
+   */
+  TEST_F(ClientIdentityTest, ExpiredGuestIsToldWhy) {
+    remote_ultra::access::sync({{guest.x509, guest_uuid, "guest", true, {remote_ultra::access::level_e::view, 1, 2}}});
+    const auto answer = connection_t {port, guest}.get("/whoami");
+    EXPECT_TRUE(answer.contains("status_code=\"401\"")) << answer;
+    EXPECT_TRUE(answer.contains("Your access to this computer has ended")) << answer;
+  }
+
+  /**
+   * @brief A guest with limited access neither sees nor starts an app that runs a command.
+   */
+  TEST_F(ClientIdentityTest, LimitedGuestCannotStartAGame) {
+    proc::ctx_t desktop;
+    desktop.name = "Plain Desktop";
+    desktop.id = "11";
+    proc::ctx_t game;
+    game.name = "Some Game";
+    game.id = "12";
+    game.cmd = "game";
+    std::vector apps {desktop, game};
+    apps.swap(proc::proc.get_apps());
+    const auto restore = util::fail_guard([&apps]() {
+      apps.swap(proc::proc.get_apps());
+    });
+    ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::gamepad, std::nullopt));
+
+    const auto list = connection_t {port, guest}.get("/applist");
+    EXPECT_TRUE(list.contains("Plain Desktop")) << list;
+    EXPECT_FALSE(list.contains("Some Game")) << list;
+    const auto answer = connection_t {port, guest}.get("/launch?rikey=00000000000000000000000000000000&rikeyid=1&localAudioPlayMode=0&appid=12");
+    EXPECT_TRUE(answer.contains("status_code=\"403\"")) << answer;
+    EXPECT_TRUE(answer.contains("limited access")) << answer;
+  }
+
+  /**
    * @brief Removing a client closes the clipboard to its open connection, even with its stream still running.
    */
   TEST_F(ClientIdentityTest, UnpairedClientLosesTheClipboardOnItsOpenConnection) {
     const crypto::aes_t key(16, 1);
-    const auto stream = remote_ultra::clipboard::track([]() {
+    const auto stream = remote_ultra::stream_access::track([]() {
       return true;
     },
-                                                       key,
-                                                       guest.x509);
-    const auto headers = std::format("X-Remote-Ultra-Session: {}\r\n", remote_ultra::clipboard::session_token(key));
+                                                           key,
+                                                           guest.x509);
+    const auto headers = std::format("X-Remote-Ultra-Session: {}\r\n", remote_ultra::stream_access::session_token(key));
     connection_t guest_connection {port, guest};
     guest_connection.get("/remote-ultra/clipboard", headers);
     copy_on_host({remote_ultra::clipboard::text_type, "first"});

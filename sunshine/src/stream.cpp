@@ -32,8 +32,8 @@
 #include "process.h"
 #include "remote_ultra/access.h"
 #include "remote_ultra/adaptive_bitrate.h"
-#include "remote_ultra/clipboard.h"
 #include "remote_ultra/connection_log.h"
+#include "remote_ultra/stream_access.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "sync.h"
@@ -580,7 +580,7 @@ namespace stream {
     std::string client_cert;  ///< PEM certificate for the paired client owning the stream.
     bool is_monitor {};  ///< Whether the session shows a monitor and outlives the app.
     std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive, or its real one in the client's app list.
-    std::shared_ptr<const remote_ultra::access::handle_t> access;  ///< What the client may do, updated while it streams.
+    std::shared_ptr<const remote_ultra::access::handle_t> permission;  ///< What the client may do, updated while it streams.
     remote_ultra::access::level_e access_level {};  ///< Access last applied; used only by the control thread once started.
     std::shared_ptr<void> visit;  ///< Records the end of the stream when destroyed.
     std::string input_session_id;  ///< Stable client identity used to retain input devices across resume.
@@ -591,7 +591,7 @@ namespace stream {
     std::atomic_bool must_reopen;  ///< Whether the client must be told to connect again.
 
     std::atomic<session::state_e> state;  ///< Current lifecycle state observed by stream workers.
-    std::shared_ptr<void> clipboard;  ///< Clipboard access; last, so that it ends before the state it reads is destroyed.
+    std::shared_ptr<void> access;  ///< Access to the clipboard; last, so that it ends before the state it reads is destroyed.
   };
 
   /**
@@ -1311,13 +1311,11 @@ namespace stream {
    * @param now Current moment.
    */
   void apply_access(session_t *session, const remote_ultra::access::instant_t &now = remote_ultra::access::now()) {
-    const auto level = session->access->level(now);
+    const auto level = session->permission->level(now);
     const auto previous = std::exchange(session->access_level, level);
     if (level == remote_ultra::access::level_e::none) {
-      if (previous != level) {
-        BOOST_LOG(info) << "Ending the stream of a client whose access ended"sv;
-      }
-      session::stop(*session);
+      BOOST_LOG(info) << "Ending the stream of a client that has no access any more"sv;
+      session::end(*session);
     } else if (level < previous) {
       input::release(session->input);
     }
@@ -2771,8 +2769,8 @@ namespace stream {
       session->client_cert = launch_session.client_cert;
       session->is_monitor = launch_session.is_monitor;
       session->display_lease = launch_session.display_lease;
-      session->access = remote_ultra::access::handle(launch_session.client_cert);
-      session->access_level = session->access->level();
+      session->permission = remote_ultra::access::handle(launch_session.client_cert);
+      session->access_level = session->permission->level();
       session->input_session_id = launch_session.client_cert.empty() ? launch_session.unique_id : launch_session.client_cert;
 
       session->config = config;
@@ -2843,7 +2841,7 @@ namespace stream {
       auto is_running = [session = session.get()]() {
         return state(*session) == state_e::RUNNING;
       };
-      session->clipboard = remote_ultra::clipboard::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
+      session->access = remote_ultra::stream_access::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
 
       return session;
     }
@@ -2866,6 +2864,8 @@ namespace stream {
     session->mail = std::make_shared<safe::mail_raw_t>();
     session->shutdown_event = session->mail->event<bool>(mail::shutdown);
     session->client_cert = cert;
+    session->permission = remote_ultra::access::handle(cert);
+    session->access_level = session->permission->level();
     session->is_monitor = true;
     session->input = input::alloc(session->mail, cert, "monitor");
     session->videoThread = std::jthread {[]() {
@@ -2875,6 +2875,18 @@ namespace stream {
     session->controlEnd.raise(true);
     session->state = session::state_e::RUNNING;
     return session;
+  }
+
+  void test_apply_access(session_t &session) {
+    apply_access(&session);
+  }
+
+  void test_pass_input(session_t &session, std::vector<std::uint8_t> packet) {
+    pass_input(&session, std::move(packet));
+  }
+
+  std::shared_ptr<input::input_t> test_input(const session_t &session) {
+    return session.input;
   }
 #endif
 }  // namespace stream

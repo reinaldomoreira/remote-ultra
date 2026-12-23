@@ -228,6 +228,37 @@ namespace {
     EXPECT_FALSE(starts_nothing(prepared));
   }
 
+  TEST_F(AccessTest, LimitedAccessLaunchesOnlyWhatStartsNothing) {
+    proc::ctx_t desktop;
+    desktop.id = "1";
+    proc::ctx_t game;
+    game.id = "2";
+    game.cmd = "game";
+    const std::vector apps {desktop, game};
+    EXPECT_TRUE(may_launch(level_e::view, apps, 1));
+    EXPECT_FALSE(may_launch(level_e::gamepad, apps, 2));
+    EXPECT_FALSE(may_launch(level_e::gamepad, apps, 3));
+    EXPECT_TRUE(may_launch(level_e::full, apps, 2));
+  }
+
+  TEST_F(AccessTest, GrantLastsFromNow) {
+    EXPECT_EQ(make_grant(level_e::view, 60, after(0)).expires_at, start + 60);
+    EXPECT_EQ(make_grant(level_e::view, 0, after(0)).expires_at, 0);
+  }
+
+  TEST_F(AccessTest, ChoiceHoldsOnlyWhatTheBodyHas) {
+    const auto choice = read_choice({{"access", "gamepad"}});
+    EXPECT_EQ(choice.level, level_e::gamepad);
+    EXPECT_FALSE(choice.expires_in);
+    EXPECT_EQ(read_choice({{"expires_in", 0}}).expires_in, 0);
+  }
+
+  TEST_F(AccessTest, InvalidChoicesAreRejected) {
+    for (const auto *body : {R"({"access": "none"})", R"({"access": 1})", R"({"access": null})", R"({"expires_in": -1})", R"({"expires_in": 1.5})", R"({"expires_in": "5"})", R"({"expires_in": 999999999999})"}) {
+      EXPECT_THROW(read_choice(nlohmann::json::parse(body)), std::invalid_argument) << body;
+    }
+  }
+
   TEST_F(AccessTest, GrantableLevelNamesRoundTrip) {
     for (const auto level : {level_e::view, level_e::gamepad, level_e::full}) {
       EXPECT_EQ(parse_level(to_string(level)), level);

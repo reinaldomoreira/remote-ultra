@@ -454,6 +454,7 @@
         <li v-for="client in clients" :key="client.uuid" class="list-group-item d-flex align-items-center">
           <div class="flex-grow-1">
             {{ client.name !== "" ? client.name : $t('troubleshooting.unpair_single_unknown') }}
+            <DeviceAccess :client="client" @changed="refreshClients"></DeviceAccess>
           </div>
           <div class="form-check form-switch ms-2 mb-0">
             <input class="form-check-input" type="checkbox" role="switch"
@@ -473,6 +474,7 @@
         </li>
       </ul>
     </div>
+    <ConnectionLog></ConnectionLog>
     <!-- Logs -->
     <div class="card my-4">
       <div class="card-body">
@@ -520,6 +522,8 @@
 
 <script>
     import Navbar from './Navbar.vue'
+    import ConnectionLog from './remote_ultra/ConnectionLog.vue'
+    import DeviceAccess from './remote_ultra/DeviceAccess.vue'
     import { apiFetch } from './fetch_utils'
     import {
       AlertCircle,
@@ -550,6 +554,8 @@
 
     export default {
       components: {
+        ConnectionLog,
+        DeviceAccess,
         Navbar,
         AlertCircle,
         AlertTriangle,

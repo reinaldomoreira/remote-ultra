@@ -58,6 +58,7 @@
 #include "platform/common.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/connection_log.h"
 #include "remote_ultra/first_run.h"
 #include "remote_ultra/reachability.h"
 #include "rtsp.h"
@@ -1431,16 +1432,48 @@ namespace confighttp {
   }
 
   /**
-   * @brief Enable or disable a client.
+   * @brief Get the record of approvals, access changes and streams of the paired clients.
+   * @param response The HTTP response object.
+   * @param request The HTTP request object.
+   *
+   * @api_examples{/api/connections|:| GET|:| null}
+   */
+  void getConnections(const resp_https_t &response, const req_https_t &request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    send_response(response, {{"status", true}, {"connections", remote_ultra::connection_log::read(config::nvhttp.file_state, remote_ultra::access::now().utc)}});
+  }
+
+  /**
+   * @brief Check whether an app must keep running when a client is disabled or removed.
+   *
+   * @param cert Certificate of the client.
+   * @return True for a client that could not have started it.
+   */
+  bool keeps_app(const std::string &cert) {
+    const auto client = nvhttp::find_client(cert);
+    return client && client->grant.level != remote_ultra::access::level_e::full;
+  }
+
+  /**
+   * @brief Enable or disable a client, or change what it may do.
    * @param response The HTTP response object.
    * @param request The HTTP request object.
    * The body for the POST request should be JSON serialized in the following format:
    * @code{.json}
    * {
    *   "uuid": "<uuid>",
-   *   "enabled": true
+   *   "enabled": true,
+   *   "access": "view",
+   *   "expires_in": 7200
    * }
    * @endcode
+   * `access` is `view`, `gamepad` or `full`. `expires_in` counts seconds from now; 0 means no end.
+   * What the body leaves out stays as it is.
    *
    * @api_examples{/api/clients/update|:| POST|:| {"uuid":"<uuid>","enabled":true}}
    */
@@ -1464,8 +1497,18 @@ namespace confighttp {
       nlohmann::json input_tree = nlohmann::json::parse(ss.str());
       nlohmann::json output_tree;
       std::string uuid = input_tree.value("uuid", "");
+      const auto choice = remote_ultra::access::read_choice(input_tree);
+      const bool has_enabled = input_tree.contains("enabled");
       bool enabled = input_tree.value("enabled", true);
-      output_tree["status"] = nvhttp::set_client_enabled(uuid, enabled);
+      bool updated = has_enabled || choice.level || choice.expires_in;
+      // The access first, so that a client is never enabled with more than it should have
+      if (choice.level || choice.expires_in) {
+        updated = nvhttp::set_client_access(uuid, choice.level, choice.expires_in);
+      }
+      if (has_enabled) {
+        updated = updated && nvhttp::set_client_enabled(uuid, enabled);
+      }
+      output_tree["status"] = updated;
 
       if (!enabled && output_tree["status"]) {
         auto cert = nvhttp::get_cert_by_uuid(uuid);
@@ -1473,13 +1516,13 @@ namespace confighttp {
           rtsp_stream::terminate_sessions_by_cert(cert);
         }
 
-        if (rtsp_stream::session_count() == 0 && proc::proc.running() > 0) {
+        if (rtsp_stream::session_count() == 0 && proc::proc.running() > 0 && !keeps_app(cert)) {
           proc::proc.terminate();
         }
       }
 
       send_response(response, output_tree);
-    } catch (nlohmann::json::exception &e) {
+    } catch (std::exception &e) {
       BOOST_LOG(warning) << "Update Client: "sv << e.what();
       bad_request(response, e.what());
     }
@@ -1522,6 +1565,7 @@ namespace confighttp {
       const nlohmann::json input_tree = nlohmann::json::parse(ss);
       const std::string uuid = input_tree.value("uuid", "");
       const std::string cert = nvhttp::get_cert_by_uuid(uuid);
+      const bool keep_app = keeps_app(cert);
       const bool removed = nvhttp::unpair_client(uuid);
       output_tree["status"] = removed;
 
@@ -1529,7 +1573,7 @@ namespace confighttp {
         rtsp_stream::terminate_sessions_by_cert(cert);
       }
 
-      if (removed && nvhttp::get_all_clients().empty()) {
+      if (removed && !keep_app && nvhttp::get_all_clients().empty()) {
         proc::proc.terminate();
       }
 
@@ -1998,9 +2042,13 @@ namespace confighttp {
    * {
    *   "pairing_id": "<pairing_id>",
    *   "pin": "<pin>",
-   *   "name": "Friendly Client Name"
+   *   "name": "Friendly Client Name",
+   *   "access": "view",
+   *   "expires_in": 7200
    * }
    * @endcode
+   * `access` (`view`, `gamepad` or `full`) and `expires_in` (seconds from now, 0 for no end) are optional: without both,
+   * a client that was paired before keeps its access and a new one gets full access with no end.
    *
    * @api_examples{/api/pin|:| POST|:| {"pairing_id":"0123456789abcdef0123456789abcdef","pin":"1234","name":"My PC"}}
    */
@@ -2040,7 +2088,13 @@ namespace confighttp {
         return;
       }
 
-      output_tree["status"] = nvhttp::pin(pairing_id, pin, name);
+      const auto choice = remote_ultra::access::read_choice(input_tree);
+      std::optional<remote_ultra::access::grant_t> grant;
+      if (choice.level || choice.expires_in) {
+        grant = remote_ultra::access::make_grant(choice.level.value_or(remote_ultra::access::level_e::full), choice.expires_in.value_or(0));
+      }
+
+      output_tree["status"] = nvhttp::pin(pairing_id, pin, name, grant);
       send_response(response, output_tree);
     } catch (std::exception &e) {
       BOOST_LOG(warning) << "SavePin: "sv << e.what();
@@ -2613,6 +2667,7 @@ namespace confighttp {
     server.resource["^/api/clients/unpair$"]["POST"] = unpair;
     server.resource["^/api/clients/unpair-all$"]["POST"] = unpairAll;
     server.resource["^/api/clients/update$"]["POST"] = updateClient;
+    server.resource["^/api/connections$"]["GET"] = getConnections;
     server.resource["^/api/config$"]["GET"] = getConfig;
     server.resource["^/api/config$"]["POST"] = saveConfig;
     server.resource["^/api/configLocale$"]["GET"] = getLocale;

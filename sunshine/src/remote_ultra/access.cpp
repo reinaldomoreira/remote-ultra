@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <stdexcept>
 
 // lib includes
 extern "C" {
@@ -49,6 +50,24 @@ namespace remote_ultra::access {
 
   grant_t make_grant(const level_e level, const std::int64_t seconds, const instant_t &at) {
     return {level, at.utc, seconds == 0 ? 0 : at.utc + seconds};
+  }
+
+  choice_t read_choice(const nlohmann::json &body) {
+    constexpr std::int64_t max_seconds = 10LL * 366 * 24 * 60 * 60;
+    choice_t choice;
+    if (const auto access = body.find("access"); access != body.end()) {
+      choice.level = access->is_string() ? parse_level(access->get<std::string>()) : std::nullopt;
+      if (!choice.level) {
+        throw std::invalid_argument {"access must be view, gamepad or full"};
+      }
+    }
+    if (const auto expires_in = body.find("expires_in"); expires_in != body.end()) {
+      if (!expires_in->is_number_unsigned() || expires_in->get<std::uint64_t>() > max_seconds) {
+        throw std::invalid_argument {"expires_in must be a number of seconds from 0 to 316224000"};
+      }
+      choice.expires_in = expires_in->get<std::int64_t>();
+    }
+    return choice;
   }
 
   level_e handle_t::level(const instant_t &at) const {

@@ -14,6 +14,9 @@
 #include <string_view>
 #include <vector>
 
+// lib includes
+#include <nlohmann/json.hpp>
+
 namespace proc {
   struct ctx_t;
 }
@@ -73,6 +76,23 @@ namespace remote_ultra::access {
    * @return The grant.
    */
   grant_t make_grant(level_e level, std::int64_t seconds, const instant_t &at = now());
+
+  /**
+   * @brief Access chosen by the owner in the web UI.
+   */
+  struct choice_t {
+    std::optional<level_e> level;  ///< Level, if chosen.
+    std::optional<std::int64_t> expires_in;  ///< Seconds it lasts, 0 for no end, if chosen.
+  };
+
+  /**
+   * @brief Read `access` and `expires_in` from the body of a request.
+   *
+   * @param body Parsed body.
+   * @return What it holds.
+   * @throws std::invalid_argument When a value is not valid.
+   */
+  choice_t read_choice(const nlohmann::json &body);
 
   /**
    * @brief Live access of one device; a stream keeps it and sees every change.

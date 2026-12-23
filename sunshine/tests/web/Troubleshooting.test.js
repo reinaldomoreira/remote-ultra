@@ -49,6 +49,9 @@ async function mountTroubleshooting(platform, gamepadDriver, licenseStatus = {},
     if (url === './api/logs') {
       return { text: async () => '' }
     }
+    if (url === './api/connections') {
+      return { ok: true, json: async () => ({ connections: [] }) }
+    }
     if (url === './api/clients/list') {
       return { json: async () => ({ status: true, named_certs: [] }) }
     }

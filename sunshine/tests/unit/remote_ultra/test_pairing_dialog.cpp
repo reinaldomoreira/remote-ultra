@@ -31,6 +31,7 @@
 
   // lib includes, after the others because Qt defines macros such as `emit` and `slots`
   #include <QApplication>
+  #include <QComboBox>
   #include <QDialog>
   #include <QLabel>
   #include <QLineEdit>
@@ -68,6 +69,10 @@ namespace {
     QLineEdit *pin = dialog->findChild<QLineEdit *>("pin");
     QPushButton *pair = dialog->findChild<QPushButton *>("pair");
     QPushButton *reject = dialog->findChild<QPushButton *>("reject");
+    QComboBox *who = dialog->findChild<QComboBox *>("who");
+    QComboBox *level = dialog->findChild<QComboBox *>("level");
+    QComboBox *duration = dialog->findChild<QComboBox *>("duration");
+    QLabel *warning = dialog->findChild<QLabel *>("warning");
     QLabel *status = dialog->findChild<QLabel *>("status");
     QTimer *timer = dialog->findChild<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
 
@@ -85,6 +90,16 @@ namespace {
      */
     void refresh() const {
       QMetaObject::invokeMethod(timer, "timeout");
+    }
+
+    /**
+     * @brief Type a PIN and say that the device is the user's own.
+     *
+     * @param typed_pin PIN to type.
+     */
+    void answer(const char *typed_pin) const {
+      pin->setText(typed_pin);
+      who->setCurrentIndex(1);
     }
 
     /**
@@ -174,7 +189,7 @@ namespace {
       window.refresh();
       std::this_thread::yield();
     }
-    window.pin->setText(typed_pin);
+    window.answer(typed_pin);
     window.pair->click();
     while (!window.pin->isEnabled()) {
       QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
@@ -298,10 +313,55 @@ TEST_F(PairingDialogTest, PairNeedsFourDigits) {
   expect_passes([]() {
     add_request("a");
     const window_t window;
-    window.pin->setText("123");
+    window.answer("123");
     EXPECT_FALSE(window.pair->isEnabled());
-    window.pin->setText("1234");
+    window.answer("1234");
     EXPECT_TRUE(window.pair->isEnabled());
+  });
+}
+
+TEST_F(PairingDialogTest, PairNeedsToKnowWhoseDeviceItIs) {
+  expect_passes([]() {
+    add_request("a");
+    const window_t window;
+    window.pin->setText("1234");
+    EXPECT_FALSE(window.pair->isEnabled());
+    window.who->setCurrentIndex(2);
+    EXPECT_TRUE(window.pair->isEnabled());
+  });
+}
+
+TEST_F(PairingDialogTest, GuestStartsWithViewOnlyForTwoHours) {
+  expect_passes([]() {
+    add_request("a");
+    const window_t window;
+    window.who->setCurrentIndex(2);
+    EXPECT_EQ(window.level->currentText().toStdString(), "View only");
+    EXPECT_EQ(window.duration->currentData().toInt(), 7200);
+    EXPECT_FALSE(window.warning->isVisible());
+  });
+}
+
+TEST_F(PairingDialogTest, MoreThanViewingShowsAWarning) {
+  expect_passes([]() {
+    add_request("a");
+    const window_t window;
+    window.who->setCurrentIndex(2);
+    window.level->setCurrentIndex(2);
+    EXPECT_TRUE(window.warning->isVisible());
+    EXPECT_TRUE(window.warning->text().contains("approving other devices"));
+  });
+}
+
+TEST_F(PairingDialogTest, AnotherRequestAsksAgainWhoseDeviceItIs) {
+  expect_passes([]() {
+    const auto first = add_request("a");
+    const auto second = add_request("b");
+    const window_t window;
+    window.choose(first);
+    window.who->setCurrentIndex(1);
+    window.choose(second);
+    EXPECT_EQ(window.who->currentIndex(), 0);
   });
 }
 
@@ -320,7 +380,7 @@ TEST_F(PairingDialogTest, SecondRequestRemovesThePreselection) {
   expect_passes([]() {
     add_request("a");
     const window_t window;
-    window.pin->setText("1234");
+    window.answer("1234");
     ASSERT_TRUE(window.pair->isEnabled());
     add_request("b");
     window.refresh();
@@ -334,7 +394,7 @@ TEST_F(PairingDialogTest, EndedRequestIsNotReplacedByAnother) {
   expect_passes([]() {
     const auto first = add_request("a");
     const window_t window;
-    window.pin->setText("1234");
+    window.answer("1234");
     ASSERT_TRUE(window.pair->isEnabled());
     nvhttp::cancel_pairing(first);
     add_request("b");
@@ -364,7 +424,7 @@ TEST_F(PairingDialogTest, StreamBlocksPairing) {
     const window_t window {[]() {
       return true;
     }};
-    window.pin->setText("1234");
+    window.answer("1234");
     EXPECT_FALSE(window.pin->isEnabled());
     EXPECT_FALSE(window.pair->isEnabled());
     EXPECT_TRUE(window.status->text().contains("End the stream"));
@@ -378,7 +438,7 @@ TEST_F(PairingDialogTest, StreamThatStartedSinceTheLastRefreshBlocksPairing) {
     const window_t window {[&streaming]() {
       return streaming;
     }};
-    window.pin->setText("1234");
+    window.answer("1234");
     ASSERT_TRUE(window.pair->isEnabled());
     streaming = true;
     window.pair->click();
@@ -397,7 +457,7 @@ TEST_F(PairingDialogTest, PairingIsPossibleAgainAfterTheStream) {
     }};
     streaming = false;
     window.refresh();
-    window.pin->setText("1234");
+    window.answer("1234");
     EXPECT_TRUE(window.pair->isEnabled());
     EXPECT_TRUE(window.status->text().isEmpty());
   });
@@ -414,7 +474,8 @@ TEST_F(PairingDialogTest, WrongPinDoesNotPair) {
 TEST_F(PairingDialogTest, RightPinPairs) {
   expect_passes([]() {
     EXPECT_EQ(pair_with_client(client_pin).toStdString(), "Laptop is paired.");
-    EXPECT_EQ(nvhttp::get_all_clients().size(), 1);
+    ASSERT_EQ(nvhttp::get_all_clients().size(), 1);
+    EXPECT_EQ(nvhttp::get_all_clients().front()["access"], "full");
   });
 }
 
@@ -435,7 +496,7 @@ TEST_F(PairingDialogTest, RequestThatExpiresWhileOpenDisappears) {
   expect_passes([]() {
     add_request("a");
     const window_t window;
-    window.pin->setText("1234");
+    window.answer("1234");
     nvhttp::expire_pair_sessions(std::chrono::steady_clock::time_point::max());
     window.refresh();
     EXPECT_EQ(window.requests->topLevelItemCount(), 0);

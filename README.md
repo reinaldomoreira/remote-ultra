@@ -51,6 +51,25 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.
 
+## Guests
+
+When a device pairs, the host asks whose it is. Your own gets full control, with no end. A guest gets one of these, for
+2 hours unless you choose otherwise:
+
+| Access | May |
+|---|---|
+| **View only** | See and hear a stream |
+| **Gamepad only** | Also play with a gamepad. It is not a hard barrier: Steam and Game Bar accept a gamepad on the desktop too |
+| **Full control** | Do anything you can, including approving other devices |
+
+- With view or gamepad access, a guest joins what is running, or opens the desktop or a monitor. They can't start games or
+  apps that run commands, use the clipboard, create virtual monitors, close your app or change your screens.
+- You approve a guest once; until their time ends they can connect again without asking, even while you are away.
+- *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
+  even during a stream, and shows who connected in the last 90 days.
+- Guests connect on your network or VPN ([remote access](docs/remote-access.md)). Their Moonlight needs no changes, but it
+  says nothing when a view-only guest presses a key.
+
 ## Installers
 
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:

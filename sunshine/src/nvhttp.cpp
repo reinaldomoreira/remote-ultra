@@ -1908,7 +1908,7 @@ namespace nvhttp {
    * @return True when it is.
    */
   bool has_expired_access(SSL *ssl) {
-    const auto certificate = peer_certificate(ssl);
+    auto certificate = peer_certificate(ssl);
     return certificate && remote_ultra::access::handle(crypto::pem(certificate))->expired();
   }
 
@@ -2183,6 +2183,11 @@ namespace nvhttp {
 
       auto server = std::make_unique<test_https_server_t>(certificate_file, private_key_file);
       server->resource["^/appasset$"]["GET"] = appasset;
+      server->resource["^/applist$"]["GET"] = applist;
+      server->resource["^/launch$"]["GET"] = [](auto response, auto request) {
+        bool host_audio = false;
+        launch(host_audio, response, request);
+      };
       if (paired_clients_only) {
         require_paired_client(*server);
       }
