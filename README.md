@@ -12,7 +12,8 @@ warns about them. Download them only from this repository and never turn the pro
 They replace an installed stock Sunshine or Moonlight, except on Windows, where the one installer for both
 (*Remote Ultra*, a working name) installs next to them and [takes over their settings](#coming-from-sunshine-on-windows).
 
-1. **Install** Sunshine (on Windows, *Remote Ultra*) on the computer you want to control (the host) and Moonlight on the one you will use (the client).
+1. **Install** Sunshine on the computer you want to control (the host) and Moonlight on the one you will use (the client). On
+   Windows, *Remote Ultra* is both: tick *Let this computer be controlled too* on the host.
 2. **Allow the warning**, for these files only:
    - Windows: *More info*, then *Run anyway*.
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
@@ -72,11 +73,14 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 The first installation copies the settings, apps and pairings of an installed Sunshine, so paired devices keep working.
 Sunshine's own files are never changed. An older build of ours counts as Sunshine too.
 
-Only one of the two can run. While Sunshine runs, our host doesn't start and says so in its log, and in a window when
-opened from the Start menu if Sunshine runs as a service. To switch, open *Services*, stop *Sunshine Service* and set its startup type to *Disabled*, then
-open *Remote Ultra*. To go back, do the opposite. Nothing stops you from starting Sunshine while ours runs: connections
-then fail at random. Uninstalling either one leaves the other working, but an older build of ours takes the virtual display
-driver with it: run `tools\remote_ultra_vdd.exe install` in our installation folder as administrator to get it back.
+Only one of the two can run. The installer turns Sunshine off when you choose to have the computer controlled; a silent
+installation refuses to, without `REPLACE_STOCK=1`. To go back, open *Services*, stop *Remote Ultra Service*, set its startup
+type to *Disabled*, set *Sunshine Service* to *Automatic* and start it. An update of ours keeps that choice.
+
+While Sunshine's service runs, our host doesn't start and says so in its log, and in a window when opened by hand. Nothing
+stops you from starting Sunshine while ours runs: connections then fail at random. Uninstalling either one leaves the other
+working, but an older build of ours takes the virtual display driver with it: run `tools\remote_ultra_vdd.exe install` in our
+installation folder as administrator to get it back.
 
 If the copy failed, for example because a file was in use: stop our service, delete `config` in our installation folder and run
 `scripts\import-stock-config.ps1` there as administrator. The copy also refuses a Sunshine that ordinary Windows users can change,
@@ -87,7 +91,10 @@ for example in a folder directly under `D:\`; if you trust its settings, add `-S
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
 `.msi` and `.exe` for Windows, `.dmg` for macOS, `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
 
-A run that builds both also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client. It adds one entry,
+A run that builds both also has `installer-windows`, one `.msi` (x64) with host and client. To add or remove the host later,
+open *Apps*, *Remote Ultra*, *Modify*. Silent: `msiexec /i <file> /qn HOST=1`. An uninstall keeps your settings and pairings.
+
+It also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client. It adds one entry,
 *Remote Ultra*, to the menu; its right-click menu starts the host. It replaces an installed Sunshine and keeps its
 settings and paired devices. After an update, the host that is running stays the old one until you log in again.
 

@@ -37,6 +37,8 @@ stream-android: # the unattended stream to a phone
 packaging: # the Linux package with host and client
   - 'packaging/linux/**'
   - 'packaging/brand.json'
+packaging-windows: # the Windows installer with host and client
+  - 'packaging/windows/**'
 tooling:
   - 'tooling/**'
   - '.githooks/**'

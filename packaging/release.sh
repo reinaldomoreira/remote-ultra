@@ -26,8 +26,8 @@ take() {
   file=$(one "$1")
   cp "$file" "$out/$2"
 }
-take 'installer-sunshine-windows/*.msi' "$slug-$version-host-windows-x64.msi"
-take 'installer-moonlight-windows/*.exe' "$slug-$version-client-windows.exe"
+take 'installer-windows/*.msi' "$slug-$version-windows-x64.msi"
+take 'installer-moonlight-windows/*.exe' "$slug-$version-client-windows.exe" # for ARM64, until it has an .msi of its own
 take 'installer-sunshine-macos/*.dmg' "$slug-$version-host-macos-arm64.dmg"
 take 'installer-moonlight-macos/*.dmg' "$slug-$version-client-macos.dmg"
 take 'installer-linux/*.deb' "${slug}_${version}_amd64.deb"

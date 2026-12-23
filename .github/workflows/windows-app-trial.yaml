@@ -1,0 +1,81 @@
+# TEMPORARY: tries the Windows installer with programs of finished runs; dropped in the last commit
+name: Windows installer trial
+on:
+  push:
+    branches: ['wt/windows-app']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: windows-app-trial
+  cancel-in-progress: true
+jobs:
+  trial:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: client-windows
+          path: built/client-windows
+          run-id: 51269313051
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-sunshine-windows
+          path: host-only
+          run-id: 51267199356
+          github-token: ${{ github.token }}
+      - name: Build
+        shell: pwsh
+        run: |
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/a `"$(Convert-Path host-only/Sunshine.msi)`" /qn TARGETDIR=`"$PWD\x`""
+          if ($p.ExitCode) { throw $p.ExitCode }
+          $hostDir = (Get-ChildItem x -Recurse -Filter sunshine.exe | Select-Object -First 1).DirectoryName
+          Get-ChildItem $hostDir | Out-Host
+          Copy-Item sunshine/src_assets/windows/remote_ultra/import-stock-config.ps1 "$hostDir\scripts\"
+          Copy-Item sunshine/src_assets/windows/misc/sunshine-setup.ps1 "$hostDir\scripts\"
+          # as windows_identity.cmake writes it now
+          $cmake = Get-Content sunshine/cmake/remote_ultra/windows_identity.cmake -Raw
+          $lines = [regex]::Match($cmake, '(?s)set\(_import "(.*?[^\\])"\)').Groups[1].Value.Replace("\n\`n", "`n").Replace("\n", "`n").Replace('\"', '"').Replace('\\', '\')
+          $bat = "$hostDir\scripts\migrate-config.bat"
+          $text = (Get-Content $bat -Raw) -replace '(?s)^@echo off.*?import-stock-config.ps1"\r?\n', ("@echo off`n" + $lines.Replace('$', '$$'))
+          Set-Content $bat $text -NoNewline
+          Get-Content $bat -TotalCount 12 | Out-Host
+          $dirs = @{ HostDir = $hostDir; ClientDir = 'built/client-windows' }
+          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
+          packaging/windows/build.ps1 @dirs -Out installer/app.msi
+      - name: Test the copy of stock's settings
+        shell: powershell
+        run: sunshine/tests/remote_ultra/import-stock-config.test.ps1
+      # Last: it installs ours and stock.
+      - name: Install, change, upgrade and remove
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: ee2a1b56ec83010f4f8a275bb71892a7dc7a3bc874dfaebe706b74d5d10831bd
+        run: |
+          gh release download $env:SUNSHINE --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output stock-host.msi
+          gh release download "v$env:MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "MoonlightSetup-$env:MOONLIGHT.exe" --output stock-client.exe
+          if ((Get-FileHash stock-host.msi).Hash -ne $env:SUNSHINE_SHA256 -or (Get-FileHash stock-client.exe).Hash -ne $env:MOONLIGHT_SHA256) {
+            throw 'Not the stock installers we expect'
+          }
+          packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
+            -StockHost stock-host.msi -StockClient stock-client.exe
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: trial-logs
+          path: |
+            ${{ runner.temp }}/beside-stock/msi.log
+            C:/Windows/Temp/Sunshine/logs/**
+            installer/*.msi
+          retention-days: 1

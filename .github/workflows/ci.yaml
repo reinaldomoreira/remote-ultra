@@ -37,6 +37,7 @@ jobs:
       stream: ${{ inputs.release || steps.filter.outputs.stream }}
       stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
       packaging: ${{ steps.filter.outputs.packaging }}
+      packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -77,7 +78,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -142,11 +143,8 @@ jobs:
         env:
           SUNSHINE_CONFIGURE_TRAY_ICONS: '1' # otherwise the only other test that starts the real tray skips itself
         run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
-      - name: Package for the stream test
-        run: |
-          mkdir build/host
-          strip -o build/host/sunshine.exe build/sunshine.exe
-          cp -rL build/assets build/host/
+      - name: Package for the stream test and the common installer
+        run: cmake --install build --strip --prefix build/host
       - uses: actions/upload-artifact@v7
         with:
           name: host-windows
@@ -326,7 +324,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -658,9 +656,9 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
-    timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
+    timeout-minutes: 60 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
         shell: bash
@@ -720,6 +718,44 @@ jobs:
           # Nothing built: stock against itself, so that a change of the script still runs
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
           node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
+      - name: Build the common installer
+        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        shell: pwsh
+        run: |
+          $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
+          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
+          packaging/windows/build.ps1 @dirs -Out "installer/$((Get-Content packaging/brand.json | ConvertFrom-Json).slug).msi"
+      - uses: actions/upload-artifact@v7
+        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        with:
+          name: installer-windows
+          path: installer/*.msi
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/download-artifact@v8
+        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        with:
+          name: installer-sunshine-windows
+          path: host-only
+      # Last: it installs ours and stock.
+      - name: Install, change, upgrade and remove
+        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: ee2a1b56ec83010f4f8a275bb71892a7dc7a3bc874dfaebe706b74d5d10831bd
+        run: |
+          gh release download $env:SUNSHINE --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output stock-host.msi
+          gh release download "v$env:MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "MoonlightSetup-$env:MOONLIGHT.exe" --output stock-client.exe
+          if ((Get-FileHash stock-host.msi).Hash -ne $env:SUNSHINE_SHA256 -or (Get-FileHash stock-client.exe).Hash -ne $env:MOONLIGHT_SHA256) {
+            throw 'Not the stock installers we expect'
+          }
+          packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
+            -StockHost stock-host.msi -StockClient stock-client.exe
       - name: Logs
         if: failure()
         run: |
