@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -58,7 +58,7 @@ function newClient({ dir, startIn, gone }, program, name) {
       await client.wait('its account program starts', () => client.state);
     },
     wait: (what, check, seconds = 30) => until(`${name}: ${what}`, seconds, () => {
-      if (gone(child)) throw new Error(`${name}: its account program stopped before: ${what}`);
+      if (gone(child)) throw new Error(`${name}: its account program stopped (${child.failure?.message ?? child.exitCode ?? child.signalCode}) before: ${what}`);
       return check(client.state);
     }).catch((error) => { throw new Error(`${error.message}; it has ${JSON.stringify(client.state)}`); }),
     call: (...line) => child.stdin.write(`${JSON.stringify(line)}\n`),
@@ -283,7 +283,7 @@ async function main() {
     await stream({
       host: values.host, client: values.client, encoder: 'software',
       hostSettings: { bind_address: '0.0.0.0' }, // the account gives out the addresses of the network
-      run: (rig) => accountTest(rig, values['account-client'], clients),
+      run: (rig) => accountTest(rig, resolve(values['account-client']), clients),
     });
   } finally {
     for (const client of clients) client.kill();
