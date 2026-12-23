@@ -15,6 +15,7 @@ moonlight:
 stream: # the unattended stream between host and client
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
+  - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
 tooling:
