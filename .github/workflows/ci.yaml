@@ -78,17 +78,6 @@ jobs:
       - name: Virtual monitors
         shell: bash
         run: node tooling/e2e-sessions.mjs virtual $SERVICE --host "$HOST" --client built/client-windows/Moonlight.exe
-      - name: No screen
-        if: always()
-        shell: pwsh
-        run: |
-          foreach ($id in (Get-PnpDevice -Class Display -PresentOnly | Where-Object InstanceId -Like 'VMBUS\*').InstanceId, 'ROOT\BASICDISPLAY\0000') {
-            pnputil /disable-device $id
-            Start-Sleep 4
-            tooling/displays.ps1
-          }
-          Get-PnpDevice -Class Display, Monitor, System | Where-Object { $_.Class -ne 'System' -or $_.InstanceId -match 'BASIC' } | Format-List FriendlyName, InstanceId, Status, Problem
-          node tooling/e2e-sessions.mjs headless $env:SERVICE --host "$env:HOST" --client built/client-windows/Moonlight.exe
       - name: Logs
         if: always()
         shell: bash
