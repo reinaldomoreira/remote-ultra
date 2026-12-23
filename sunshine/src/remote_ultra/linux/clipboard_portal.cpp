@@ -215,7 +215,7 @@ namespace remote_ultra::clipboard::portal {
           }
           if (is_with_capture) {
             if (session_ != lent) {
-              detach();
+              close_own();
               if (lent) {
                 attach(lent->connection, lent->path);
                 session_ = lent;

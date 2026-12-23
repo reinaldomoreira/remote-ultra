@@ -70,7 +70,10 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 ## Clipboard, keyboard and privacy
 
 - **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
-  each; files have [their own way](#files). A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+  each; files have [their own way](#files). Some Linux desktops can't share it ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+  A host with GNOME on Wayland asks once, on its own screen, when a client first wants the clipboard: turn on
+  *Allow Remote Interaction*, which enables *Share*, and press that. With portal capture it is part of the capture's
+  question. A refusal is remembered; *Reset XDG Portal Capture*, under *Troubleshooting* in the host's web page, makes it ask again.
   On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
   A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key

@@ -40,8 +40,10 @@ namespace platf {
 }  // namespace platf
 
 namespace {
-  constexpr auto ALLOW = "isssssssss";  ///< "Allow Remote Interaction", and "Share", which works once that switch has moved.
-  constexpr auto REFUSE = "\x1b";  ///< Escape.
+  // Keys that answer a question
+  constexpr auto INTERACTION = "Clutter.KEY_Alt_L, Clutter.KEY_i";  ///< The switch "Allow Remote Interaction".
+  constexpr auto SHARE = "Clutter.KEY_Alt_L, Clutter.KEY_s";  ///< The button, which works once that switch has moved.
+  constexpr auto CANCEL = "Clutter.KEY_Escape";
 }  // namespace
 
 // Answers the questions of the desktop it runs in, so it only runs on request: see gnome-session.sh.
@@ -96,27 +98,33 @@ protected:
     return question().find_first_of("0123456789") != std::string::npos;
   }
 
+  static void press(const std::string &keys) {
+    shell(
+      "const {Clutter} = imports.gi; globalThis.keyboard ||= global.stage.context.get_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);"
+      "const keys = [" + keys + "]; keys.forEach(k => keyboard.notify_keyval(0, k, 1)); keys.reverse().forEach(k => keyboard.notify_keyval(0, k, 0))"
+    );
+  }
+
   /**
    * @brief Answer the question that opens, once.
-   * @param keys Keys to press, each with Alt unless it is Escape.
+   * @param first Keys to press first.
+   * @param then Keys to press until the question closes.
    */
-  static void answer(const std::string &keys) {
+  static void answer(const std::string &first, const std::string &then) {
     wait_until("the question", has_question);
     const auto asked = question();
-    // Again if it is still there: a window that just opened misses keys.
     wait_until("the end of the question", [&]() {
-      for (const auto key : keys) {
-        const auto text = key == REFUSE[0] ? "[Clutter.KEY_Escape]"s : "[Clutter.KEY_Alt_L, Clutter.KEY_"s + key + "]";
-        shell(
-          "const {Clutter} = imports.gi; globalThis.keyboard ||= global.stage.context.get_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);"
-          "const keys = " + text + "; keys.forEach(k => keyboard.notify_keyval(0, k, 1)); keys.reverse().forEach(k => keyboard.notify_keyval(0, k, 0))"
-        );
-      }
-      // A pressed button takes a moment, and must find the switch as it was.
+      // Again after a while: a window that just opened misses keys.
+      press(first);
       for (int i = 0; i < 50 && question() == asked; ++i) {
+        press(then);
       }
       return question() != asked;
     });
+  }
+
+  static void allow() {
+    answer(INTERACTION, SHARE);
   }
 
   static bool is_shared() {
@@ -177,7 +185,7 @@ protected:
 
 TEST_F(ClipboardPortalSessionTest, AsksOnceAndNotForTheNextStream) {
   ASSERT_TRUE(ask_for_clipboard());
-  answer(ALLOW);
+  allow();
   expect_shared();
   end_stream();
   EXPECT_FALSE(is_shared());
@@ -189,7 +197,7 @@ TEST_F(ClipboardPortalSessionTest, AsksOnceAndNotForTheNextStream) {
 
 TEST_F(ClipboardPortalSessionTest, RemembersThatTheUserRefused) {
   ASSERT_TRUE(ask_for_clipboard());
-  answer(REFUSE);
+  answer(CANCEL, CANCEL);
   wait_until("the refusal", []() {
     return !ask_for_clipboard();
   });
@@ -201,7 +209,7 @@ TEST_F(ClipboardPortalSessionTest, RemembersThatTheUserRefused) {
 
 TEST_F(ClipboardPortalSessionTest, SharesAgainAfterTheScreenWasLocked) {
   ASSERT_TRUE(ask_for_clipboard());
-  answer(ALLOW);
+  allow();
   expect_shared();
 
   // What GNOME Shell does for its lock screen, which a session without a login manager lacks
@@ -217,7 +225,7 @@ TEST_F(ClipboardPortalSessionTest, SharesAgainAfterTheScreenWasLocked) {
 
 TEST_F(ClipboardPortalSessionTest, StaysStoppedForTheStreamThatTheUserStopped) {
   ASSERT_TRUE(ask_for_clipboard());
-  answer(ALLOW);
+  allow();
   expect_shared();
 
   shell("Main.panel.statusArea.quickSettings._remoteAccess._handles.forEach(h => h.stop())");
@@ -242,7 +250,7 @@ TEST_F(ClipboardPortalCaptureSessionTest, SharesWithTheOneQuestionOfTheCapture) 
   auto names = std::async(std::launch::async, []() {
     return platf::portal_display_names(false);
   });
-  answer(ALLOW);
+  allow();
   ASSERT_FALSE(names.get().empty());
 
   auto display = platf::portal_display(platf::mem_type_e::system, "", {.width = 1280, .height = 800, .framerate = 60});
