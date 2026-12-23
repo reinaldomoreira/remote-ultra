@@ -164,6 +164,7 @@ jobs:
         working-directory: .
         timeout-minutes: 5
         run: |
+          . sunshine/tests/remote_ultra/stock.ps1
           $setup = "$env:RUNNER_TEMP\ViGEmBus.exe"
           Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile $setup
           if ((Get-FileHash $setup).Hash -ne '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A') { throw 'Not the pinned ViGEmBus' }
@@ -1223,6 +1224,12 @@ jobs:
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
           if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Reconnect after a local firewall, not after the host's end
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb xdotool > /dev/null
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs reconnect --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Files during a stream
         if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
         run: |
