@@ -43,6 +43,7 @@ namespace proc {
    */
   boost::filesystem::path find_working_directory(const std::string &cmd, boost::process::v1::environment &env);
 
+#ifdef _WIN32
   /**
    * @brief Expand environment references while preserving Windows variable-name casing.
    *
@@ -51,6 +52,7 @@ namespace proc {
    * @return Text with environment references expanded.
    */
   std::string parse_env_val(boost::process::v1::native_environment &env, const std::string_view &val_raw);
+#endif
 
   /**
    * @brief Check a prep-command launch and wait for successful completion.
