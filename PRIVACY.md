@@ -53,9 +53,7 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 - The Windows client's own `.exe` installer downloads Microsoft's Visual C++ runtime from Microsoft if it is missing. The
   common `.msi` downloads nothing.
 - Links open only when you click them.
-- Programs you install yourself, such as a VPN or a gamepad driver, and the operating system have their own policies. The
-  paid Virtual HID Broker, which only a Mac host can use, checks its licence with `api.polar.sh`, which gets the licence key, the computer's name and how
-  often it is used.
+- Programs you install yourself, such as a VPN or a gamepad driver, and the operating system have their own policies.
 
 ## What stays on your computers
 

@@ -21,7 +21,7 @@ file(GLOB _remote_ultra_sources CONFIGURE_DEPENDS ${_remote_ultra_globs})
 list(APPEND SUNSHINE_TARGET_FILES ${_remote_ultra_sources})
 
 include(${CMAKE_MODULE_PATH}/remote_ultra/identity.cmake)
-if(WIN32)
+if(WIN32 OR APPLE)
     include(${CMAKE_MODULE_PATH}/remote_ultra/open_libvirtualhid.cmake)
 endif()
 

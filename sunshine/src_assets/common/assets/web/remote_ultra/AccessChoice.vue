@@ -1,6 +1,7 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
-import { accessLevels, durations } from './access.js'
+import { computed, onMounted, ref, watch } from 'vue'
+import { apiFetch } from '../fetch_utils'
+import { durations, offeredLevels } from './access.js'
 
 /** Access chosen for the device that is pairing, or null until the owner says whose it is. */
 const model = defineModel({ type: Object, default: null })
@@ -8,6 +9,15 @@ const model = defineModel({ type: Object, default: null })
 const who = ref('')
 const access = ref('view')
 const expiresIn = ref(durations[0].seconds)
+const platform = ref('')
+
+onMounted(async () => {
+  try {
+    platform.value = (await (await apiFetch('./api/config', { method: 'GET' })).json()).platform
+  } catch (e) {
+    console.error('Could not tell the system of the host', e)
+  }
+})
 
 const choice = computed(() => {
   if (who.value === 'own') {
@@ -44,7 +54,7 @@ watch(model, value => {
     <div v-if="who === 'guest'" class="mt-2">
       <label for="access-level" class="form-label">{{ $t('remote_ultra.access_level') }}</label>
       <select id="access-level" class="form-select" v-model="access">
-        <option v-for="level in accessLevels" :key="level" :value="level">{{ $t(`remote_ultra.access_${level}`) }}</option>
+        <option v-for="level in offeredLevels(platform)" :key="level" :value="level">{{ $t(`remote_ultra.access_${level}`) }}</option>
       </select>
       <label for="access-duration" class="form-label mt-2">{{ $t('remote_ultra.access_duration') }}</label>
       <select id="access-duration" class="form-select" v-model="expiresIn">

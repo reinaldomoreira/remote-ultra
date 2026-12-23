@@ -459,22 +459,7 @@ brew uninstall sunshine
 
 ### macOS
 
-> [!IMPORTANT]
-> Virtual gamepads require the separately installed, licensed
-> [Virtual HID Broker](https://github.com/LizardByte/libvirtualhid/releases/latest).
-
-To use gamepads, download the macOS universal libvirtualhid DMG from the link above. Open it and run
-**Install libvirtualhid.command** to install Virtual HID Broker. In **System Settings > Privacy & Security >
-Device Control and Data Access**, add `/Applications/VirtualHIDBroker.app` and enable it. Restart the broker if
-you changed this permission with `sudo launchctl kickstart -k system/dev.lizardbyte.app.libvirtualhid`.
-Activate the machine license in Sunshine’s
-**Troubleshooting > Virtual HID Broker License** section. In **Configuration > Input**, turn on **Enable Gamepad Input**
-and choose the emulated gamepad. The Gamepad Backend setting can be set to **None** to disable gamepads without affecting
-keyboard or mouse input. Sunshine’s menu bar **Virtual HID Broker** submenu shows the license status and links
-for license management and downloads. Sunshine’s DMG does not contain the broker. Keyboard and mouse input use the
-standard macOS synthetic-input permission path.
-
-When Virtual HID Broker is used, Sunshine requires libvirtualhid version `2026.914.1218.10` or newer.
+A Mac host has no gamepads in this version. Keyboard and mouse input use the standard macOS synthetic-input permission path.
 
 #### DMG
 
@@ -632,9 +617,7 @@ access was unavailable, or when you use its Web UI button. The button also opens
 settings. macOS does not offer Sunshine a passive status check for Local Network
 or System Audio Recording, so the Web UI identifies them as permissions handled when used. The Local Network button
 opens **Privacy & Security**; choose **Local Network** there to manage app access.
-Sunshine uses libvirtualhid to send keyboard and mouse events through CoreGraphics. Virtual gamepads use the separately
-installed Virtual HID Broker described in the macOS gamepad setup above. Sunshine shows the broker's availability and
-license under **Troubleshooting > Virtual Input**.
+Sunshine uses libvirtualhid to send keyboard and mouse events through CoreGraphics.
 If a macOS privacy switch is enabled but Sunshine still reports access denied, remove that Sunshine entry and add the
 installed app again. Development builds should use a consistent Apple-issued signing identity so macOS can recognize
 the app across updates.

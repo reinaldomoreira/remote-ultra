@@ -288,6 +288,7 @@
     "gamepad_x360": "X360 (Xbox 360)",
     "gamepad_xone": "XOne (Xbox One)",
     "gamepad_xseries": "Xbox Series",
+    "gamepads_macos": "Gamepads don't work on a Mac host in this version; keyboard and mouse do.",
     "global_prep_cmd": "Command Preparations",
     "global_prep_cmd_desc": "Configure a list of commands to be executed before or after running any application. If any of the specified preparation commands fail, the application launch process will be aborted.",
     "h263p_mode": "H.263+ Support",

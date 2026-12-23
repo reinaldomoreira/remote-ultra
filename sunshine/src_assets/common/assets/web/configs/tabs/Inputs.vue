@@ -71,7 +71,9 @@ const props = defineProps({
 })
 
 const config = ref(props.config)
-config.value.gamepad_driver = driverInUse(props.platform, config.value.gamepad_driver)
+if (props.platform !== 'macos') { // there the setting stays as it is
+  config.value.gamepad_driver = driverInUse(props.platform, config.value.gamepad_driver)
+}
 const keybindingPairs = ref(parseKeybindings(config.value.keybindings))
 
 const vigembusGamepads = new Set(['auto', 'x360', 'ds4'])
@@ -118,6 +120,8 @@ watch(
 
 <template>
   <div id="input" class="config-page">
+    <p id="controller" class="form-text" v-if="platform === 'macos'">{{ $t('config.gamepads_macos') }}</p>
+    <template v-else>
     <!-- Enable Gamepad Input -->
     <Checkbox class="mb-3"
               id="controller"
@@ -130,11 +134,10 @@ watch(
     <div class="mb-3" v-if="platform === 'windows' || platform === 'macos'">
       <label for="gamepad_driver" class="form-label">{{ $t('config.gamepad_driver') }}</label>
       <select id="gamepad_driver" class="form-select" v-model="gamepadDriverSelection" required>
-        <option v-if="platform !== 'windows'" value="virtualhid">{{ $t('config.gamepad_driver_virtualhid') }}</option>
         <option v-if="platform === 'windows'" value="vigembus">{{ $t('config.gamepad_driver_vigembus') }}</option>
         <option value="none">{{ $t('config.gamepad_driver_none') }}</option>
       </select>
-      <div class="form-text">{{ $t(platform === 'macos' ? 'config.gamepad_driver_macos_desc' : 'config.gamepad_driver_windows_desc') }}</div>
+      <div class="form-text">{{ $t('config.gamepad_driver_windows_desc') }}</div>
     </div>
 
     <!-- Emulated Gamepad Type -->
@@ -217,6 +220,8 @@ watch(
              v-model="config.back_button_timeout" />
       <div class="form-text">{{ $t('config.back_button_timeout_desc') }}</div>
     </div>
+
+    </template>
 
     <!-- Enable Keyboard Input -->
     <hr>

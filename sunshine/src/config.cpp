@@ -858,7 +858,7 @@ namespace config {
     std::chrono::duration<double> {1 / 24.9},  // key_repeat_period
 
     "auto",  // Default gamepad profile.
-    {},  // Windows requests a backend choice; macOS defaults to Virtual HID Broker.
+    {},  // Windows then uses ViGEmBus.
     true,  // back as touchpad click enabled for PlayStation-style gamepads
     true,  // client gamepads with motion events use PlayStation-style emulation
     true,  // client gamepads with touchpads use PlayStation-style emulation

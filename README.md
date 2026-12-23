@@ -75,10 +75,12 @@ exchange files or quit. Use the arrow keys, Enter and Esc.
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
 
-## Gamepads on a Windows host
+## Gamepads on a Windows or Mac host
 
 Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest), a free driver; the host doesn't bring it. It creates
 Xbox 360 and DualShock 4 gamepads, whatever gamepad you hold, and gets no more updates. Keyboard and mouse work without it.
+
+A Mac host has no gamepads in this version: it ignores yours. Keyboard and mouse work.
 
 ## Clipboard, keyboard and privacy
 
@@ -139,7 +141,7 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
 | Access | May |
 |---|---|
 | **View only** | See and hear a stream |
-| **Gamepad only** | Also play with a gamepad. It is not a hard barrier: Steam and Game Bar accept a gamepad on the desktop too |
+| **Gamepad only** | Also play with a gamepad; not offered on a Mac host. It is not a hard barrier: Steam and Game Bar accept a gamepad on the desktop too |
 | **Full control** | Do anything you can, including approving other devices |
 
 - With view or gamepad access, a guest joins what is running, or opens a monitor or the desktop (unless you set global

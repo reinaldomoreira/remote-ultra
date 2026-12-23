@@ -119,6 +119,23 @@ describe('access of a paired device', () => {
   })
 })
 
+describe('levels of a Mac host, which has no gamepads', () => {
+  const levels = select => select.findAll('option').map(option => option.element.value)
+
+  it('are view and full for a new guest', async () => {
+    const wrapper = await mountWith(Pin, url => url === './api/config' ? { platform: 'macos' } : { pairings: [{ id: 'a' }] })
+    await wrapper.get('#access-guest').setValue()
+    expect(levels(wrapper.get('#access-level'))).toEqual(['view', 'full'])
+    wrapper.unmount()
+  })
+
+  it.each([['view', ['view', 'full']], ['gamepad', ['view', 'gamepad', 'full']]])('include the one a device with "%s" has', async (access, expected) => {
+    const client = { uuid: 'u', name: 'Phone', access }
+    const wrapper = await mountWith(DeviceAccess, () => ({}), { client, platform: 'macos' })
+    expect(levels(wrapper.findAll('select')[0])).toEqual(expected)
+  })
+})
+
 describe('connection record', () => {
   it('shows the latest entry first', async () => {
     const entry = { time: 1, name: 'Phone', address: '192.0.2.1', level: 'view' }

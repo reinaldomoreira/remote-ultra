@@ -322,18 +322,7 @@ Some users have reported stuttering issues when streaming games running within G
 ## macOS
 
 ### No gamepad detected
-Confirm **Enable Gamepad Input** is on under **Configuration > Input**. Install
-[Virtual HID Broker](https://github.com/LizardByte/libvirtualhid/releases/latest) separately from Sunshine,
-using the macOS installer in its universal DMG. Confirm that `/Applications/VirtualHIDBroker.app` is allowed in
-**System Settings > Privacy & Security > Device Control and Data Access**, and activate a machine license under
-**Troubleshooting > Virtual HID Broker License** in Sunshine. The menu bar **Virtual HID Broker** submenu also
-shows license status and links for license management and downloads. If the broker or license is unavailable, the
-Troubleshooting page shows the broker response. Sunshine can show a startup notice when gamepad input is enabled
-and the broker or license is unavailable. Choose **None** under **Configuration > Input > Gamepad Backend** to disable
-virtual gamepads and that notice without affecting keyboard or mouse input. Reconnect the Moonlight session after choosing
-a different emulated gamepad profile.
-
-When Virtual HID Broker is used, Sunshine requires libvirtualhid version `2026.914.1218.10` or newer.
+A Mac host has no gamepads in this version, so it ignores those of its clients.
 
 ### Dynamic session lookup failed
 If you get this error:
