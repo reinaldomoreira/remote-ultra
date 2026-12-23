@@ -611,6 +611,11 @@ TEST_F(FilesTest, FoldersAndMissingFilesAreLeftOut) {
   EXPECT_EQ(offered["folders"], 1);
 }
 
+TEST_F(FilesTest, TooManyCopiedFilesAreNotOffered) {
+  clipboard = std::vector<fs::path>(max_copied + 1, folder / "missing");
+  EXPECT_EQ(ask("GET", "", "", {}).status, "413");
+}
+
 TEST_F(FilesTest, HostWithoutAClipboardOffersNothingButReceives) {
   clipboard.reset();
   EXPECT_EQ(get().status, "501");

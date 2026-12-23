@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkProxy>
 #include <QRegularExpression>
 #include <QStorageInfo>
 
@@ -32,6 +33,7 @@
 #define IDLE_CONNECTION_S 3 // longer than any pause between two chunks; the host closes after 5
 #define MAX_LIST_BYTES (4 * 1024 * 1024)
 #define MAX_LISTED_FILES 1000
+#define FORBIDDEN_KEPT_MS 15000 // a stream that the host ended is noticed here within 10 seconds
 
 #define MIN_BITS_PER_SECOND (2 * 1000 * 1000)
 #define MAX_BITS_PER_SECOND (1000 * 1000 * 1000)
@@ -298,7 +300,10 @@ void FileWorker::cancel()
 
 QStringList FileWorker::pending() const
 {
-    QStringList pending = m_Forbidden;
+    QStringList pending;
+    if (m_ForbiddenTime.isValid() && !m_ForbiddenTime.hasExpired(FORBIDDEN_KEPT_MS)) {
+        pending = m_Forbidden;
+    }
     if (m_ListAll) {
         pending.append("list");
     }
@@ -562,8 +567,10 @@ void FileWorker::uploaded(int status, QNetworkReply* reply, qint64 sent)
 void FileWorker::openDownload()
 {
     const Job& job = m_Jobs.first();
-    // Named by us, so the host can't choose which file it continues
-    const QByteArray part = QCryptographicHash::hash(m_ServerCert.toDer() + job.id, QCryptographicHash::Sha256).toHex();
+    // Named by us, so the host can't choose which file it continues. One with a certificate from a CA has none pinned
+    // and is known by its name.
+    const QByteArray host = m_ServerCert.isNull() ? m_Url.host().toUtf8() : m_ServerCert.toDer();
+    const QByteArray part = QCryptographicHash::hash(host + job.id, QCryptographicHash::Sha256).toHex();
     const QString path = QDir(m_Downloads).filePath("." + QString::fromLatin1(part) + PART_SUFFIX);
 
     // Another window may be saving the same file
@@ -677,6 +684,7 @@ void FileWorker::forbidden()
     const QStringList left = pending();
     reset();
     m_Forbidden = left;
+    m_ForbiddenTime.start();
     emit status("The host no longer allows file transfer", false);
 }
 

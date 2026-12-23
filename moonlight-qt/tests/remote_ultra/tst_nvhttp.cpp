@@ -2,8 +2,10 @@
 
 #include "backend/nvhttp.h"
 #include "remote_ultra/clipboardworker.h"
+#include "remote_ultra/fileworker.h"
 
 #include <QBuffer>
+#include <QDir>
 #include <QImage>
 #include <QSignalSpy>
 #include <QSslKey>
@@ -260,6 +262,27 @@ private slots:
         TlsHost host(served, keys);
         const QUrl url("https://127.0.0.1:" + QString::number(host.serverPort()));
         ClipboardWorker worker(url, QSslConfiguration::defaultConfiguration(), pinned, "token");
+        worker.start();
+
+        QTRY_VERIFY(host.closed > 0);
+        QCOMPARE(!host.received.isEmpty(), accepted);
+    }
+
+    void exchangesFilesOnlyWithThePairedHost_data()
+    {
+        talksOnlyToThePairedHost_data();
+    }
+
+    void exchangesFilesOnlyWithThePairedHost()
+    {
+        QFETCH(QSslCertificate, pinned);
+        QFETCH(QSslCertificate, served);
+        QFETCH(KeyPair, keys);
+        QFETCH(bool, accepted);
+        trustServed();
+        TlsHost host(served, keys);
+        const QUrl url("https://127.0.0.1:" + QString::number(host.serverPort()));
+        FileWorker worker(url, QSslConfiguration::defaultConfiguration(), pinned, "token", QDir::tempPath(), []() { return 0u; });
         worker.start();
 
         QTRY_VERIFY(host.closed > 0);

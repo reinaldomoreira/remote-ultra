@@ -389,6 +389,9 @@ namespace remote_ultra::files {
       if (!paths) {
         return {status_e::server_error_not_implemented};
       }
+      if (paths->size() > max_copied) {
+        return {status_e::client_error_payload_too_large};
+      }
 
       offer_t offer {uuid_util::uuid_t::generate().string(), {}};
       std::size_t folders = 0;

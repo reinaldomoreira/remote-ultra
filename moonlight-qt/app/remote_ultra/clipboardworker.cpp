@@ -6,6 +6,7 @@
 #include <QColorSpace>
 #include <QCryptographicHash>
 #include <QDebug>
+#include <QNetworkProxy>
 #include <QThread>
 #include <QTimer>
 #include <QtEndian>

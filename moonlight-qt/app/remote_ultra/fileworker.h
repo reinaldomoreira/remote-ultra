@@ -144,6 +144,7 @@ private:
     bool m_ListWanted = false;
     bool m_ListAll = false; // save every file of the next list, not only those of m_ResumeIds
     QList<QByteArray> m_ResumeIds; // of downloads, looked up in the next list
+    QElapsedTimer m_ForbiddenTime;
     QStringList m_Forbidden; // what was left when the host refused, in case only the stream was ending
     QFile m_File; // read by an upload, the part of a download
     std::unique_ptr<QLockFile> m_PartLock;

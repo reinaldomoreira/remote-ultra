@@ -22,6 +22,7 @@
 namespace remote_ultra::files {
   constexpr std::size_t max_chunk = 256 * 1024;  ///< Most bytes in one request or answer.
   constexpr std::size_t max_name = 200;  ///< Longest file name, in bytes.
+  constexpr std::size_t max_copied = 1000;  ///< Most files and folders in one offer, as many as a client accepts.
   constexpr std::size_t max_offers = 16;  ///< Offers a stream keeps; the oldest goes first.
   constexpr std::uintmax_t min_free = 1024 * 1024 * 1024;  ///< Bytes that receiving a file leaves free on the disk.
 
