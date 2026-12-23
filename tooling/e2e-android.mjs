@@ -10,7 +10,8 @@
 // `--test-app`, for our own app, with the app of the androidTest folder: also tries the clipboard, gestures and keyboards;
 // see e2e-android-clipboard.mjs, e2e-android-gestures.mjs and e2e-android-keyboard.mjs.
 // `--reopen`, for our own app, then checks that Desktop, and with `--switch-to` a monitor changed to, comes back after an
-// outage and on return to the app, and stays closed once its user or the host ended it.
+// outage and on return to the app, and stays closed once its user or the host ended it. Last, it ends the phone's access
+// and checks that the app shows the host's reason, and that it goes away once the access is renewed.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -161,6 +162,7 @@ async function main() {
   const streaming = () => /ResumedActivity.*com\.limelight\.Game/.test(shell('dumpsys activity activities'));
 
   const isHost = ({ text, id }) => text === HOST_NAME && id.endsWith('/grid_text'); // not the title of its app list
+  const lock = ({ id }) => id.endsWith('/grid_overlay'); // over a host that is not paired, or offline
   const isHandle = ({ id }) => id.endsWith('/remoteUltraMenuHandle');
   // Back closes an open menu, so only while there is none
   const openMenu = () => repeat('Back opens the menu', 30, () => dump().some(is('Disconnect')) || shell('input keyevent BACK'), (all) => all.some(is('Disconnect')));
@@ -421,6 +423,30 @@ async function main() {
     console.log('phone: the list came back after Android ended the app');
   };
 
+  // Our app, in the list of entries
+  const guestEnds = async (api) => {
+    const [{ uuid }] = (await api('GET', 'clients/list')).named_certs;
+    const access = async (expiresIn) => {
+      if (!(await api('POST', 'clients/update', { uuid, expires_in: expiresIn })).status) throw new Error('the host kept the access as it was');
+    };
+    await access(1);
+    await until('the list of entries closes and the host is locked', 60, () => {
+      const all = dump();
+      return all.some(isHost) && all.some(lock);
+    });
+    await tap('the host', 30, isHost);
+    await find("the host's reason", 30, is('Your access to this computer has ended. Ask its owner to renew it.'));
+    await tap('OK', 30, is('OK'));
+    await access(0);
+    await until('the host is unlocked', 60, () => {
+      const all = dump();
+      return all.some(isHost) && !all.some(lock);
+    });
+    await tap('the host', 30, isHost);
+    await find('the entry Desktop once renewed', 30, is('Desktop'));
+    console.log('phone: says why its access ended, and works again once renewed');
+  };
+
   const seconds = Number(opt.seconds);
   const keepingEvidence = (run) => (...args) => run(...args).catch((error) => {
     saveEvidence();
@@ -448,7 +474,6 @@ async function main() {
       // In stock's app that screen closes all dialogs when it goes away, up to 10 s later: the PIN too
       if (opt.package === 'com.limelight') await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
       // Its lock (or its offline sign): until the app has checked the host, a tap opens a menu instead
-      const lock = ({ id }) => id.endsWith('/grid_overlay');
       const { x: hostX, y: hostY } = await find('the host, checked', 60, lock);
       shell(`input tap ${hostX} ${hostY}`); // once: `tap` would repeat a lost one in our app too
       // Stock's app redraws its list at each check of the host, every 2 s, and Android drops a tap that this
@@ -563,6 +588,7 @@ async function main() {
         await sleep(3000);
         launcher();
         await reopening(hostLog, api, Number(address.split(':')[1]), checkAgain);
+        await guestEnds(api);
       }
       if (ours) await openPrivacyPolicy();
       // Android shows the screen below a crashed one, which looks like a stream that ended
