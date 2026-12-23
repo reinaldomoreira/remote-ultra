@@ -56,20 +56,22 @@ void SettingsImport::copy(QSettings& stock, QSettings& ours)
     ours.sync();
 }
 
-void SettingsImport::run(const QString& stockOrganization, const QString& stockApplication)
+bool SettingsImport::run(const QString& stockOrganization, const QString& stockApplication, int lockTimeoutMs)
 {
     QSettings ours;
     ours.setFallbacksEnabled(false);
     if (!isNeeded(ours)) {
-        return;
+        return true;
     }
 
     // Another process may be copying right now
     HostLock lock("settings-import", HostLock::Purpose::Launch);
-    lock.tryLock(-1);
+    if (!lock.tryLock(lockTimeoutMs)) {
+        return false;
+    }
     ours.sync();
     if (ours.status() != QSettings::NoError) {
-        return; // unreadable is not empty
+        return true; // unreadable is not empty
     }
 
     // The default format: a portable copy finds only the stock settings in its own folder
@@ -83,4 +85,5 @@ void SettingsImport::run(const QString& stockOrganization, const QString& stockA
         // shortcut: files only, the registry keeps nothing in memory; upgrade if a write to it ever fails for someone
         new QSettings(QCoreApplication::instance());
     }
+    return true;
 }

@@ -1,5 +1,6 @@
 #include "runner.h"
 #include "remote_ultra/brand.h"
+#include "remote_ultra/hostlock.h"
 #include "remote_ultra/settingsimport.h"
 
 #include <QDataStream>
@@ -158,6 +159,24 @@ private slots:
 
         QVERIFY(QSettings().allKeys().isEmpty());
         QVERIFY(QDir(m_Dir.filePath("alone")).isEmpty());
+    }
+
+    void stuckCopyOfAnotherProcessStopsTheStart()
+    {
+        usePortableFolder("stuck");
+        {
+            QSettings stock(stockFile("stuck"), QSettings::IniFormat);
+            fill(stock);
+        }
+        HostLock other("settings-import", HostLock::Purpose::Launch);
+        QVERIFY(other.tryLock());
+
+        QVERIFY(!SettingsImport::run(STOCK_ORGANIZATION, "Moonlight", 0));
+        QVERIFY(QSettings().allKeys().isEmpty());
+
+        other.unlock();
+        QVERIFY(SettingsImport::run());
+        QVERIFY(!QSettings().allKeys().isEmpty());
     }
 
     // The settings of an installed stock Moonlight, elsewhere, are not for a portable copy
