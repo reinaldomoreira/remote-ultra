@@ -203,7 +203,7 @@ namespace {
       const crypto::aes_t rikey(16, key);
       token = stream_access::session_token(rikey);
       stream = stream_access::track([this]() {
-        return running;
+        return running && (checks_left < 0 || checks_left-- > 0);
       },
                                     rikey,
                                     std::move(cert));
@@ -224,6 +224,7 @@ namespace {
     bool signed_in = true;  ///< Whether a user is signed in.
     bool is_user = false;  ///< Whether the user's rights are in use.
     bool running = true;  ///< Whether the stream is running.
+    int checks_left = -1;  ///< Times the stream still says that it runs; negative for no limit.
     std::string token;  ///< Token of the requests.
     std::shared_ptr<void> stream;  ///< Access of the stream.
   };
@@ -437,6 +438,13 @@ TEST_F(FilesTest, ClientThatLosesAccessCannotContinueAndLeavesNothing) {
 TEST_F(FilesTest, UnfinishedFileOutlivesItsStream) {
   post("abc", {});
   running = false;
+  EXPECT_EQ(post("def", {.offset = "3"}).status, "403");
+  EXPECT_EQ(received().size(), 1);
+}
+
+TEST_F(FilesTest, UnfinishedFileOutlivesAStreamThatEndsDuringTheCheck) {
+  post("abc", {});
+  checks_left = 1;
   EXPECT_EQ(post("def", {.offset = "3"}).status, "403");
   EXPECT_EQ(received().size(), 1);
 }

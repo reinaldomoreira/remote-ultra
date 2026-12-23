@@ -529,6 +529,7 @@ namespace remote_ultra::files {
     answer_t handle(const user_t &user, const request_t &request) {
       std::string cert;
       bool allowed;
+      bool lost;
       {
         // Here and not when the request arrived: its stream may have ended while it waited.
         const std::scoped_lock lock {stream_access::mutex()};
@@ -538,10 +539,11 @@ namespace remote_ultra::files {
         }
         cert = stream->cert;
         allowed = has_access(*stream);
+        lost = !allowed && stream->is_running();  // Asked last: a stream may end between two questions.
       }
       if (!allowed) {
         // Not after a stream that ended, which another one may continue.
-        if (const auto id = field(request->header, "X-Remote-Ultra-File-Id"); request->method == "POST" && is_hash(id)) {
+        if (const auto id = field(request->header, "X-Remote-Ultra-File-Id"); lost && request->method == "POST" && is_hash(id)) {
           discard(user, part_name(cert, id));
         }
         return {status_e::client_error_forbidden};
