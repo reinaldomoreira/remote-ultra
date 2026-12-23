@@ -56,7 +56,7 @@ std::optional<Update> UpdateFeed::read(const QByteArray& feed, const QByteArray&
     // The home page is an https address, so this one is too
     if (!version.match(update.version).hasMatch() || !sha256.match(values["sha256"].toString()).hasMatch() ||
             !update.url.isValid() || !update.url.toString().startsWith(homepage + '/') ||
-            !name.match(update.url.fileName()).hasMatch() ||
+            !name.match(update.url.fileName(QUrl::PrettyDecoded)).hasMatch() || // with %2F as it is, not as the end of a folder
             update.size <= 0 || update.size > MAX_INSTALLER_SIZE) {
         qWarning() << "The update feed is not valid";
         return std::nullopt;
