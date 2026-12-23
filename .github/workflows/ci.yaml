@@ -251,7 +251,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -792,10 +792,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: ${{ !cancelled() && needs.android.result == 'success' }}
-    permissions:
-      contents: read
-      actions: read
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
@@ -810,8 +807,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: installer-sunshine-linux
-          run-id: 51252423404
-          github-token: ${{ github.token }}
           path: host
       - uses: actions/download-artifact@v8
         with:
