@@ -523,11 +523,11 @@ namespace remote_ultra::account_format {
       return link_t {*from, *to, *signature};
     });
 
-    // From the JSON, so that devices of unknown kinds count too.
+    // From the JSON, so that devices of unknown kinds count too. Copying a deeply nested value would overflow the stack.
     for (const auto *field : {"key", "certificate", "topic"}) {
       std::set<json> values;
       for (const auto &item : object.at("devices")) {
-        if (const auto value = item.find(field); value != item.end() && !values.insert(*value).second) {
+        if (const auto value = item.find(field); value != item.end() && !value->is_structured() && !values.insert(*value).second) {
           refuse("malformed");
         }
       }

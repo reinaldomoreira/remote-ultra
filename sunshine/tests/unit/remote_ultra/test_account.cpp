@@ -687,6 +687,29 @@ namespace {
     EXPECT_EQ(send(envelope), "replay");
   }
 
+  TEST_F(AccountTest, DeeplyNestedListOfAStrangerIsHarmless) {
+    ASSERT_NO_FATAL_FAILURE(join());
+    owner.private_key = crypto::rand(32);
+    owner.key = format::public_key(owner.private_key);
+    const auto deep = std::string(30000, '[') + std::string(30000, ']');
+    owner.list = R"({"format":1,"version":9,"key":")" + std::string(64, '0') + R"(","recovery_check":")" + std::string(64, '0') + R"(","removed":[],"links":[],"devices":[{"kind":"new","key":")" + std::string(64, '1') + R"(","topic":)" + deep + "}]}";
+    EXPECT_EQ(bring_list(), "unknown_sender");
+  }
+
+  TEST_F(AccountTest, RemovalIsStoredThoughAnEarlierOneWasNot) {
+    nvhttp::test_support::add_client("Laptop", laptop().x509, true);
+    owner.add(client_t::make_client("Laptop", laptop()));
+    ASSERT_NO_FATAL_FAILURE(join());
+    const auto original = std::exchange(config::nvhttp.file_state, directory.string());
+    EXPECT_FALSE(nvhttp::unpair_client(nvhttp::find_client(laptop().x509)->uuid));
+    config::nvhttp.file_state = original;
+    owner.remove("Laptop");
+    owner.edit();
+    EXPECT_EQ(bring_list(), "accepted");
+    nvhttp::test_support::reload_client_state();
+    EXPECT_FALSE(is_paired(laptop()));
+  }
+
   TEST_F(AccountTest, HeldBackListsCannotUndoARemoval) {
     ASSERT_NO_FATAL_FAILURE(join());
     owner.add(client_t::make_client("Laptop", laptop()));

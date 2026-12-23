@@ -2212,7 +2212,6 @@ namespace nvhttp {
 
   bool update_account_clients(const std::vector<remote_ultra::access::device_t> &pair, const std::function<bool(const remote_ultra::access::device_t &)> &unpair) {
     std::lock_guard lock {client_auth_mutex()};
-    static bool unsaved = false;  // whether the file misses an earlier change
     auto &clients = client_root.named_devices;
     const auto removed = std::erase_if(clients, [&unpair](const named_cert_t &client) {
       if (!unpair(to_device(client))) {
@@ -2238,11 +2237,9 @@ namespace nvhttp {
       }
     }
 
-    if (removed == 0 && clients.size() == old_count && !unsaved) {
-      return true;
-    }
-    unsaved = !save_state();
-    if (!unsaved) {
+    // Also when nothing changed here: an earlier change may not be in the file yet.
+    const bool saved = save_state();
+    if (saved) {
       std::for_each(clients.begin() + old_count, clients.end(), [](const named_cert_t &client) {
         record_access(remote_ultra::connection_log::event_e::approved, client);
       });
@@ -2250,7 +2247,7 @@ namespace nvhttp {
       clients.erase(clients.begin() + old_count, clients.end());
     }
     rebuild_client_cert_chain();
-    return !unsaved;
+    return saved;
   }
 
   /**

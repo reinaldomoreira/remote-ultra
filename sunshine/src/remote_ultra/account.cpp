@@ -67,8 +67,48 @@ namespace remote_ultra::account {
     }
 
     /**
+     * @brief Tell whether the account paired a client that is not in its list.
+     * @details A power cut or a lost file can leave one behind.
+     *
+     * @param uuid Identifier of the client.
+     * @param der Its certificate.
+     * @param list List of the account, or null outside one.
+     * @return Whether nothing explains it any more.
+     */
+    bool is_leftover(std::string_view uuid, std::string_view der, const format::list_t *list) {
+      const bool listed = list && std::ranges::any_of(list->devices, [&der](const format::device_t &device) {
+                            return device.kind == "client" && device.certificate == der;
+                          });
+      return !listed && uuid == client_uuid(der);
+    }
+
+    /**
+     * @brief Get the certificate in the form that the list has.
+     *
+     * @param pem Certificate in PEM.
+     * @return Certificate in DER, or nothing when it can't be read.
+     */
+    std::string to_der(const std::string &pem) {
+      const auto x509 = crypto::x509(pem);
+      return x509 ? format::to_der(x509.get()) : std::string {};
+    }
+
+    /**
+     * @brief Tell whether the account paired a client that is not in its list.
+     *
+     * @param list List of the account, or null outside one.
+     * @return Whether there is one.
+     */
+    bool has_leftovers(const format::list_t *list) {
+      return std::ranges::any_of(nvhttp::get_all_clients(), [list](const json &client) {
+        const auto uuid = client.at("uuid").get<std::string>();
+        return is_leftover(uuid, to_der(nvhttp::get_cert_by_uuid(uuid)), list);
+      });
+    }
+
+    /**
      * @brief Change the paired devices and end the streams of those that are unpaired, also when saving fails.
-     * @details What the account paired and is not in its list goes too: a power cut or a lost file can leave it behind.
+     * @details What the account paired and is not in its list goes too.
      *
      * @param changes What to change.
      * @param list List of the account, or null outside one. Then nothing is paired.
@@ -83,12 +123,8 @@ namespace remote_ultra::account {
       }
       std::vector<std::string> unpaired;
       const bool saved = nvhttp::update_account_clients(pair, [&changes, &unpaired, list](const access::device_t &client) {
-        const auto x509 = crypto::x509(client.cert);
-        const auto der = x509 ? format::to_der(x509.get()) : std::string {};
-        const bool listed = list && std::ranges::any_of(list->devices, [&der](const format::device_t &device) {
-                              return device.kind == "client" && device.certificate == der;
-                            });
-        const bool goes = std::ranges::contains(changes.unpair, format::sha256(der)) || (!listed && client.uuid == client_uuid(der));
+        const auto der = to_der(client.cert);
+        const bool goes = std::ranges::contains(changes.unpair, format::sha256(der)) || is_leftover(client.uuid, der, list);
         if (goes) {
           unpaired.push_back(client.cert);
         }
@@ -138,17 +174,6 @@ namespace remote_ultra::account {
       std::error_code ec;
       fs::remove(file, ec);
       return !ec;
-    }
-
-    /**
-     * @brief Get the certificate of this host as the list has it.
-     *
-     * @param pem Certificate in PEM.
-     * @return Certificate in DER, or nothing when it can't be read.
-     */
-    std::string host_certificate(const std::string &pem) {
-      const auto x509 = crypto::x509(pem);
-      return x509 ? format::to_der(x509.get()) : std::string {};
     }
 
     /**
@@ -234,13 +259,16 @@ namespace remote_ultra::account {
 
   account_t::~account_t() {
     const std::scoped_lock lock {mutex};
+    stop_listening();
     membership.reset();
     attempt.reset();
   }
 
   void account_t::load() {
     if (!fs::exists(host.file)) {
-      apply({}, nullptr);
+      if (has_leftovers(nullptr)) {
+        apply({}, nullptr);
+      }
       return;
     }
     boost::property_tree::ptree tree;
@@ -261,7 +289,8 @@ namespace remote_ultra::account {
     }
     membership = std::move(loaded);
     const bool applied = membership->applied;
-    if (apply(applied ? format::changes_t {} : format::host_changes(nullptr, list), &list) && !applied) {
+    // Not at every start: saving what could not be read at this one would lose it.
+    if ((!applied || has_leftovers(&list)) && apply(applied ? format::changes_t {} : format::host_changes(nullptr, list), &list) && !applied) {
       finish_joining();
     }
   }
@@ -335,7 +364,7 @@ namespace remote_ultra::account {
       if (recovery.empty()) {
         problems.push_back("recovery");
       }
-      if (const auto *own = list.find(own_key); own && own->certificate != host_certificate(host.certificate)) {
+      if (const auto *own = list.find(own_key); own && own->certificate != to_der(host.certificate)) {
         problems.push_back("certificate");
       }
     }
@@ -371,7 +400,7 @@ namespace remote_ultra::account {
       throw refusal_t {"joining"};
     }
     const auto keys = format::join_keys(format::normalize_code(code));
-    const auto certificate = host_certificate(host.certificate);
+    const auto certificate = to_der(host.certificate);
     const auto x509 = format::certificate(certificate);
     if (!x509 || certificate.size() > format::max_certificate || X509_NAME_cmp(X509_get_issuer_name(x509.get()), X509_get_subject_name(x509.get())) != 0) {
       throw refusal_t {"certificate"};
