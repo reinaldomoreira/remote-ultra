@@ -9,6 +9,8 @@ name: CI
 # moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/access]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -26,10 +28,10 @@ jobs:
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
-      moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
-      stream: ${{ steps.filter.outputs.stream }}
-      stream-android: ${{ steps.filter.outputs.stream-android }}
+      sunshine: 'false' # TEMPORARY
+      moonlight: 'false' # TEMPORARY
+      stream: 'false' # TEMPORARY
+      stream-android: 'false' # TEMPORARY
     steps:
       - uses: actions/checkout@v7
         with:
@@ -515,78 +517,30 @@ jobs:
 
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
-    needs: [changes, sunshine-windows, moonlight]
-    # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
-    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
-    timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
+    runs-on: windows-2025
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
-    steps:
+    steps: # TEMPORARY: the builds of earlier runs
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v8
-        if: needs.sunshine-windows.result == 'success'
-        with:
-          name: host-windows
-          path: built/host-windows
-      - uses: actions/download-artifact@v8
-        if: needs.moonlight.result == 'success'
-        with:
-          name: client-windows
-          path: built/client-windows
-      - name: Download the stock releases
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
-          SUNSHINE: v2026.914.233613
-          SUNSHINE_SHA256: 233008e46f4c0e501a586cbfd6c4fd4a4c0d414a0b5fc7f13c070eb92ec3824b
-          MOONLIGHT: 6.2.0
-          MOONLIGHT_SHA256: 6f91d268b41ed5ca8066d9d7578dc403b8db190991ff48f00b1700465f8f7ebf
         run: |
-          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-lite.zip --output host.zip
-          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "MoonlightPortable-x64-$MOONLIGHT.zip" --output client.zip
-          printf '%s *%s\n' "$SUNSHINE_SHA256" host.zip "$MOONLIGHT_SHA256" client.zip | sha256sum -c
-          7z x -ostock-host host.zip > /dev/null
-          7z x -ostock-client client.zip > /dev/null
-      - name: Stream
-        env:
-          BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
-          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
+          gh run download 51249833906 --name host-windows --dir built/host-windows
+          gh run download 51250434923 --name client-windows --dir built/client-windows
+          ls built/*
+      - run: node tooling/e2e-sessions.mjs join --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
+      - if: always()
         run: |
-          stream() {
-            echo "== $1 -> $2"
-            node tooling/e2e-stream.mjs --encoder software --decoder software --host "$1" --client "$2" "${@:3}"
-          }
-          stock_host=stock-host/Sunshine/sunshine.exe stock_client=stock-client/Moonlight.exe
-          host=built/host-windows/sunshine.exe client=built/client-windows/Moonlight.exe
-          if $BUILT_HOST; then stream "$host" "$stock_client" --stock-client; fi
-          if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host; fi
-          if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
-          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
-      - name: Join a stream of a still screen
-        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
-        run: node tooling/e2e-sessions.mjs join --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
-      - name: Speed against stock
-        env:
-          BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
-          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
-        run: |
-          stock_host=stock-host/Sunshine/sunshine.exe stock_client=stock-client/Moonlight.exe
-          ours=()
-          if $BUILT_HOST; then ours+=(--host built/host-windows/sunshine.exe); fi
-          if $BUILT_CLIENT; then ours+=(--client built/client-windows/Moonlight.exe); fi
-          # Nothing built: stock against itself, so that a change of the script still runs
-          if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
-          node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
-      - name: Logs
-        if: failure()
-        run: |
+          powershell -Command "Get-Process | Where-Object MainWindowTitle | Format-Table Id,ProcessName,MainWindowTitle -AutoSize"
           for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
             echo "== $log"
-            grep -v ': Verbose:' "$log" | tail -n 100 || true
+            grep -v ': Verbose:' "$log" | tail -n 60 || true
+            grep 'Sent Frame' "$log" | cut -c1-120 | awk 'NR<40 || NR%50==0' || true
           done
 
   # The same on macOS.
