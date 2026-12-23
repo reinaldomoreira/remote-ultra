@@ -708,8 +708,9 @@ jobs:
           mv phone/*.apk phone/app.apk
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -n 1)
           "$aapt2" dump badging phone/app.apk | grep -E "^package|application-label:|application-label-pt-BR|^application:|sdkVersion"
-          "$aapt2" dump strings phone/app.apk | grep -a -i moonlight | cut -c1-160
-          "$aapt2" dump resources phone/app.apk | grep -a -A4 'string/summary_language_list'
+          "$aapt2" dump resources phone/app.apk > res.txt
+          grep -a -E 'Moonlight|מונלייט|மூன்லைட்|நிலவொளி' res.txt | grep -a -v 'Hosting Tool' | cut -c1-200
+          echo; grep -a -E 'Remote Ultra' res.txt | grep -a -E '\((iw|he|ta|tr|zh)' | cut -c1-200
       - name: Install the programs
         run: |
           sudo apt-get update
