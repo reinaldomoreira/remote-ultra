@@ -240,29 +240,35 @@ namespace remote_ultra::clipboard {
     server.config.max_request_streambuf_size = max_body_size;
 
     auto &resource = server.resource["^/remote-ultra/clipboard$"];
-    resource["GET"] = resource["POST"] = [desktop = std::move(desktop), started = std::make_shared<bool>(false)](const response_t &response, const request_t &request) {
-      // The tray creates the Qt application after this server starts, so ask again until it is there.
-      // Not under the lock: the desktop thread needs it to answer.
-      if (!*started) {
-        *started = desktop.start(
-          [](content_t content) {
-            const std::scoped_lock lock {stream_access::mutex()};
-            if (any_access() && validate(content) == status_e::success_no_content) {
-              publish(std::move(content), std::nullopt);
-            }
-          },
-          []() {
-            const std::scoped_lock lock {stream_access::mutex()};
-            return any_access();
-          }
-        );
+    resource["GET"] = resource["POST"] = [desktop = std::move(desktop)](const response_t &response, const request_t &request) {
+      const auto authorize = [&request]() {
+        return config::input.keyboard ? stream_access::authorize(request->header, nvhttp::client_cert(*request)) : nullptr;
+      };
+      bool is_wanted;
+      {
+        const std::scoped_lock lock {stream_access::mutex()};
+        is_wanted = authorize() != nullptr;
       }
+      // Not under the lock: the desktop thread needs it to answer.
+      // Every time: the tray creates the Qt application after this server starts, and GNOME shares only while it is used.
+      const bool is_started = is_wanted && desktop.start(
+        [](content_t content) {
+          const std::scoped_lock lock {stream_access::mutex()};
+          if (any_access() && validate(content) == status_e::success_no_content) {
+            publish(std::move(content), std::nullopt);
+          }
+        },
+        []() {
+          const std::scoped_lock lock {stream_access::mutex()};
+          return any_access();
+        }
+      );
 
       const std::scoped_lock lock {stream_access::mutex()};
-      const auto *const stream = stream_access::authorize(request->header, nvhttp::client_cert(*request));
-      if (!stream || !config::input.keyboard) {
+      const auto *const stream = authorize();
+      if (!stream) {
         reply(response, status_e::client_error_forbidden);
-      } else if (!*started) {
+      } else if (!is_started) {
         reply(response, status_e::server_error_not_implemented);
       } else if (request->method == "GET") {
         get(response, request, *stream);

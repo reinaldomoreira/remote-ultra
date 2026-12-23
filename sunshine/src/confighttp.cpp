@@ -60,6 +60,7 @@
 #include "process.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/first_run.h"
+#include "remote_ultra/linux/clipboard_portal.h"
 #include "remote_ultra/reachability.h"
 #include "rtsp.h"
 #include "sunshine/update_defaults.h"
@@ -2289,6 +2290,7 @@ namespace confighttp {
       BOOST_LOG(error) << "Failed to delete XDG Portal restore token: "sv << ec.message();
       status = false;
     }
+    status = remote_ultra::clipboard::portal::forget() && status;
 #endif
 
     nlohmann::json output_tree;
