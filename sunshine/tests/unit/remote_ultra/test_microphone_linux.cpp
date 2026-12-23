@@ -18,6 +18,10 @@
   // lib includes
   #include <pulse/simple.h>
 
+  // platform includes
+  #include <sys/wait.h>
+  #include <unistd.h>
+
   // local includes
   #include <src/remote_ultra/microphone.h>
 
@@ -78,14 +82,15 @@ TEST(MicrophoneLinuxTest, MicrophoneOfAKilledHostIsReplaced) {
   if (!std::getenv("REMOTE_ULTRA_TEST_PULSE")) {
     GTEST_SKIP() << "Set REMOTE_ULTRA_TEST_PULSE where the sound server is for the tests alone";
   }
-  EXPECT_EXIT(
-    {
-      const auto device = open_device();
-      std::raise(device ? SIGKILL : SIGTERM);
-    },
-    testing::KilledBySignal(SIGKILL),
-    ""
-  );
+  // Not EXPECT_EXIT: it captures stderr, which the environment of the tests does already.
+  const auto host = fork();
+  if (host == 0) {
+    const auto device = open_device();
+    std::raise(device ? SIGKILL : SIGTERM);
+  }
+  int status = 0;
+  ASSERT_EQ(waitpid(host, &status, 0), host);
+  ASSERT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL) << "it had no microphone";
   {
     const auto device = open_device();
     ASSERT_TRUE(device) << device.error();

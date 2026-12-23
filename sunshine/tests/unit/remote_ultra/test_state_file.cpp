@@ -22,10 +22,6 @@
   #include <sys/resource.h>
   #include <sys/stat.h>
   #include <unistd.h>
-#else
-  #include <Windows.h>
-  // Windows.h must come first
-  #include <sddl.h>
 #endif
 
 // local includes
@@ -36,6 +32,13 @@
 #include <src/remote_ultra/state_file.h>
 #include <src/utility.h>
 #include <src/uuid.h>
+
+#ifdef _WIN32
+  // Boost.Asio, in the headers above, refuses to come after Windows.h
+  #include <Windows.h>
+  // Windows.h must come first
+  #include <sddl.h>
+#endif
 
 namespace {
   using remote_ultra::state_file::write;
