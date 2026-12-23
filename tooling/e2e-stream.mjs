@@ -305,7 +305,7 @@ export async function stream({
 
     // Sunshine finds its assets relative to the working directory
     const inBuild = { cwd: hostInLinux ? dir : dirname(hostExe) };
-    const setLogin = [hostExe, [forHost('sunshine.conf'), '--creds', 'e2e', password], inBuild];
+    const setLogin = [hostExe, [hostInLinux ? forHost('sunshine.conf') : conf, '--creds', 'e2e', password], inBuild];
     const [exe, args, options] = hostInLinux ? inLinux(...setLogin) : setLogin;
     const creds = spawnSync(exe, args, { ...options, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
