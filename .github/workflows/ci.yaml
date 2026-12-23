@@ -12,8 +12,6 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
-  push:
-    branches: [wt/ci-mic-mac]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -216,7 +214,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: false && needs.changes.outputs.sunshine == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -296,7 +294,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false && needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -357,7 +355,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1117,48 +1115,3 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
-
-  trial-mac:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - name: Programs of an earlier run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download 51361081408 -n host-macos -n client-macos -D built
-          for app in built/*/*.tar; do tar -xf "$app" -C built; done
-          ls built
-      - *allow-system-audio
-      - name: Stream with the microphone
-        if: runner.environment == 'github-hosted'
-        timeout-minutes: 6
-        env:
-          VULKAN_IS_SLOW: '1' # as above
-          BLACKHOLE: 0.7.1
-          BLACKHOLE_2CH_SHA256: 57b540f27a3e29c37e310e01bee0fdfab76733087e47f997ef9dccf851400dcf
-          BLACKHOLE_16CH_SHA256: 57254e2f76cd40db7f3f715238b1a2cb2bd08819d38abf4087f2944f71a3641a
-        run: |
-          for channels in 2ch 16ch; do curl -fsSL --retry 3 -o "$channels.pkg" "https://existential.audio/downloads/BlackHole$channels-$BLACKHOLE.pkg"; done
-          printf '%s  %s\n' "$BLACKHOLE_2CH_SHA256" 2ch.pkg "$BLACKHOLE_16CH_SHA256" 16ch.pkg | shasum -a 256 -c
-          for channels in 2ch 16ch; do sudo installer -pkg "$channels.pkg" -target /; done
-          sudo killall coreaudiod # starts again, with the drivers
-          (while sleep 3; do screencapture -x "shot-$(date +%H%M%S).png"; done) &
-          node tooling/e2e-microphone.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
-      - name: Logs
-        if: always()
-        run: |
-          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
-            [ -f "$log" ] || continue
-            echo "== $log"
-            grep -v ': Verbose:' "$log" | tail -n 150 || true
-          done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: trial-shots
-          path: shot-*.png
