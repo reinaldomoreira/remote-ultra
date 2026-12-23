@@ -58,7 +58,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 5: Product
 
-- **5.1** One installer and one app, with host and client together. *[Partial: one Windows installer (x64) and one Linux package for Ubuntu 24.04; macOS open]*
+- **5.1** One installer and one app, with host and client together. *[Partial: one Windows installer (x64) and one Linux package for Ubuntu 24.04; the client opens the page of the host on the same computer; macOS open]*
 - **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the Windows host and the desktop client have their own names, service and settings; one version number and a [draft release by hand](docs/releasing.md), which makes a signed apt repository once it has a key; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md); an updater for Windows that waits for its key; final name, icon, certificates and updates on macOS open]*
 
 ## Phase 6: Own mobile app

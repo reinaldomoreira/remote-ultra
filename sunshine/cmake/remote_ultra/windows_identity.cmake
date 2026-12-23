@@ -48,6 +48,8 @@ rebrand_file("${CMAKE_MODULE_PATH}/packaging/wix_resources/sunshine-installer.wx
 set(CPACK_PROJECT_CONFIG_FILE "${_identity_dir}/cpack.cmake")
 file(CONFIGURE OUTPUT "${CPACK_PROJECT_CONFIG_FILE}" @ONLY CONTENT [[
 set(CPACK_PACKAGE_NAME "@_brand_name@")
+# Without the commit, which Windows Installer can't read: it would take this version for newer than any other.
+set(CPACK_PACKAGE_VERSION "@PROJECT_VERSION_MAJOR@.@PROJECT_VERSION_MINOR@.@PROJECT_VERSION_PATCH@")
 set(CPACK_PACKAGE_VENDOR "@_brand_publisher@")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "@_brand_name@")
 set(CPACK_COMPONENT_APPLICATION_DISPLAY_NAME "@_brand_name@")

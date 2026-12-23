@@ -12,8 +12,8 @@ warns about them. Download them only from this repository and never turn the pro
 They replace an installed stock Sunshine or Moonlight, except on Windows, where the one installer for both
 (*Remote Ultra*, a working name) installs next to them and [takes over their settings](#coming-from-sunshine-on-windows).
 
-1. **Install** Sunshine on the computer you want to control (the host) and Moonlight on the one you will use (the client). On
-   Windows, *Remote Ultra* is both: tick *Let this computer be controlled too* on the host.
+1. **Install** Sunshine on the computer you want to control (the host) and Moonlight, which then calls itself
+   *Remote Ultra*, on the one you will use (the client). On Windows one *Remote Ultra* is both: tick *Let this computer be controlled too* on the host.
 2. **Allow the warning**, for these files only:
    - Windows: *More info*, then *Run anyway*.
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
