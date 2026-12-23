@@ -521,6 +521,13 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a bash tests/remote_ultra/run.sh
+      - name: Tests without the fix (TEMPORARY)
+        run: |
+          sed -i '/config.setCaCertificates({ serverCert });/d; s/m_ServerCert.isNull() \&\& !m_PreferHttps/false/' app/backend/nvhttp.cpp
+          git diff --stat -- app
+          bash tests/remote_ultra/run.sh > "$RUNNER_TEMP/without.txt" 2>&1 && echo "PASSED WITHOUT THE FIX" || true
+          grep -E 'FAIL|Totals' "$RUNNER_TEMP/without.txt" || tail -40 "$RUNNER_TEMP/without.txt"
+          git checkout -- app
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
