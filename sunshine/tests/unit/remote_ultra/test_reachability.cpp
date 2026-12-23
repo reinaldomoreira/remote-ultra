@@ -331,6 +331,31 @@ TEST(RemoteUltraReachability, ClosesAPinholeWhenAnotherReplacesIt) {
   EXPECT_EQ(router.closed, closed_t {"http://router/ip6 7"});
 }
 
+TEST(RemoteUltraReachability, KeepsAPinholeThatGotTheIdentifierOfAnOldOne) {
+  router_t router;
+  mapper_t mapper {router.commands()};
+  mapper.own_pinhole("47989", "TCP", {"http://router/ip6", "WANIPv6FirewallControl", "1"});
+  mapper.own_pinhole("47998", "UDP", {"http://router/ip6", "WANIPv6FirewallControl", "2"});
+  // The router restarted, and another computer got the first identifier
+  mapper.own_pinhole("47989", "TCP", {"http://router/ip6", "WANIPv6FirewallControl", "2"});
+  router.closed.clear();
+  mapper.own_pinhole("47998", "UDP", {"http://router/ip6", "WANIPv6FirewallControl", "3"});
+  EXPECT_EQ(router.closed, closed_t {});
+}
+
+TEST(RemoteUltraReachability, ClosesAPinholeFromTheAddressThatOpenedItLast) {
+  std::string client;
+  mapper_t mapper {{{}, [&client](const pinhole_t &pinhole) {
+                      client = pinhole.client;
+                      return 0;
+                    }}};
+  mapper.own_pinhole("47998", "UDP", {"http://router/ip6", "WANIPv6FirewallControl", "7", "2001:db8::1"});
+  mapper.own_pinhole("47998", "UDP", {"http://router/ip6", "WANIPv6FirewallControl", "7", "2001:db8::2"});
+  EXPECT_EQ(client, "");  // the router gave the number to the new one
+  mapper.release();
+  EXPECT_EQ(client, "2001:db8::2");
+}
+
 TEST(RemoteUltraReachability, RemembersTheAnswerForAFewSilentRounds) {
   mapper_t mapper;
   mapper.begin();
