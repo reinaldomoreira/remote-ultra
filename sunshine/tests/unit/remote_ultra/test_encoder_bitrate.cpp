@@ -289,7 +289,6 @@ TEST_F(SoftwareEncoderTest, Mpeg2ReplacesTheEncoderOnAStaticScreen) {
   EXPECT_TRUE(frame.second);
   EXPECT_LT(frame.first, 600) << "an IDR frame of the old encoder";
 }
-#endif
 
 TEST_F(SoftwareEncoderTest, Mpeg2ReleasesTheImageAndTheDisplayWhenTheStreamEnds) {
   config::video.minimum_fps_target = 20;
@@ -304,6 +303,7 @@ TEST_F(SoftwareEncoderTest, Mpeg2ReleasesTheImageAndTheDisplayWhenTheStreamEnds)
   EXPECT_EQ(image.use_count(), 1);
   EXPECT_EQ(stream.display.use_count(), 1);
 }
+#endif
 
 TEST_F(SoftwareEncoderTest, Mpeg2KeepsTheOldEncoderWhenANewOneFails) {
   EXPECT_EQ(run(1), (frames_t {{1, true}, {2, false}, {3, false}, {4, false}, {5, false}, {6, false}, {7, false}, {8, false}}));
