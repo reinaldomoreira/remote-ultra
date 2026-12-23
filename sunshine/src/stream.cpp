@@ -31,7 +31,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/adaptive_bitrate.h"
-#include "remote_ultra/clipboard.h"
+#include "remote_ultra/stream_access.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "sync.h"
@@ -586,7 +586,7 @@ namespace stream {
     std::atomic_bool must_reopen;  ///< Whether the client must be told to connect again.
 
     std::atomic<session::state_e> state;  ///< Current lifecycle state observed by stream workers.
-    std::shared_ptr<void> clipboard;  ///< Clipboard access; last, so that it ends before the state it reads is destroyed.
+    std::shared_ptr<void> access;  ///< Access to the clipboard; last, so that it ends before the state it reads is destroyed.
   };
 
   /**
@@ -2801,7 +2801,7 @@ namespace stream {
       auto is_running = [session = session.get()]() {
         return state(*session) == state_e::RUNNING;
       };
-      session->clipboard = remote_ultra::clipboard::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
+      session->access = remote_ultra::stream_access::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
 
       return session;
     }
