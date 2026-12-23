@@ -770,7 +770,7 @@ jobs:
         with:
           name: installer-sunshine-windows
           path: host-only
-      # Last: it installs ours and stock.
+      # Near the end: it installs ours and stock.
       - name: Install, change, upgrade and remove
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
         shell: pwsh
@@ -789,6 +789,39 @@ jobs:
           }
           packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
             -StockHost stock-host.msi -StockClient stock-client.exe
+      # Last: this session loses the screen.
+      - name: Sign-in screen, UAC prompt and lock screen
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ours = "$env:ProgramFiles\$((Get-Content packaging/brand.json | ConvertFrom-Json).name)"
+          $setup = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$(Get-Item installer/*.msi)`" /qn /norestart /l*v secure-desktop-msi.log ADDLOCAL=Client,Host"
+          if ($setup.ExitCode -notin 0, 3010) { Get-Content secure-desktop-msi.log -Tail 60; throw "msiexec exited with $($setup.ExitCode)" }
+          # Windows asks whether to trust the publisher of the virtual display driver, and nobody is here to answer
+          $signature = Get-AuthenticodeSignature "$ours\drivers\virtual-display\MttVDD.cat"
+          if ($signature.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'Not the publisher we expect' }
+          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+          $store.Open('ReadWrite')
+          $store.Add($signature.SignerCertificate)
+          $store.Close()
+          & "$ours\tools\remote_ultra_vdd.exe" install --silent
+          if ($LASTEXITCODE) {
+            $code = $LASTEXITCODE
+            # Seen once, cause unknown: Windows may name here what kept the device from being disabled
+            Get-WinEvent -ProviderName Microsoft-Windows-Kernel-PnP -MaxEvents 20 -ErrorAction SilentlyContinue | Format-List TimeCreated, Id, Message
+            Get-Content C:\Windows\INF\setupapi.dev.log -Tail 80
+            throw "The virtual display driver was not installed: $code"
+          }
+          node tooling/e2e-secure-desktop.mjs --host "$ours\sunshine.exe" --client "$ours\client\Moonlight.exe" --pictures secure-desktop
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: secure-desktop
+          path: secure-desktop
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Logs
         if: failure()
         run: |
