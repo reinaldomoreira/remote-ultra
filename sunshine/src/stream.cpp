@@ -1692,10 +1692,15 @@ namespace stream {
       ctx.message_queue_queue->raise(static_cast<socket_e>(channel), id, queues[channel]);
     }
 
+    // Microphone sound must not pass for a ping, not even one of a session with a matching ID.
+    const auto microphone_packet = "RUM1" + token;
+    const auto microphone_pings = std::make_shared<message_queue_t::element_type>(4);
+    ctx.message_queue_queue->raise(socket_e::audio, av_session_id_t {microphone_packet.substr(0, sizeof(SS_PING::payload))}, microphone_pings);
+
     // Queued packets exercise both initial receives and callback rearming before the next handler runs.
     for (int packet_index = 0; packet_index < 2; ++packet_index) {
       video_sender.send_to(asio::buffer(packet), ctx.video_sock.local_endpoint());
-      audio_sender.send_to(asio::buffer("RUM1" + token), ctx.audio_sock.local_endpoint());
+      audio_sender.send_to(asio::buffer(microphone_packet), ctx.audio_sock.local_endpoint());
       audio_sender.send_to(asio::buffer(packet), ctx.audio_sock.local_endpoint());
     }
 
@@ -1719,7 +1724,7 @@ namespace stream {
     }};
     recvThread(ctx);
     observer.join();
-    return matched;
+    return matched && !microphone_pings->peek();
   }
 
   /**

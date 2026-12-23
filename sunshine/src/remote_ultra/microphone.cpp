@@ -17,6 +17,7 @@
 
 // local includes
 #include "microphone.h"
+#include "src/config.h"
 #include "src/logging.h"
 #include "src/network.h"
 #include "src/platform/common.h"
@@ -48,6 +49,7 @@ namespace remote_ultra::microphone {
 
     constexpr auto BUSY = "Another microphone is already in use on this computer."sv;
     constexpr auto NO_STREAM = "The microphone needs a running stream."sv;
+    constexpr auto NO_INPUT = "This computer doesn't let clients type, so it doesn't accept their microphone either."sv;
 
     /**
      * @brief Everything the microphone keeps, protected by the mutex of the streams.
@@ -442,6 +444,9 @@ namespace remote_ultra::microphone {
           set_owner(nullptr, status_e::client_error_conflict, "The microphone was turned off.");
         }
         return reply(response, status_e::success_no_content);
+      }
+      if (!config::input.keyboard) {
+        return reply(response, status_e::client_error_forbidden, NO_INPUT);
       }
       if (!thread->joinable()) {
         *thread = std::jthread {run, open};

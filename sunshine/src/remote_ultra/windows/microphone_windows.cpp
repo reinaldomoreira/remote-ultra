@@ -5,8 +5,10 @@
 #define INITGUID
 
 // standard includes
+#include <algorithm>
 #include <chrono>
 #include <thread>
+#include <utility>
 
 // platform includes
 #include <winsock2.h>
@@ -102,7 +104,7 @@ namespace remote_ultra::microphone {
     }
 
     /**
-     * @brief Install the microphone driver that came with the user's Steam, keeping the default devices.
+     * @brief Install the microphone driver that came with the user's Steam, keeping the default devices. Tries once per process.
      *
      * @param devices Audio devices.
      * @return Whether it was installed.
@@ -117,10 +119,22 @@ namespace remote_ultra::microphone {
         return false;
       }
 
-      std::vector<std::pair<ERole, std::wstring>> defaults;
+      // Only the playback thread gets here.
+      static bool tried = false;
+      if (std::exchange(tried, true)) {
+        return false;
+      }
+
+      struct default_t {
+        EDataFlow flow;
+        ERole role;
+        std::wstring id;
+      };
+
+      std::vector<default_t> defaults;
       for (const auto flow : {eRender, eCapture}) {
         for (const auto role : {eConsole, eMultimedia, eCommunications}) {
-          defaults.emplace_back(role, default_device(devices, flow, role));
+          defaults.push_back({flow, role, default_device(devices, flow, role)});
         }
       }
       BOOL needs_reboot = FALSE;  // asked for, or Windows would show a dialog and wait for it
@@ -129,15 +143,17 @@ namespace remote_ultra::microphone {
         return false;
       }
       BOOST_LOG(info) << "Installed Steam's microphone driver"sv << (needs_reboot ? "; Windows needs a restart to use it"sv : ""sv);
-      // Windows lists the new device a moment later.
-      for (int tries = 0; tries < 20 && !choose(list_devices(devices, eRender), std::span {WANTED}.first(1), {}); ++tries) {
-        std::this_thread::sleep_for(250ms);
-      }
-      // By now it may have become a default device.
+      // Fixed, as for Steam's speakers: Windows adds an output and an input, and may make either the default after listing it.
+      std::this_thread::sleep_for(5s);
       com_t<IPolicyConfig> policy;
       if (SUCCEEDED(CoCreateInstance(CLSID_CPolicyConfigClient, nullptr, CLSCTX_ALL, IID_IPolicyConfig, reinterpret_cast<void **>(&policy)))) {
-        for (const auto &[role, id] : defaults) {
-          if (!id.empty()) {
+        for (const auto &[flow, role, id] : defaults) {
+          // Undo only what the driver did: the stream may have ended meanwhile and restored the host's own output.
+          const auto current = utf_utils::to_utf8(default_device(devices, flow, role));
+          const auto is_new = std::ranges::any_of(list_devices(devices, flow), [&current](const endpoint_t &endpoint) {
+            return endpoint.id == current && endpoint.adapter.find(WANTED[0]) != std::string::npos;
+          });
+          if (is_new && !id.empty()) {
             policy->SetDefaultEndpoint(id.c_str(), role);
           }
         }

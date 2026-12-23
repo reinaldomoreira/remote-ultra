@@ -18,6 +18,7 @@
 #include <Simple-Web-Server/client_https.hpp>
 
 // local includes
+#include <src/config.h>
 #include <src/network.h>
 #include <src/remote_ultra/microphone.h>
 #include <src/remote_ultra/stream_access.h>
@@ -472,6 +473,17 @@ TEST_F(MicrophoneTest, EndedStreamIsForbidden) {
   auto stream = start_stream(first, "a");
   stream.reset();
   EXPECT_EQ(ask("POST", first).status, "403");
+}
+
+TEST_F(MicrophoneTest, HostThatRefusesTypingOnlyLetsTheMicrophoneBeTurnedOff) {
+  const auto restore = util::fail_guard([keyboard = config::input.keyboard]() {
+    config::input.keyboard = keyboard;
+  });
+  const auto stream = start_stream(first, "a");
+  EXPECT_EQ(ask("POST", first).status, "204");
+  config::input.keyboard = false;
+  EXPECT_EQ(ask("POST", first).status, "403");
+  EXPECT_EQ(ask("DELETE", first).status, "204");
 }
 
 TEST_F(MicrophoneTest, HostWithoutDeviceSaysWhatToInstall) {
