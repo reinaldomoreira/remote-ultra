@@ -46,7 +46,7 @@ config=/home/tester/.config/sunshine
 client="/home/tester/.config/Moonlight Game Streaming Project"
 # The installed host starts with the tester's folder, and still knows the login, the setting and the device
 check_host() {
-  local answer= host=
+  local answer='' host=''
   for _ in $(seq 150); do
     # Now and then stock Sunshine and ours crash at a start without a display. Started again, as their service does
     if ! kill -0 "$host" 2> /dev/null; then
