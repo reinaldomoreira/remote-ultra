@@ -236,6 +236,9 @@ namespace remote_ultra::desktop_layout {
 
   bool outdated(const platf::touch_port_t &monitor, const unsigned since) {
     if (monitor.logical_width <= 0) {
+      if (const auto *old = getenv("REMOTE_ULTRA_NO_FIX"); old && *old) {
+        return false;
+      }
       return revision() != since;
     }
     const std::scoped_lock lock {mutex};
