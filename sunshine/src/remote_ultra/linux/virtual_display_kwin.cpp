@@ -24,6 +24,7 @@
   #include <functional>
   #include <iterator>
   #include <map>
+  #include <mutex>
   #include <utility>
 
   // lib includes
@@ -66,6 +67,38 @@ namespace remote_ultra::virtual_display {
 
     bool is_ours(const std::string_view name) {
       return name.starts_with(KWIN_PREFIX) && name.substr(KWIN_PREFIX.size()).starts_with(REQUESTED_PREFIX);
+    }
+
+    namespace {
+      std::mutex live_mutex;
+      std::vector<std::string> live;
+    }  // namespace
+
+    void set_live(const std::string &name, const bool exists) {
+      std::scoped_lock lock {live_mutex};
+      std::erase(live, name);
+      if (exists) {
+        live.push_back(name);
+      }
+    }
+
+    void add_live(std::vector<std::string> &names) {
+      std::scoped_lock lock {live_mutex};
+      for (const auto &name : live) {
+        if (!std::ranges::contains(names, name)) {
+          names.push_back(name);
+        }
+      }
+    }
+
+    std::string monitor_to_capture(const std::string &display_name, const std::function<std::vector<std::string>()> &list) {
+      std::vector<std::string> ours;
+      add_live(ours);
+      if (ours.empty() || std::ranges::contains(ours, display_name)) {
+        return ours.empty() ? "" : display_name;
+      }
+      const auto all = list();
+      return std::ranges::all_of(all, is_ours) ? ours.front() : "";
     }
 
     std::vector<output_t> parse_outputs(const std::string &json) {
@@ -565,9 +598,11 @@ done)";
           crash_lock_.emplace(connection_->fd());
         }
         state_->add_monitor();
+        kwin::set_live(name_, true);
       }
 
       ~kwin_monitor_t() override {
+        kwin::set_live(name_, false);
         connection_.reset();
         state_->remove_monitor();
       }
@@ -655,13 +690,6 @@ done)";
         }
 
         const auto name = kwin::output_name(request.id);
-        // No names at all means that the capture method is not chosen yet.
-        if (const auto names = platf::display_names(platf::mem_type_e::unknown); !names.empty() && !std::ranges::contains(names, name)) {
-          connection.reset();
-          state_->stay_dark();
-          return std::unexpected {"The host doesn't capture the screen through KWin; set its capture method to kwin."s};
-        }
-
         configure(*connection, name, request);
         if (request.hdr) {
           BOOST_LOG(info) << "KWin has no HDR on virtual monitors; ["sv << name << "] is SDR"sv;
@@ -719,8 +747,25 @@ done)";
     };
   }  // namespace
 
+  std::string kwin::capture_blocker() {
+    const auto &capture = config::video.capture;
+    if (capture.empty() || capture == "kwin" || !std::getenv("WAYLAND_DISPLAY") || !connection_t {}.is_kwin()) {
+      return {};
+    }
+    return std::format("Its capture method is set to {}, which can't capture them: set it to Autodetect or KWin Screencast in the host's settings, under Advanced.", capture);
+  }
+
   std::unique_ptr<backend_t> make_backend() {
-    if (const auto &capture = config::video.capture; !std::getenv("WAYLAND_DISPLAY") || (!capture.empty() && capture != "kwin")) {
+    if (!std::getenv("WAYLAND_DISPLAY")) {
+      return nullptr;
+    }
+    if (const auto &capture = config::video.capture; !capture.empty() && capture != "kwin") {
+      static std::once_flag logged;
+      std::call_once(logged, []() {
+        if (const auto blocker = kwin::capture_blocker(); !blocker.empty()) {
+          BOOST_LOG(warning) << "This host can't create virtual monitors. "sv << blocker;
+        }
+      });
       return nullptr;
     }
     bool available;

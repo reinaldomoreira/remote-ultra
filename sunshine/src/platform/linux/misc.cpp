@@ -69,6 +69,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/platform/permissions.h"
+#include "src/remote_ultra/linux/virtual_display_kwin.h"
 #include "vaapi.h"
 
 #ifdef SUNSHINE_BUILD_X11
@@ -1453,6 +1454,9 @@ namespace platf {
    * @return Unmodified capture list.
    */
   static std::vector<std::string> cache_outputs(std::vector<std::string> names) {
+#ifdef SUNSHINE_BUILD_KWIN
+    remote_ultra::virtual_display::kwin::add_live(names);
+#endif
     display_device::set_capture_outputs(names);
     return names;
   }
@@ -1537,6 +1541,17 @@ namespace platf {
   }
 
   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (!sources[source::KWIN]) {
+      if (const auto monitor = remote_ultra::virtual_display::kwin::monitor_to_capture(display_name, []() {
+            return display_names(mem_type_e::unknown);
+          });
+          !monitor.empty()) {
+        BOOST_LOG(info) << "Screencasting the virtual monitor with KWin ScreenCast"sv;
+        return kwin_display(hwdevice_type, monitor, config);
+      }
+    }
+#endif
     if (!choose_kms_capture_if_none() && kms_retry_allowed()) {
       // Nothing to capture yet: keep the privileges dropped below, which KMS needs once a display is lit.
       return nullptr;

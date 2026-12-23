@@ -8,12 +8,14 @@
   #include "../../tests_common.h"
 
   // standard includes
+  #include <algorithm>
   #include <chrono>
   #include <cstdio>
   #include <cstdlib>
   #include <format>
   #include <memory>
   #include <string>
+  #include <utility>
   #include <vector>
 
   // lib includes
@@ -21,6 +23,7 @@
 
   // local includes
   #include <src/config.h>
+  #include <src/platform/common.h>
   #include <src/remote_ultra/linux/virtual_display_kwin.h>
 
 namespace {
@@ -56,6 +59,70 @@ TEST(VirtualDisplayKwinTests, OnlyOutputsOfThisBackendAreOurs) {
   EXPECT_FALSE(is_ours("DP-1"));
   EXPECT_FALSE(is_ours("Virtual-0"));
   EXPECT_FALSE(is_ours(""));
+}
+
+class VirtualMonitorCaptureTest: public testing::Test {
+protected:
+  void TearDown() override {
+    set_live(OURS, false);
+    set_live(output_name(2), false);
+  }
+
+  // What monitor_to_capture() chooses while the host has these other monitors.
+  static std::string choice(const std::string &name, std::vector<std::string> others) {
+    return monitor_to_capture(name, [&others]() {
+      add_live(others);
+      return others;
+    });
+  }
+
+  const std::string OURS = output_name(1);
+};
+
+TEST_F(VirtualMonitorCaptureTest, WithoutVirtualMonitorNothingChanges) {
+  EXPECT_EQ(choice("", {}), "");
+  EXPECT_EQ(choice("DP-1", {"DP-1"}), "");
+  EXPECT_EQ(choice(OURS, {"DP-1"}), "");
+}
+
+TEST_F(VirtualMonitorCaptureTest, OnlyTheVirtualMonitorIsCapturedThroughKwin) {
+  set_live(OURS, true);
+  EXPECT_EQ(choice(OURS, {"DP-1"}), OURS);
+  EXPECT_EQ(choice("DP-1", {"DP-1"}), "");
+  EXPECT_EQ(choice("", {"DP-1"}), "");
+}
+
+TEST_F(VirtualMonitorCaptureTest, EachSessionGetsItsOwnVirtualMonitor) {
+  set_live(OURS, true);
+  set_live(output_name(2), true);
+  EXPECT_EQ(choice(output_name(2), {}), output_name(2));
+}
+
+// The encoder probe of a host without a lit monitor
+TEST_F(VirtualMonitorCaptureTest, VirtualMonitorStandsInWhenThereIsNoOther) {
+  set_live(OURS, true);
+  EXPECT_EQ(choice("", {}), OURS);
+  EXPECT_EQ(choice("DP-1", {}), OURS);
+}
+
+TEST_F(VirtualMonitorCaptureTest, RemovedVirtualMonitorIsForgotten) {
+  set_live(OURS, true);
+  set_live(OURS, false);
+  EXPECT_EQ(choice(OURS, {}), "");
+}
+
+TEST_F(VirtualMonitorCaptureTest, VirtualMonitorIsListedOnceAndLast) {
+  set_live(OURS, true);
+  std::vector<std::string> names {"DP-1"};
+  add_live(names);
+  add_live(names);
+  EXPECT_EQ(names, (std::vector<std::string> {"DP-1", OURS}));
+}
+
+TEST_F(VirtualMonitorCaptureTest, CaptureListsTheVirtualMonitorWhateverItsMethod) {
+  EXPECT_FALSE(std::ranges::contains(platf::display_names(platf::mem_type_e::system), OURS));
+  set_live(OURS, true);
+  EXPECT_TRUE(std::ranges::contains(platf::display_names(platf::mem_type_e::system), OURS));
 }
 
 TEST(VirtualDisplayKwinTests, ParsesOutputsAndModes) {
@@ -194,6 +261,14 @@ TEST_F(VirtualDisplayKwinSessionTest, SameMonitorTakesANewMode) {
   const auto monitor = backend->create(make_request(2560, 1440, 60000));
   ASSERT_TRUE(monitor) << monitor.error();
   EXPECT_EQ(current_mode(output_name(1)), "2560x1440@60000");
+}
+
+TEST_F(VirtualDisplayKwinSessionTest, ForcedCaptureOfAnotherKindHasAReason) {
+  const auto capture = std::exchange(config::video.capture, "kms");
+  EXPECT_FALSE(make_backend());
+  EXPECT_TRUE(capture_blocker().contains("set to kms"));
+  config::video.capture = capture;
+  EXPECT_EQ(capture_blocker(), "");
 }
 
 TEST_F(VirtualDisplayKwinSessionTest, DarkEndsWithRelight) {

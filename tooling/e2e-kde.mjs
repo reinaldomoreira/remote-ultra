@@ -3,8 +3,8 @@
 //   tooling/kde-session.sh <dir>
 //   DISPLAY=<X server for the client, larger than 1280x720> node tooling/e2e-kde.mjs --session <dir> --host <sunshine> --client <AppRun>
 // .github/workflows/ci.yaml prepares the rest. Needs xdotool, xwininfo, xwd and xclip. The monitor of the machine is the one of
-// vkms, whose state the kernel tells, so a dark one is really off. Not tested: a GPU, HDR, real monitors,
-// KWin's permission to capture (kde-session.sh turns that check off).
+// vkms, whose state the kernel tells, so a dark one is really off. The host is the installed one, without a capture setting:
+// it captures that monitor through KMS and its own through KWin. Not tested: a GPU, HDR, real monitors.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -16,7 +16,8 @@ import { stream, until } from './e2e-stream.mjs';
 
 // Unlike the machine's monitor (1024x768 at 60 Hz) and KWin's start value (60 Hz)
 const MODE = { width: 1280, height: 720, hz: 75 };
-// The background that kde-session.sh gives every monitor but the machine's
+// The backgrounds that kde-session.sh gives the machine's monitor and every other
+const MACHINE_COLOR = 'c06020';
 const OUR_COLOR = '2060c0';
 const POINTS = [[0.25, 0.25], [0.9, 0.2], [0.5, 0.75]];
 const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
@@ -93,7 +94,6 @@ function tools(rig, session, checks) {
   return {
     ours,
     check,
-    output,
     async open(name, app) {
       const launcher = startClient(name, [
         'stream', '--resolution', `${MODE.width}x${MODE.height}`, '--fps', String(MODE.hz), '--display-mode', 'windowed', '--video-codec', 'H.264',
@@ -105,6 +105,14 @@ function tools(rig, session, checks) {
       });
       return launcher;
     },
+    // The app that opens a virtual monitor
+    async virtualApp() {
+      const listing = startClient('list', ['list', address, '--csv']);
+      await until('the client lists the apps', 60, () => gone(listing));
+      const app = /^"Virtual monitor",(\d+)/m.exec(output('list'))?.[1];
+      if (!app) throw new Error(`no virtual monitor to open: ${output('list')}`);
+      return app;
+    },
     // As a user does: the client's shortcut that ends a stream
     async close(launcher) {
       run('xdotool', ['windowfocus', window().id]);
@@ -112,17 +120,17 @@ function tools(rig, session, checks) {
       await until('the client ends', 40, () => gone(launcher));
     },
     monitorGone: (why) => until(`the virtual monitor goes after ${why}`, 40, () => !ours()),
-    // The stream shows the background of our monitor, not of the other
-    async picture(when) {
+    // The window on top shows the background of our monitor, or of the machine's
+    async picture(when, wanted = OUR_COLOR) {
       let color = '000000';
       await until('the picture', 15, () => {
         const shown = window();
         if (!shown) return false; // the client opens it anew while it starts
         const { x, y, width, height } = shown;
         color = pixel(run('xwd', ['-root', '-silent'], { encoding: 'buffer' }), x + (width >> 1), y + (height >> 3));
-        return alike(color, OUR_COLOR);
+        return alike(color, wanted);
       }).catch(({ message }) => console.log(message));
-      check(alike(color, OUR_COLOR), `${when}: the stream shows the virtual monitor (${color})`);
+      check(alike(color, wanted), `${when}: the stream shows ${wanted === OUR_COLOR ? 'the virtual' : "the machine's"} monitor (${color})`);
     },
     // The client's pointer lands on the same spot of our monitor
     async pointer(when) {
@@ -153,16 +161,37 @@ function tools(rig, session, checks) {
   };
 }
 
+// The machine's monitor keeps its own way of capture, also beside a virtual one
+async function bothTest(rig, session, checks) {
+  const { hostLog } = rig;
+  const { ours, check, virtualApp, open, close, monitorGone, picture, motion } = tools(rig, session, checks);
+  const throughKms = (log) => log.includes(`Found monitor for DRM screencasting: ${session.physical}`);
+  const throughKwin = (log) => log.includes('Screencasting with KWin ScreenCast');
+
+  const desktop = await open('desktop', 'Desktop');
+  check(!ours(), "the stream of the machine's monitor needs no other");
+  check(throughKms(hostLog()) && !throughKwin(hostLog()), "the machine's monitor is captured through KMS");
+  await picture('alone', MACHINE_COLOR);
+  await motion('alone');
+
+  const before = hostLog().length;
+  const virtual = await open('beside', await virtualApp());
+  check(throughKwin(hostLog().slice(before)), 'the virtual monitor is captured through KWin');
+  await picture('beside the other stream');
+  await close(virtual);
+  await monitorGone('the second stream');
+  await picture('after the second stream', MACHINE_COLOR);
+  await motion('after the second stream');
+  await close(desktop);
+}
+
 async function virtualTest(rig, session, checks) {
-  const { hostLog, gone, address, startClient } = rig;
-  const { ours, check, output, open, close, monitorGone, picture, pointer, motion } = tools(rig, session, checks);
+  const { hostLog } = rig;
+  const { ours, check, virtualApp, open, close, monitorGone, picture, pointer, motion } = tools(rig, session, checks);
   const before = session.on();
   check(before[session.physical] && Object.keys(before).length === 1, `only the machine's monitor at the start: ${JSON.stringify(before)}`);
 
-  const listing = startClient('list', ['list', address, '--csv']);
-  await until('the client lists the apps', 60, () => gone(listing));
-  const app = /^"Virtual monitor",(\d+)/m.exec(output('list'))?.[1];
-  if (!app) throw new Error(`no virtual monitor to open: ${output('list')}`);
+  const app = await virtualApp();
 
   const first = await open('virtual', app);
   const during = session.on();
@@ -241,7 +270,9 @@ async function privacyTest(rig, session, checks) {
 
 async function headlessTest(rig, session, checks) {
   const { check, ours, open, close, monitorGone, picture, pointer } = tools(rig, session, checks);
-  check(!Object.keys(session.on()).length, `no monitor before the stream: ${JSON.stringify(session.on())}`);
+  // Only now, so that the host has already chosen how to capture it
+  session.plug('off');
+  await until('the monitor is unplugged', 15, () => !Object.keys(session.on()).length);
   const only = await open('headless', 'Desktop');
   const monitor = ours();
   check(monitor?.width === MODE.width && monitor.height === MODE.height && Math.abs(monitor.hz - MODE.hz) < 0.5, `without any monitor the stream gets one: ${JSON.stringify(monitor)}`);
@@ -268,7 +299,7 @@ async function main() {
       host: opt.host,
       client: opt.client,
       encoder: 'software',
-      hostSettings: { capture: 'kwin', mouse: 'enabled', keyboard: 'enabled', ...hostSettings },
+      hostSettings: { mouse: 'enabled', keyboard: 'enabled', ...hostSettings },
       clientEnv: { WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined, DBUS_SESSION_BUS_ADDRESS: undefined },
       // Thrown inside, so that a failure keeps the logs
       run: async (rig) => {
@@ -284,8 +315,7 @@ async function main() {
   // In this order: a host that crashed locks the session when it starts again, if it is asked to lock
   await test('privacy mode', { privacy_mode: 'enabled' }, privacyTest);
   await test('virtual monitor', {}, virtualTest);
-  session.plug('off');
-  await until('the monitor is unplugged', 15, () => !Object.keys(session.on()).length);
+  await test('both monitors', {}, bothTest);
   await test('no monitor', { lock_on_disconnect: 'enabled' }, headlessTest);
   if (!process.exitCode) console.log('PASS');
 }

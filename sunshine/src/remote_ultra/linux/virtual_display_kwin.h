@@ -6,6 +6,7 @@
 
 // standard includes
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -57,6 +58,37 @@ namespace remote_ultra::virtual_display::kwin {
    * @return Whether it was.
    */
   bool is_ours(std::string_view name);
+
+  /**
+   * @brief Record that a monitor of this backend exists, or no longer does.
+   *
+   * @param name Connector name.
+   * @param exists Whether it exists.
+   */
+  void set_live(const std::string &name, bool exists);
+
+  /**
+   * @brief Add the monitors of this backend to those that a capture method lists, unless it knows them.
+   *
+   * @param names Connector names, in the order of preference.
+   */
+  void add_live(std::vector<std::string> &names);
+
+  /**
+   * @brief Find the monitor that must be captured through KWin, whatever captures the others: KMS can't see ours.
+   *
+   * @param display_name Name to capture; the encoder probe gives none, or that of a physical monitor.
+   * @param list Lists all monitors, add_live() included.
+   * @return One of ours if it was named or if the host has no others, or an empty name.
+   */
+  std::string monitor_to_capture(const std::string &display_name, const std::function<std::vector<std::string>()> &list);
+
+  /**
+   * @brief Explain why a Plasma host with a forced capture method has no virtual monitors.
+   *
+   * @return The reason, shown to the client, or an empty text when that is not why.
+   */
+  std::string capture_blocker();
 
   /**
    * @brief Read the output of `kscreen-doctor --json`.
