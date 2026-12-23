@@ -586,7 +586,7 @@ namespace stream {
     std::atomic_bool must_reopen;  ///< Whether the client must be told to connect again.
 
     std::atomic<session::state_e> state;  ///< Current lifecycle state observed by stream workers.
-    std::shared_ptr<void> access;  ///< Access to the clipboard; last, so that it ends before the state it reads is destroyed.
+    std::shared_ptr<void> access;  ///< Access to the clipboard and the files; last, so that it ends before the state it reads is destroyed.
   };
 
   /**

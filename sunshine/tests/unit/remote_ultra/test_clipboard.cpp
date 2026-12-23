@@ -3,33 +3,26 @@
  * @brief Test src/remote_ultra/clipboard.cpp over HTTPS, with a fake desktop clipboard.
  */
 // test includes
-#include "../../tests_common.h"
+#include "https_test.h"
 
 // standard includes
-#include <chrono>
-#include <filesystem>
-#include <format>
-#include <fstream>
+#include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-
-// lib includes
-#include <Simple-Web-Server/client_https.hpp>
 
 // local includes
 #include <src/config.h>
 #include <src/remote_ultra/clipboard.h>
 #include <src/remote_ultra/stream_access.h>
 #include <src/utility.h>
-#include <src/uuid.h>
 
 namespace {
   using namespace std::literals;
   using namespace remote_ultra::clipboard;
   using remote_ultra::stream_access::session_token;
   using remote_ultra::stream_access::track;
-  namespace fs = std::filesystem;
 
   /**
    * @brief Build the start of a PNG, which is all the server looks at.
@@ -69,66 +62,20 @@ namespace {
   };
 
   /**
-   * @brief Server and client on one event loop, so that every step is under the test's control.
+   * @brief Clipboard behind an HTTPS server, with a fake desktop.
    */
-  struct ClipboardTest: BaseTest {
-    void SetUp() override {
-      BaseTest::SetUp();
-      const auto credentials = crypto::gen_creds("Clipboard test", 2048);
-      const auto prefix = "clipboard-" + uuid_util::uuid_t::generate().string();
-      certificate_file = fs::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-cert.pem");
-      private_key_file = fs::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-key.pem");
-      std::ofstream {certificate_file} << credentials.x509;
-      std::ofstream {private_key_file} << credentials.pkey;
-
-      server = nvhttp::test_support::make_https_server(certificate_file.string(), private_key_file.string(), handler_scope);
-      mounted = mount(*server, {
-                                 [this](auto change, auto active) {
-                                   on_change = std::move(change);
-                                   is_active = std::move(active);
-                                   return has_desktop;
-                                 },
-                                 [this](content_t content) {
-                                   written.push_back(std::move(content));
-                                 },
-                               });
-      server->io_service = io;
-      server->config.address = "127.0.0.1";
-      server->config.port = 0;
-      unsigned short port = 0;
-      server->start([&port](unsigned short assigned) {
-        port = assigned;
-      });
-      io->poll();
-      ASSERT_NE(port, 0);
-      client = std::make_unique<SimpleWeb::Client<SimpleWeb::HTTPS>>(std::format("127.0.0.1:{}", port), false);
-      client->io_service = io;
-    }
-
-    void TearDown() override {
-      // The server's TLS shutdown waits for its peer, so the client goes first.
-      client.reset();
-      mounted.reset();
-      if (server) {
-        server->stop();
-        io->restart();
-        io->poll();
-        server.reset();
-      }
-      std::error_code ec;
-      fs::remove(certificate_file, ec);
-      fs::remove(private_key_file, ec);
-      BaseTest::TearDown();
-    }
-
-    /**
-     * @brief Run the event loop until something happens.
-     * @param done Condition to wait for.
-     */
-    void run_until(const std::function<bool()> &done) {
-      while (!done()) {
-        ASSERT_GT(io->run_one_for(10s), 0) << "Nothing left to happen";
-      }
+  struct ClipboardTest: HttpsTest {
+    std::shared_ptr<void> mount_on(remote_ultra::clipboard::server_t &server) override {
+      return mount(server, {
+                             [this](auto change, auto active) {
+                               on_change = std::move(change);
+                               is_active = std::move(active);
+                               return has_desktop;
+                             },
+                             [this](content_t content) {
+                               written.push_back(std::move(content));
+                             },
+                           });
     }
 
     /**
@@ -218,14 +165,6 @@ namespace {
         return answer->done;
       });
     }
-
-    std::shared_ptr<boost::asio::io_context> io = std::make_shared<boost::asio::io_context>();  ///< Loop shared by both ends.
-    std::shared_ptr<SimpleWeb::ScopeRunner> handler_scope;  ///< Unused guard of the server.
-    std::unique_ptr<server_t> server;  ///< Server under test.
-    std::unique_ptr<SimpleWeb::Client<SimpleWeb::HTTPS>> client;  ///< Client of every stream.
-    std::shared_ptr<void> mounted;  ///< Guard returned by mount().
-    fs::path certificate_file;  ///< Generated server certificate.
-    fs::path private_key_file;  ///< Generated server private key.
 
     bool has_desktop = true;  ///< Whether the fake desktop has a clipboard.
     std::vector<content_t> written;  ///< Items written to the fake desktop.
