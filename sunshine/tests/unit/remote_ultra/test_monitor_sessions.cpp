@@ -223,6 +223,39 @@ TEST_F(MonitorInputTest, CreatesNoMouseWithoutAStream) {
   EXPECT_EQ(context_->mouse_viewport.offset_x, 0);
 }
 
+#ifdef __linux__
+TEST_F(MonitorInputTest, KeepsTheMouseWhenThePointerChangesMonitor) {
+  auto left_mail = std::make_shared<safe::mail_raw_t>();
+  auto right_mail = std::make_shared<safe::mail_raw_t>();
+  auto left = input::alloc(left_mail, "client", "left");
+  auto right = input::alloc(right_mail, "client", "right");
+  left_mail->event<input::touch_port_t>(mail::touch_port)->raise(monitor_port(0));
+  right_mail->event<input::touch_port_t>(mail::touch_port)->raise(monitor_port(1920));
+  input::testing::send_absolute_mouse_packet(left, 100, 50, 1920, 1080);
+  ASSERT_NE(context_->mouse, nullptr);
+  const auto in_use = context_->mouse->device_id();
+
+  input::testing::send_absolute_mouse_packet(right, 100, 50, 1920, 1080);
+  EXPECT_EQ(context_->mouse->device_id(), in_use);
+  end_stream(right);
+  end_stream(left);
+}
+
+TEST_F(MonitorInputTest, PlacesThePointerOnTheMonitorItsWindowShows) {
+  auto mail = std::make_shared<safe::mail_raw_t>();
+  auto right = input::alloc(mail, "client", "right");
+  mail->event<input::touch_port_t>(mail::touch_port)->raise(monitor_port(1920));
+  input::testing::send_absolute_mouse_packet(right, 960, 540, 1920, 1080);
+  ASSERT_NE(context_->mouse, nullptr);
+  const auto event = context_->mouse->last_submitted_event();
+  EXPECT_EQ(event.width, 3840);
+  EXPECT_EQ(event.height, 1080);
+  EXPECT_NEAR(event.absolute_x, 1920 + 960, 1);
+  EXPECT_NEAR(event.absolute_y, 540, 1);
+  end_stream(right);
+}
+#endif
+
 TEST_F(MonitorInputTest, ReusesTheStateOfAMonitorOnReconnect) {
   auto first = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
   EXPECT_EQ(input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left"), first);
@@ -529,6 +562,18 @@ TEST_F(MonitorInputTest, EndingASessionDropsWhatIsQueued) {
   ASSERT_EQ(input::testing::queued_input_packet_count(session), 1);
   end_stream(session);
   EXPECT_EQ(input::testing::queued_input_packet_count(session), 0);
+}
+
+TEST_F(MonitorInputTest, ReleasesHeldGamepadButtonsAfterAnotherSessionTookTheFeedback) {
+  auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  send_buttons(left, A_FLAG);
+  input::testing::alloc_gamepad(right, 0, xbox_arrival);
+  ASSERT_TRUE(holds_a(left));
+
+  end_stream(left);
+  EXPECT_FALSE(holds_a(right));
+  end_stream(right);
 }
 
 TEST_F(MonitorInputTest, EndingOneSessionKeepsTheKeysHeldInAnother) {
