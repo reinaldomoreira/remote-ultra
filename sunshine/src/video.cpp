@@ -3254,7 +3254,9 @@ namespace video {
     }
 
     // absolute mouse coordinates require that the dimensions of the screen are known
-    ctx.touch_port_events->raise(make_port(disp, ctx.config));
+    const auto touch_port = make_port(disp, ctx.config);
+    ctx.touch_port_events->raise(touch_port);
+    input::prepare_mouse(touch_port);
 
     // Update client with our current HDR display state
     auto hdr_info = std::make_unique<hdr_info_raw_t>(false);
@@ -3584,7 +3586,9 @@ namespace video {
       }
 
       // absolute mouse coordinates require that the dimensions of the screen are known
-      touch_port_event->raise(make_port(display.get(), config));
+      const auto touch_port = make_port(display.get(), config);
+      touch_port_event->raise(touch_port);
+      input::prepare_mouse(touch_port);
 
       // Update client with our current HDR display state
       auto hdr_info = std::make_unique<hdr_info_raw_t>(false);
