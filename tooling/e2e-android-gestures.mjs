@@ -163,7 +163,9 @@ export async function checkGestures({ adb, shell, hostLog, reopen }) {
     // Trackpad, how the app starts
     const plain = box();
     const middle = inWindow(plain, 0.5, 0.5);
-    let got = await gesture(...pinch(middle, 40, 110));
+    // The first position of a stream makes the host create its mouse anew, and the desktop may miss it
+    await gesture(...pinch(middle, 40, 60));
+    let got = await gesture(...pinch(middle, 60, 110));
     let zoomed = box();
     const scale = zoomed.width / plain.width;
     check('trackpad: pinch zooms the picture', scale > 1.7 && near(zoomed.height / plain.height, scale, 0.1), { plain, zoomed });
@@ -204,6 +206,7 @@ export async function checkGestures({ adb, shell, hostLog, reopen }) {
 
     // Direct touch
     await reopen('<boolean name="checkbox_touchscreen_trackpad" value="false"/>');
+    await gesture(...tap([100, 100])); // beside the window, for the same reason
     await startWev();
     const direct = box();
     const [x, y] = [0.25, 0.25];
