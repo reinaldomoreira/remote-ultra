@@ -1953,6 +1953,7 @@ namespace stream {
       frame_network_latency_logger.first_point_now();
 
       auto *session = packet->channel_data;
+      std::this_thread::sleep_for(20ms);  // TEMPORARY: a slow sender
       auto lowseq = session->video.lowseq;
 
       std::string_view payload {(char *) packet->data(), packet->data_size()};
@@ -2274,6 +2275,7 @@ namespace stream {
 
       TUPLE_2D_REF(channel_data, packet_data, *packet);
       auto *session = channel_data;
+      std::this_thread::sleep_for(8ms);  // TEMPORARY: a slow sender
 
       auto sequenceNumber = session->audio.sequenceNumber;
       auto timestamp = session->audio.timestamp;

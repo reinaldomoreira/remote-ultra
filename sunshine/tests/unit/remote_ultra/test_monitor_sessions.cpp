@@ -31,6 +31,7 @@ extern "C" {
 #endif
 
 // local includes
+#include "src/audio.h"
 #include "src/config.h"
 #include "src/globals.h"
 #include "src/input.h"
@@ -39,6 +40,7 @@ extern "C" {
 #include "src/remote_ultra/access.h"
 #include "src/stream.h"
 #include "src/utility.h"
+#include "src/video.h"
 
 namespace stream {
   std::vector<bool> test_app_exit(const std::vector<bool> &monitors);
@@ -706,6 +708,30 @@ TEST_F(MonitorInputTest, FailedRebindDropsTheGamepadUntilTheNextPacket) {
   EXPECT_EQ(input::testing::gamepad_id(right, 0), -1);
   send_buttons(right, A_FLAG);
   EXPECT_TRUE(holds(right));
+}
+
+TEST_F(MonitorInputTest, EndingASessionDropsOnlyItsUnsentPackets) {
+  const auto video = mail::man->queue<video::packet_t>(mail::video_packets);
+  const auto audio = mail::man->queue<audio::packet_t>(mail::audio_packets, audio::max_queued_packets);
+  const auto ended = stream::test_monitor_session("ended");
+  const auto running = stream::test_monitor_session("running");
+  for (auto *const session : {ended.get(), running.get()}) {
+    auto packet = std::make_unique<video::packet_raw_generic>(std::vector<std::uint8_t> {0}, 1, true);
+    packet->channel_data = session;
+    video->raise(std::move(packet));
+    audio->raise(session, audio::buffer_t {1});
+  }
+
+  stream::session::stop(*ended);
+  stream::session::join(*ended);
+
+  ASSERT_EQ(video->unsafe().size(), 1U);
+  EXPECT_EQ(video->unsafe().front()->channel_data, running.get());
+  ASSERT_EQ(audio->unsafe().size(), 1U);
+  EXPECT_EQ(audio->unsafe().front().first, running.get());
+
+  stream::session::stop(*running);
+  stream::session::join(*running);
 }
 
 TEST(MonitorSessionLifetimeTest, AppExitEndsOnlyAppSessions) {
