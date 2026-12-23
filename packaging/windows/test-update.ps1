@@ -173,13 +173,13 @@ function Test-NoOffer([string]$What) {
     Close-Client
     Assert-Unchanged
 }
-function Test-Failure([string]$What, [bool]$Downloads = $true) {
+function Test-Failure([string]$What, [bool]$Begun = $true) {
     Write-Host $What
     Open-Client
     Wait-Offer
     Assert (Invoke-Button (Get-Client).Id 'Yes') 'the user says yes'
     Wait-For 'the client says that it failed' { (Get-Texts (Get-Client).Id) -match 'The update could not be installed' }
-    Assert (((Get-Content $requests -Raw) -match '\.msi') -eq $Downloads) "a download was $(if (-not $Downloads) { 'not ' })begun"
+    Assert (((Get-Content $requests -Raw) -match '\.msi') -eq $Begun) "a download was $(if (-not $Begun) { 'not ' })begun"
     Assert (-not (Get-Process consent -ErrorAction SilentlyContinue)) 'Windows was not asked'
     Close-Client
     Assert-Unchanged
