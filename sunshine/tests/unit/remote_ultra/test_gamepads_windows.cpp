@@ -7,19 +7,22 @@
 
 #ifdef _WIN32
   // standard includes
-  #include <algorithm>
+  #include <array>
   #include <atomic>
   #include <chrono>
   #include <cstdlib>
   #include <functional>
   #include <memory>
+  #include <semaphore>
+  #include <string>
   #include <thread>
   #include <type_traits>
   #include <vector>
 
   // platform includes
   #include <Windows.h>
-  #include <Xinput.h>
+  // must come after Windows.h
+  #include <SetupAPI.h>
 
   // lib includes
   #include <libvirtualhid/license.hpp>
@@ -88,6 +91,27 @@ TEST_F(WindowsGamepadsTest, LeavesGamepadsOff) {
   remote_ultra::gamepads::use_available_driver();
 
   EXPECT_EQ(config::input.gamepad_driver, "none");
+}
+
+TEST_F(WindowsGamepadsTest, ClicksThroughWindows) {
+  config::input.mouse = true;
+  auto input = platf::input();
+  auto &context = platf::virtualhid::get_input_context(input);
+  context.start_stream();
+  ASSERT_TRUE(context.mouse);
+  const auto held = [] {
+    return (GetAsyncKeyState(VK_XBUTTON2) & 0x8000) != 0;
+  };
+
+  platf::button_mouse(input, BUTTON_X2, false);
+  const bool pressed = eventually(held);
+  platf::button_mouse(input, BUTTON_X2, true);
+
+  EXPECT_TRUE(pressed);
+  EXPECT_TRUE(eventually([&] {
+    return !held();
+  }));
+  context.stop_stream();
 }
 
 TEST(DriverSearchTest, WaitsAfterAFailureAndWarnsOnce) {
@@ -181,140 +205,214 @@ protected:
 };
 
 /**
- * @brief Looks at the gamepads as a game does.
+ * @brief Opens the DualShock 4 gamepads as a game does. XInput can't be used: Windows Server has no driver for it.
  */
-class XinputTest: public VigembusTest {
+class DualShock4Test: public VigembusTest {
 protected:
-  void SetUp() override {
-    VigembusTest::SetUp();
-    ASSERT_TRUE(get_state_ && set_state_);
-  }
-
   /**
-   * @brief Check whether some gamepad has exactly these buttons pressed.
+   * @brief Paths of the DualShock 4 gamepads that Windows has started.
    */
-  bool pressed(const WORD buttons) const {
-    for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user) {
-      if (XINPUT_STATE state {}; get_state_(user, &state) == ERROR_SUCCESS && state.Gamepad.wButtons == buttons) {
-        return true;
+  static std::vector<std::wstring> paths() {
+    UINT count = 0;
+    GetRawInputDeviceList(nullptr, &count, sizeof(RAWINPUTDEVICELIST));
+    std::vector<RAWINPUTDEVICELIST> devices(count);
+    count = GetRawInputDeviceList(devices.data(), &count, sizeof(RAWINPUTDEVICELIST));
+    devices.resize(count == static_cast<UINT>(-1) ? 0 : count);  // fails when a device came between the two calls
+    std::vector<std::wstring> found;
+    for (const auto &device : devices) {
+      RID_DEVICE_INFO info {.cbSize = sizeof(info)};
+      UINT size = sizeof(info);
+      std::array<wchar_t, 512> path {};
+      UINT length = path.size();
+      if (GetRawInputDeviceInfoW(device.hDevice, RIDI_DEVICEINFO, &info, &size) != static_cast<UINT>(-1) && info.dwType == RIM_TYPEHID && info.hid.dwVendorId == 0x054C && info.hid.dwProductId == 0x05C4 &&
+          GetRawInputDeviceInfoW(device.hDevice, RIDI_DEVICENAME, path.data(), &length) != static_cast<UINT>(-1)) {
+        found.emplace_back(path.data());
       }
     }
-    return false;
+    return found;
   }
 
   /**
-   * @brief Let every gamepad rumble.
+   * @brief One gamepad opened by a game.
    */
-  void rumble(const WORD strength) const {
-    for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user) {
-      XINPUT_VIBRATION vibration {strength, strength};
-      set_state_(user, &vibration);
+  class game_t {
+  public:
+    explicit game_t(const std::wstring &path):
+        pad_ {CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr), CloseHandle},
+        done_ {CreateEventW(nullptr, TRUE, FALSE, nullptr), CloseHandle} {}
+
+    /**
+     * @brief Read the next report.
+     *
+     * @return Bits of square, cross, circle and triangle, or 0 when nothing came.
+     */
+    int buttons() {
+      std::array<std::uint8_t, 64> report {};
+      return transfer(ReadFile, report) ? report[5] & 0xF0 : 0;
     }
+
+    /**
+     * @brief Set the strength of the large motor.
+     */
+    bool rumble(const std::uint8_t strength) {
+      std::array<std::uint8_t, 32> report {0x05, 0xFF, 0, 0, 0, strength};
+      return transfer(WriteFile, report);
+    }
+
+  private:
+    template<class Function, class Report>
+    bool transfer(Function function, Report &report) {
+      OVERLAPPED io {};
+      io.hEvent = done_.get();
+      if (!function(pad_.get(), report.data(), static_cast<DWORD>(report.size()), nullptr, &io) && GetLastError() != ERROR_IO_PENDING) {
+        return false;
+      }
+      if (WaitForSingleObject(done_.get(), 1000) != WAIT_OBJECT_0) {
+        CancelIoEx(pad_.get(), &io);
+      }
+      DWORD size;
+      return GetOverlappedResult(pad_.get(), &io, &size, TRUE);
+    }
+
+    std::unique_ptr<void, decltype(&CloseHandle)> pad_;
+    std::unique_ptr<void, decltype(&CloseHandle)> done_;
+  };
+
+  /**
+   * @brief Let every gamepad rumble, harder each time, until the stop.
+   */
+  static std::jthread rumbling_game() {
+    return std::jthread {[](const std::stop_token &stopped) {
+      for (std::uint8_t strength = 1; !stopped.stop_requested(); ++strength) {
+        for (const auto &path : paths()) {
+          game_t {path}.rumble(strength);
+        }
+        std::this_thread::sleep_for(1ms);
+      }
+    }};
   }
 
-private:
-  std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)> xinput_ {LoadLibraryW(L"xinput1_4.dll"), FreeLibrary};
-  decltype(&XInputGetState) get_state_ = reinterpret_cast<decltype(&XInputGetState)>(GetProcAddress(xinput_.get(), "XInputGetState"));
-  decltype(&XInputSetState) set_state_ = reinterpret_cast<decltype(&XInputSetState)>(GetProcAddress(xinput_.get(), "XInputSetState"));
+  static constexpr int CROSS = 0x20;
+  static constexpr int CIRCLE = 0x40;
 };
 
-TEST_F(XinputTest, GameSeesTheButtonsOfTwoGamepads) {
-  auto input = connect("xseries");
+TEST_F(DualShock4Test, GameSeesTheButtonsOfTwoGamepads) {
+  auto input = connect("ds4");
   ASSERT_EQ(plug(input, 1), 0);
-
-  EXPECT_TRUE(eventually([&] {
-    platf::gamepad_update(input, 0, {platf::A | platf::DPAD_LEFT, 0, 0, 0, 0, 0, 0});
-    platf::gamepad_update(input, 1, {platf::B | platf::RIGHT_STICK, 0, 0, 0, 0, 0, 0});
-    return pressed(XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_DPAD_LEFT) && pressed(XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_RIGHT_THUMB);
+  ASSERT_TRUE(eventually([] {
+    return paths().size() == 2;
   }));
+  const auto pressed = [&](const std::wstring &path, const int button) {
+    game_t game {path};
+    return eventually([&] {
+      platf::gamepad_update(input, 0, {platf::A, 0, 0, 0, 0, 0, 0});
+      platf::gamepad_update(input, 1, {platf::B, 0, 0, 0, 0, 0, 0});
+      return game.buttons() == button;
+    });
+  };
+  auto both = paths();
+  if (!pressed(both[0], CROSS)) {
+    std::swap(both[0], both[1]);
+  }
+  EXPECT_TRUE(pressed(both[0], CROSS));
+  EXPECT_TRUE(pressed(both[1], CIRCLE));
 
   platf::free_gamepad(input, 0);
+
   EXPECT_TRUE(eventually([&] {
-    return !pressed(XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_DPAD_LEFT);
+    return paths() == std::vector {both[1]};
   }));
-  EXPECT_TRUE(pressed(XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_RIGHT_THUMB));
+  EXPECT_TRUE(pressed(both[1], CIRCLE));
 }
 
-TEST_F(XinputTest, ListenerHearsTheRumbleAndEndsWithEachGamepad) {
-  std::jthread game {[this](const std::stop_token &stopped) {
-    for (WORD strength = 0; !stopped.stop_requested(); strength += 0x1100) {
-      rumble(strength);
-      std::this_thread::sleep_for(1ms);
-    }
-  }};
-  std::atomic heard = 0;
-  std::vector<std::weak_ptr<_VIGEM_CLIENT_T>> connections;
-
-  for (int round = 0; round < 30; ++round) {
-    auto client = remote_ultra::gamepads::connect();
-    ASSERT_TRUE(client);
-    connections.push_back(client);
-    auto *target = vigem_target_x360_alloc();  // never freed, like the host's
-    ASSERT_TRUE(VIGEM_SUCCESS(vigem_target_add(client.get(), target)));
-    auto listener = remote_ultra::gamepads::listen(client, target, [&heard](const auto &output) {
-      heard += output.large_motor != 0;
-    });
-    // Unplug some at once, before Windows has started them, and others while they rumble.
-    if (round % 3 != 0) {
-      const int before = heard;
-      EXPECT_TRUE(eventually([&] {
-        return heard > before;
-      })) << "round " << round;
-    }
-    listener.request_stop();
-    EXPECT_TRUE(VIGEM_SUCCESS(vigem_target_remove(client.get(), target)));
+TEST_F(DualShock4Test, RumbleOfAGameReachesTheClient) {
+  const bool own_pool = !task_pool.running();
+  if (own_pool) {
+    task_pool.start(1);
   }
-
-  // Each listener keeps its connection open until it ends.
-  EXPECT_TRUE(eventually([&] {
-    return std::ranges::all_of(connections, [](const auto &connection) {
-      return connection.expired();
-    });
-  })) << std::ranges::count_if(connections, [](const auto &connection) {
-    return !connection.expired();
-  }) << " listeners still run";
+  {
+    auto input = connect("ds4");
+    const auto game = rumbling_game();
+    const auto feedback = mail::man->queue<platf::gamepad_feedback_msg_t>("vigembus-test");
+    bool rumbled = false;
+    while (!rumbled) {
+      const auto message = feedback->pop(10s);
+      if (!message) {
+        break;
+      }
+      rumbled = message->type == platf::gamepad_feedback_e::rumble && message->data.rumble.lowfreq != 0;
+    }
+    EXPECT_TRUE(rumbled);
+  }
+  if (own_pool) {
+    task_pool.stop();
+    task_pool.join();
+  }
 }
 
-TEST_F(XinputTest, HostSurvivesUnpluggingWhileAGameRumbles) {
-  std::jthread game {[this](const std::stop_token &stopped) {
-    for (WORD strength = 0; !stopped.stop_requested(); strength += 0x1100) {
-      rumble(strength);
-      std::this_thread::sleep_for(1ms);
-    }
-  }};
+TEST_F(DualShock4Test, HostSurvivesUnpluggingWhileAGameRumbles) {
+  const auto game = rumbling_game();
   for (int round = 0; round < 10; ++round) {
-    auto input = connect("x360");
-    EXPECT_TRUE(eventually([&] {
-      platf::gamepad_update(input, 0, {platf::A, 0, 0, 0, 0, 0, 0});
-      return pressed(XINPUT_GAMEPAD_A);
+    auto input = connect("ds4");
+    EXPECT_TRUE(eventually([] {
+      return !paths().empty();
     })) << "round " << round;
     platf::free_gamepad(input, 0);
+    // Unplugged before Windows has started it
     EXPECT_EQ(plug(input, 0), 0);
     platf::free_gamepad(input, 0);
   }
 }
 
-TEST_F(VigembusTest, WindowsListsADualShock4) {
-  const auto listed = [] {
-    UINT count = 0;
-    GetRawInputDeviceList(nullptr, &count, sizeof(RAWINPUTDEVICELIST));
-    std::vector<RAWINPUTDEVICELIST> devices(count);
-    count = GetRawInputDeviceList(devices.data(), &count, sizeof(RAWINPUTDEVICELIST));
-    if (count == static_cast<UINT>(-1)) {
-      return false;  // a device came between the two calls
+/**
+ * @brief Listens to a gamepad without the rest of the host. The test hangs if the listener doesn't end.
+ */
+class ListenerTest: public DualShock4Test {
+protected:
+  void listen_to(PVIGEM_TARGET target, const bool wait_for_rumble) {
+    const std::unique_ptr<std::remove_pointer_t<PVIGEM_CLIENT>, decltype(&vigem_free)> client {vigem_alloc(), vigem_free};
+    ASSERT_TRUE(VIGEM_SUCCESS(vigem_connect(client.get())));
+    ASSERT_TRUE(VIGEM_SUCCESS(vigem_target_add(client.get(), target)));
+    std::binary_semaphore heard {0};
+    std::atomic_flag first;
+    {
+      const auto listener = remote_ultra::gamepads::listen(target, [&](const auto &output) {
+        if (output.large_motor != 0 && !first.test_and_set()) {
+          heard.release();
+        }
+      });
+      if (wait_for_rumble) {
+        EXPECT_TRUE(heard.try_acquire_for(10s));
+      }
     }
-    devices.resize(count);
-    return std::ranges::any_of(devices, [](const auto &device) {
-      RID_DEVICE_INFO info {.cbSize = sizeof(info)};
-      UINT size = sizeof(info);
-      return GetRawInputDeviceInfoW(device.hDevice, RIDI_DEVICEINFO, &info, &size) != static_cast<UINT>(-1) &&
-             info.dwType == RIM_TYPEHID && info.hid.dwVendorId == 0x054C && info.hid.dwProductId == 0x05C4;
-    });
-  };
+    EXPECT_TRUE(VIGEM_SUCCESS(vigem_target_remove(client.get(), target)));
+    vigem_disconnect(client.get());
+    vigem_target_free(target);
+  }
+};
 
-  auto input = connect("ds4");
+TEST_F(ListenerTest, EndsWhileAGameRumbles) {
+  const auto game = rumbling_game();
+  for (int round = 0; round < 20; ++round) {
+    listen_to(vigem_target_ds4_alloc(), round % 2 == 0);
+  }
+}
 
-  EXPECT_TRUE(eventually(listed));
-  platf::free_gamepad(input, 0);
+TEST_F(ListenerTest, EndsWhenNoProgramUsesTheGamepad) {
+  for (int round = 0; round < 20; ++round) {
+    listen_to(vigem_target_x360_alloc(), false);
+  }
+}
+
+TEST_F(VigembusTest, WindowsListsAnXbox360Gamepad) {
+  auto input = connect("xseries");
+
+  EXPECT_TRUE(eventually([] {
+    const auto devices = SetupDiGetClassDevsW(nullptr, L"USB\\VID_045E&PID_028E", nullptr, DIGCF_PRESENT | DIGCF_ALLCLASSES);
+    SP_DEVINFO_DATA device {.cbSize = sizeof(device)};
+    const bool listed = SetupDiEnumDeviceInfo(devices, 0, &device);
+    SetupDiDestroyDeviceInfoList(devices);
+    return listed;
+  }));
 }
 #endif

@@ -8,8 +8,7 @@
   // standard includes
   #include <chrono>
   #include <functional>
-  #include <memory>
-  #include <stop_token>
+  #include <thread>
 
   // platform includes
   #include <Windows.h>
@@ -57,13 +56,6 @@ namespace remote_ultra::gamepads {
   };
 
   /**
-   * @brief Connect to ViGEmBus. The connection closes when its last owner is gone, listeners included.
-   *
-   * @return The connection, or null when the driver is not installed or not running.
-   */
-  std::shared_ptr<_VIGEM_CLIENT_T> connect();
-
-  /**
    * @brief What a game sent to a gamepad.
    */
   struct output_t {
@@ -75,11 +67,10 @@ namespace remote_ultra::gamepads {
   /**
    * @brief Pass on what games send to a plugged gamepad, from a thread of its own.
    *
-   * @param client Connection of the gamepad, kept open until the thread ends.
-   * @param target The gamepad. Its memory must stay valid for as long as the connection.
-   * @param notify Called on that thread, and possibly once more just after the stop.
-   * @return Stops the thread. Request it before the gamepad is unplugged, which wakes the thread.
+   * @param target The gamepad; only read during the call.
+   * @param notify Called on that thread.
+   * @return The thread, which ends soon after a stop is requested, whatever the gamepad does.
    */
-  std::stop_source listen(std::shared_ptr<_VIGEM_CLIENT_T> client, PVIGEM_TARGET target, std::function<void(const output_t &)> notify);
+  std::jthread listen(PVIGEM_TARGET target, std::function<void(const output_t &)> notify);
 }  // namespace remote_ultra::gamepads
 #endif

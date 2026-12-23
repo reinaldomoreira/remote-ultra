@@ -3,10 +3,19 @@
  * @brief Chooses the virtual gamepad driver of a Windows host and listens to its gamepads.
  */
 // standard includes
-#include <condition_variable>
-#include <mutex>
-#include <thread>
+#include <array>
+#include <cstddef>
+#include <memory>
 #include <utility>
+
+// platform includes
+#include <Windows.h>
+// must come after Windows.h
+#include <SetupAPI.h>
+#include <winioctl.h>
+
+// lib includes
+#include <ViGEm/km/BusShared.h>
 
 // local includes
 #include "gamepads.h"
@@ -44,53 +53,83 @@ namespace remote_ultra::gamepads {
     missing_ = false;
   }
 
-  std::shared_ptr<_VIGEM_CLIENT_T> connect() {
-    auto *client = vigem_alloc();
-    if (!VIGEM_SUCCESS(vigem_connect(client))) {
-      vigem_free(client);
-      return nullptr;
-    }
-    return {client, [](PVIGEM_CLIENT connected) {
-              vigem_disconnect(connected);
-              vigem_free(connected);
-            }};
-  }
+  namespace {
+    using handle_t = std::unique_ptr<void, decltype(&CloseHandle)>;
 
-  std::stop_source listen(std::shared_ptr<_VIGEM_CLIENT_T> client, PVIGEM_TARGET target, std::function<void(const output_t &)> notify) {
-    std::stop_source stop;
-    std::thread {[client = std::move(client), target, notify = std::move(notify), stopped = stop.get_token()] {
-      std::mutex mutex;
-      std::condition_variable_any pause;
+    /**
+     * @brief Open the driver. It takes requests about a gamepad on any handle of the process that plugged it in.
+     *
+     * @return The driver, or `INVALID_HANDLE_VALUE`.
+     */
+    HANDLE open_driver() {
+      HANDLE driver = INVALID_HANDLE_VALUE;
+      const auto devices = SetupDiGetClassDevsW(&GUID_DEVINTERFACE_BUSENUM_VIGEM, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+      SP_DEVICE_INTERFACE_DATA device {.cbSize = sizeof(device)};
+      for (DWORD index = 0; driver == INVALID_HANDLE_VALUE && SetupDiEnumDeviceInterfaces(devices, nullptr, &GUID_DEVINTERFACE_BUSENUM_VIGEM, index, &device); ++index) {
+        alignas(SP_DEVICE_INTERFACE_DETAIL_DATA_W) std::array<std::byte, 2048> buffer {};
+        auto *detail = reinterpret_cast<PSP_DEVICE_INTERFACE_DETAIL_DATA_W>(buffer.data());
+        detail->cbSize = sizeof(*detail);
+        if (SetupDiGetDeviceInterfaceDetailW(devices, &device, detail, static_cast<DWORD>(buffer.size()), nullptr, nullptr)) {
+          driver = CreateFileW(detail->DevicePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+        }
+      }
+      SetupDiDestroyDeviceInfoList(devices);
+      return driver;
+    }
+  }  // namespace
+
+  std::jthread listen(PVIGEM_TARGET target, std::function<void(const output_t &)> notify) {
+    return std::jthread {[serial = vigem_target_get_index(target), ds4 = vigem_target_get_type(target) == DualShock4Wired, notify = std::move(notify)](const std::stop_token &stopped) {
+      const handle_t driver {open_driver(), CloseHandle};
+      const handle_t wake {CreateEventW(nullptr, TRUE, FALSE, nullptr), CloseHandle};
+      const handle_t done {CreateEventW(nullptr, TRUE, FALSE, nullptr), CloseHandle};
+      const std::stop_callback on_stop {stopped, [&wake] {
+                                          SetEvent(wake.get());
+                                        }};
+
+      // Waits for the next output, or for the stop.
+      const auto request = [&](const DWORD code, auto &data) {
+        OVERLAPPED io {};
+        io.hEvent = done.get();
+        if (DeviceIoControl(driver.get(), code, &data, sizeof(data), &data, sizeof(data), nullptr, &io)) {
+          return true;
+        }
+        if (GetLastError() != ERROR_IO_PENDING) {
+          return false;
+        }
+        const std::array events {wake.get(), done.get()};
+        if (WaitForMultipleObjects(static_cast<DWORD>(events.size()), events.data(), FALSE, INFINITE) != WAIT_OBJECT_0 + 1) {
+          CancelIoEx(driver.get(), &io);
+        }
+        DWORD size;
+        return GetOverlappedResult(driver.get(), &io, &size, TRUE) != FALSE;
+      };
+
       // A gamepad may not be ready at once. One that fails for this long is gone.
       for (int failures = 0; failures < 20 && !stopped.stop_requested();) {
         output_t output {};
-        VIGEM_ERROR status;
-        // Both wait for the next output, or until the gamepad is unplugged.
-        if (vigem_target_get_type(target) == DualShock4Wired) {
-          DS4_OUTPUT_DATA data {};
-          status = vigem_target_ds4_get_output(client.get(), target, &data);
-          output = {data.LargeMotor, data.SmallMotor, data.LightbarColor};
+        bool heard;
+        if (ds4) {
+          DS4_REQUEST_NOTIFICATION data;
+          DS4_REQUEST_NOTIFICATION_INIT(&data, serial);
+          heard = request(IOCTL_DS4_REQUEST_NOTIFICATION, data);
+          output = {data.Report.LargeMotor, data.Report.SmallMotor, data.Report.LightbarColor};
         } else {
-          XUSB_OUTPUT_DATA data {};
-          status = vigem_target_x360_get_output(client.get(), target, &data);
+          XUSB_REQUEST_NOTIFICATION data;
+          XUSB_REQUEST_NOTIFICATION_INIT(&data, serial);
+          heard = request(IOCTL_XUSB_REQUEST_NOTIFICATION, data);
           output = {data.LargeMotor, data.SmallMotor, {}};
         }
 
-        if (VIGEM_SUCCESS(status)) {
+        if (!heard) {
+          ++failures;
+          WaitForSingleObject(wake.get(), 100);
+        } else if (!stopped.stop_requested()) {
           failures = 0;
-          if (!stopped.stop_requested()) {
-            BOOST_LOG(debug) << "Gamepad output: large motor "sv << (int) output.large_motor << ", small motor "sv << (int) output.small_motor;
-            notify(output);
-          }
-          continue;
+          BOOST_LOG(debug) << "Gamepad output: large motor "sv << (int) output.large_motor << ", small motor "sv << (int) output.small_motor;
+          notify(output);
         }
-        ++failures;
-        std::unique_lock lock {mutex};
-        pause.wait_for(lock, stopped, 100ms, [] {
-          return false;
-        });
       }
-    }}.detach();
-    return stop;
+    }};
   }
 }  // namespace remote_ultra::gamepads

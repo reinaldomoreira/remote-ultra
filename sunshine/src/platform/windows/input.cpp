@@ -40,9 +40,9 @@ namespace platf {
   using namespace std::literals;
 
   /**
-   * @brief ViGEm client, which every listener of a gamepad keeps connected.
+   * @brief ViGEm client pointer released with `vigem_free`.
    */
-  using client_t = std::shared_ptr<_VIGEM_CLIENT_T>;
+  using client_t = util::safe_ptr<_VIGEM_CLIENT_T, &vigem_free>;
   /**
    * @brief ViGEm target pointer released with `vigem_target_free`.
    */
@@ -62,7 +62,7 @@ namespace platf {
    */
   struct gamepad_context_t {
     target_t gp;  ///< Gp.
-    std::stop_source listener;  ///< Listener of the game's output.
+    std::jthread listener;  ///< Listener of the game's output.
     feedback_queue_t feedback_queue;  ///< Feedback queue.
 
     union {
@@ -222,11 +222,15 @@ namespace platf {
     int init(remote_ultra::gamepads::driver_search_t &search) {
       // Probe ViGEm during startup to see if we can successfully attach gamepads. This will allow us to
       // immediately display the error message in the web UI even before the user tries to stream.
-      if (!remote_ultra::gamepads::connect()) {
+      client_t probe_client {vigem_alloc()};
+      VIGEM_ERROR status = vigem_connect(probe_client.get());
+      if (!VIGEM_SUCCESS(status)) {
         if (search.failed(std::chrono::steady_clock::now())) {
           BOOST_LOG(warning) << "ViGEmBus is not installed or running, so its limited Xbox 360 and DualShock 4 gamepad support is unavailable. Get it from https://github.com/nefarius/ViGEmBus/releases/latest"sv;
         }
         return -1;
+      } else {
+        vigem_disconnect(probe_client.get());
       }
 
       gamepads.resize(MAX_GAMEPADS);
@@ -251,8 +255,10 @@ namespace platf {
       // Establish a connect to the ViGEm driver if we don't have one yet
       if (!client) {
         BOOST_LOG(debug) << "Connecting to ViGEmBus driver"sv;
-        client = remote_ultra::gamepads::connect();
-        if (!client) {
+        client.reset(vigem_alloc());
+
+        if (!VIGEM_SUCCESS(vigem_connect(client.get()))) {
+          client.reset();
           return -1;
         }
       }
@@ -287,7 +293,7 @@ namespace platf {
 
       gamepad.feedback_queue = std::move(feedback_queue);
 
-      gamepad.listener = remote_ultra::gamepads::listen(client, gamepad.gp.get(), [vigem = weak_from_this(), target = gamepad.gp.get(), ds4 = gp_type == DualShock4Wired](const remote_ultra::gamepads::output_t &output) {
+      gamepad.listener = remote_ultra::gamepads::listen(gamepad.gp.get(), [vigem = weak_from_this(), target = gamepad.gp.get(), ds4 = gp_type == DualShock4Wired](const remote_ultra::gamepads::output_t &output) {
         task_pool.push([vigem, target, ds4, output] {
           const auto alive = vigem.lock();
           if (!alive) {
@@ -345,7 +351,8 @@ namespace platf {
         gamepad.repeat_task = nullptr;
       }
 
-      gamepad.listener.request_stop();
+      gamepad.listener = {};  // waits for its end
+
       if (gamepad.gp && vigem_target_is_attached(gamepad.gp.get())) {
         auto status = vigem_target_remove(client.get(), gamepad.gp.get());
         if (!VIGEM_SUCCESS(status)) {
@@ -353,7 +360,7 @@ namespace platf {
         }
       }
 
-      // Never freed: the listener and the connection may still use it for a moment, and it is small.
+      // Never freed: the connection may still use it for a moment, and it is small.
       std::ignore = gamepad.gp.release();
 
       // Disconnect from ViGEm if we just removed the last gamepad
@@ -366,6 +373,7 @@ namespace platf {
       }
       if (disconnect) {
         BOOST_LOG(debug) << "Disconnecting from ViGEmBus driver"sv;
+        vigem_disconnect(client.get());
         client.reset();
       }
     }
@@ -427,10 +435,17 @@ namespace platf {
      * @brief Detach all virtual gamepads and disconnect from the ViGEm client.
      */
     ~vigem_t() {
-      for (int nr = 0; nr < static_cast<int>(gamepads.size()); ++nr) {
-        if (gamepads[nr].gp) {
-          free_target(nr);
+      if (client) {
+        for (auto &gamepad : gamepads) {
+          if (gamepad.gp && vigem_target_is_attached(gamepad.gp.get())) {
+            auto status = vigem_target_remove(client.get(), gamepad.gp.get());
+            if (!VIGEM_SUCCESS(status)) {
+              BOOST_LOG(warning) << "Couldn't detach gamepad from ViGEm ["sv << util::hex(status).to_string_view() << ']';
+            }
+          }
         }
+
+        vigem_disconnect(client.get());
       }
     }
 
