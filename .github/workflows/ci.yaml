@@ -5,7 +5,7 @@ name: CI
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
 # The workflows inside sunshine/, moonlight-qt/ and moonlight-android/ are upstream's and never run from a subdirectory; the build
-# steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml and ci-linux.yml,
+# steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml, ci-linux.yml and ci-web.yml,
 # moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml,
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
@@ -95,7 +95,7 @@ jobs:
           pacman -Syu --noconfirm git mingw-w64-$t-boost mingw-w64-$t-cmake mingw-w64-$t-cppwinrt \
             mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-graphviz mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
             mingw-w64-$t-onevpl mingw-w64-$t-openssl mingw-w64-$t-opus mingw-w64-$t-toolchain \
-            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-nsis mingw-w64-$t-ccache
+            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-ccache
       - uses: ./.github/actions/ccache-restore
         with:
           name: sunshine-windows
@@ -206,6 +206,9 @@ jobs:
           cmake --build build -j "$(sysctl -n hw.ncpu)" -- -k
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
+      - name: Test the web page # here because this job already has a current Node; upstream's ci-web.yml
+        timeout-minutes: 5
+        run: npx vitest run
       # Without an answer to the permission prompt, each AudioTest case waits 3 minutes. As upstream's ci-homebrew.yml.
       - name: Allow system audio recording
         if: runner.environment == 'github-hosted' # never change the permissions of someone's own Mac

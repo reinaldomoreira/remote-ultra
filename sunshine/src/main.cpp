@@ -45,6 +45,7 @@
 #include "process.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "system_tray.h"
+#include "updates.h"
 #include "upnp.h"
 #include "video.h"
 
@@ -560,7 +561,9 @@ int main(int argc, char *argv[]) {
     });
   }
 
+  std::jthread update_worker;  // never started: updates::start() offers and installs upstream's releases over this program
   mainThreadLoop(shutdown_event);
+  update_worker.request_stop();
 
   permission_watcher.request_stop();
   if (permission_watcher.joinable()) {
@@ -572,6 +575,9 @@ int main(int argc, char *argv[]) {
   }
 #endif
 
+  if (update_worker.joinable()) {
+    update_worker.join();
+  }
   httpThread.join();
   configThread.join();
   rtspThread.join();
