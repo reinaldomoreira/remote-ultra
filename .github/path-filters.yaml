@@ -77,6 +77,7 @@ kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which onl
   - 'tooling/e2e-kde.mjs'
   - 'tooling/kde-session.sh'
 virtual-macos: # virtual monitors of a Mac, which only both macOS builds together can prove
+  - 'sunshine/cmake/remote_ultra/macos.cmake' # pins the library behind them
   - 'sunshine/src/remote_ultra/macos/**'
   - 'sunshine/src/remote_ultra/virtual_display*'
   - 'tooling/e2e-virtual-macos.mjs'

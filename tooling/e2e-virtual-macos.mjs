@@ -7,6 +7,7 @@
 // It covers the screens with colors, disconnects them and locks the Mac: only on a machine nobody uses. `lock` comes last,
 // because nothing unlocks it. Needs the Screen Recording permission. Encodes and decodes in software.
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +15,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { count } from './e2e-sessions.mjs';
-import { stream, until } from './e2e-stream.mjs';
+import { exitReason, stream, until } from './e2e-stream.mjs';
 
 const PHYSICAL = 'c02020';
 const VIRTUAL = '20c040';
@@ -37,7 +38,7 @@ async function main() {
   const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: { host: { type: 'string' }, client: { type: 'string' } } });
   const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-screens-'));
   const tool = join(dir, 'screens');
-  const built = spawnSync('clang', ['-fobjc-arc', '-Wno-deprecated-declarations', ...['AppKit', 'CoreMedia', 'CoreVideo', 'ScreenCaptureKit'].flatMap((name) => ['-framework', name]),
+  const built = spawnSync('clang', ['-fobjc-arc', '-Wno-deprecated-declarations', ...['AppKit', 'ScreenCaptureKit'].flatMap((name) => ['-framework', name]),
     fileURLToPath(new URL('macos-screens.m', import.meta.url)), '-o', tool], { encoding: 'utf8' });
   if (built.status !== 0) throw new Error(built.stderr);
 
@@ -114,16 +115,18 @@ async function main() {
     return red;
   };
 
-  // The colors a display shows from now on, one entry per change
+  // What a display shows from now on: [{ captured, shown, locked }]
   const watch = async (id) => {
     const child = keep('watch', id);
-    const colors = [];
-    createInterface({ input: child.stdout }).on('line', (line) => colors.push(JSON.parse(line)));
-    await until('the first color of the screen', 15, () => colors.length);
-    return { colors, end: () => {
-      if (child.exitCode !== null) problems.push('watching the screen ended too early');
+    const seen = [];
+    const lines = createInterface({ input: child.stdout }).on('line', (line) => seen.push(JSON.parse(line)));
+    const read = once(lines, 'close');
+    await until('the first picture of the screen', 15, () => seen.length);
+    return async () => {
       drop(child);
-    } };
+      await read; // what it printed while this program was waiting for another
+      return seen;
+    };
   };
 
   const tests = {
@@ -155,6 +158,7 @@ async function main() {
       const start = Date.now();
       const host = killHost('SIGTERM');
       await until('the host quits', 20, () => rigged.gone(host)).catch((error) => problems.push(error.message));
+      if (host.exitCode !== 0) problems.push(`headless: the host did not quit by itself: ${exitReason(host.exitCode, host.signalCode)}`);
       console.log(`the host quit after ${(Date.now() - start) / 1000} s`);
       if (!hostLog().includes(`Virtual display ${session.id} removed.`)) problems.push('headless: the host did not remove its virtual monitor before it quit');
       session.end();
@@ -169,14 +173,11 @@ async function main() {
         const dark = state().displays.find(({ id }) => id === physical.id);
         const black = color('display', physical.id);
         if (!dark?.captured || !near(black, '000000')) problems.push(`privacy: the screen is on: ${JSON.stringify({ dark, black })}`);
-        const watched = await watch(physical.id);
         await stop();
         await goes(what);
         session.end();
-        // Seen by the same eyes that must not see it in `lock`
-        await until(`${what}: the screen comes back`, 15, () => !state().displays[0].captured && near(watched.colors.at(-1), PHYSICAL))
-          .catch((error) => problems.push(`${error.message}, only ${JSON.stringify(watched.colors)}`));
-        watched.end();
+        await until(`${what}: the screen comes back`, 15, () => !state().displays[0].captured && near(color('display', physical.id), PHYSICAL))
+          .catch((error) => problems.push(error.message));
       }
       drop(red);
     }),
@@ -194,9 +195,12 @@ async function main() {
       // Removing a monitor from a locked Mac isn't safe, so it stays until somebody unlocks it or the host is gone
       await until('the host keeps the virtual monitor of a locked Mac', 15, () => hostLog().includes(`Keeping virtual display ${session.id} `));
       if (!state().displays.some(({ id }) => id === session.id)) problems.push('lock: the virtual monitor was removed while the Mac was locked');
-      watched.end();
-      console.log('lock: the screen showed', watched.colors);
-      if (watched.colors.some((shown) => near(shown, PHYSICAL))) problems.push('the desktop was visible after the stream ended');
+      const seen = await watched();
+      const uncovered = seen.filter(({ captured, locked }) => !captured && !locked);
+      console.log(`lock: ${seen.length} pictures of the screen, ${uncovered.length} of them between its return and the lock`);
+      if (!uncovered.length) problems.push('lock: no picture from before the lock, so this proves nothing');
+      const bright = seen.filter(({ shown, locked }) => near(shown, PHYSICAL) || (!locked && !near(shown, '000000')));
+      if (bright.length) problems.push(`lock: the desktop was visible: ${JSON.stringify(bright)}`);
       killHost();
       await goes('the host of a locked Mac was killed');
       drop(red);
