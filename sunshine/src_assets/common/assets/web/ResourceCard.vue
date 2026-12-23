@@ -3,21 +3,13 @@
         <div class="card-body">
             <h2>{{ $t('resource_card.resources') }}</h2>
             <div class="d-flex flex-wrap gap-2 mt-4">
-                <a class="btn btn-success" href="https://app.lizardbyte.dev" target="_blank">
+                <a class="btn btn-success" :href="homepage" target="_blank">
                   <Globe :size="18" class="icon"></Globe>
-                  {{ $t('resource_card.lizardbyte_website') }}
+                  {{ name }}
                 </a>
                 <a class="btn btn-info" :href="documentationUrl" target="_blank">
                   <BookOpen :size="18" class="icon"></BookOpen>
                   {{ $t('resource_card.documentation') }}
-                </a>
-                <a class="btn btn-primary" href="https://app.lizardbyte.dev/discord" target="_blank">
-                  <SimpleIcon icon="Discord" :size="18" class="icon"></SimpleIcon>
-                  Discord
-                </a>
-                <a class="btn btn-secondary" href="https://github.com/orgs/LizardByte/discussions" target="_blank">
-                  <SimpleIcon icon="GitHub" :size="18" class="icon"></SimpleIcon>
-                  {{ $t('resource_card.github_discussions') }}
                 </a>
             </div>
         </div>
@@ -50,7 +42,7 @@ import {
   FileText,
   Globe,
 } from '@lucide/vue'
-import SimpleIcon from './SimpleIcon.vue'
+import { homepage, name } from './remote_ultra/brand.js'
 
 export default {
   props: {
@@ -60,12 +52,12 @@ export default {
     }
   },
   components: {
-    SimpleIcon,
     AlertCircle,
     BookOpen,
     FileText,
     Globe,
   },
+  data: () => ({ homepage, name }),
   computed: {
     documentationUrl() {
       const docsVersion = this.installedVersionNotStable ? 'master' : 'latest'

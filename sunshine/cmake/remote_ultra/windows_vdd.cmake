@@ -1,3 +1,5 @@
+include(${CMAKE_MODULE_PATH}/remote_ultra/windows_identity.cmake)
+
 # Virtual Display Driver (MIT): the driver files, their licence and the tool that installs them.
 # x64 only: ARM64 Windows rejects the driver's signature.
 if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64")
