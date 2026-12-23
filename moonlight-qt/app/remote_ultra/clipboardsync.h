@@ -21,7 +21,8 @@ class ClipboardSync
 {
 public:
     // Does nothing if not enabled, or where Sdl3Clipboard::isSupported() is false.
-    ClipboardSync(NvComputer* computer, const char* rikey, bool enabled);
+    // notify: tells the user why an item did not get across
+    ClipboardSync(NvComputer* computer, const char* rikey, bool enabled, std::function<void(const QString&)> notify);
     ~ClipboardSync();
     Q_DISABLE_COPY(ClipboardSync)
 
@@ -35,6 +36,7 @@ private:
 #if !defined(Q_OS_WIN32) && !defined(Q_OS_MACOS)
     std::unique_ptr<Sdl3Clipboard> m_Sdl3;
 #endif
+    std::function<void(const QString&)> m_Notify;
     QThread m_Thread;
     ClipboardWorker* m_Worker = nullptr;
     std::atomic<bool> m_Ready { false };

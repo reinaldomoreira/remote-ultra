@@ -88,7 +88,9 @@ public class Keyboard {
             // In a split screen no other view is told
             hooks.game.getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
                 final WindowInsets rest = view.onApplyWindowInsets(insets);
-                onScreenKeyboardChanged(rest.isVisible(WindowInsets.Type.ime()), rest.getInsets(WindowInsets.Type.ime()).bottom);
+                // The navigation bar too: in a split screen it stays visible, over what we draw
+                onScreenKeyboardChanged(rest.isVisible(WindowInsets.Type.ime()),
+                        rest.getInsets(WindowInsets.Type.ime() | WindowInsets.Type.navigationBars()).bottom);
                 return rest;
             });
         }
@@ -99,8 +101,9 @@ public class Keyboard {
                 final int[] window = new int[2];
                 bar.getRootView().getLocationOnScreen(window);
                 final int covered = window[1] + bar.getRootView().getHeight() - visible.bottom;
-                // Less is a navigation bar
-                onScreenKeyboardChanged(covered > bar.getRootView().getHeight() / 5, covered);
+                // Less is a navigation bar, which the bar is above already
+                final boolean keyboard = covered > bar.getRootView().getHeight() / 5;
+                onScreenKeyboardChanged(keyboard, keyboard ? covered : 0);
             });
         }
         // Clicks come from any thread
@@ -151,9 +154,8 @@ public class Keyboard {
         bar.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
-    private void onScreenKeyboardChanged(boolean visible, int height) {
+    private void onScreenKeyboardChanged(boolean visible, int margin) {
         final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) bar.getLayoutParams();
-        final int margin = visible ? height : 0;
         if (params.bottomMargin != margin) {
             params.bottomMargin = margin;
             bar.setLayoutParams(params);

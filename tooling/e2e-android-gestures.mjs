@@ -95,6 +95,22 @@ export function received(log) {
 const click = (button) => `+${button} -${button}`;
 const line = (from, to, steps) => Array.from({ length: steps + 1 }, (_, i) => from.map((value, axis) => value + ((to[axis] - value) * i) / steps));
 
+// Runs `act` while the notifications cover the app, which has lost the focus then.
+export async function underNotifications(shell, act) {
+  const open = () => /mCurrentFocus=.*NotificationShade/.test(shell('dumpsys window'));
+  shell('cmd statusbar expand-notifications');
+  await until('the notifications open', 20, open);
+  try {
+    return await act();
+  } finally {
+    // Again until it works: Android may drop one that comes while they still open
+    await until('the notifications close', 20, () => {
+      shell('cmd statusbar collapse');
+      return !open();
+    });
+  }
+}
+
 // `reopen(settings)` closes the app and streams again with other settings, `resetZoom()` uses the stream's menu.
 export async function checkGestures({ adb, shell, hostLog, reopen, resetZoom }) {
   const screen = touchscreen(shell('getevent -p'));
@@ -176,7 +192,7 @@ export async function checkGestures({ adb, shell, hostLog, reopen, resetZoom }) 
     check('trackpad: tap clicks', got.buttons === click(LEFT), got);
     got = await gesture(...tap([300, 500], [400, 500]));
     check('trackpad: tap with two fingers right-clicks', got.buttons === click(RIGHT), got);
-    got = await gesture(...tap([300, 500]), 60, ...line([300, 500], [260, 520], 30).map((finger) => [finger]), 400, [null]);
+    got = await gesture(...tap([300, 500]), ...line([300, 500], [260, 520], 30).map((finger) => [finger]), 400, [null]);
     check('trackpad: double tap and hold drags', got.buttons === click(LEFT) && got.at?.x < WINDOW.width / 2 + moved - 5, got);
     got = await gesture(...line([300, 300], [300, 400], 20).map(([x, y]) => [[x, y], [x + 100, y]]), [null, null]);
     check('trackpad: two fingers down scroll up', got.vertical < 0 && !got.horizontal && !got.buttons, got);
@@ -191,17 +207,23 @@ export async function checkGestures({ adb, shell, hostLog, reopen, resetZoom }) 
     await until('the keyboard closes', 10, () => !keyboard()).catch(() => {});
 
     // The button must come up while the finger stays down
-    log = '';
-    play([...tap([300, 500]), 60, ...line([300, 500], [330, 500], 20).map((finger) => [finger])]);
-    await sleep(500);
-    const held = received(log).buttons;
-    shell('cmd statusbar expand-notifications');
-    const released = await until('the button comes up', 10, () => received(log).buttons === click(LEFT)).catch(() => false);
+    const lift = () => {
+      writeFileSync(join(dir, 'up'), events([[[1, 1]], [null]], screen, { width: 2, height: 2, rotation: 0 })[1]);
+      adb('push', join(dir, 'up'), '/data/local/tmp/gesture/up');
+      shell(`cat /data/local/tmp/gesture/up > ${screen.path}`);
+    };
+    let held;
+    // A slow machine may play the second tap too late for a drag: then it was a click and a move
+    for (let tries = 0; tries < 3 && held !== `+${LEFT}`; tries++) {
+      if (tries) lift();
+      log = '';
+      play([...tap([300, 500]), ...line([300, 500], [330, 500], 20).map((finger) => [finger])]);
+      await sleep(500);
+      held = received(log).buttons;
+    }
+    const released = await underNotifications(shell, () => until('the button comes up', 10, () => received(log).buttons === click(LEFT)).catch(() => false));
     check('a drag ends when the app loses the focus', held === `+${LEFT}` && released, { held, after: received(log).buttons });
-    shell('cmd statusbar collapse');
-    writeFileSync(join(dir, 'up'), events([[[1, 1]], [null]], screen, { width: 2, height: 2, rotation: 0 })[1]);
-    adb('push', join(dir, 'up'), '/data/local/tmp/gesture/up');
-    shell(`cat /data/local/tmp/gesture/up > ${screen.path}`);
+    lift();
 
     // Direct touch
     await reopen('<boolean name="checkbox_touchscreen_trackpad" value="false"/>');

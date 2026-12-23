@@ -242,6 +242,7 @@ void ClipboardWorker::send(const ClipboardItem& item, const QByteArray& identity
         }
         if (!*body) {
             qWarning() << "Clipboard item is over the size limit, not sent";
+            emit failed("What you copied is too large for the host");
             return;
         }
         post(**body, contentType, identity);
@@ -259,6 +260,7 @@ void ClipboardWorker::post(const QByteArray& body, const char* contentType, cons
         }
         else if (status != 0) {
             qWarning() << "Host refused the clipboard item:" << status;
+            emit failed("The host did not accept what you copied");
         }
     });
 }
@@ -291,7 +293,7 @@ void ClipboardWorker::probe()
             return;
         }
         if (status != 204) {
-            QTimer::singleShot(m_RetryMs, this, &ClipboardWorker::probe);
+            QTimer::singleShot(status == 501 ? m_NoDesktopRetryMs : m_RetryMs, this, &ClipboardWorker::probe);
             return;
         }
 
@@ -408,10 +410,10 @@ int ClipboardWorker::finish(QNetworkReply* reply)
         return 0;
     }
 
-    // Stock hosts lack the header; 501 is a host without a desktop clipboard
+    // Stock hosts lack the header
     bool hasSeq;
     reply->rawHeader(SEQ_HEADER).toULongLong(&hasSeq);
-    if (!hasSeq || status == 501) {
+    if (!hasSeq) {
         qInfo() << "Host does not share its clipboard";
         stop();
         return 0;

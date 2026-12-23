@@ -31,10 +31,10 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 - **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection. *[Built]*
 - **2.2** macOS: `CGVirtualDisplay`. *[Built]*
-- **2.3** Linux: one desktop environment first. *[Built: KDE Plasma]*
-- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Built]*
-- **2.5** A host without a monitor gets a virtual one automatically. *[Built]*
-- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version]*
+- **2.3** Linux: one desktop environment first. *[Tested: KDE Plasma 6.7, 720p on a 75 Hz monitor, 50 to 74 fps in CI and in software; only with the host's capture method set to KWin]*
+- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Built: tested on KDE Plasma 6.7, 720p at 75 Hz]*
+- **2.5** A host without a monitor gets a virtual one automatically. *[Built: tested on KDE Plasma 6.7, as 2.3]*
+- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version. Tested on KDE Plasma 6.7, as 2.3; the lock only without privacy mode]*
 
 ## Phase 3: Work and sharing
 
@@ -53,17 +53,17 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
   - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible. *[Built]*
 - **4B Optional account**
   - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Open]*
-  - **4B.2** A stolen password is not enough: an already trusted device approves each new one. Two-factor login, and a recovery path for someone who loses their only device. *[Open]*
+  - **4B.2** No e-mail and no password: an already trusted device approves each new one, and the person confirms with five words. Someone who loses their only device recovers with a printed code plus the five words ([format](docs/account-format.md)). *[Open]*
   - **4B.3** Invitation links over the internet. *[Open]*
 
 ## Phase 5: Product
 
 - **5.1** One installer and one app, with host and client together. *[Partial: one Windows installer (x64), one Linux package for Ubuntu 24.04 and one app on macOS, not tried on a real Mac yet; the client opens the page of the host on the same computer]*
-- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the Windows host and the desktop client have their own name and settings, the host also its service and installer; the macOS app has its own name and ids; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md) written; one version number and a [draft release by hand](docs/releasing.md), which makes a signed apt repository once it has a key; an updater for Windows and macOS that waits for its key; on macOS the host needs its permissions again after each update until there is a certificate; final name and certificates open]*
+- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the Windows host and the desktop client have their own name and settings, the host also its service and installer; the macOS app has its own name and ids; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md) written; one version number and a [draft release by hand](docs/releasing.md), which makes a signed apt repository once it has a key; packages for Fedora 45 and Arch with host and client, installed, upgraded, streamed with in software and removed in containers, without updates of their own; an updater for Windows and macOS, tested on both from an installed app to the next version with a test key, that waits for its own; on macOS the host needs its permissions again after each update until there is a certificate; final name and certificates open]*
 
 ## Phase 6: Own mobile app
 
-- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon; monitors have their own section in the app list, and a menu over the stream switches between them, shows the quality, opens the keyboard and disconnects, the clipboard is shared, fingers have work gestures and a local zoom, hardware and on-screen keyboards type with a bar of extra keys, and a lost stream comes back, also on return to the app; tested on emulated Android 11 and 15 against a Linux host, not on a real phone; login open]*
+- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon; monitors have their own section in the app list, and a menu over the stream switches between them, shows the quality, opens the keyboard and disconnects, the clipboard is shared, fingers have work gestures and a local zoom, hardware and on-screen keyboards type with a bar of extra keys, and a lost stream comes back, also on return to the app; tested on emulated Android 11 and 15 against a Linux host, not on a real phone; the bundle for Google Play is built, [not published](docs/releasing.md#google-play); login open]*
 - **6.2** The same for iOS. *[Open]*
 
 Until then the stock apps work with PIN pairing and an address or VPN, without the account.
