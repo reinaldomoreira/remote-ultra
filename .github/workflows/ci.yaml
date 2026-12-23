@@ -793,7 +793,7 @@ jobs:
       - name: Logs
         if: failure()
         run: |
-          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,Moonlight-*.log}; do
+          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
@@ -853,6 +853,7 @@ jobs:
           if $BUILT_HOST; then stream built stock --stock-client; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
       - name: Logs
         if: failure()

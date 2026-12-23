@@ -12,6 +12,7 @@ sunshine:
   - &version 'moonlight-qt/app/version.txt'
 moonlight:
   - *shared
+  - 'packaging/brand.json'
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 android:
@@ -20,6 +21,7 @@ android:
   - *version
 stream: # the unattended stream between host and client
   - *shared
+  - 'packaging/brand.json'
   - 'sunshine/**'
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
