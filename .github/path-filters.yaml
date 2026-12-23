@@ -49,8 +49,12 @@ stream: # the unattended stream between host and client
   - 'tooling/e2e-stream.mjs'
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/macos-sound.swift'
+  - 'tooling/e2e-keyboard.mjs'
+  - 'tooling/keyboard/**'
   - 'tooling/e2e-kde.mjs'
   - 'tooling/kde-session.sh'
+  - 'tooling/e2e-virtual-macos.mjs'
+  - 'tooling/macos-screens.m'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
@@ -66,6 +70,16 @@ microphone: # the client's microphone on the host, which only host and client to
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/macos-sound.swift'
+keyboard: # what the client's keys type on the host, which only both sides together can prove
+  - 'sunshine/src/input.cpp'
+  - 'sunshine/src/platform/*/input*'
+  - 'sunshine/src/platform/linux/input/**'
+  - 'sunshine/src/remote_ultra/**/keys*'
+  - 'moonlight-qt/app/streaming/input/input.cpp'
+  - 'moonlight-qt/app/streaming/input/keyboard.cpp'
+  - 'moonlight-qt/app/remote_ultra/keymap*'
+  - 'tooling/e2e-keyboard.mjs'
+  - 'tooling/keyboard/**'
 kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/virtualhid_input.cpp'
@@ -81,6 +95,12 @@ kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which onl
   - 'moonlight-qt/app/remote_ultra/clipboard*'
   - 'tooling/e2e-kde.mjs'
   - 'tooling/kde-session.sh'
+virtual-macos: # virtual monitors of a Mac, which only both macOS builds together can prove
+  - 'sunshine/cmake/remote_ultra/macos.cmake' # pins the library behind them
+  - 'sunshine/src/remote_ultra/macos/**'
+  - 'sunshine/src/remote_ultra/virtual_display*'
+  - 'tooling/e2e-virtual-macos.mjs'
+  - 'tooling/macos-screens.m'
 stream-android: # the unattended stream to a phone
   - *shared
   - 'packaging/brand.json'
