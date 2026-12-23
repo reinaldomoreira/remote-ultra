@@ -29,7 +29,7 @@ public static class Keyboard {
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, out Rectangle area);
-    [DllImport("user32")] static extern IntPtr GetShellWindow();
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32")] static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32")] static extern IntPtr ActivateKeyboardLayout(IntPtr layout, uint flags);
     [DllImport("user32")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
@@ -48,9 +48,15 @@ public static class Keyboard {
         Console.WriteLine("{\"" + name + "\":\"" + string.Concat(value.Select(c => "\\u" + ((int)c).ToString("x4"))) + "\"}");
     }
 
+    static void Click(int x, int y) {
+        Cursor.Position = new Point(x, y);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+
     static void Field(string name) {
         IntPtr layout = LoadKeyboardLayout(name, 0);
-        var box = new TextBox { Dock = DockStyle.Fill };
+        var box = new RichTextBox { Dock = DockStyle.Fill };
         var form = new Form { TopMost = true, StartPosition = FormStartPosition.CenterScreen, Size = new Size(400, 200) };
         form.Controls.Add(box);
         box.TextChanged += (sender, args) => Say("text", box.Text);
@@ -70,9 +76,8 @@ public static class Keyboard {
         };
         form.Shown += (sender, args) => {
             // Windows lets only the program with the last input come to the front
-            Cursor.Position = box.PointToScreen(new Point(20, 5));
-            mouse_event(2, 0, 0, 0, UIntPtr.Zero);
-            mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+            Point inside = box.PointToScreen(new Point(20, 5));
+            Click(inside.X, inside.Y);
             timer.Start();
         };
         Application.Run(form);
@@ -80,6 +85,7 @@ public static class Keyboard {
 
     static IntPtr window, layout;
     static uint thread;
+    static Form other;
     static byte[] state = new byte[256];
 
     static void PostKey(uint code, bool extended, bool down) {
@@ -133,20 +139,21 @@ public static class Keyboard {
         while ((line = Console.ReadLine()) != null) {
             string[] words = line.Split(' ');
             if (words[0] == "front") {
-                keybd_event(0, 0, 2, UIntPtr.Zero); // only the program with the last input may do the next
-                SetForegroundWindow(window);
-                Thread.Sleep(500);
                 Rectangle area;
                 GetWindowRect(window, out area); // its width and height are the right and bottom edges
-                Cursor.Position = new Point((area.X + area.Width) / 2, (area.Y + area.Height) / 2);
-                mouse_event(2, 0, 0, 0, UIntPtr.Zero); // a click makes the client capture the system's keys
-                mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+                SetWindowPos(window, (IntPtr)(-1), 0, 0, 0, 0, 3); // above all others, for the click
+                Thread.Sleep(500);
+                Click((area.X + area.Width) / 2, (area.Y + area.Height) / 2); // makes the client capture the system's keys
                 Thread.Sleep(500);
                 if (GetForegroundWindow() != window) Console.WriteLine("the client is not in front");
             }
             else if (words[0] == "leave") {
-                SetForegroundWindow(GetShellWindow());
-                Thread.Sleep(500);
+                other = new Form();
+                other.Show();
+                AttachThreadInput(GetCurrentThreadId(), thread, true); // only the thread with the focus may give it away
+                SetForegroundWindow(other.Handle);
+                AttachThreadInput(GetCurrentThreadId(), thread, false);
+                for (int i = 0; i < 10; i++) { Application.DoEvents(); Thread.Sleep(50); }
                 if (GetForegroundWindow() == window) Console.WriteLine("the client is still in front");
             }
             else if (words[0] == "layout") {

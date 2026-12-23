@@ -13,7 +13,8 @@ func say(_ what: [String: Any]) {
 }
 
 class Field: NSObject, NSApplicationDelegate, NSTextViewDelegate {
-  let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 400, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+  // Takes the keys without making the program in front inactive: a client in the background would send none
+  let window = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 400, height: 200), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
   let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
   var held = ""
   var ready = false
@@ -41,14 +42,14 @@ class Field: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     view.delegate = self
     window.contentView = view
     window.level = .floating
+    window.hidesOnDeactivate = false
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(view)
-    NSApp.activate(ignoringOtherApps: true)
     Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in self.look() }
   }
 
   func look() {
-    if !ready && NSApp.isActive && window.isKeyWindow {
+    if !ready && window.isKeyWindow {
       ready = true
       say(["ready": true])
     }
@@ -90,6 +91,7 @@ func front(_ app: NSRunningApplication?) {
 }
 
 func type(into pid: pid_t, alone: Bool) {
+  front(NSRunningApplication(processIdentifier: pid))
   let source = CGEventSource(stateID: alone ? .privateState : .hidSystemState)
   var held: [CGKeyCode] = []
   while let line = readLine() {
@@ -123,7 +125,7 @@ case "field":
   select(CommandLine.arguments[2])
   let field = Field()
   NSApplication.shared.delegate = field
-  NSApp.setActivationPolicy(.regular)
+  NSApp.setActivationPolicy(.accessory)
   NSApp.run()
 default:
   type(into: pid_t(CommandLine.arguments[2])!, alone: CommandLine.arguments[1] == "post")
