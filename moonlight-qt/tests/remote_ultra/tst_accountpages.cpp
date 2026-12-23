@@ -1,0 +1,845 @@
+// The pages of the account in the app's own window, offscreen, with FakeAccount.qml in place of Account
+#include "accountvectors.h"
+#include "runner.h"
+#include "remote_ultra/account.h"
+#include "remote_ultra/brand.h"
+#include "settings/streamingpreferences.h"
+
+#include <QDir>
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlExpression>
+#include <QJSValue>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSettings>
+#include <QStandardItemModel>
+#include <QTemporaryDir>
+
+#include <memory>
+
+namespace
+{
+constexpr const char* WORDS = "river candy oxygen salute jungle";
+constexpr const char* CODE = "7KQM-4XWT-9RBC-2HNP-VD5E-0123-ABCD";
+
+std::function<QObject*(QQmlEngine*)> s_MakeAccount;
+
+QObject* fromQml(QQmlEngine* engine, const QByteArray& code)
+{
+    QQmlComponent component(engine);
+    component.setData("import QtQml 2.15\n" + code, QUrl());
+    QObject* object = component.create();
+    if (!object) {
+        qFatal("%s", qPrintable(component.errorString()));
+    }
+    return object;
+}
+
+QObject* fakeAccount(QQmlEngine* engine)
+{
+    QFile file(TESTS_DIR "/FakeAccount.qml");
+    if (!file.open(QIODevice::ReadOnly)) {
+        qFatal("no FakeAccount.qml");
+    }
+    return fromQml(engine, file.readAll());
+}
+
+// A `property var` gives C++ a QJSValue for what JavaScript made
+QVariantList listOf(const QVariant& value)
+{
+    return value.canConvert<QJSValue>() && value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant().toList() : value.toList();
+}
+
+void standIn(const char* name, const char* members)
+{
+    qmlRegisterSingletonType<QObject>(name, 1, 0, name, [members](QQmlEngine* engine, QJSEngine*) {
+        return fromQml(engine, QByteArray("QtObject { ") + members + " }");
+    });
+}
+
+QVariantMap device(const char* key, const char* kind, const char* name, bool self = false, bool confirmed = true)
+{
+    return { { "key", key }, { "kind", kind }, { "name", name }, { "self", self }, { "confirmed", confirmed }, { "code", "" }, { "otherCertificate", false } };
+}
+
+QVariantMap question(const char* key, const char* kind, const char* name, bool added, const char* replaces)
+{
+    return { { "key", key }, { "kind", kind }, { "name", name }, { "added", added }, { "replaces", replaces }, { "stays", QVariant() } };
+}
+}
+
+class FakeComputers : public QStandardItemModel
+{
+    Q_OBJECT
+
+public:
+    Q_INVOKABLE void initialize(QObject*) {}
+    QHash<int, QByteArray> roleNames() const override
+    {
+        return { { Qt::DisplayRole, "name" }, { Qt::UserRole, "online" }, { Qt::UserRole + 1, "paired" }, { Qt::UserRole + 2, "statusUnknown" },
+                 { Qt::UserRole + 3, "refusalReason" }, { Qt::UserRole + 4, "connection" }, { Qt::UserRole + 5, "wakeable" } };
+    }
+
+signals:
+    void pairingCompleted(QVariant error);
+    void connectionTestCompleted(int result, QString blockedPorts);
+};
+
+// The app, started
+class App
+{
+public:
+    explicit App(const std::function<void(QObject* account)>& prepare = {}, const QString& language = "en")
+    {
+        translator.load(":/languages/qml_" + language);
+        QCoreApplication::installTranslator(&translator);
+        s_MakeAccount = [this, prepare](QQmlEngine* engine) {
+            account = fakeAccount(engine);
+            if (prepare) {
+                prepare(account);
+            }
+            return account;
+        };
+        start();
+    }
+
+    explicit App(Account* real) : account(real)
+    {
+        s_MakeAccount = [real](QQmlEngine*) { return real; };
+        start();
+    }
+
+    ~App() { QCoreApplication::removeTranslator(&translator); }
+
+    QQuickItem* item(const QString& name) const { return find(root(), [&](QQuickItem* item) { return item->isVisible() && item->objectName() == name; }); }
+    QQuickItem* root() const { return window->contentItem(); }
+    QObject* sheet() const { return window->findChild<QObject*>("sheetDialog"); }
+    QObject* page() const { return eval("stackView.currentItem").value<QObject*>(); }
+
+    QVariant eval(const QString& code) const { return evalIn(window, code); }
+
+    static QVariant evalIn(QObject* object, const QString& code)
+    {
+        QQmlExpression expression(qmlContext(object), object, code);
+        const QVariant value = expression.evaluate();
+        if (expression.hasError()) {
+            QTest::qFail(qPrintable(expression.error().toString()), __FILE__, __LINE__);
+        }
+        return value;
+    }
+
+    void openPage()
+    {
+        eval("stackView.push('qrc:/gui/AccountPage.qml')");
+        settle();
+    }
+
+    void settle()
+    {
+        QTRY_VERIFY(!eval("stackView.busy").toBool());
+        // Qt.callLater() and what it causes
+        for (int i = 0; i < 3; i++) {
+            QCoreApplication::processEvents();
+        }
+    }
+
+    // As with the keyboard, or a gamepad, which sends the same keys
+    void press(const char* name)
+    {
+        QQuickItem* button = item(name);
+        QVERIFY2(button && button->isEnabled(), name);
+        button->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_Return);
+    }
+
+    void key(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+    {
+        QTest::keyClick(window, key, modifiers);
+        settle();
+    }
+
+    void type(const char* name, const QString& text)
+    {
+        QVERIFY2(item(name), name);
+        item(name)->setProperty("text", text);
+    }
+
+    QStringList calls() const { return QVariant(listOf(account->property("calls"))).toStringList(); }
+    void finish(const QString& code)
+    {
+        QMetaObject::invokeMethod(account, "finished", Q_ARG(QString, code));
+        settle();
+    }
+    void makeSheet(const QString& words)
+    {
+        QMetaObject::invokeMethod(account, "sheetMade", Q_ARG(QString, words), Q_ARG(QString, CODE));
+        settle();
+        QTRY_VERIFY(sheet()->property("opened").toBool());
+    }
+
+    // The text of the open message
+    QString message() const
+    {
+        QObject* dialog = evalIn(sheet(), "messageDialog").value<QObject*>();
+        return dialog->property("visible").toBool() ? dialog->property("text").toString() : QString();
+    }
+    void closeMessage()
+    {
+        QObject* dialog = evalIn(sheet(), "messageDialog").value<QObject*>();
+        const QString before = message();
+        QMetaObject::invokeMethod(dialog, "accept");
+        QTRY_VERIFY(message() != before);
+        settle();
+    }
+
+    static QQuickItem* find(QQuickItem* from, const std::function<bool(QQuickItem*)>& fits)
+    {
+        if (fits(from)) {
+            return from;
+        }
+        for (QQuickItem* child : from->childItems()) {
+            if (QQuickItem* found = find(child, fits)) {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    BrandTranslator translator;
+    QObject* account = nullptr;
+    QStringList warnings; // about our pages
+    QQmlApplicationEngine engine;
+    QQuickWindow* window = nullptr;
+
+private:
+    void start()
+    {
+        engine.setOutputWarningsToStandardError(false);
+        QObject::connect(&engine, &QQmlEngine::warnings, [this](const QList<QQmlError>& errors) {
+            for (const QQmlError& error : errors) {
+                if (error.url().fileName().startsWith("Account") || error.description().contains("Account")) {
+                    warnings.append(error.toString());
+                }
+            }
+        });
+        engine.rootContext()->setContextProperty("initialView", "qrc:/gui/PcView.qml");
+        engine.rootContext()->setContextProperty("isGuiLaunch", true);
+        engine.load(QUrl("qrc:/gui/main.qml"));
+        window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if (!window) {
+            qFatal("main.qml did not load");
+        }
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        settle();
+    }
+};
+
+class TestAccountPages : public QObject
+{
+    Q_OBJECT
+
+    QTemporaryDir m_Dir;
+    QString m_Name;
+
+    static void join(App& app, const QVariantMap& join) { app.account->setProperty("join", join); }
+
+    static void member(App& app)
+    {
+        QVariantMap attic = device("c", "host", "Attic", false, false);
+        attic["code"] = "offline";
+        attic["otherCertificate"] = true;
+        app.account->setProperty("state", "member");
+        app.account->setProperty("devices", QVariantList { device("a", "client", "Laptop", true), device("b", "host", "DESKTOP-OFFICE"), attic, device("d", "client", "Phone") });
+        app.account->setProperty("unconfirmed", QVariantList {
+            QVariantMap { { "key", "c" }, { "name", "Attic" }, { "removed", false }, { "code", "offline" } },
+            QVariantMap { { "key", "e" }, { "name", "Old server" }, { "removed", true }, { "code", "no_answer" } } });
+    }
+
+    static void go(App& app, const char* step)
+    {
+        app.page()->setProperty("step", step);
+        app.settle();
+    }
+
+    static const QMap<QString, std::function<void(App&)>>& pages()
+    {
+        static const QMap<QString, std::function<void(App&)>> pages {
+            { "list", [](App&) {} },
+            { "settings", [](App& app) { app.eval("stackView.push('qrc:/gui/SettingsView.qml')"); } },
+            { "none", [](App& app) { app.openPage(); } },
+            { "busy", [](App& app) { app.account->setProperty("busy", true); app.openPage(); } },
+            { "created", [](App& app) {
+                app.account->setProperty("state", "member");
+                app.account->setProperty("devices", QVariantList { device("a", "client", "Laptop", true) });
+                app.openPage();
+            } },
+            { "member", [](App& app) { member(app); app.account->setProperty("conflict", true); app.openPage(); } },
+            { "recovered", [](App& app) { member(app); app.openPage(); app.page()->setProperty("recovered", true); } },
+            { "rejoin", [](App& app) { member(app); app.account->setProperty("state", "rejoin"); app.openPage(); } },
+            { "damaged", [](App& app) { app.account->setProperty("state", "damaged"); app.openPage(); } },
+            { "leave", [](App& app) { member(app); app.openPage(); app.press("leave"); QTRY_VERIFY(app.window->findChild<QObject*>("leaveDialog")->property("opened").toBool()); } },
+            { "add-connecting", [](App& app) { member(app); join(app, { { "state", "connecting" } }); app.openPage(); } },
+            { "add-code", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "code" }, { "code", "7KQM-4XWT-9RBC-2HNP-VD5E" } }); } },
+            { "add-opening", [](App& app) { member(app); join(app, { { "state", "opening" } }); app.openPage(); } },
+            { "add-compare", [](App& app) { member(app); join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" }, { "replaces", "Old attic" } }); app.openPage(); } },
+            { "add-approved", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "approved" }, { "name", "Attic" }, { "kind", "host" } }); } },
+            { "add-failed", [](App& app) { member(app); join(app, { { "state", "failed" }, { "reason", "check_device" }, { "name", "Attic" } }); app.openPage(); } },
+            { "join-code", [](App& app) { app.openPage(); app.press("join"); } },
+            { "join-looking", [](App& app) { join(app, { { "state", "looking" } }); app.openPage(); } },
+            { "join-compare", [](App& app) { join(app, { { "state", "compare" }, { "digits", "042917" } }); app.openPage(); } },
+            { "join-waiting", [](App& app) { join(app, { { "state", "waiting" } }); app.openPage(); } },
+            { "join-joined", [](App& app) { member(app); join(app, { { "state", "joined" } }); app.openPage(); } },
+            { "join-failed", [](App& app) { join(app, { { "state", "failed" }, { "reason", "nobody" } }); app.openPage(); } },
+            { "recover", [](App& app) { app.openPage(); app.press("recover"); } },
+            { "remove", [](App& app) { member(app); app.openPage(); app.press("remove1"); } },
+            { "words", [](App& app) { member(app); app.openPage(); app.press("words"); } },
+            { "merge", [](App& app) { member(app); app.account->setProperty("conflict", true); app.openPage(); app.press("merge"); } },
+            { "merge-questions", [](App& app) {
+                member(app);
+                app.account->setProperty("questions", QVariantList { question("q", "client", "Tablet", true, ""), question("r", "host", "Attic", true, "Old attic"), question("s", "client", "Phone", false, "") });
+                app.openPage();
+                go(app, "merge");
+            } },
+            { "sheet-words", [](App& app) { member(app); app.account->setProperty("busy", true); app.makeSheet(WORDS); } },
+            { "sheet-code", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); } },
+            { "sheet-saved", [](App& app) { member(app); app.makeSheet(""); app.press("saveButton"); } },
+            { "sheet-check", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); app.press("codeNext"); app.press("checkButton"); } },
+            { "message", [](App& app) { app.finish("no_match"); } },
+        };
+        return pages;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(m_Dir.isValid());
+        m_Name = QCoreApplication::applicationName();
+        QCoreApplication::setOrganizationName("remote-ultra-tests");
+        QCoreApplication::setApplicationName("accountpages");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_Dir.path());
+
+        if (!qEnvironmentVariableIsSet("REMOTE_ULTRA_TEST_PICTURES")) {
+            qputenv("QT_QUICK_BACKEND", "software"); // no GPU, but it leaves shadows and what has one out of a picture
+        }
+        // As in main.cpp
+        qputenv("QT_QUICK_CONTROLS_MATERIAL_THEME", "Dark");
+        qputenv("QT_QUICK_CONTROLS_MATERIAL_ACCENT", "Purple");
+        qputenv("QT_QUICK_CONTROLS_MATERIAL_VARIANT", "Dense");
+        qputenv("QT_QUICK_CONTROLS_MATERIAL_PRIMARY", "#3F51B5");
+        QQuickStyle::setStyle("Material");
+
+        qmlRegisterSingletonType<QObject>("Account", 1, 0, "Account", [](QQmlEngine* engine, QJSEngine*) { return s_MakeAccount(engine); });
+        qmlRegisterSingletonType<StreamingPreferences>("StreamingPreferences", 1, 0, "StreamingPreferences", [](QQmlEngine*, QJSEngine*) -> QObject* {
+            QQmlEngine::setObjectOwnership(StreamingPreferences::get(), QQmlEngine::CppOwnership);
+            return StreamingPreferences::get();
+        });
+        qmlRegisterType<FakeComputers>("ComputerModel", 1, 0, "ComputerModel");
+        standIn("ComputerManager", "signal computerAddCompleted(var success, var blocked); function startPolling() {} function stopPollingAsync() {}");
+        standIn("AutoUpdateChecker", "signal updateAvailable(string version, string url)");
+        standIn("SdlGamepadKeyNavigation", "property bool uiNavMode: false; function enable() {} function notifyWindowFocus(focus) {} function getConnectedGamepads() { return 0 } "
+                                           "function setUiNavMode(on) { uiNavMode = on }");
+        standIn("Product", "property bool hostInstalled: false; property string homepage: 'https://example.org'; signal hostFailed(); signal hostIsOff(); signal hostIsOn(); "
+                           "signal hostNeedsApproval(); signal hostNotChanged()");
+        standIn("Updater", "property bool available: false; property bool canInstall: false; property string version; property int percent: 0; property string problem; "
+                           "signal found(); signal started(); signal failed(bool streaming)");
+        standIn("SystemProperties", "property bool hasBrowser: true; property bool hasDesktopEnvironment: true; property bool hasDiscordIntegration: false; "
+                                    "property bool hasHardwareAcceleration: true; property bool isDarwin: false; property bool isWow64: false; property bool rendererAlwaysFullScreen: false; "
+                                    "property bool supportsHdr: true; property size maximumResolution: Qt.size(0, 0); property string unmappedGamepads; property string versionString: '1.0'; "
+                                    "property string friendlyNativeArchName; property bool usesMaterial3Theme: " QT_STRINGIFY(QT_VERSION_MINOR) " >= 5; "
+                                    "function startAsyncLoad() {} function waitForAsyncLoad() {} function refreshDisplays() {} function getRefreshRate(i) { return 0 } "
+                                    "function getNativeResolution(i) { return Qt.rect(0, 0, 0, 0) } function getSafeAreaResolution(i) { return Qt.rect(0, 0, 0, 0) }");
+    }
+
+    void init()
+    {
+        QSettings().clear();
+        StreamingPreferences::get()->contactInternet = true;
+    }
+
+    void cleanupTestCase()
+    {
+        QCoreApplication::setOrganizationName(QString());
+        QCoreApplication::setApplicationName(m_Name);
+    }
+
+    void standInHasWhatTheAccountHas()
+    {
+        QQmlEngine engine;
+        const std::unique_ptr<QObject> fake(fakeAccount(&engine));
+        const QMetaObject* there = fake->metaObject();
+        const QMetaObject& real = Account::staticMetaObject;
+        for (int i = real.propertyOffset(); i < real.propertyCount(); i++) {
+            QVERIFY2(there->indexOfProperty(real.property(i).name()) >= 0, real.property(i).name());
+        }
+        QHash<QByteArray, int> methods;
+        for (int i = there->methodOffset(); i < there->methodCount(); i++) {
+            methods[there->method(i).name()] = there->method(i).parameterCount();
+        }
+        for (int i = real.methodOffset(); i < real.methodCount(); i++) {
+            const QMetaMethod method = real.method(i);
+            if (!(method.attributes() & QMetaMethod::Cloned)) { // one with a default argument
+                QVERIFY2(methods.contains(method.name()) && methods[method.name()] == method.parameterCount(), method.methodSignature().constData());
+            }
+        }
+    }
+
+    void everyPageFitsAndIsReachedByKeys_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("language");
+        for (const char* language : { "en", "pt_BR" }) {
+            for (const QString& name : pages().keys()) {
+                QTest::newRow(qPrintable(name + " " + language)) << name << language;
+            }
+        }
+    }
+
+    // At the size that the window has at first, which is smaller than 720p
+    void everyPageFitsAndIsReachedByKeys()
+    {
+        QFETCH(QString, name);
+        QFETCH(QString, language);
+        App app({}, language);
+        pages()[name](app);
+        app.settle();
+        const QRectF window(0, 0, app.window->width(), app.window->height());
+        QCOMPARE(window.size(), QSizeF(1280, 600));
+
+        const QString folder = qEnvironmentVariable("REMOTE_ULTRA_TEST_PICTURES");
+        if (!folder.isEmpty()) {
+            QTest::qWait(500); // the end of the animations, for the pictures alone
+            QVERIFY(QDir().mkpath(folder) && app.window->grabWindow().save(folder + '/' + name + '-' + language + ".png"));
+        }
+
+        if (name != "settings") { // most of that page is upstream's
+            QQuickItem* overlay = app.eval("Overlay.overlay").value<QQuickItem*>();
+            App::find(app.root(), [&](QQuickItem* item) {
+                if (item->isVisible() && item->inherits("QQuickText") && !item->property("text").toString().isEmpty()) {
+                    const QRectF place = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                    const bool fits = place.left() >= 0 && place.right() <= window.right() && (!overlay || !overlay->isAncestorOf(item) || window.contains(place));
+                    if (!fits || item->property("truncated").toBool()) {
+                        QTest::qFail(qPrintable("Cut off: " + item->property("text").toString()), __FILE__, __LINE__);
+                    }
+                }
+                return false;
+            });
+        }
+
+        // Each control in turn, from top to bottom, and in sight
+        QObject* dialog = nullptr;
+        for (QObject* popup : { app.sheet(), app.window->findChild<QObject*>("leaveDialog"), App::evalIn(app.sheet(), "messageDialog").value<QObject*>() }) {
+            dialog = popup && popup->property("visible").toBool() ? popup : dialog;
+        }
+        QQuickItem* within = dialog ? dialog->property("contentItem").value<QQuickItem*>()->parentItem() : qobject_cast<QQuickItem*>(app.page());
+        QSet<QQuickItem*> controls;
+        App::find(within, [&](QQuickItem* item) {
+            if (item->isVisible() && item->isEnabled() && item->activeFocusOnTab() && (item->inherits("QQuickAbstractButton") || item->inherits("QQuickTextInput"))) {
+                controls.insert(item);
+            }
+            return false;
+        });
+        if (name == "settings") {
+            controls = { app.item("openAccount") };
+        }
+        QVERIFY(name == "busy" || !controls.isEmpty());
+        if (dialog || (name != "list" && name != "settings" && name != "busy")) {
+            QVERIFY(controls.contains(app.window->activeFocusItem()));
+        }
+        QList<QQuickItem*> reached;
+        for (int i = 0; i < 80 && reached.size() < controls.size(); i++) {
+            QQuickItem* item = app.window->activeFocusItem();
+            QVERIFY(item);
+            if (controls.contains(item) && !reached.contains(item)) {
+                reached.append(item);
+                const QRectF place = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                QVERIFY2(window.contains(place), qPrintable(item->objectName()));
+            }
+            app.key(Qt::Key_Tab);
+        }
+        for (QQuickItem* item : controls) {
+            QVERIFY2(reached.contains(item), qPrintable(item->objectName() + item->property("text").toString()));
+        }
+        for (int i = 1; i < reached.size(); i++) {
+            QVERIFY2(reached[i]->mapToScene(QPointF()).y() > reached[i - 1]->mapToScene(QPointF()).y() - 10, qPrintable(reached[i]->property("text").toString()));
+        }
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void nothingShowsWithoutAMailbox()
+    {
+        App app([](QObject* account) { account->setProperty("available", false); });
+        QVERIFY(!app.item("accountLine"));
+        app.eval("stackView.push('qrc:/gui/SettingsView.qml')");
+        app.settle();
+        QVERIFY(!app.item("openAccount"));
+        QCOMPARE(app.calls(), QStringList());
+    }
+
+    void hostsAreAskedWheneverTheListOpens()
+    {
+        App app;
+        QCOMPARE(app.calls(), QStringList("refresh"));
+        app.eval("stackView.push('qrc:/gui/SettingsView.qml')");
+        app.settle();
+        app.eval("goBack()");
+        app.settle();
+        QCOMPARE(app.calls(), QStringList({ "refresh", "refresh" }));
+    }
+
+    void emptyListLeadsToTheAccount()
+    {
+        App app;
+        QCOMPARE(app.window->activeFocusItem(), app.item("accountLine"));
+        app.key(Qt::Key_Return);
+        QVERIFY(app.item("create"));
+        app.key(Qt::Key_Escape);
+        QVERIFY(app.item("accountLine"));
+    }
+
+    void firstComputerTakesTheKeysFromTheLine()
+    {
+        App app;
+        auto model = app.page()->property("computerModel").value<QStandardItemModel*>();
+        auto computer = new QStandardItem("Attic");
+        for (int role = Qt::UserRole; role <= Qt::UserRole + 5; role++) {
+            computer->setData(role == Qt::UserRole + 3 || role == Qt::UserRole + 4 ? QVariant("") : QVariant(false), role);
+        }
+        model->appendRow(computer);
+        app.settle();
+        QVERIFY(!app.item("accountLine"));
+        app.key(Qt::Key_Right);
+        QCOMPARE(app.page()->property("currentIndex").toInt(), 0);
+        QVERIFY(app.page()->property("activeFocus").toBool());
+    }
+
+    void createdAccountIsConfirmedWithTwoWords()
+    {
+        App app;
+        app.openPage();
+        app.press("create");
+        app.makeSheet(WORDS);
+        app.finish("");
+        const QStringList words = QString(WORDS).split(' ');
+        app.press("wordsNext");
+        app.press("codeNext");
+        app.type("firstWord", "wrong");
+        app.press("checkButton");
+        QVERIFY(app.sheet()->property("visible").toBool());
+        QVERIFY(!app.calls().contains("confirmSheet"));
+
+        const QVariantList asked = listOf(app.sheet()->property("asked"));
+        QCOMPARE(asked.size(), 2);
+        QVERIFY(asked[0].toInt() < asked[1].toInt() && asked[1].toInt() < 5);
+        app.type("firstWord", ' ' + words[asked[0].toInt()].toUpper());
+        app.type("secondWord", words[asked[1].toInt()]);
+        app.press("checkButton");
+
+        QTRY_VERIFY(!app.sheet()->property("visible").toBool());
+        QCOMPARE(app.calls(), QStringList({ "refresh", "create", "confirmWords true", "confirmSheet" }));
+        QCOMPARE(app.sheet()->property("words").toString(), QString());
+        QCOMPARE(app.sheet()->property("code").toString(), QString());
+    }
+
+    void sheetCantBeClosedUnread()
+    {
+        App app;
+        app.makeSheet(WORDS);
+        app.key(Qt::Key_Escape);
+        QVERIFY(app.sheet()->property("visible").toBool());
+        QCOMPARE(app.sheet()->property("words").toString(), QString(WORDS));
+    }
+
+    void unsavedCodeIsShownAtTheNextStart()
+    {
+        App app([](QObject* account) {
+            account->setProperty("state", "member");
+            account->setProperty("unsavedCode", CODE);
+        });
+        QTRY_VERIFY(app.sheet()->property("opened").toBool());
+        QCOMPARE(app.sheet()->property("code").toString(), QString(CODE));
+        QVERIFY(app.sheet()->property("again").toBool());
+        app.press("codeNext");
+        QTRY_VERIFY(!app.sheet()->property("visible").toBool());
+        QVERIFY(app.calls().contains("confirmSheet"));
+    }
+
+    void refusedNewWordsStayOut()
+    {
+        App app;
+        member(app);
+        app.account->setProperty("busy", true);
+        app.makeSheet(WORDS);
+        App::evalIn(app.sheet(), "sheetDialog.cancel()");
+        QTRY_VERIFY(app.message().contains("old words are still valid"));
+        QVERIFY(app.calls().contains("confirmWords false"));
+        QVERIFY(!app.calls().contains("confirmSheet"));
+    }
+
+    void newWordsThatDidNotWorkAreCalledInvalid()
+    {
+        App app;
+        member(app);
+        app.account->setProperty("busy", true);
+        app.makeSheet(WORDS);
+        App::evalIn(app.sheet(), "sheetDialog.done()");
+        app.finish("list_changed");
+        QTRY_VERIFY(app.message().contains("destroy them"));
+        app.closeMessage();
+        app.finish("list_changed");
+        QTRY_VERIFY(!app.message().isEmpty());
+        QVERIFY(!app.message().contains("destroy them"));
+    }
+
+    void typedWordsAreForgotten_data()
+    {
+        QTest::addColumn<QString>("step");
+        QTest::addColumn<QString>("field");
+        QTest::addColumn<QString>("button");
+        QTest::addColumn<QString>("call");
+        QTest::newRow("add") << "add" << "approveWords" << "approve" << QString("approve ") + WORDS;
+        QTest::newRow("recover") << "recover" << "recoverWords" << "recoverNow" << QString("recover  ") + WORDS;
+        QTest::newRow("remove") << "remove" << "removeWords" << "removeNow" << QString("remove b ") + WORDS;
+        QTest::newRow("words") << "words" << "oldWords" << "wordsNow" << QString("changeWords ") + WORDS;
+        QTest::newRow("merge") << "merge" << "mergeWords" << "mergeNow" << QString("merge ") + WORDS + ' ';
+        QTest::newRow("merge, theirs") << "merge" << "theirWords" << "mergeNow" << QString("merge  ") + WORDS;
+    }
+
+    void typedWordsAreForgotten()
+    {
+        QFETCH(QString, step);
+        QFETCH(QString, field);
+        QFETCH(QString, button);
+        QFETCH(QString, call);
+        App app;
+        if (step != "recover") {
+            member(app);
+        }
+        if (step == "add") {
+            join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" } });
+        }
+        app.openPage();
+        app.page()->setProperty("removing", device("b", "host", "Attic"));
+        go(app, qPrintable(step));
+        QQuickItem* typed = app.item(field);
+        QVERIFY(typed);
+
+        // The call returned
+        app.type(qPrintable(field), WORDS);
+        app.press(qPrintable(button));
+        QVERIFY2(app.calls().contains(call), qPrintable(app.calls().join('|')));
+        app.finish("wrong_words");
+        QCOMPARE(typed->property("text").toString(), QString());
+        QMetaObject::invokeMethod(typed, "undo");
+        QCOMPARE(typed->property("text").toString(), QString());
+        app.closeMessage();
+
+        // The person left the step
+        app.type(qPrintable(field), WORDS);
+        go(app, "");
+        QCOMPARE(typed->property("text").toString(), QString());
+
+        // The page closes
+        if (step == "add") {
+            join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" } });
+        }
+        go(app, qPrintable(step));
+        app.type(qPrintable(field), WORDS);
+        QPointer<QQuickItem> left = typed;
+        app.eval("goBack()");
+        QCOMPARE(left ? left->property("text").toString() : QString(), QString());
+    }
+
+    void closingThePageEndsOnlyWhatNobodyAgreedTo_data()
+    {
+        QTest::addColumn<QString>("state");
+        QTest::addColumn<bool>("ends");
+        for (const char* state : { "connecting", "code", "opening", "compare", "looking", "failed", "joined" }) {
+            QTest::newRow(state) << state << true;
+        }
+        QTest::newRow("waiting") << "waiting" << false;
+        QTest::newRow("approved") << "approved" << false;
+    }
+
+    void closingThePageEndsOnlyWhatNobodyAgreedTo()
+    {
+        QFETCH(QString, state);
+        QFETCH(bool, ends);
+        App app;
+        app.openPage();
+        join(app, { { "state", state } });
+        app.eval("goBack()");
+        app.settle();
+        QCOMPARE(app.calls().contains("cancelJoin"), ends);
+        QCOMPARE(App::evalIn(app.page(), "SdlGamepadKeyNavigation.uiNavMode").toBool(), false);
+    }
+
+    void escapeGoesBackOneStep()
+    {
+        App app;
+        member(app);
+        app.openPage();
+        app.press("words");
+        QVERIFY(app.item("oldWords"));
+        app.key(Qt::Key_Escape);
+        QVERIFY(app.item("add"));
+        app.key(Qt::Key_Escape);
+        QVERIFY(!app.item("add"));
+    }
+
+    void newsKeepTheFocus()
+    {
+        App app;
+        member(app);
+        app.openPage();
+        app.item("remove2")->forceActiveFocus(Qt::TabFocusReason);
+        QVariantList devices = listOf(app.account->property("devices"));
+        QVariantMap attic = devices[2].toMap();
+        attic["confirmed"] = true;
+        devices[2] = attic;
+        app.account->setProperty("devices", devices);
+        app.settle();
+        QCOMPARE(app.window->activeFocusItem(), app.item("remove2"));
+    }
+
+    void removedComputerIsHiddenOnRequest()
+    {
+        App app;
+        member(app);
+        app.openPage();
+        QVERIFY(!app.item("dismiss0")); // a computer that stays is not hidden
+        app.press("dismiss1");
+        QVERIFY(app.calls().contains("dismiss e"));
+    }
+
+    void leavingAsksFirst()
+    {
+        App app;
+        member(app);
+        app.openPage();
+        app.press("leave");
+        QObject* dialog = app.window->findChild<QObject*>("leaveDialog");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(!app.calls().contains("leave"));
+        QMetaObject::invokeMethod(dialog, "accept");
+        app.settle();
+        QVERIFY(app.calls().contains("leave"));
+    }
+
+    void answersReachTheAccount()
+    {
+        App app;
+        pages()["merge-questions"](app);
+        app.press("keep0");
+        app.press("drop2");
+        QVERIFY(app.calls().contains("answer q true"));
+        QVERIFY(app.calls().contains("answer s false"));
+    }
+
+    void everyCodeHasAText_data()
+    {
+        QTest::addColumn<QString>("code");
+        for (const char* code : { "bad_words", "wrong_words", "bad_code", "offline", "no_answer", "limited", "no_mailbox", "internet_off", "busy", "joining", "unavailable", "damaged",
+                                  "no_account", "has_account", "rejoin", "merge_first", "list_changed", "version_limit", "this_device", "unknown_device", "too_large", "full",
+                                  "newer_format", "not_saved", "no_memory", "join_ended", "nothing_to_merge", "no_match", "undecided", "refused", "malformed", "unreadable" }) {
+            QTest::newRow(code) << code;
+        }
+    }
+
+    void everyCodeHasAText()
+    {
+        QFETCH(QString, code);
+        App app;
+        app.finish(code);
+        QTRY_VERIFY(!app.message().isEmpty());
+        QVERIFY2(!app.message().contains('(' + code + ')'), qPrintable(app.message()));
+    }
+
+    void everyFailedJoinHasAText()
+    {
+        App app;
+        app.openPage();
+        QSet<QString> texts;
+        const QStringList reasons { "expired", "interrupted", "check_device", "account_changed", "used_key", "nobody", "no_answer", "no_mailbox", "not_saved" };
+        for (const QString& reason : reasons) {
+            const QString text = App::evalIn(app.page(), "failure('" + reason + "')").toString();
+            QVERIFY2(!text.contains('(' + reason + ')'), qPrintable(text));
+            texts.insert(text);
+        }
+        QCOMPARE(texts.size(), reasons.size());
+    }
+
+    void whatThePersonDidNeedsNoMessage()
+    {
+        App app;
+        app.finish("");
+        app.finish("cancelled");
+        QVERIFY(app.message().isEmpty());
+    }
+
+    void newsWaitForTheSheetAndForEachOther()
+    {
+        App app;
+        app.makeSheet("");
+        QMetaObject::invokeMethod(app.account, "deviceAdded", Q_ARG(QString, "Tablet <b>x</b>"), Q_ARG(QString, "client"));
+        QMetaObject::invokeMethod(app.account, "deviceAdded", Q_ARG(QString, "Attic"), Q_ARG(QString, "host"));
+        app.settle();
+        QVERIFY(app.message().isEmpty());
+
+        app.press("codeNext");
+        QTRY_VERIFY(app.message().contains("\"Tablet <b>x</b>\""));
+        app.closeMessage();
+        QTRY_VERIFY(app.message().contains("\"Attic\""));
+    }
+
+    void removalOfThisDeviceIsTold()
+    {
+        App app;
+        app.makeSheet(WORDS);
+        QMetaObject::invokeMethod(app.account, "removed");
+        QTRY_VERIFY(app.message().contains("was removed"));
+        QVERIFY(!app.sheet()->property("visible").toBool());
+    }
+
+    // The real account, which asks nobody for this
+    void realAccountIsCreatedAndConfirmed()
+    {
+        const QJsonObject list = QJsonDocument::fromJson(vectors("list")["lists"]["V6"].toString().toUtf8()).object();
+        Account::Config config;
+        config.mailbox = QUrl("http://127.0.0.1:1");
+        config.certificate = QByteArray::fromBase64(list["devices"][0]["certificate"].toString().toLatin1());
+        config.name = "Laptop";
+        config.documents = m_Dir.path();
+        Account account(config);
+        QQmlEngine::setObjectOwnership(&account, QQmlEngine::CppOwnership);
+        App app(&account);
+        app.openPage();
+        app.press("create");
+        QTRY_VERIFY_WITH_TIMEOUT(app.sheet()->property("opened").toBool(), 60000);
+        const QString words = app.sheet()->property("words").toString();
+        QCOMPARE(words.split(' ').size(), 5);
+        QCOMPARE(account.unsavedCode(), app.sheet()->property("code").toString());
+        app.press("wordsNext");
+        app.press("saveButton");
+        QFile file(app.sheet()->property("path").toString());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString saved = QString::fromUtf8(file.readAll());
+        QVERIFY(saved.contains(account.unsavedCode()));
+        for (const QString& word : words.split(' ')) {
+            QVERIFY(!saved.contains(QRegularExpression("\\b" + word + "\\b.*\\b" + words.split(' ').last() + "\\b")));
+        }
+        app.press("codeNext");
+        app.type("firstWord", App::evalIn(app.sheet(), "sheetDialog.words.split(' ')[sheetDialog.asked[0]]").toString());
+        app.type("secondWord", App::evalIn(app.sheet(), "sheetDialog.words.split(' ')[sheetDialog.asked[1]]").toString());
+        app.press("checkButton");
+        QTRY_VERIFY(!app.sheet()->property("visible").toBool());
+        QCOMPARE(account.unsavedCode(), QString());
+        QVERIFY(app.item("add"));
+    }
+};
+
+REGISTER_TEST(TestAccountPages)
+#include "tst_accountpages.moc"
