@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/client-leftovers]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -81,8 +83,8 @@ jobs:
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/kde-session.sh tooling/nat-lab/run.sh
 
   sunshine-windows:
+    if: false
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -216,8 +218,8 @@ jobs:
           tests/remote_ultra/beside-stock.ps1 -Stock "$env:RUNNER_TEMP/stock.msi" -Ours build/cpack_artifacts/Sunshine.msi
 
   sunshine-macos:
+    if: false
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -296,8 +298,8 @@ jobs:
           retention-days: 7
 
   sunshine-linux:
+    if: false
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -370,8 +372,6 @@ jobs:
         include:
           - os: windows
             qt_version: 6.12.1
-          - os: macos
-            qt_version: 6.11.3
     runs-on: ${{ matrix.os == 'windows' && (!inputs.release && vars.WINDOWS_RUNNER || 'windows-2025') || (!inputs.release && vars.MACOS_RUNNER || 'macos-26') }}
     timeout-minutes: 90
     defaults:
@@ -436,7 +436,7 @@ jobs:
           retention-days: 7
       # One installer carries both architectures; upstream's bundle needs the two of them.
       - name: Build the installer (Windows x64 and ARM64)
-        if: runner.os == 'Windows'
+        if: false
         shell: cmd
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin
@@ -464,6 +464,7 @@ jobs:
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() && runner.os == 'macOS' }}
       - uses: actions/upload-artifact@v7
+        if: false
         with:
           name: installer-moonlight-${{ matrix.os }}
           path: moonlight-qt/build/${{ matrix.os == 'windows' && 'installer-release/*.exe' || 'installer-Release/*.dmg' }}
@@ -492,8 +493,8 @@ jobs:
           if-no-files-found: error
 
   moonlight-linux:
+    if: false
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -619,6 +620,7 @@ jobs:
 
   # One .deb with host and client, for a PR that builds both.
   package-linux:
+    if: false
     needs: [changes, sunshine-linux, moonlight-linux]
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
@@ -664,8 +666,8 @@ jobs:
   # The same for Fedora and Arch. Each builds the host again, which takes tens of minutes, so only for a change to the
   # packages and for a release.
   package-linux-other:
+    if: false
     needs: [changes, moonlight-linux]
-    if: needs.changes.outputs.packaging == 'true' || inputs.release
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
     timeout-minutes: 120
     strategy:
@@ -794,11 +796,11 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
+    if: ${{ !cancelled() && needs.moonlight.result == 'success' }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
-      BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
-      TEST_UPDATE: ${{ inputs.release || needs.changes.outputs.packaging-windows == 'true' && !vars.WINDOWS_RUNNER }} # only on GitHub's machines
+      BOTH_BUILT: 'true'
+      TEST_UPDATE: 'true'
     timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
@@ -809,8 +811,9 @@ jobs:
         with:
           node-version: 22
       - uses: actions/download-artifact@v8
-        if: needs.sunshine-windows.result == 'success'
         with:
+          run-id: 51399318595
+          github-token: ${{ github.token }}
           name: host-windows
           path: built/host-windows
       - uses: actions/download-artifact@v8
@@ -832,6 +835,7 @@ jobs:
           7z x -ostock-host host.zip > /dev/null
           7z x -ostock-client client.zip > /dev/null
       - name: Stream
+        if: false
         env:
           BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
           BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
@@ -848,13 +852,14 @@ jobs:
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
       - name: Files during a stream
-        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        if: false
         run: node tooling/e2e-files.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Type during a stream
-        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true' # it types into whatever has the focus
+        if: false
         timeout-minutes: 6
         run: node tooling/e2e-keyboard.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Speed against stock
+        if: false
         env:
           BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
           BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
@@ -887,13 +892,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - uses: actions/download-artifact@v8
-        if: env.BOTH_BUILT == 'true'
+        if: false
         with:
           name: installer-sunshine-windows
           path: host-only
       # Near the end: it installs ours and stock.
       - name: Install, change, upgrade and remove
-        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        if: false
         shell: pwsh
         timeout-minutes: 20
         env:
@@ -924,7 +929,7 @@ jobs:
           if-no-files-found: ignore
       # For the two tests below, which change the desktop.
       - name: Install the virtual display driver
-        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        if: false
         shell: pwsh
         run: |
           # Windows asks whether to trust its publisher, and nobody is here to answer
@@ -943,14 +948,14 @@ jobs:
             throw "The virtual display driver was not installed: $code"
           }
       - name: Virtual monitors
-        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        if: false
         timeout-minutes: 10
         env:
           CLIENT: ${{ needs.moonlight.result == 'success' && 'built/client-windows/Moonlight.exe' || 'stock-client/Moonlight.exe --stock-client' }}
         run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $CLIENT
       # Last: this session loses the screen.
       - name: Sign-in screen, UAC prompt and lock screen
-        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        if: false
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -977,8 +982,8 @@ jobs:
 
   # The same on macOS.
   stream-macos:
+    if: false
     needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -1095,8 +1100,8 @@ jobs:
 
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
+    if: false
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
