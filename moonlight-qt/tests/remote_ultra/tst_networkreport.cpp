@@ -145,14 +145,12 @@ private slots:
 
     void writersAtTheSameTimeLoseNothing()
     {
-        constexpr int WRITERS = 4;
-        constexpr int EACH = 10;
+        // Each window writes once, when its stream ends
+        constexpr int WRITERS = 8;
         std::vector<std::unique_ptr<QThread>> writers;
         for (int writer = 0; writer < WRITERS; writer++) {
             writers.emplace_back(QThread::create([this, writer] {
-                for (int i = 0; i < EACH; i++) {
-                    NetworkReport::add(m_Path, attempt(Kind::Vpn, writer * EACH + i));
-                }
+                NetworkReport::add(m_Path, attempt(Kind::Vpn, writer));
             }));
             writers.back()->start();
         }
@@ -164,7 +162,7 @@ private slots:
         for (const Attempt& read : NetworkReport::read(m_Path)) {
             times.insert(read.firstFrameMs.value_or(-1));
         }
-        QCOMPARE(times.size(), WRITERS * EACH);
+        QCOMPARE(times.size(), WRITERS);
     }
 
     void summarizesEachPath()
