@@ -2032,6 +2032,7 @@ void Session::exec()
     RichPresenceManager presence(*m_Preferences, m_App.name);
 
     ClipboardSync clipboard(m_Computer, m_StreamConfig.remoteInputAesKey, m_Preferences->shareClipboard);
+    startFiles();
 
     // Toggle the stats overlay if requested by the user
     m_OverlayManager.setOverlayState(Overlay::OverlayDebug, m_Preferences->showPerformanceOverlay);
@@ -2461,6 +2462,7 @@ DispatchDeferredCleanup:
     // This must be called after the decoder is deleted, because
     // the renderer may want to interact with the window
     saveWindow();
+    stopFiles();
     SDL_DestroyWindow(m_Window);
 
     if (iconSurface != nullptr) {

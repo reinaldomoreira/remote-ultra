@@ -8,6 +8,9 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QNetworkInterface>
 #include <QNetworkProxy>
 #include <QReadLocker>
@@ -25,6 +28,12 @@
 #define ADDRESS_CHECK_INTERVAL_MS 500
 
 #define LOWERED_NOTICE_MS 10000
+
+// How long the outcome of a file transfer stays
+#define FILES_NOTICE_MS 10000
+
+// Drawing the text takes time from the stream, and small files change it often
+#define FILES_PROGRESS_INTERVAL_MS 500
 
 void Session::startHooks()
 {
@@ -160,8 +169,75 @@ void Session::saveWindow()
                         (flags & SDL_WINDOW_MAXIMIZED) != 0, m_Preferences->windowMode, QRect() });
 }
 
+// What a stream leaves for the process that continues it in the window of this app
+static QString pendingFilesPath(const QString& hostUuid, int appId)
+{
+    return hostFilePath(hostUuid, QString("files-%1").arg(appId));
+}
+
+void Session::startFiles()
+{
+    m_Files = std::make_unique<FileTransfer>(m_Computer, m_StreamConfig.remoteInputAesKey);
+
+    QFile record(pendingFilesPath(m_Computer->uuid, m_App.id));
+    if (record.open(QIODevice::ReadOnly)) {
+        const QStringList pending = QJsonDocument::fromJson(record.readAll()).toVariant().toStringList();
+        record.remove();
+        if (Launcher::isContinuedStream()) {
+            m_Files->resume(pending);
+        }
+    }
+}
+
+// Before the connection ends: the transfer measures it
+void Session::stopFiles()
+{
+    if (!m_RelaunchArguments.isEmpty()) {
+        const QStringList pending = m_Files->pending();
+        QFile record(pendingFilesPath(m_Computer->uuid, m_RelaunchAppId));
+        if (!pending.isEmpty() && record.open(QIODevice::WriteOnly)) {
+            record.write(QJsonDocument(QJsonArray::fromStringList(pending)).toJson(QJsonDocument::Compact));
+        }
+    }
+    m_Files.reset();
+}
+
+// Called on each pass of the event loop
+void Session::showFilesStatus()
+{
+    const FileTransfer::Status status = m_Files->status();
+    const Uint32 now = SDL_GetTicks();
+    if (status.changes != m_FilesChanges) {
+        if (status.busy && m_FilesNotice && now - m_FilesChangeTicks < FILES_PROGRESS_INTERVAL_MS) {
+            return;
+        }
+        m_FilesChanges = status.changes;
+        m_FilesChangeTicks = now;
+        m_FilesText = status.text.toUtf8();
+    }
+    else if (m_FilesNotice && !status.busy && now - m_FilesChangeTicks >= FILES_NOTICE_MS) {
+        m_FilesText.clear();
+    }
+    else {
+        return;
+    }
+
+    m_FilesNotice = !m_FilesText.isEmpty();
+    if (!m_MenuOpen) {
+        refreshStatusOverlay();
+    }
+}
+
 bool Session::handleMenuEvent(const SDL_Event& event)
 {
+    if (event.type == SDL_DROPFILE) {
+        m_Files->send({ QString::fromUtf8(event.drop.file) });
+        SDL_free(event.drop.file);
+        return true;
+    }
+
+    const FileTransfer::Status files = m_Files->status();
+    m_Menu->setFiles(files.available, files.busy);
     StreamMenu::Result result = m_Menu->handleEvent(event);
     bool open = m_Menu->isOpen();
 
@@ -204,6 +280,15 @@ bool Session::handleMenuEvent(const SDL_Event& event)
     case StreamMenu::Action::SetBitrate:
         relaunch(m_App, result.bitrateKbps);
         break;
+    case StreamMenu::Action::SendFiles:
+        m_Files->sendCopied();
+        break;
+    case StreamMenu::Action::SaveFiles:
+        m_Files->save();
+        break;
+    case StreamMenu::Action::CancelFiles:
+        m_Files->cancel();
+        break;
     case StreamMenu::Action::Quit:
         pushQuitEvent();
         break;
@@ -236,6 +321,7 @@ void Session::relaunch(const NvApp& app, int bitrateKbps)
     }
     m_RelaunchArguments = StreamMenu::relaunchArguments(QCoreApplication::arguments().mid(1), m_Computer->uuid,
                                                         appArgument(app), bitrateKbps, newOptions);
+    m_RelaunchAppId = app.id;
     pushQuitEvent();
 }
 
@@ -349,6 +435,8 @@ std::optional<Reconnect::Retry> Session::planReconnect(int errorCode) const
 // Called on each pass of the event loop. True if the stream must end now, to be opened again.
 bool Session::checkConnection()
 {
+    showFilesStatus();
+
     const Uint32 lastFrame = m_LastFrameTicks; // read before the current time, or the difference could wrap
     const Uint32 now = SDL_GetTicks();
     const bool noVideo = m_Terminated || (lastFrame != 0 && now - lastFrame >= Reconnect::NO_VIDEO_AFTER_MS);
@@ -397,6 +485,7 @@ void Session::reconnect(const Reconnect::Retry& retry)
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Reopening the stream");
     m_RelaunchArguments = StreamMenu::relaunchArguments(QCoreApplication::arguments().mid(1), m_Computer->uuid,
                                                         appArgument(m_App), retry.bitrateKbps);
+    m_RelaunchAppId = m_App.id;
     m_ReconnectAttempt = retry.attempt.encode();
 }
 
@@ -410,7 +499,7 @@ int Session::fullBitrateKbps() const
 // Whether something more important than a warning uses the status overlay
 bool Session::isStatusOverlayTaken() const
 {
-    return m_MenuOpen || m_NoVideo || m_LoweredNotice;
+    return m_MenuOpen || m_NoVideo || m_LoweredNotice || m_FilesNotice;
 }
 
 // Makes a change of the overlay or the window visible while no frame does it.
@@ -433,6 +522,12 @@ void Session::refreshStatusOverlay()
                                                        "Slow network: quality lowered");
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         redrawOverlay();
+        return;
+    }
+
+    if (m_FilesNotice) {
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, m_FilesText.constData());
+        m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         return;
     }
 

@@ -17,6 +17,9 @@ public:
         None,
         SwitchMonitor, // to Result::monitor
         SetBitrate,    // to Result::bitrateKbps
+        SendFiles,
+        SaveFiles,
+        CancelFiles,
         Quit,
     };
 
@@ -31,6 +34,9 @@ public:
     // monitors: app names of the host's monitors, empty on a stock host.
     // canReopen: false leaves out the choices that reopen the stream.
     StreamMenu(const QStringList& monitors, const QString& currentMonitor, int bitrateKbps, bool canReopen = true);
+
+    // Which file choices the menu has. Taken over when it opens, so that no choice moves under the user's hand.
+    void setFiles(bool available, bool busy);
 
     Result handleEvent(const SDL_Event& event);
     bool isOpen() const;
@@ -54,6 +60,7 @@ private:
 
     void open(Page page);
     QStringList items() const;
+    QList<Action> mainActions() const; // one per item of the main page
     int currentItem() const;
     Result choose();
 
@@ -61,6 +68,8 @@ private:
     QString m_CurrentMonitor;
     int m_BitrateKbps;
     bool m_CanReopen;
+    bool m_FilesAvailable = false;
+    bool m_FilesBusy = false;
     Page m_Page = Page::Closed;
     int m_Selected = 0;
     QSet<QPair<int, int>> m_SwallowedButtons; // gamepad and button, not released yet
