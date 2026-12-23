@@ -47,7 +47,7 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 - **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
   each, no files. A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
   On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
-  Images travel as PNG, so a large photo from the phone can exceed the limit; Android takes texts of up to about half a million characters.
+  A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))

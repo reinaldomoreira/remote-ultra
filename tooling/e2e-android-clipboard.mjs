@@ -89,9 +89,18 @@ export async function checkClipboard({ shell, packageName }) {
   shell('input keyevent BACK');
   await pcShows('that text once the focus is back', 'unfocused');
 
-  copyOnPhone('--ez image true');
+  copyOnPhone('--es image small');
   await until('the PC gets the photo as PNG', 30, () => String(pngSize(onPc('--type', 'image/png'))) === '64,48');
   console.log('clipboard: phone to PC, a photo');
+
+  // 12 megapixels of noise, over the 16 MB limit as PNG
+  copyOnPhone('--es image large');
+  const [width, height] = await until('the PC gets the large photo', 90, () => {
+    const size = pngSize(onPc('--type', 'image/png'));
+    return size?.[0] > 1000 && size;
+  });
+  if (width >= 4000 || Math.abs(width / height - 4 / 3) > 0.01) throw new Error(`the large photo is ${width}x${height}`);
+  console.log(`clipboard: phone to PC, a large photo as ${width}x${height}`);
 
   copyOnPc('do PC: ação 你好');
   await phoneShows('text', 'do PC: ação 你好');

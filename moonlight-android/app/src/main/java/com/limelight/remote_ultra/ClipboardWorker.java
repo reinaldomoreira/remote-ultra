@@ -114,6 +114,25 @@ final class ClipboardWorker {
         return pixels > 0 && pixels <= MAX_PIXELS;
     }
 
+    /**
+     * The size to decode an image at so that it has at most that many pixels, with its proportions. Above MAX_PIXELS it is
+     * at most the first whole fraction below: Android then skips pixels while it decodes and never holds the full image.
+     */
+    static int[] fit(int width, int height, long pixels) {
+        double all = (double) width * height;
+        int fraction = 1;
+        while (all / fraction / fraction > MAX_PIXELS) {
+            fraction++;
+        }
+        double scale = Math.min(1.0 / fraction, Math.sqrt(pixels / all));
+        return new int[] {Math.max(1, (int) (width * scale)), Math.max(1, (int) (height * scale))};
+    }
+
+    /** How many pixels to try next when that many made a PNG over the limit. A fifth less, as smaller images compress worse. */
+    static long fewerPixels(long pixels, long pngBytes) {
+        return (long) (pixels * 0.8 * MAX_BODY_BYTES / pngBytes);
+    }
+
     void start() {
         new Thread(this::run, "Clipboard").start();
     }
