@@ -168,9 +168,10 @@ async function bothTest(rig, session, checks) {
   const throughKms = (log) => log.includes(`Found monitor for DRM screencasting: ${session.physical}`);
   const throughKwin = (log) => log.includes('Screencasting with KWin ScreenCast');
 
+  const start = hostLog().length;
   const desktop = await open('desktop', 'Desktop');
   check(!ours(), "the stream of the machine's monitor needs no other");
-  check(throughKms(hostLog()) && !throughKwin(hostLog()), "the machine's monitor is captured through KMS");
+  check(throughKms(hostLog().slice(start)) && !throughKwin(hostLog()), "the machine's monitor is captured through KMS");
   await picture('alone', MACHINE_COLOR);
   await motion('alone');
 

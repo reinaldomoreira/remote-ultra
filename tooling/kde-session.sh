@@ -76,7 +76,8 @@ wireplumber > /tmp/wireplumber.log 2>&1 &
 connector=$(echo /sys/devices/*/vkms/drm/card*/card*-Virtual-*)
 ln -s "$connector" "$XDG_RUNTIME_DIR/connector"
 card=$(basename "$(dirname "$connector")")
-KWIN_DRM_DEVICES=/dev/dri/$card kwin_wayland --drm --socket "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
+# Without the seed it takes another order of colors at each start, and the machine's Mesa can't read some of them
+QT_HASH_SEED=0 KWIN_DRM_DEVICES=/dev/dri/$card kwin_wayland --drm --socket "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
 wait_for kwin_renders
 # One color for that monitor, another for those that come later
 swaybg -o "${connector##*/"$card"-}" -m solid_color -c c06020 -o '*' -m solid_color -c 2060c0 > /tmp/swaybg.log 2>&1 &
