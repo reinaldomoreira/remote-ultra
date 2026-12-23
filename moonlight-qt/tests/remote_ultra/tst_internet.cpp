@@ -32,6 +32,15 @@ class TestInternet : public QObject
     QTemporaryDir m_Dir;
     QString m_Name;
 
+    // As the Windows installer, for all users
+    static void setMachineValue(const QVariant& value)
+    {
+        QSettings machine(QSettings::IniFormat, QSettings::SystemScope, QCoreApplication::organizationName(), QCoreApplication::applicationName());
+        value.isValid() ? machine.setValue("contactinternet", value) : machine.remove("contactinternet");
+        machine.sync();
+        QCOMPARE(machine.status(), QSettings::NoError);
+    }
+
     static void addStates()
     {
         QTest::addColumn<bool>("allowed");
@@ -48,6 +57,7 @@ private slots:
         QCoreApplication::setApplicationName("internet");
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_Dir.path());
+        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, m_Dir.filePath("machine"));
         StreamingPreferences::get()->reload();
 
         // Downloads fail on this computer, before they reach the network
@@ -62,9 +72,51 @@ private slots:
         QCoreApplication::setApplicationName(m_Name);
     }
 
+    void init()
+    {
+        setMachineValue(QVariant());
+        QSettings().clear();
+        StreamingPreferences::get()->reload();
+    }
+
     void allowedByDefault()
     {
         QVERIFY(Internet::allowed());
+    }
+
+    void machineValueCountsWithoutAChoice()
+    {
+        setMachineValue(0);
+
+        StreamingPreferences::get()->reload();
+
+        QVERIFY(!Internet::allowed());
+    }
+
+    void savingWithoutAChoiceKeepsFollowingTheMachine()
+    {
+        StreamingPreferences* prefs = StreamingPreferences::get();
+        prefs->save();
+        setMachineValue(0);
+
+        prefs->reload();
+
+        QVERIFY(!Internet::allowed());
+    }
+
+    void choiceWinsOverTheMachine_data() { addStates(); }
+    void choiceWinsOverTheMachine()
+    {
+        QFETCH(bool, allowed);
+        StreamingPreferences* prefs = StreamingPreferences::get();
+        setMachineValue(allowed ? 0 : 1);
+        prefs->reload();
+        prefs->contactInternet = allowed;
+        prefs->save();
+
+        prefs->reload();
+
+        QCOMPARE(Internet::allowed(), allowed);
     }
 
     void choiceIsSaved()

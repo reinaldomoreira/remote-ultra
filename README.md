@@ -182,6 +182,12 @@ Every pull request that touches a fork builds its installers, kept for 7 days as
 
 A run that builds both also has `installer-windows`, one `.msi` (x64) with host and client. To add or remove the host later,
 open *Apps*, *Remote Ultra*, *Modify*. Silent: `msiexec /i <file> /qn HOST=1`, or `ADDLOCAL=Host` instead of `HOST=1` if the same version is installed without it. An uninstall keeps your settings and pairings.
+It also asks whether the client may [contact servers on the internet](PRIVACY.md#desktop-client); silent: `CONTACT_INTERNET=0`,
+or with the same version already installed `ADDLOCAL=Offline` for no and `REMOVE=Offline` for yes.
+
+Besides the program it adds a firewall rule and, with the host, a service, another firewall rule and the virtual display
+driver, and an uninstall removes them all. Microsoft's Visual C++ files are only in the client's folder, and GameInput is not
+installed. The client's own `.exe` does install both in Windows, where they stay.
 
 It also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client. It adds one entry,
 *Remote Ultra*, to the menu; its right-click menu starts the host. It replaces an installed Sunshine and keeps its

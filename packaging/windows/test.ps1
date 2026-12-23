@@ -20,6 +20,8 @@ function Assert-Version([string]$Msi) {
     Assert ($entries.Count -eq 1 -and $entries[0].DisplayVersion -eq $version) "one entry in Apps, version $version"
 }
 function Get-Rule { Get-NetFirewallRule -DisplayName $brand.name -ErrorAction SilentlyContinue }
+$machineSettings = "HKLM:\Software\$($brand.name)\$($brand.name)"
+function Get-Contact { (Get-ItemProperty $machineSettings -ErrorAction SilentlyContinue).contactinternet }
 function Get-StartType { (Get-Service $ourService).StartType }
 
 try {
@@ -37,6 +39,7 @@ try {
     Assert ((Test-Path "$ourDir\client\Moonlight.exe") -and (Test-Path $shortcut)) 'the client and its shortcut'
     Assert (-not (Get-ChildItem "$ourDir\client" -Filter 'portable.dat*')) 'its settings belong to the user'
     Assert (-not (Get-Service $ourService -ErrorAction SilentlyContinue) -and -not (Get-Rule)) 'no host'
+    Assert ($null -eq (Get-Contact)) 'servers on the internet may be contacted'
     Assert ((Get-State $stockService) -eq 'Running' -and (Get-HostInfo) -eq $info) 'stock goes on as before'
 
     Write-Host 'The host is added, and stock is in the way'
@@ -109,10 +112,18 @@ try {
 
     Write-Host 'An upgrade adds the host'
     Invoke-Msi '/x' $Newer
-    Invoke-Msi '/i' $Older
+    Remove-Item "HKCU:\Software\$($brand.name)" -Recurse  # of the client that was opened above
+    Invoke-Msi '/i' $Older 'CONTACT_INTERNET=0'
     Assert (-not (Get-Service $ourService -ErrorAction SilentlyContinue)) 'the client alone'
+    Assert ((Get-Contact) -eq 0) 'no servers on the internet'
+    $writers = (Get-Acl $machineSettings).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -in 'S-1-5-32-545', 'S-1-5-11', 'S-1-1-0', 'S-1-5-4' -and
+        ([int]$_.RegistryRights -band 0x500D0026) }  # set a value, make a key or link, delete, change the permissions, write all
+    Assert (-not $writers) 'which ordinary users can not change'
+    Assert (-not (Test-Path "HKCU:\Software\$($brand.name)")) "the user's own settings are left empty"
     Invoke-Msi '/i' $Newer 'HOST=1'
     Wait-For 'the host runs, with its old pairing' { (Get-HostInfo) -eq $info }
+    Assert ((Get-Contact) -eq 0) 'still no servers on the internet'
 
     Write-Host 'A repair'
     Set-Service $ourService -StartupType Disabled
@@ -121,6 +132,14 @@ try {
     Assert ((Get-StartType) -eq 'Disabled') 'a disabled host stays disabled'
     Assert ((Get-State $ourService) -eq 'Stopped') 'and off'
     Assert (Test-Path "$ourDir\LICENSE") 'the licence is there'
+
+    Write-Host 'The switch is changed'
+    Invoke-Msi '/i' $Newer 'REMOVE=Offline'
+    Assert ($null -eq (Get-Contact)) 'servers on the internet may be contacted'
+    Invoke-Msi '/i' $Newer 'ADDLOCAL=Offline'
+    Assert ((Get-Contact) -eq 0) 'no servers on the internet'
+    Invoke-Msi '/x' $Newer
+    Assert ($null -eq (Get-Contact)) 'nothing of it stays'
     Write-Host 'All passed'
 } catch {
     Show-Logs

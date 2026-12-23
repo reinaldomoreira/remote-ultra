@@ -377,7 +377,10 @@ void StreamingPreferences::save()
     settings.setValue(SER_KEEPAWAKE, keepAwake);
     settings.setValue(SER_MATCHHOSTSHORTCUTS, matchHostShortcuts);
     settings.setValue(SER_SENDCHARACTERS, sendCharacters);
-    settings.setValue(SER_CONTACTINTERNET, contactInternet);
+    // Until the user changes it, the one that the Windows installer wrote for all users counts: QSettings falls back to it
+    if (contactInternet != settings.value(SER_CONTACTINTERNET, true).toBool()) {
+        settings.setValue(SER_CONTACTINTERNET, contactInternet);
+    }
     settings.setValue(SER_CHECKFORUPDATES, checkForUpdates);
 }
 

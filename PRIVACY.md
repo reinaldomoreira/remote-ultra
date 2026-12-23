@@ -10,7 +10,8 @@ Any server sees your internet address and the time. This is what else each one g
 ### Desktop client
 
 *Settings > Advanced Settings > Contact servers on the internet* turns all of these off, except in stream windows that are
-already open. It is on by default, so the first start asks for the gamepad list before you can choose.
+already open. It is on by default, so the first start asks for the gamepad list before you can choose. The common Windows
+installer asks first: its choice counts for every user of the computer who hasn't changed the switch in the app.
 
 | Server | When | What it gets | Without it |
 |---|---|---|---|
@@ -46,7 +47,8 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 
 ### Not covered here
 
-- The Windows client's `.exe` installer downloads Microsoft's Visual C++ runtime from Microsoft if it is missing.
+- The Windows client's own `.exe` installer downloads Microsoft's Visual C++ runtime from Microsoft if it is missing. The
+  common `.msi` downloads nothing.
 - Links open only when you click them.
 - Programs you install yourself, such as a VPN or a gamepad driver, and the operating system have their own policies. The
   paid Virtual HID Broker checks its licence with `api.polar.sh`, which gets the licence key, the computer's name and how
