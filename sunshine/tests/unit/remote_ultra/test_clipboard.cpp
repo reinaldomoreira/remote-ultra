@@ -373,6 +373,22 @@ TEST_F(ClipboardTest, NewStreamNeverReceivesOlderItems) {
   EXPECT_EQ(poll->body, other_text.body);
 }
 
+TEST_F(ClipboardTest, ItemsCopiedWithoutAccessStayWithheldOnceItIsGiven) {
+  const auto guest = start_stream(1, "a");
+  const auto owner = start_stream(2, "b");
+  remote_ultra::access::sync({{cert_of("a"), "", "", true, {remote_ultra::access::level_e::gamepad}}, {cert_of("b"), "", "", true, {}}});
+  on_change(text);
+  remote_ultra::access::sync({{cert_of("a"), "", "", true, {}}, {cert_of("b"), "", "", true, {}}});
+  const auto checks = guest->checks;
+  const auto poll = send("GET", guest->token, "?after=0");
+  run_until([&guest, checks]() {
+    return guest->checks > checks;
+  });
+  on_change(other_text);
+  finish(poll);
+  EXPECT_EQ(poll->body, other_text.body);
+}
+
 TEST_F(ClipboardTest, EndingTheStreamReleasesItsPoll) {
   const auto stream = start_stream(1, "a");
   const auto poll = hold(*stream);

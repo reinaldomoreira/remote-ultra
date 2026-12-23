@@ -32,7 +32,7 @@ namespace remote_ultra::clipboard {
      * @brief What the clipboard keeps for a stream.
      */
     struct session_t {
-      std::uint64_t first_seq;  ///< Latest item when the stream began; it never receives that one or older.
+      std::uint64_t first_seq;  ///< Latest item from before the stream or while it had no access; it never receives that one or older.
       response_t waiter;  ///< Held poll, if any.
     };
 
@@ -144,9 +144,13 @@ namespace remote_ultra::clipboard {
       latest = {std::move(content), std::move(origin)};
       ++state().seq;
       for (auto &[stream, session] : state().sessions) {
+        const bool allowed = has_access(*stream);
+        if (!allowed) {
+          session.first_seq = state().seq;
+        }
         if (session.waiter && stream->cert != latest->origin) {
           const auto waiter = std::exchange(session.waiter, nullptr);
-          if (has_access(*stream)) {
+          if (allowed) {
             reply(waiter, status_e::success_ok, &latest->content);
           } else {
             reply(waiter, status_e::client_error_forbidden);
