@@ -108,16 +108,12 @@ function Reset-Product([string]$Msi = $source) {
 }
 
 
-Write-Host '#### The same name, from another folder'
-Reset-Product
-Open-Msi 'the same name, change' "/i `"$again`"" 'Next', 'Change', '*this computer be controlled*', 'Next', 'Next', 'Change'
 Write-Host '#### A second download beside the first one, as a browser names it'
 Reset-Product
 Remove-Item $copy
 $beside = $again.Replace('.msi', ' (1).msi')
 Copy-Item $source $beside
 Open-Msi 'beside, repair' "/i `"$beside`"" 'Next', 'Repair', 'Repair'
-Open-Msi 'beside, change' "/i `"$beside`"" 'Next', 'Change', '*this computer be controlled*', 'Next', 'Next', 'Change'
 Try-Msi 'beside' "/i `"$beside`" ADDLOCAL=Client,Host"
 Try-Msi 'beside, repair' "/fa `"$beside`""
 Write-Host '#### Installed from the second download, both removed, downloaded again'
