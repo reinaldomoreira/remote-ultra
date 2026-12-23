@@ -7,6 +7,7 @@
 
 #if defined __linux__ && defined SUNSHINE_BUILD_X11
   // standard includes
+  #include <chrono>
   #include <cstdlib>
   #include <memory>
 
@@ -18,7 +19,7 @@
   #include <X11/Xlib.h>
 
 // Moves the pointer of the X server it runs on, so it only runs on request: REMOTE_ULTRA_TEST_X11=1 inside xvfb-run.
-TEST(MouseX11Test, ReachesTheMiddleOfTheScreenWithoutUinput) {
+TEST(MouseX11Test, ReachesAQuarterOfTheScreenWithoutUinput) {
   if (!std::getenv("REMOTE_ULTRA_TEST_X11")) {
     GTEST_SKIP() << "REMOTE_ULTRA_TEST_X11 is not set";
   }
@@ -34,8 +35,9 @@ TEST(MouseX11Test, ReachesTheMiddleOfTheScreenWithoutUinput) {
   const int height = DisplayHeight(display.get(), DefaultScreen(display.get()));
 
   context.start_stream();
+  ASSERT_TRUE(context.mouse);
   const platf::touch_port_t screen {.offset_x = 0, .offset_y = 0, .width = width, .height = height, .logical_width = width, .logical_height = height};
-  platf::virtualhid::abs_mouse(context, screen, static_cast<float>(width) / 2, static_cast<float>(height) / 2);
+  platf::virtualhid::abs_mouse(context, screen, static_cast<float>(width) / 4, static_cast<float>(height) / 4);
 
   Window root;
   Window child;
@@ -44,9 +46,15 @@ TEST(MouseX11Test, ReachesTheMiddleOfTheScreenWithoutUinput) {
   int window_x;
   int window_y;
   unsigned int buttons;
-  ASSERT_TRUE(XQueryPointer(display.get(), DefaultRootWindow(display.get()), &root, &child, &x, &y, &window_x, &window_y, &buttons));
-  EXPECT_NEAR(x, width / 2, 1);
-  EXPECT_NEAR(y, height / 2, 1);
+  // Not the middle, where the server puts the pointer at the start. The move comes from another connection.
+  const auto arrived = [&]() {
+    return std::abs(x - width / 4) <= 1 && std::abs(y - height / 4) <= 1;
+  };
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds {10};
+  while (!arrived() && std::chrono::steady_clock::now() < deadline) {
+    ASSERT_TRUE(XQueryPointer(display.get(), DefaultRootWindow(display.get()), &root, &child, &x, &y, &window_x, &window_y, &buttons));
+  }
+  EXPECT_TRUE(arrived()) << x << ',' << y << " on " << width << 'x' << height;
   context.stop_stream();
 }
 #endif
