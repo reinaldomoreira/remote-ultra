@@ -59,6 +59,7 @@ import com.limelight.nvstream.ConnectionContext;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.remote_ultra.Monitors;
+import com.limelight.remote_ultra.PairingRefusal;
 
 import okhttp3.ConnectionPool;
 import okhttp3.Handshake;
@@ -98,6 +99,7 @@ public class NvHTTP {
     private X509KeyManager keyManager;
     private X509Certificate serverCert;
     private boolean preferHttps;
+    private String refusal; // as ComputerDetails.refusal, for the last getServerInfo()
 
     public void setServerCert(X509Certificate serverCert) {
         this.serverCert = serverCert;
@@ -475,6 +477,7 @@ public class NvHTTP {
     
     public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
         String resp;
+        refusal = null;
 
         // If we believe the PC is online, give it a little extra time to respond
         OkHttpClient client = likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout;
@@ -487,8 +490,10 @@ public class NvHTTP {
 
         // When we have a CA-trusted host or a pinned cert, use HTTPS to fetch serverinfo
         if (preferHttps || serverCert != null) {
+            // Not inside the try: it may ask over HTTP, where a 401 is not from the paired host
+            HttpUrl httpsUrl = getHttpsUrl(likelyOnline);
             try {
-                resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
+                resp = openHttpConnectionToString(client, httpsUrl, "serverinfo");
 
                 // This will throw an exception if the request came back with a failure status.
                 // We want this because it will throw us into the HTTP case if the client is unpaired.
@@ -496,6 +501,7 @@ public class NvHTTP {
             }
             catch (HostHttpResponseException e) {
                 if (e.getErrorCode() == 401) {
+                    refusal = serverCert != null ? PairingRefusal.reason(e.getErrorMessage()) : null;
                     // Client is not paired (TLS succeeded, HTTP returned 401), fallback to HTTP
                     return openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
                 }
@@ -535,7 +541,7 @@ public class NvHTTP {
         // Legacy uniqueid is only used for migrating pre-existing hosts
         details.legacyUniqueId = getXmlString(serverInfo, "uniqueid", false);
 
-        details.httpsPort = getHttpsPort(serverInfo);
+        details.httpsPort = refusal == null ? getHttpsPort(serverInfo) : this.httpsPort;
         this.httpsPort = details.httpsPort;
         details.serverCert = this.serverCert;
 
@@ -549,6 +555,7 @@ public class NvHTTP {
         details.remoteAddress = makeTuple(getXmlString(serverInfo, "ExternalIP", false), details.externalPort);
 
         details.pairState = getPairState(serverInfo);
+        details.refusal = refusal;
         details.runningGameId = getCurrentGame(serverInfo);
 
         // The MJOLNIR codename was used by GFE but never by any third-party server
@@ -720,6 +727,9 @@ public class NvHTTP {
     }
 
     public PairingManager.PairState getPairState(String serverInfo) throws IOException, XmlPullParserException {
+        if (refusal != null) {
+            return PairState.NOT_PAIRED; // whatever the answer over HTTP says
+        }
         // appversion is present in all supported GFE versions
         return NvHTTP.getXmlString(serverInfo, "PairStatus", true).equals("1") ?
                 PairState.PAIRED : PairState.NOT_PAIRED;

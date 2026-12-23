@@ -40,6 +40,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.remote_ultra.Monitors;
+import com.limelight.remote_ultra.PairingRefusal;
 import com.limelight.remote_ultra.Reconnect;
 
 public class NvConnection {
@@ -258,7 +259,7 @@ public class NvConnection {
         context.serverGfeVersion = h.getGfeVersion(serverInfo);
                 
         if (h.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
-            context.connListener.displayMessage("Device not paired with computer");
+            context.connListener.displayMessage(PairingRefusal.hasReason(details) ? details.refusal : "Device not paired with computer");
             return false;
         }
 
