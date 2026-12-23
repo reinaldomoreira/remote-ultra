@@ -49,6 +49,7 @@ moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6
 moonlight-android/  fork of moonlight-stream/moonlight-android (Android client, not released yet). Java, Gradle.
                 It pins its own copy of moonlight-common-c.
 docs/           user guides: remote-access.md
+packaging/      brand.json: the product's name, ids and URLs, the only place that holds them
 tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.mjs (unattended stream test),
                 e2e-android.mjs (the same with a phone in an emulator),
                 e2e-sessions.mjs (several monitors, reconnection, a guest who joins), latency.mjs (capture-to-present latency),

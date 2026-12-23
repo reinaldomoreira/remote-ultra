@@ -9,9 +9,11 @@ Working name. Free, open-source remote desktop for games and work, built on fork
 
 There are no releases yet: use the [installers](#installers) of a `CI` run. They have no paid certificate, so the system
 warns about them. Download them only from this repository and never turn the protection off for the whole system.
-They replace an installed stock Sunshine or Moonlight.
+They replace an installed stock Sunshine or Moonlight, except the Windows host, which installs next to Sunshine
+(as *Remote Ultra*, a working name) and [takes over its settings](#coming-from-sunshine-on-windows).
 
-1. **Install** Sunshine on the computer you want to control (the host) and Moonlight on the one you will use (the client).
+1. **Install** Sunshine (on Windows, *Remote Ultra*) on the computer you want to control (the host) and Moonlight, which then calls itself *Remote Ultra*,
+   on the one you will use (the client).
 2. **Allow the warning**, for these files only:
    - Windows: *More info*, then *Run anyway*.
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
@@ -19,9 +21,14 @@ They replace an installed stock Sunshine or Moonlight.
      It asks once per installed version.
 3. **macOS host only:** allow Sunshine under *Screen Recording* and *Accessibility* in *Privacy & Security*, then restart it.
    macOS may ask again after each update.
-4. **Pair:** in Moonlight, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
+4. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://localhost:47990/pin` instead.
+
+## This computer
+
+With our host installed on the same computer, *This computer* at the top of the client starts it and opens its settings page.
+So far the button exists on Windows only.
 
 ## Several monitors
 
@@ -77,6 +84,34 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
   state file, check each disabled device before you enable it again.
 - Guests connect on your network or VPN ([remote access](docs/remote-access.md)). Their Moonlight needs no changes, but it
   says nothing when a view-only guest presses a key.
+
+## Coming from Sunshine or Moonlight
+
+On Windows our host, and everywhere our client, is called *Remote Ultra* (a working name) and has its own settings. Each
+copies those of the stock program, or of an older build of ours, once, and never changes the original. Later changes in one don't reach the other.
+
+### Coming from Moonlight
+
+The first time our client starts, it copies the paired computers, this computer's key and the preferences of Moonlight.
+
+- Both then share one key: a host sees them as the same device, and removing it there disconnects both.
+- A portable copy only looks for Moonlight's settings in its own folder. Those of the Flatpak and Snap versions are not found.
+- To copy again, close our client, delete its settings and start it: `HKEY_CURRENT_USER\Software\Remote Ultra` on Windows,
+  `~/.config/Remote Ultra` on Linux; on macOS run `defaults delete "io.github.reinaldomoreira.remoteultra.Remote Ultra"`.
+
+### Coming from Sunshine on Windows
+
+The first installation copies the settings, apps and pairings of an installed Sunshine, so paired devices keep working.
+
+Only one of the two can run. While Sunshine runs, our host doesn't start and says so in its log, and in a window when
+opened from the Start menu if Sunshine runs as a service. To switch, open *Services*, stop *Sunshine Service* and set its startup type to *Disabled*, then
+open *Remote Ultra*. To go back, do the opposite. Nothing stops you from starting Sunshine while ours runs: connections
+then fail at random. Uninstalling either one leaves the other working, but an older build of ours takes the virtual display
+driver with it: run `tools\remote_ultra_vdd.exe install` in our installation folder as administrator to get it back.
+
+If the copy failed, for example because a file was in use: stop our service, delete `config` in our installation folder and run
+`scripts\import-stock-config.ps1` there as administrator. The copy also refuses a Sunshine that ordinary Windows users can change,
+for example in a folder directly under `D:\`; if you trust its settings, add `-Source <Sunshine's folder>`.
 
 ## Installers
 

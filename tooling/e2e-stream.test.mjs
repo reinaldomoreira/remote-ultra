@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hitsKeyBug, hostProblems, hostReport, networkProblems, problems, videoStats } from './e2e-stream.mjs';
+import { hitsKeyBug, hostProblems, hostReport, identity, networkProblems, problems, settingsFile, videoStats } from './e2e-stream.mjs';
 
 const LOG = `00:00:15 - SDL Info (0):
 Global video stats
@@ -24,6 +24,20 @@ test('videoStats reads the numbers of the final block', () => {
 
 test('videoStats returns null for a stream that never showed a frame', () => {
   assert.equal(videoStats('V-sync disabled'), null);
+});
+
+test('settingsFile follows the name and, on macOS, the id backwards', () => {
+  const brand = { name: 'Our App', id: 'io.example.ourapp' };
+  assert.equal(settingsFile(brand, 'win32'), 'Our App/Our App.ini');
+  assert.equal(settingsFile(brand, 'darwin'), 'ourapp.example.io/Our App.ini');
+  assert.equal(settingsFile(null, 'linux'), 'Moonlight Game Streaming Project/Moonlight.ini');
+  assert.equal(settingsFile(null, 'darwin'), 'moonlight-stream.com/Moonlight.ini');
+});
+
+test('identity ignores the order and the other settings', () => {
+  assert.equal(identity('[General]\nwidth=1\nkey=K\ncertificate=C\n'), identity('certificate=C\nkey=K\n'));
+  assert.notEqual(identity('certificate=C\nkey=K\n'), identity('certificate=C\nkey=L\n'));
+  assert.equal(identity('[hosts]\n1\\srvcert=S\n'), '');
 });
 
 test('problems accepts a healthy stream', () => {
