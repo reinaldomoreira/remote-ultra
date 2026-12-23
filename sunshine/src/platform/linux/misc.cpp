@@ -49,6 +49,7 @@
 // lib includes
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/ip/host_name.hpp>
+#include <boost/process/v1/extend.hpp>
 #include <lizardbyte/common/env.h>
 
 #ifdef SUNSHINE_BUILD_DRM
@@ -504,21 +505,36 @@ namespace platf {
    */
   bp::child run_command(const std::string &cmd, const boost::filesystem::path &working_dir, const bp::environment &env, FILE *file, std::error_code &ec, const launch_options_t &options) {
     const auto group = options.group;
+
+    // Boost searches the PATH of the host, not the one in env
+    std::string program;
+    auto find_program = bp::extend::on_setup([&env, &program](auto &executor) {
+      const auto path = env.find("PATH");
+      if (path == env.end() || std::strchr(executor.exe, '/')) {
+        return;
+      }
+      const auto entries = path->to_vector();
+      program = bp::search_path(executor.exe, std::vector<boost::filesystem::path> {entries.begin(), entries.end()}).string();
+      if (!program.empty()) {
+        executor.exe = program.c_str();
+      }
+    });
+
     // clang-format off
     if (!group) {
       if (!file) {
-        return bp::child(cmd, env, bp::start_dir(working_dir), bp::std_in < bp::null, bp::std_out > bp::null, bp::std_err > bp::null, bp::limit_handles, ec);
+        return bp::child(cmd, env, bp::start_dir(working_dir), bp::std_in < bp::null, bp::std_out > bp::null, bp::std_err > bp::null, bp::limit_handles, find_program, ec);
       }
       else {
-        return bp::child(cmd, env, bp::start_dir(working_dir), bp::std_in < bp::null, bp::std_out > file, bp::std_err > file, bp::limit_handles, ec);
+        return bp::child(cmd, env, bp::start_dir(working_dir), bp::std_in < bp::null, bp::std_out > file, bp::std_err > file, bp::limit_handles, find_program, ec);
       }
     }
     else {
       if (!file) {
-        return bp::child(cmd, env, bp::start_dir(working_dir), bp::std_in < bp::null, bp::std_out > bp::null, bp::std_err > bp::null, bp::limit_handles, ec, *group);
+        return bp::child(cmd, env, bp::start_dir(working_dir), bp::std_in < bp::null, bp::std_out > bp::null, bp::std_err > bp::null, bp::limit_handles, find_program, ec, *group);
       }
       else {
-        return bp::child(cmd, env, bp::start_dir(working_dir), bp::std_in < bp::null, bp::std_out > file, bp::std_err > file, bp::limit_handles, ec, *group);
+        return bp::child(cmd, env, bp::start_dir(working_dir), bp::std_in < bp::null, bp::std_out > file, bp::std_err > file, bp::limit_handles, find_program, ec, *group);
       }
     }
     // clang-format on
