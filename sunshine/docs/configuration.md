@@ -1045,7 +1045,7 @@ settings below have no effect.}
         <td colspan="2">
             Let clients send files to the Downloads folder of the user signed in to this computer, and fetch the files
             copied here, while they stream. Received files never replace others; files stay on the disk until you delete
-            them, and one whose transfer stopped is removed after 7 days, when the next transfer starts.
+            them, and one whose transfer stopped is removed after 7 days, when the next file arrives.
             <br>
             Not available when the `keyboard` option is disabled.
         </td>
@@ -2436,7 +2436,7 @@ settings below have no effect.}
             Delay alone, without lost packets, lowers it to half at most, because the cause may be traffic that a lower
             bitrate doesn't help against.
             @note{NVENC (native), VideoToolbox, QuickSync and x264 change their bitrate while running. The other encoders
-            are replaced, so they change it less often and in larger steps.}
+            are replaced, so they change it in larger steps.}
         </td>
     </tr>
     <tr>

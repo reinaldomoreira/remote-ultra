@@ -11,6 +11,7 @@
   #include <algorithm>
   #include <atomic>
   #include <cmath>
+  #include <csignal>
   #include <cstdlib>
   #include <thread>
 
@@ -37,15 +38,13 @@ namespace {
     }
     return *std::ranges::max_element(samples);
   }
-}  // namespace
 
-TEST(MicrophoneLinuxTest, AppsRecordWhatIsPlayedWhileTheDeviceIsOpen) {
-  if (!std::getenv("REMOTE_ULTRA_TEST_PULSE")) {
-    GTEST_SKIP() << "Set REMOTE_ULTRA_TEST_PULSE where the sound server is for the tests alone";
-  }
-  {
-    const auto device = open_device();
-    ASSERT_TRUE(device) << device.error();
+  /**
+   * @brief Play a tone while an app records from the microphone.
+   *
+   * @return Loudest sample the app heard, or what record() answers without a microphone.
+   */
+  float play_and_record(device_t &device) {
     std::atomic<float> loudest = -2;
     std::jthread app {[&loudest]() {
       loudest = record();
@@ -56,12 +55,61 @@ TEST(MicrophoneLinuxTest, AppsRecordWhatIsPlayedWhileTheDeviceIsOpen) {
     }
     // The device paces this loop: 500 frames are ten seconds.
     for (int frame = 0; frame < 500 && loudest == -2; ++frame) {
-      ASSERT_TRUE((*device)->play(tone));
+      EXPECT_TRUE(device.play(tone));
     }
     app.join();
-    EXPECT_NEAR(loudest, 0.5F, 0.1F);
+    return loudest;
+  }
+
+  /**
+   * @brief Be a host that is killed while its microphone is on.
+   */
+  void open_and_die() {
+    const auto device = open_device();
+    std::raise(device ? SIGKILL : SIGTERM);
+  }
+
+  /**
+   * @brief Fixture for a second process, a fresh one: PulseAudio refuses to work in a fork. Not BaseTest, which already holds stderr.
+   */
+  class MicrophoneLinuxKillTest: public testing::Test {
+  protected:
+    void SetUp() override {
+      GTEST_FLAG_SET(death_test_style, "threadsafe");
+    }
+
+    void TearDown() override {
+      GTEST_FLAG_SET(death_test_style, saved_style_);
+    }
+
+  private:
+    std::string saved_style_ = GTEST_FLAG_GET(death_test_style);
+  };
+}  // namespace
+
+TEST(MicrophoneLinuxTest, AppsRecordWhatIsPlayedWhileTheDeviceIsOpen) {
+  if (!std::getenv("REMOTE_ULTRA_TEST_PULSE")) {
+    GTEST_SKIP() << "Set REMOTE_ULTRA_TEST_PULSE where the sound server is for the tests alone";
+  }
+  {
+    const auto device = open_device();
+    ASSERT_TRUE(device) << device.error();
+    EXPECT_NEAR(play_and_record(**device), 0.5F, 0.1F);
   }
   EXPECT_EQ(record(), -1) << "the microphone must go away with the device";
+}
+
+TEST_F(MicrophoneLinuxKillTest, MicrophoneOfAKilledHostIsReplaced) {
+  if (!std::getenv("REMOTE_ULTRA_TEST_PULSE")) {
+    GTEST_SKIP() << "Set REMOTE_ULTRA_TEST_PULSE where the sound server is for the tests alone";
+  }
+  EXPECT_EXIT(open_and_die(), testing::KilledBySignal(SIGKILL), "");
+  {
+    const auto device = open_device();
+    ASSERT_TRUE(device) << device.error();
+    EXPECT_NEAR(play_and_record(**device), 0.5F, 0.1F);
+  }
+  EXPECT_EQ(record(), -1) << "nothing of the killed host may be left";
 }
 
 #endif

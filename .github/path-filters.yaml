@@ -38,6 +38,7 @@ stream: # the unattended stream between host and client
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/e2e-microphone.mjs'
+  - 'tooling/macos-sound.swift'
   - 'tooling/e2e-sessions.mjs'
   - 'tooling/e2e-files.mjs'
   - 'tooling/e2e-kde.mjs'
@@ -46,15 +47,18 @@ stream: # the unattended stream between host and client
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
   - 'tooling/drop-hidden.ps1'
-microphone: # the client's microphone on the host, which only both Linux builds together can prove
+microphone: # the client's microphone on the host, which only host and client together can prove, on Linux and on macOS
   - 'sunshine/src/stream.cpp'
   - 'sunshine/src/remote_ultra/**/microphone*'
   - 'sunshine/src/remote_ultra/stream_access.*'
+  - 'sunshine/tests/unit/remote_ultra/test_microphone_windows.cpp'
+  - 'sunshine/tests/remote_ultra/sound-cards.ps1'
   - 'sunshine/src/remote_ultra/access.*'
   - 'moonlight-qt/app/remote_ultra/microphone*'
   - 'moonlight-qt/app/remote_ultra/menu.*'
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
   - 'tooling/e2e-microphone.mjs'
+  - 'tooling/macos-sound.swift'
 kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/virtualhid_input.cpp'
@@ -91,6 +95,13 @@ packaging-windows: # the Windows installer with host and client, and the update 
   - 'sunshine/src_assets/windows/misc/**'
   - 'sunshine/src_assets/windows/remote_ultra/**'
   - 'sunshine/tests/remote_ultra/stock.ps1'
+  - 'tooling/e2e-secure-desktop.mjs'
+  - 'tooling/secure-desktop.ps1'
+  - 'tooling/hidden-stream.ps1'
+  - 'tooling/close-hidden.ps1'
+  - 'sunshine/tools/sunshinesvc.cpp' # these: capture, input and the service on the sign-in and lock screens
+  - 'sunshine/src/platform/windows/**'
+  - 'sunshine/src/remote_ultra/windows/**'
 tooling:
   - 'tooling/**'
   - 'mailbox/**'
