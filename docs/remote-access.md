@@ -134,17 +134,19 @@ it on, and add the host by its VPN address.
 
 ## Account (not available yet)
 
-The desktop client has the screens of an optional account, hidden until [its server](../mailbox/README.md) is published, and
-hosts can't join one yet. It helps your devices find each other; it opens no path through a router, so away from home you
+The desktop client and the host's settings page have an optional account, hidden until [its server](../mailbox/README.md) is
+published. It helps your devices find each other; it opens no path through a router, so away from home you
 still need one of the ways above.
 
 - **Create it** in the client's settings, under *Account*. You get five words, to write on paper, and a recovery code, to
   print. There is no e-mail and no password, and nobody can give them to you again. Keep the two apart: whoever has both can
   control your computers.
 - **Add a device:** a device in the account shows a code, you type it on the new one, compare six digits on both and type the
-  five words.
+  five words. On a computer that you want to control, type it on its settings page, under *Troubleshooting*, *Account*.
 - **Remove a device** that you lost, with the five words. A computer that is off still lets that device in until it is on and
   has the new list. *Hide* only takes the notice away: the client keeps trying to tell it.
+- **Leave at the computer,** in the same place: the devices that the account added there lose access and their streams end;
+  those paired with a PIN stay. Your other devices still list the computer until you remove it there.
 - **All devices lost:** *I lost my devices* on a new one asks for the recovery code and the five words, and one of your
   computers has to be on.
 - **After the app closed too early:** it shows the recovery code again at the next start, until you say that you have it. It

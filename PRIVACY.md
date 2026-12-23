@@ -35,15 +35,17 @@ Its server is not published, so the programs hide the account and contact nobody
   users. It asks for no name, e-mail or password.
 - **When the desktop client contacts it:** only on a device that is in an account, or while you add or recover one: when you
   open the list of your computers, connect to one, or change the account.
+- **When the host contacts it:** while its computer is in an account, it stays connected, so that your devices find it.
 - **What it sees:** internet addresses, times, the size of the messages, the public key of the device that sends, and which
   of its mailboxes send to and answer each other. So it can tell which devices belong together.
 - **What it can't see:** the messages, the names of your devices, your words, or picture, sound, input and files, which never
   pass through it. It writes no message or address to a disk or log.
-- **Without it:** *Contact servers on the internet* turns it off too. Computers you already have in the list keep working.
+- **Without it:** the client's *Contact servers on the internet* turns it off too; on the host, leave the account. Computers you
+  already have in the list keep working.
 
 ### Host
 
-The host program contacts no server by itself, except to fetch a cover you picked. The other contacts are made by the
+The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for the account. The other contacts are made by the
 browser that shows its settings page. They have no switch, because each needs a click. Servers also get what a browser
 always sends, such as its version and the address of the settings page.
 
@@ -90,6 +92,7 @@ Android's cloud backup gets neither the list of your computers nor the key that 
   box art, and for each computer the time of the last copy it sent there. An image copied on the host is kept in memory, and
   passes through a file that is deleted at once when an app pastes it. When you set up a new phone from the old one, Android
   12 and newer can copy the list, but not the key. Logs go to Android's own log.
+- **Host, only with an account:** its keys there and the account's list of devices with their names.
 - **Host:** its settings and key, a hash of the settings page's password, the devices you approved with the name you gave
   each, its log, and a record of who connected.
 - **The single app for macOS:** what client and host keep, and once you let the Mac be controlled, a login item that

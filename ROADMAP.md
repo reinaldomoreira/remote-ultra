@@ -52,7 +52,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
   - **4A.2** Automatic reconnection and quality adaptation on bad networks. *[Tested: on one Windows PC with a simulated bad network. Changing the quality takes under 0.2 s and cost no frame in 212 changes at 1440p60 on an RX 7900 XTX (H.264, HEVC and AV1). When the network falls from 60 to 10 Mbps, 1440p60 averages 59 fps over the minute, at 6 to 9 Mbps while the network is slow, and full quality is back 6 to 12 s after the network recovers]*
   - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible. *[Built]*
 - **4B Optional account**
-  - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Partial: the server and the desktop client are built and tested with stand-ins, and hidden until the server is published; host and phone open]*
+  - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Partial: server, host and desktop client are built, tested against stand-ins, and hidden until the server is published; phone open]*
   - **4B.2** No e-mail and no password: an already trusted device approves each new one, and the person confirms with five words. Someone who loses their only device recovers with a printed code plus the five words ([format](docs/account-format.md)). *[Partial: the same]*
   - **4B.3** Invitation links over the internet. *[Open]*
 
