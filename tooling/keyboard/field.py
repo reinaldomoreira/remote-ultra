@@ -18,7 +18,7 @@ def key(_controller, name, code, _state, pressed):
         down[code] = Gdk.keyval_name(name)
     else:
         down.pop(code, None)
-    say(key=Gdk.keyval_name(name), pressed=pressed, held=' '.join(down.values()))
+    say(held=' '.join(down.values()))
     return False
 
 
