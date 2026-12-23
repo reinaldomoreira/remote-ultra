@@ -10,10 +10,11 @@ prepare() {
   mkdir -p /run/dbus
   dbus-daemon --system --fork
 }
-# The capture's PipeWire is Ubuntu's and looks for its plugins where Ubuntu has them (package libpipewire-0.3-modules)
+# The capture loads EGL, and its PipeWire, which is Ubuntu's, looks for its plugins where Ubuntu has them
+# (package libpipewire-0.3-modules)
 ubuntu=/usr/lib/x86_64-linux-gnu
 if [ "${1:-}" != inside ]; then
-  plugins=("$ubuntu"/spa-0.2/support/*.so "$ubuntu"/pipewire-0.3/*.so)
+  plugins=("$ubuntu"/libEGL.so.1 "$ubuntu"/libEGL_mesa.so.0 "$ubuntu"/spa-0.2/support/*.so "$ubuntu"/pipewire-0.3/*.so)
 fi
 enter_arch "${1:-}" 'gnome-shell xdg-desktop-portal-gnome mesa pipewire wireplumber wl-clipboard' \
   -v "$ubuntu/spa-0.2:$ubuntu/spa-0.2:ro" -v "$ubuntu/pipewire-0.3:$ubuntu/pipewire-0.3:ro"

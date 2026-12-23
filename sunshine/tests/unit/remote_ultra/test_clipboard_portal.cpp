@@ -21,6 +21,9 @@
   #include <string>
   #include <vector>
 
+  // lib includes
+  #include <glad/egl.h>
+
   // local includes
   #include <src/platform/common.h>
   #include <src/platform/linux/misc.h>
@@ -256,6 +259,7 @@ TEST_F(ClipboardPortalCaptureSessionTest, SharesWithTheOneQuestionOfTheCapture) 
   allow();
   ASSERT_FALSE(names.get().empty());
 
+  ASSERT_TRUE(gladLoaderLoadEGL(nullptr));  // as the host does when it starts
   auto display = platf::portal_display(platf::mem_type_e::system, "", {.width = 1280, .height = 800, .framerate = 60});
   ASSERT_TRUE(display);
   expect_shared();
