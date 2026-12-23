@@ -182,7 +182,7 @@ async function accountTest(rig, program, clients) {
   assert.equal(await paired(), 2);
   console.log('join: the host is in the account');
 
-  one.call('refresh');
+  one.call('refresh'); // shortcut: the client asks a new host only once, before it listens; remove when it asks again by itself
   const { id, certificate: pinned } = await one.computer('the host, paired without a PIN', trusts);
   assert.equal(pinned, certificate, 'the certificate that the client pinned');
   await one.close();
