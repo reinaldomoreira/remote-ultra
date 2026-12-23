@@ -279,7 +279,8 @@ void ClipboardWorker::fetch(quint64 seq)
     }
 }
 
-// Learns the current sequence number, so that content older than this stream is never delivered
+// The first poll asks from 0, not from the number in this answer, which may count something copied since the stream
+// began. The host never sends what is older than the stream.
 void ClipboardWorker::probe()
 {
     QNetworkReply* reply = request(QString());
@@ -294,7 +295,6 @@ void ClipboardWorker::probe()
             return;
         }
 
-        m_Seq = reply->rawHeader(SEQ_HEADER).toULongLong();
         if (!m_Ready) {
             m_Ready = true;
             emit ready();
