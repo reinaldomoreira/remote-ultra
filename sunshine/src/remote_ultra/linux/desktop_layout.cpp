@@ -225,7 +225,7 @@ namespace remote_ultra::desktop_layout {
   void start() {
     // The environment is read here because later parts of the start-up change it
     if (auto *const display = wl_display_connect(nullptr)) {
-      std::string name = "wayland-0"; // what libwayland takes without the variable
+      std::string name = "wayland-0";  // what libwayland takes without the variable
       static_cast<void>(lizardbyte::common::get_env("WAYLAND_DISPLAY", name));
       const std::filesystem::path runtime_dir {lizardbyte::common::get_env("XDG_RUNTIME_DIR")};
       std::thread {watch_session, display, runtime_dir / name}.detach();
