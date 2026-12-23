@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hitsKeyBug, hostProblems, hostReport, identity, networkProblems, problems, settingsFile, videoStats } from './e2e-stream.mjs';
+import { hitsKeyBug, hostProblems, hostReport, identity, networkProblems, problems, recordProblems, settingsFile, videoStats } from './e2e-stream.mjs';
 
 const LOG = `00:00:15 - SDL Info (0):
 Global video stats
@@ -93,6 +93,23 @@ test('networkProblems expects nothing on a link that is fast enough', () => {
 
 test('networkProblems expects nothing of a limit that came too late', () => {
   assert.deepEqual(networkProblems(LINK, { ...RUN, seconds: 14 }), []);
+});
+
+const RECORD = { path: 'local', success: true, firstFrameMs: 900 };
+const FAILED = { path: 'local', success: false, stage: 'RTSP handshake', error: 5 };
+const lines = (...records) => records.map((record) => `${JSON.stringify(record)}\n`).join('');
+
+test('recordProblems judges the last stream', () => {
+  assert.deepEqual(recordProblems(lines(FAILED, RECORD)), []);
+  assert.equal(recordProblems(lines(RECORD, FAILED)).length, 1);
+});
+
+test('recordProblems rejects a success without its time', () => {
+  assert.equal(recordProblems(lines({ ...RECORD, firstFrameMs: undefined })).length, 1);
+});
+
+test('recordProblems rejects a computer that was not reachable', () => {
+  assert.equal(recordProblems(lines({ ...RECORD, path: 'unreachable' })).length, 1);
 });
 
 test('hostReport lists the bitrates the host changed to', () => {

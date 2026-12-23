@@ -12,6 +12,7 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -110,7 +111,9 @@ std::optional<NetworkReport::Attempt> NetworkReport::finished(Attempt attempt, i
 
 QString NetworkReport::filePath()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/network-report.jsonl";
+    const bool portable = QSettings::defaultFormat() == QSettings::IniFormat; // see main.cpp
+    return (portable ? QDir::currentPath() : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)) +
+            "/network-report.jsonl";
 }
 
 bool NetworkReport::add(const QString& path, const Attempt& attempt)

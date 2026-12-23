@@ -72,6 +72,13 @@ export function problems(stats, { badNetwork = false } = {}) {
   return out;
 }
 
+// Why our client's own record of its last stream (network-report.jsonl) is wrong for one that worked, as messages.
+export function recordProblems(text) {
+  const last = JSON.parse(text.trim().split('\n').at(-1));
+  return last.success === true && Number.isFinite(last.firstFrameMs) && last.path && last.path !== 'unreachable'
+    ? [] : [`the client recorded the stream wrongly: ${JSON.stringify(last)}`];
+}
+
 // What the host did, from its verbose log: the encoder of the stream, the frames sent, those with a new
 // screen image, whether the video was encrypted, and the bitrates the host changed to, in kbps.
 export function hostReport(log) {
@@ -355,6 +362,15 @@ export async function stream({
     if (gone(streaming)) throw new Error('the client stopped during the stream');
     await api('POST', 'apps/close', {});
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
+    // Written once the window closed, after the statistics
+    const record = !stockClient && await until('the client records the stream', 30, () => {
+      try {
+        return readFileSync(join(dir, 'network-report.jsonl'), 'utf8');
+      } catch (error) {
+        if (!['ENOENT', 'EBUSY', 'EPERM'].includes(error.code)) throw error; // Windows: the client is replacing it right now
+        return null;
+      }
+    });
     if (pairWith) {
       await stop(streaming); // it may still be writing
       if (readFileSync(join(dir, pairingSettings), 'utf8') !== paired) throw new Error("the client changed stock Moonlight's settings");
@@ -365,6 +381,7 @@ export async function stream({
     }
     const found = [
       ...problems(stats, { badNetwork }),
+      ...(record ? recordProblems(record) : []),
       ...(proxy ? networkProblems(conditions, { bitrates: after.bitrates, bitrateKbps: Number(bitrateKbps), seconds: Number(seconds) }) : []),
       ...(proxy && proxy.udpFromHost() < after.sent ? ['the stream went around the bad network'] : []),
       ...hostProblems(after, after.sent - before.sent, {

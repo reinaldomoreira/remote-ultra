@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QSet>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QThread>
 
@@ -187,6 +188,15 @@ private slots:
                                    "most common failure: RTSP handshake (2)"));
         QCOMPARE(lines[3], QString("Streams opened again, after a loss or a change: 0 of 1 attempts worked; "
                                    "most common failure: name resolution (1)"));
+    }
+
+    void aPortableCopyKeepsItInItsFolder()
+    {
+        const QSettings::Format format = QSettings::defaultFormat();
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        const QString path = NetworkReport::filePath();
+        QSettings::setDefaultFormat(format);
+        QCOMPARE(path, QDir::currentPath() + "/network-report.jsonl");
     }
 
     void saysThatNothingWasRecorded()
