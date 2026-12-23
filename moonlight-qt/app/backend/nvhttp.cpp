@@ -1,5 +1,6 @@
 #include "nvhttp.h"
 #include "nvcomputer.h"
+#include "remote_ultra/microphone.h"
 #include <Limelight.h>
 
 #include <QCoreApplication>
@@ -23,6 +24,10 @@
 #define LAUNCH_TIMEOUT_MS 120000
 #define RESUME_TIMEOUT_MS 30000
 #define QUIT_TIMEOUT_MS 30000
+
+#define MAX_REFUSAL_LENGTH 300
+// What Sunshine and GFE say to every client that is not paired: no reason worth showing
+#define NOT_PAIRED_MESSAGE "The client is not authorized. Certificate verification failed."
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #define XML_NAME_EQUALS(x, y) ((x) == (y))
@@ -207,6 +212,8 @@ QString
 NvHTTP::getServerInfo(NvLogLevel logLevel, bool fastFail)
 {
     QString serverInfo;
+    m_PairingRefused = false;
+    m_RefusalReason.clear();
 
     // Check if we have a CA-trusted host or a pinned cert and HTTPS port for this host yet
     if ((m_PreferHttps || !m_ServerCert.isNull()) && httpsPort() != 0)
@@ -234,6 +241,10 @@ NvHTTP::getServerInfo(NvLogLevel logLevel, bool fastFail)
                                                     fastFail ? FAST_FAIL_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
                                                     logLevel);
                 verifyResponseStatus(serverInfo);
+                m_PairingRefused = !m_ServerCert.isNull();
+                if (m_PairingRefused && strcmp(e.getStatusMessage(), NOT_PAIRED_MESSAGE) != 0) {
+                    m_RefusalReason = MicrophoneData::forOverlay(QString::fromUtf8(e.getStatusMessage()), MAX_REFUSAL_LENGTH);
+                }
             }
             else
             {

@@ -1369,7 +1369,7 @@ private:
             }
             httpsComputer.uuid = verified.serverId;
             httpsComputer.serverId = verified.serverId;
-            newComputer->update(httpsComputer);
+            *newComputer = httpsComputer; // keeps nothing of the first answer, which came over HTTP
         }
 
         // Update addresses depending on the context
@@ -1382,7 +1382,8 @@ private:
             }
 
             // Get the WAN IP address using STUN if we're on mDNS over IPv4
-            if (QHostAddress(newComputer->localAddress.address()).protocol() == QAbstractSocket::IPv4Protocol) {
+            // (its port is the one that the host gives over HTTPS)
+            if (!newComputer->pairingRefused && QHostAddress(newComputer->localAddress.address()).protocol() == QAbstractSocket::IPv4Protocol) {
                 quint32 addr;
                 int err = Internet::findExternalAddressIP4("stun.moonlight-stream.org", 3478, &addr);
                 if (err == 0) {
@@ -1525,7 +1526,8 @@ private:
             }
             httpsComputer.uuid = verified.serverId;
             httpsComputer.serverId = verified.serverId;
-            newComputer->update(httpsComputer);
+            httpsComputer.manualAddress = newComputer->manualAddress;
+            *newComputer = httpsComputer;
         }
     }
 

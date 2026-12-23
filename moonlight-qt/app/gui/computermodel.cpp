@@ -103,6 +103,8 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
     }
     case UuidRole:
         return computer->uuid;
+    case RefusalReasonRole:
+        return computer->state == NvComputer::CS_ONLINE ? computer->refusalReason : QString();
     default:
         return QVariant();
     }
@@ -133,6 +135,7 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[DetailsRole] = "details";
     names[ConnectionRole] = "connection";
     names[UuidRole] = "uuid";
+    names[RefusalReasonRole] = "refusalReason";
 
     return names;
 }

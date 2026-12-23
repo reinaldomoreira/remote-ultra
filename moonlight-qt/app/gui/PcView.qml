@@ -168,12 +168,15 @@ CenteredGridView {
 
         Label {
             id: connectionText
-            text: model.connection
+            text: model.refusalReason || model.connection
+            textFormat: Text.PlainText
 
             width: parent.width
             anchors.bottom: parent.bottom
             font.pointSize: 12
             horizontalAlignment: Text.AlignHCenter
+            wrapMode: model.refusalReason ? Text.Wrap : Text.NoWrap
+            maximumLineCount: model.refusalReason ? 3 : 1
             elide: Text.ElideRight
         }
 
@@ -261,6 +264,11 @@ CenteredGridView {
                     // go to game view
                     var component = Qt.createComponent("AppView.qml")
                     stackView.push(component, {"computerUuid": model.uuid, "objectName": model.name})
+                }
+                else if (model.refusalReason) {
+                    errorDialog.text = model.refusalReason
+                    errorDialog.helpText = ""
+                    errorDialog.open()
                 }
                 else if (!pairDialog.pairingInProgress) {
                     var pin = computerModel.generatePinString()
