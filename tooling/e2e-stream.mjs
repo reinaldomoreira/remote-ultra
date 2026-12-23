@@ -1,7 +1,8 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
-//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--host <sunshine>] [--client <moonlight>]
-// Windows only for now. Safe on a machine in use: own ports and settings, input off, and the client runs muted on a
-// hidden desktop. It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
+//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client]
+// macOS needs --host and --client: the programs inside the .app folders.
+// Windows and macOS. Safe on a machine in use: own ports and settings, input off, and the client runs muted, on Windows
+// on a hidden desktop (on macOS its window shows). It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -32,7 +33,7 @@ export function videoStats(log) {
 }
 
 // Moonlight 6.2.0 cuts the pairing key at its first zero byte and may then call the right PIN wrong (1 pairing in 16).
-// Fixed after that release, so only a stock client still does it.
+// Fixed after that release, so only a stock client may do it: --stock-client.
 export function hitsKeyBug(hostLog, pin) {
   const salt = [...hostLog.matchAll(/ salt -- ([0-9a-f]{32})/g)].at(-1)?.[1];
   if (!salt) return false;
@@ -66,12 +67,12 @@ const CODECS = { 'H.264': /264/, HEVC: /hevc|265/, AV1: /av1/ };
 
 // Both programs fall back to another codec or to software without failing: catches that, no capture, and a frozen host.
 // `sentLastSecond`: frames the host sent in the final second.
-export function hostProblems({ encoder, encoderFound, captured }, sentLastSecond, { codec, software }) {
+export function hostProblems({ encoder, encoderFound, captured }, sentLastSecond, { codec, software, captureUnknown = false }) {
   const out = [];
   if (!CODECS[codec]?.test(encoder)) out.push(`asked for ${codec}, the host used ${encoder}`);
   if (encoder.startsWith('lib') !== software) out.push(`asked for ${software ? 'software' : 'GPU'} encoding, the host used ${encoder}`);
   if (!encoderFound) out.push(`the encoder asked for does not work, the host used ${encoder}`);
-  if (!captured) out.push('the host never captured the screen');
+  if (!captured && !captureUnknown) out.push('the host never captured the screen');
   if (!(sentLastSecond >= 10)) out.push(`the stream froze: ${sentLastSecond} frames in the last second`);
   return out;
 }
@@ -110,6 +111,8 @@ async function main() {
       decoder: { type: 'string', default: 'hardware' },
       host: { type: 'string', default: join(root, 'sunshine/build/sunshine.exe') },
       client: { type: 'string', default: join(root, 'moonlight-qt/build/deploy-x64-release/Moonlight.exe') },
+      'stock-host': { type: 'boolean', default: false },
+      'stock-client': { type: 'boolean', default: false },
     },
   });
   const hostExe = resolve(opt.host);
@@ -129,6 +132,12 @@ async function main() {
     return child;
   };
   const gone = (child) => child.failure || child.exitCode !== null || child.signalCode !== null;
+  // Windows ends a killed program at once; elsewhere it is asked to quit, and may not
+  const stop = async (child) => {
+    if (gone(child)) return;
+    child.kill();
+    await until('the program quits', 12, () => gone(child)).catch(() => child.kill('SIGKILL'));
+  };
   const api = (method, path, body) => new Promise((done, fail) => {
     const req = request({
       host: '127.0.0.1', port: port + 1, method, path: `/api/${path}`, timeout: 30_000, // the host answers a refused PIN only after 10 s
@@ -176,10 +185,9 @@ async function main() {
       ...(opt.encoder && { encoder: opt.encoder }),
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
     writeFileSync(join(dir, 'portable.dat'), '');
-    // Keeps the test out of the user's Discord status and away from the other hosts on the network
-    const settings = join(dir, 'Moonlight Game Streaming Project');
+    // Qt names the folder after the organization, on macOS after its domain
+    const settings = join(dir, process.platform === 'darwin' ? 'moonlight-stream.com' : 'Moonlight Game Streaming Project');
     mkdirSync(settings);
-    writeFileSync(join(settings, 'Moonlight.ini'), '[General]\nrichpresence=false\nmdns=false\n');
 
     // Sunshine finds its assets relative to the working directory
     const inBuild = { cwd: dirname(hostExe) };
@@ -196,12 +204,18 @@ async function main() {
       cwd: dir,
       env: { ...process.env, SDL_AUDIODRIVER: 'dummy' },
     };
-    const startClient = (name, args) => start(name, 'powershell', [
-      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), clientExe, ...args,
-    ], hidden);
+    // Only Windows has hidden desktops: elsewhere the client's window shows
+    const startClient = (name, args) => (process.platform === 'win32'
+      ? start(name, 'powershell', [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), clientExe, ...args,
+      ], hidden)
+      : start(name, clientExe, args, hidden));
     const pin = '4321';
     let pairing;
     for (;;) {
+      // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
+      // attempt: a client that already knows the host may miss it (see below).
+      writeFileSync(join(settings, 'Moonlight.ini'), '[General]\nrichpresence=false\nmdns=false\n');
       pairing = startClient('pair', ['pair', address, '--pin', pin]);
       const pending = await until('the client asks to pair', 60, async () => {
         if (gone(pairing)) throw new Error('the client stopped before pairing');
@@ -209,9 +223,9 @@ async function main() {
       });
       const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
       if (answer.status) break;
-      if (!hitsKeyBug(readFileSync(join(dir, 'host.out'), 'utf8'), pin)) throw new Error('the client and the host disagree on the PIN');
+      if (!opt['stock-client'] || !hitsKeyBug(readFileSync(join(dir, 'host.out'), 'utf8'), pin)) throw new Error('the client and the host disagree on the PIN');
       console.log('pairing: again, the key had a zero byte');
-      pairing.kill();
+      await stop(pairing);
     }
     await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.length);
     // The client saves the pairing, then waits on a dialog. Before pairing it saves an empty
@@ -220,13 +234,20 @@ async function main() {
       const saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
       return /srvcert=.*BEGIN CERTIFICATE-----\\n\w/.test(saved) && !saved.includes('hostsbackup');
     });
-    pairing.kill();
+    await stop(pairing);
     console.log('pairing: ok');
 
     const stream = startClient('stream', [
       'stream', address, 'Desktop', '--720', '--fps', '60', '--display-mode', 'windowed',
       '--video-codec', opt.codec, '--video-decoder', opt.decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
     ]);
+    // On macOS Moonlight 6.2.0 misses a host that is online before it listens, and gives up (fixed in our client):
+    // keep the host silent until it listens.
+    if (opt['stock-client'] && process.platform === 'darwin') {
+      host.kill('SIGSTOP');
+      await sleep(4000);
+      host.kill('SIGCONT');
+    }
     await until('the first frame', 60, () => {
       if (gone(stream)) throw new Error('the client stopped before the first frame');
       return /Received first video packet/.test(clientLogs());
@@ -241,18 +262,23 @@ async function main() {
     console.log('stream:', { ...after, ...stats });
     const found = [
       ...problems(stats),
-      ...hostProblems(after, after.sent - before.sent, { codec: opt.codec, software: opt.encoder === 'software' }),
+      ...hostProblems(after, after.sent - before.sent, {
+        codec: opt.codec,
+        software: opt.encoder === 'software',
+        // Sunshine v2026.914 doesn't time its frames on macOS and so reports every one as a repeat
+        captureUnknown: opt['stock-host'] && process.platform === 'darwin',
+      }),
     ];
     if (found.length) throw new Error(found.join('; '));
     passed = true;
     console.log('PASS');
   } finally {
     // The client first, so the host ends the session and undoes what it changed for it
-    for (const child of children) if (child !== host && !gone(child)) child.kill();
+    for (const child of children) if (child !== host) await stop(child);
     if (host && !gone(host)) {
       await api('POST', 'apps/close', {}).catch(() => {});
       await sleep(2000);
-      host.kill();
+      await stop(host);
     }
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
