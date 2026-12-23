@@ -1012,9 +1012,9 @@ Flickable {
                     }
 
                     ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
+                    ToolTip.timeout: 10000
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Text and images you copy on this device are sent to the host when you focus the stream, and what is copied on the host arrives here. Content marked as sensitive by a password manager is not sent.")
+                    ToolTip.text: qsTr("Text and images you copy on this device are sent to the host when you focus the stream, and what is copied on the host arrives here. What comes from one host is not passed on to another. Content marked as sensitive by a password manager is not sent.")
                                   + (Qt.platform.os === "linux" ? " " + qsTr("On Linux it needs SDL3.") : "")
                 }
             }
@@ -1868,7 +1868,10 @@ Flickable {
                     ToolTip.delay: 1000
                     ToolTip.timeout: 10000
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("When off, only your own computers are contacted. The app then can't look up the address for connecting to them from outside, test for blocked connections, look for a newer version, download newer gamepad mappings or show what you stream in Discord. Open stream windows keep the previous choice.")
+                    ToolTip.text: (Updater.available ?
+                                       qsTr("When off, only your own computers are contacted. The app then can't look up the address for connecting to them from outside, test for blocked connections, look for a newer version, download newer gamepad mappings or show what you stream in Discord.") :
+                                       qsTr("When off, only your own computers are contacted. The app then can't look up the address for connecting to them from outside, test for blocked connections, download newer gamepad mappings or show what you stream in Discord."))
+                                  + " " + qsTr("Open stream windows keep the previous choice.")
                 }
 
                 CheckBox {

@@ -75,13 +75,18 @@ A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
 *Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
-During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, exchange files or quit. Use the arrow keys, Enter and Esc.
+On KDE Plasma, first set *Advanced > Force a Specific Capture Method* to *KWin Screencast* in the host's settings: without it,
+virtual monitors, privacy mode and hosts without a monitor don't work. Refresh rates other than 60 Hz need Plasma 6.7.
+
+During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, turn the microphone on,
+exchange files or quit. Use the arrow keys, Enter and Esc.
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
 
 ## Clipboard, keyboard and privacy
 
-- **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
+- **Clipboard:** text and images you copy on either side reach the other. With windows of two hosts open, what you copied on
+  one host does not reach the other host. On by default in the client's settings; up to 16 MB
   each; files have [their own way](#files). A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
   On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
   A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
@@ -106,7 +111,8 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   A host that [refuses the client's keyboard](sunshine/docs/configuration.md#keyboard) also refuses its microphone.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
-  on a Windows host: it can't do it yet and refuses every connection.
+  on a Windows host: it can't do it yet and refuses every connection. On other hosts, guests with view or gamepad access then
+  connect only while a device with full control does.
 
 ## Files
 
@@ -117,7 +123,7 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 
 They arrive in the Downloads folder of the other side, marked as coming from another computer on Windows and macOS. A file
 never replaces another: it becomes `name (1)`. Progress and the result show over the stream, and the menu can cancel; what
-the host received by then stays in a hidden file for up to 7 days. After a lost connection the transfer goes on by itself;
+the host received by then stays in a hidden file, which the next file that arrives there after 7 days removes. After a lost connection the transfer goes on by itself;
 if you closed the stream, send or save the same file again within 7 days and it continues where it stopped. Closing the
 stream can take a while if the file being sent is on a network drive that stopped answering.
 
@@ -143,8 +149,9 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
 - You approve a guest once; until their time ends they can connect again without asking, even while you are away.
 - *Troubleshooting* in the web page `https://127.0.0.1:47990` changes, renews or removes the access of each device, at once
   even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.
-- When a guest's time ends, their stream closes and our desktop client tells them why. In other clients, and for a host
-  with a certificate from a public authority, the computer looks unpaired. Renew the time there; they don't need to pair again.
+- When a guest's time ends, their stream closes and our desktop client and Android app tell them why. In other clients, and
+  for a host with a certificate from a public authority, the computer looks unpaired. Renew the time there; they don't need to
+  pair again.
 - While a guest streams, your own connection can't mute the host's speakers or apply its display settings.
 - Stock Sunshine shows guests as disabled devices, because it would give them full control. If you ran it with the same
   state file, check each disabled device before you enable it again.
@@ -207,6 +214,15 @@ It also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client.
 *Remote Ultra*, to the menu; its right-click menu starts the host. It replaces an installed Sunshine and keeps its
 settings and paired devices. After an update, the host that is running stays the old one until you log in again.
 
+Fedora 45 and Arch Linux have packages that do the same, in `installer-fedora` and `installer-arch` of the runs that change the
+packages. Nothing updates them by itself: install the newer file over the old one. Unpack the artifact and, in its folder:
+
+- **Fedora:** `sudo dnf install ./remote-ultra-*.rpm`. It is not signed. Other Fedora versions need a package of their own.
+- **Arch:** `sudo pacman -Syu`, then `sudo pacman -U remote-ultra-*.pkg.tar.zst`, and answer yes if it asks to replace
+  Sunshine. If an update of Arch breaks the host, build the package again with the release's `PKGBUILD`: unpack
+  `remote-ultra-*-PKGBUILD.tar.gz` into an empty folder and run `makepkg -si` there. For an NVIDIA card, install `cuda`
+  before that. The `PKGBUILD` of a `CI` run doesn't work, as it downloads the client from the release.
+
 `installer-android` holds a test build of the Android app, *Remote Ultra*. It does what stock Moonlight does and
 installs beside it. With our host, the monitors have their own section in the app list. The Back action or the small bar
 at the left edge opens a menu over the stream: change monitor, show the quality, open the keyboard or the bar of
@@ -219,6 +235,9 @@ It is a debug build, for tests only: a computer allowed to debug the phone can c
 when you are done, and its logs name your computers and their addresses, so do not publish them.
 
 ## More
+
+The texts we added are in English and Brazilian Portuguese; in other languages they appear in English, as the menu and
+messages over the desktop client's stream and the host's tray menu and *Pair a Device* window always do.
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
 Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).

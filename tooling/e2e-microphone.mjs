@@ -1,10 +1,15 @@
-// The client's microphone through to an app on the host, unattended, on one Linux machine with PulseAudio, xdotool and xwininfo:
-//   xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs --host /usr/bin/sunshine --client <AppRun>
-// The default input must play a steady tone of 400 Hz, and the default output be another device: the host streams its
-// sound, which must not hold the tone. .github/workflows/ci.yaml sets both up. Presses keys in the client's window, so
-// it needs an X server of its own.
-import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+// The client's microphone through to an app on the host, unattended, on one machine:
+//   Linux, with PulseAudio, xdotool and xwininfo:
+//     xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs --host /usr/bin/sunshine --client <AppRun>
+//     The default input must play a steady tone of 400 Hz, and the default output be another device: the host streams
+//     its sound, which must not hold the tone. .github/workflows/ci.yaml sets both up.
+//   macOS, with Xcode and the drivers BlackHole 2ch, for the host, and BlackHole 16ch, for the client: with the programs
+//   inside the .app folders. It changes the default input.
+// Presses keys in the client's window, so it needs an X server of its own, or a Mac that nobody uses.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -48,71 +53,140 @@ export function toneProblems({ amplitude, share, missingPercent }) {
   return out;
 }
 
-function record(source, seconds) {
-  const { stdout, stderr } = spawnSync('timeout', [
+// 16-bit samples of a recording, one array per channel, without its start
+function samples({ stdout, stderr }, seconds, channels = 1) {
+  const all = new Int16Array(stdout.buffer.slice(stdout.byteOffset, stdout.byteOffset + (stdout.length & ~1)));
+  if (all.length < (RATE * channels * seconds) / 2) throw new Error(`recorded only ${all.length} samples: ${stderr}`);
+  return Array.from({ length: channels }, (_, channel) => all.filter((_, i) => i % channels === channel).subarray(RATE / 2));
+}
+
+function linux() {
+  const pactl = (...args) => execFileSync('pactl', args, { encoding: 'utf8' }).trim();
+  const rows = (what) => pactl('list', 'short', what).split('\n').map((line) => line.split('\t'));
+  const record = (source, seconds) => samples(spawnSync('timeout', [
     String(seconds), 'parec', `--device=${source}`, '--format=s16le', `--rate=${RATE}`, '--channels=1', '--latency-msec=20',
-  ], { maxBuffer: 2 ** 28 });
-  const samples = new Int16Array(stdout.buffer.slice(stdout.byteOffset, stdout.byteOffset + (stdout.length & ~1)));
-  if (samples.length < (RATE * seconds) / 2) throw new Error(`recorded only ${samples.length} samples of ${source}: ${stderr}`);
-  return samples.subarray(RATE / 2); // without the start of the recording
+  ], { maxBuffer: 2 ** 28 }), seconds);
+  // The host's virtual microphone exists only while it is on
+  const offered = () => rows('sources').some(([, name]) => name === SOURCE);
+  return {
+    clientEnv: { SDL_AUDIODRIVER: 'pulseaudio' },
+    offered,
+    // Whether any program records the default input
+    isRecorded() {
+      const name = pactl('get-default-source');
+      const [index] = rows('sources').find((source) => source[1] === name);
+      return rows('source-outputs').some(([, source]) => source === index);
+    },
+    record: (seconds) => record(SOURCE, seconds),
+    off: (seconds = 10) => until('the microphone goes away', seconds, () => !offered()),
+    checkEcho() {
+      const { amplitude } = toneReport(record('@DEFAULT_MONITOR@', 2)[0]);
+      if (amplitude > 0.001) throw new Error(`the host streams the microphone back: amplitude ${amplitude}`);
+    },
+    async press(keys) {
+      const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
+      const window = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}"`).exec(windows);
+      if (!window) throw new Error(`the stream has no window:\n${windows}`);
+      execFileSync('xdotool', ['windowfocus', window[1]]);
+      for (const key of keys) {
+        await sleep(500);
+        execFileSync('xdotool', ['key', key === 'menu' ? 'ctrl+alt+shift+o' : key]);
+      }
+    },
+  };
 }
 
-const pactl = (...args) => execFileSync('pactl', args, { encoding: 'utf8' }).trim();
-const rows = (what) => pactl('list', 'short', what).split('\n').map((line) => line.split('\t'));
-
-const exists = () => rows('sources').some(([, name]) => name === SOURCE);
-
-// Whether any program records the default input
-function isRecorded() {
-  const name = pactl('get-default-source');
-  const [index] = rows('sources').find((source) => source[1] === name);
-  return rows('source-outputs').some(([, source]) => source === index);
+async function macos() {
+  const sound = join(mkdtempSync(join(tmpdir(), 'remote-ultra-sound-')), 'sound');
+  execFileSync('swiftc', ['-O', '-o', sound, fileURLToPath(new URL('macos-sound.swift', import.meta.url))], { stdio: 'inherit' });
+  const record = (device, seconds, channels) => samples(
+    spawnSync(sound, ['record', device, String(seconds)], { maxBuffer: 2 ** 28, timeout: 60_000 }), seconds, channels,
+  );
+  // More than once: what starts right after the driver was installed may stay silent
+  await until('the default input plays the tone', 90, async () => {
+    const tone = spawn(sound, ['tone', 'BlackHole 16ch'], { stdio: 'inherit' });
+    await sleep(1000);
+    try {
+      if (!toneProblems(toneReport(record('BlackHole 16ch', 2, 16)[0])).length) {
+        process.on('exit', () => tone.kill());
+        tone.unref();
+        return true;
+      }
+    } catch (error) {
+      console.log(error.message);
+    }
+    tone.kill();
+    return false;
+  });
+  const KEYS = { Up: 'key code 126', Return: 'key code 36', menu: `
+    key down control
+    key down option
+    key down shift
+    key code 31
+    key up shift
+    key up option
+    key up control` };
+  return {
+    clientEnv: { SDL_AUDIODRIVER: 'coreaudio' },
+    // The host would press the keys of the menu's shortcut again on the same desktop, in the client's window: map them to none
+    hostSettings: { keybindings: '[0xA0, 0, 0xA2, 0, 0xA4, 0]' },
+    offered: () => true, // the driver is always there
+    isRecorded: (client) => execFileSync(sound, ['recorders'], { encoding: 'utf8' }).split('\n').includes(String(client)),
+    record: (seconds) => record('BlackHole 2ch', seconds, 2),
+    off() {
+      const amplitude = Math.max(...record('BlackHole 2ch', 2, 2).map((channel) => toneReport(channel).amplitude));
+      if (amplitude > 0.001) throw new Error(`the microphone still sounds when off: amplitude ${amplitude}`);
+    },
+    checkEcho() {}, // here the host hears the program that plays the tone as well
+    async press(keys, client) {
+      execFileSync('osascript', ['-e', `tell application "System Events"
+        set frontmost of (first process whose unix id is ${client}) to true
+        ${keys.map((key) => `delay 0.5\n${KEYS[key]}`).join('\n')}
+      end tell`], { stdio: 'inherit', timeout: 60_000 });
+    },
+  };
 }
 
-// The menu item above the two for files and *Quit*, as a user would choose it
-async function toggle() {
-  const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
-  const window = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}"`).exec(windows);
-  if (!window) throw new Error(`the stream has no window:\n${windows}`);
-  execFileSync('xdotool', ['windowfocus', window[1]]);
-  for (const key of ['ctrl+alt+shift+o', 'Up', 'Up', 'Up', 'Up', 'Return']) {
-    await sleep(500);
-    execFileSync('xdotool', ['key', key]);
-  }
-}
+async function useMicrophone(system, client) {
+  const isOn = () => system.isRecorded(client);
+  // The menu item above the two for files and *Quit*, as a user would choose it
+  const toggle = () => system.press(['menu', 'Up', 'Up', 'Up', 'Up', 'Return'], client);
 
-async function useMicrophone() {
   await sleep(2000); // a stream settles
-  if (exists() || isRecorded()) throw new Error('the microphone was on before anyone turned it on');
+  if (isOn()) throw new Error('the microphone was on before anyone turned it on');
+  await system.off(0.1); // it never was on, so there is nothing to wait for
 
   for (const turn of ['first', 'second']) {
     await toggle();
-    await until(`the ${turn} microphone`, 30, exists);
-    const report = toneReport(record(SOURCE, 10));
-    console.log(`microphone, ${turn} time on:`, report);
-    const problems = toneProblems(report);
+    await until(`the ${turn} microphone`, 30, () => isOn() && system.offered());
+    const reports = system.record(10).map(toneReport);
+    console.log(`microphone, ${turn} time on, each channel:`, reports);
+    const problems = reports.flatMap(toneProblems);
     if (problems.length) throw new Error(problems.join('; '));
-
-    if (!isRecorded()) throw new Error('the tone does not come from the default input');
-    const { amplitude } = toneReport(record('@DEFAULT_MONITOR@', 2));
-    if (amplitude > 0.001) throw new Error(`the host streams the microphone back: amplitude ${amplitude}`);
+    if (!isOn()) throw new Error('the client stopped recording');
+    system.checkEcho();
 
     await toggle();
-    await until('the client stops recording and the microphone goes away', 10, () => !isRecorded() && !exists());
+    await until('the client stops recording', 10, () => !isOn());
+    await system.off();
     console.log('microphone: off');
   }
 }
 
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' } } });
+  const system = process.platform === 'darwin' ? await macos() : linux();
   const options = {
     ...values, seconds: 25, codec: 'H.264', encoder: 'software', decoder: 'software',
-    hostSettings: { keyboard: 'enabled' }, // a host that refuses typing refuses the microphone
-    clientEnv: { SDL_AUDIODRIVER: 'pulseaudio' },
+    hostSettings: { ...system.hostSettings, keyboard: 'enabled' }, // a host that refuses typing refuses the microphone
+    clientEnv: system.clientEnv,
   };
   const fps = ({ sent, captured, decodedFps, renderedFps }) => ({ sent, captured, decodedFps, renderedFps });
   console.log('stream, microphone off:', fps(await stream(options)));
-  console.log('stream, microphone on most of the time:', fps(await stream({ ...options, onStreaming: useMicrophone })));
+  const { hostLog, ...report } = await stream({ ...options, onStreaming: ({ launcherPid }) => useMicrophone(system, launcherPid) });
+  console.log('stream, microphone on most of the time:', fps(report));
+  if (/may hear its own microphone/.test(hostLog)) throw new Error('the host streams the microphone back');
+  if (/Unable to initialize audio capture/.test(hostLog)) throw new Error('the host streams no sound, so it could not stream the microphone back');
   console.log('PASS');
 }
 

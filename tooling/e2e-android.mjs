@@ -3,12 +3,15 @@
 //   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--test-app <file>] [--reopen]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
+// With our own app it also changes the display's density and size during the stream, which must go on, and opens the privacy
+// policy from the settings.
 // `--switch-to`, for our own app: `--entry` and it are monitors. Opens the first beside a running Desktop, changes to the
 // other from the stream menu and tries the rest of the menu.
 // `--test-app`, for our own app, with the app of the androidTest folder: also tries the clipboard, gestures and keyboards;
 // see e2e-android-clipboard.mjs, e2e-android-gestures.mjs and e2e-android-keyboard.mjs.
 // `--reopen`, for our own app, then checks that Desktop, and with `--switch-to` a monitor changed to, comes back after an
-// outage and on return to the app, and stays closed once its user or the host ended it.
+// outage and on return to the app, and stays closed once its user or the host ended it. Last, it ends the phone's access
+// and checks that the app shows the host's reason, and that it goes away once the access is renewed.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -54,6 +57,8 @@ export function pixel(raw) {
 export function isColor(measured, hex) {
   return [...Buffer.from(hex, 'hex')].every((value, i) => Math.abs(measured[i] - value) <= 40);
 }
+
+const sessions = (log) => log.split('New streaming session started').length - 1;
 
 const adb = (...args) => execFileSync('adb', args, { timeout: 60_000, maxBuffer: 64 << 20 });
 const shell = (command) => adb('shell', command).toString();
@@ -157,6 +162,7 @@ async function main() {
   const streaming = () => /ResumedActivity.*com\.limelight\.Game/.test(shell('dumpsys activity activities'));
 
   const isHost = ({ text, id }) => text === HOST_NAME && id.endsWith('/grid_text'); // not the title of its app list
+  const lock = ({ id }) => id.endsWith('/grid_overlay'); // over a host that is not paired, or offline
   const isHandle = ({ id }) => id.endsWith('/remoteUltraMenuHandle');
   // Back closes an open menu, so only while there is none
   const openMenu = () => repeat('Back opens the menu', 30, () => dump().some(is('Disconnect')) || shell('input keyevent BACK'), (all) => all.some(is('Disconnect')));
@@ -259,12 +265,41 @@ async function main() {
     console.log('phone: opens the other monitor while one is in picture-in-picture');
   };
 
+  // As on the way to an external monitor
+  const changeDisplay = async (hostLog) => {
+    const before = sessions(hostLog());
+    try {
+      for (const change of ['density 320', 'size 800x1200', 'size reset; wm density reset']) {
+        shell(`wm ${change}`);
+        await sleep(3000); // Android tells the app
+        const { sent } = hostReport(hostLog());
+        await until(`the stream runs after wm ${change}`, 30, () => hostReport(hostLog()).sent > sent + 60);
+        await until(`the picture after wm ${change}`, 30, () => isColor(color(), opt.color));
+      }
+    } finally {
+      shell('wm size reset; wm density reset');
+    }
+    if (sessions(hostLog()) !== before) throw new Error('a change of the display ended the stream');
+    console.log('phone: the stream goes on when the display changes');
+  };
+
+  const openPrivacyPolicy = async () => {
+    shell(`am start -W -n ${opt.package}/com.limelight.preferences.StreamSettings`);
+    const policy = is('Privacy policy');
+    await repeat('the settings show the privacy policy', 30, () => shell('input keyevent MOVE_END'), (all) => all.some(policy));
+    const { x, y } = await find('the privacy policy', 10, policy);
+    shell(`input tap ${x} ${y}`);
+    // The app's own page, on a phone without a browser
+    await until('the privacy policy opens', 20, () => /VIEW dat=https:\/\/github\.com|ResumedActivity.*HelpActivity/.test(shell('dumpsys activity activities')));
+    console.log('phone: opens the privacy policy');
+  };
+
   // As a tap on the app's icon does: the first time opens the list of hosts, later whatever was in front
   const launcher = () => shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
 
   // Our app, from its list of hosts
   const reopening = async (hostLog, api, port, checkClipboardAgain) => {
-    const started = () => hostLog().split('New streaming session started').length - 1;
+    const started = () => sessions(hostLog());
     const sends = (what, seconds) => {
       const before = hostReport(hostLog()).sent;
       return until(what, seconds, () => hostReport(hostLog()).sent > before + 60);
@@ -388,6 +423,30 @@ async function main() {
     console.log('phone: the list came back after Android ended the app');
   };
 
+  // Our app, in the list of entries
+  const guestEnds = async (api) => {
+    const [{ uuid }] = (await api('GET', 'clients/list')).named_certs;
+    const access = async (expiresIn) => {
+      if (!(await api('POST', 'clients/update', { uuid, expires_in: expiresIn })).status) throw new Error('the host kept the access as it was');
+    };
+    await access(1);
+    await until('the list of entries closes and the host is locked', 60, () => {
+      const all = dump();
+      return all.some(isHost) && all.some(lock);
+    });
+    await tap('the host', 30, isHost);
+    await find("the host's reason", 30, is('Your access to this computer has ended. Ask its owner to renew it.'));
+    await tap('OK', 30, is('OK'));
+    await access(0);
+    await until('the host is unlocked', 60, () => {
+      const all = dump();
+      return all.some(isHost) && !all.some(lock);
+    });
+    await tap('the host', 30, isHost);
+    await find('the entry Desktop once renewed', 30, is('Desktop'));
+    console.log('phone: says why its access ended, and works again once renewed');
+  };
+
   const seconds = Number(opt.seconds);
   const keepingEvidence = (run) => (...args) => run(...args).catch((error) => {
     saveEvidence();
@@ -415,7 +474,6 @@ async function main() {
       // In stock's app that screen closes all dialogs when it goes away, up to 10 s later: the PIN too
       if (opt.package === 'com.limelight') await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
       // Its lock (or its offline sign): until the app has checked the host, a tap opens a menu instead
-      const lock = ({ id }) => id.endsWith('/grid_overlay');
       const { x: hostX, y: hostY } = await find('the host, checked', 60, lock);
       shell(`input tap ${hostX} ${hostY}`); // once: `tap` would repeat a lost one in our app too
       // Stock's app redraws its list at each check of the host, every 2 s, and Android drops a tap that this
@@ -466,6 +524,8 @@ async function main() {
       if (!(measured.shownFps >= 10)) problems.push(`too few frames shown per second: ${measured.shownFps}`);
       if (!isColor(measured.color, opt.color)) problems.push(`the picture is ${measured.color}, not ${opt.color}`);
       if (problems.length) throw new Error(problems.join('; '));
+      const ours = opt.package !== 'com.limelight';
+      if (ours) await changeDisplay(hostLog);
       let checkAgain;
       if (opt['test-app']) {
         await checkGestures({
@@ -494,7 +554,9 @@ async function main() {
         await sleep(3000);
         launcher();
         await reopening(hostLog, api, Number(address.split(':')[1]), checkAgain);
+        await guestEnds(api);
       }
+      if (ours) await openPrivacyPolicy();
       // Android shows the screen below a crashed one, which looks like a stream that ended
       const crashes = shell('logcat -d -b crash');
       if (crashes.includes(`Process: ${opt.package},`) || crashes.includes(`>>> ${opt.package} <<<`)) throw new Error(`the app crashed:\n${crashes}`);

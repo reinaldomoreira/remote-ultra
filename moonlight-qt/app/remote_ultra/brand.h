@@ -15,7 +15,7 @@ namespace Brand
     void setApplicationNames();
 }
 
-// The app's translator, English included, with our name in the texts that mean this product
+// The app's translator, English included, with our own texts and with our name in upstream's that mean this product
 class BrandTranslator : public QTranslator
 {
 public:
@@ -25,4 +25,7 @@ public:
     bool isEmpty() const override;
     QString translate(const char* context, const char* sourceText,
                       const char* disambiguation = nullptr, int n = -1) const override;
+
+private:
+    QTranslator m_OwnTexts; // those that upstream's file lacks
 };

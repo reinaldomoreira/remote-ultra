@@ -1046,7 +1046,7 @@ settings below have no effect.}
         <td colspan="2">
             Let clients send files to the Downloads folder of the user signed in to this computer, and fetch the files
             copied here, while they stream. Received files never replace others; files stay on the disk until you delete
-            them, and one whose transfer stopped is removed after 7 days, when the next transfer starts.
+            them, and one whose transfer stopped is removed after 7 days, when the next file arrives.
             <br>
             Not available when the `keyboard` option is disabled.
         </td>
@@ -1825,6 +1825,8 @@ settings below have no effect.}
         <td colspan="2">
             Turn the host's own screens off while a client is connected. Every session then streams a virtual monitor.
             A connection is refused when the host can't create one or can't turn its screens off.
+            A guest with limited access can't create a virtual monitor: they are refused until a device with full
+            control is connected, and their stream ends when the last virtual monitor goes.
             A screen that is plugged in during a session stays on for up to a few seconds.
             @note{Not available on Windows yet, where connections are refused while it is enabled.}
             @warning{The keyboard and mouse of the host keep working.}
@@ -2435,7 +2437,7 @@ settings below have no effect.}
             Delay alone, without lost packets, lowers it to half at most, because the cause may be traffic that a lower
             bitrate doesn't help against.
             @note{NVENC (native), VideoToolbox, QuickSync and x264 change their bitrate while running. The other encoders
-            are replaced, so they change it less often and in larger steps.}
+            are replaced, so they change it in larger steps.}
         </td>
     </tr>
     <tr>
