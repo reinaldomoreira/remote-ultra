@@ -41,8 +41,8 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 
 ## Clipboard, keyboard and privacy
 
-- **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; files are
-  not shared. Linux needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+- **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
+  each, no files. A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
@@ -53,7 +53,6 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
 `.msi` and `.exe` for Windows, `.dmg` for macOS, `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
-Releases will come from the same builds.
 
 ## More
 

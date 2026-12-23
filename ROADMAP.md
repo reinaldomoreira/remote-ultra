@@ -16,7 +16,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 1: Multiple monitors
 
-- **1.1** Host: each session picks its monitor (today the setting is global). *[Tested: two monitors at once, on Windows]*
+- **1.1** Host: each session picks its monitor. *[Tested: two monitors at once, on Windows]*
 - **1.2** Client: one window per remote monitor, opened with one click, positions remembered. *[Built: two windows at once tested on Windows, not the clicks and positions]*
 - **1.3** Mouse and keyboard move between windows; audio plays once. *[Built]*
 - **1.4** Monitors have clear names (name, position, resolution) and appear in the app list, so stock phone apps can choose one. *[Built: the list tested on Windows, not on phones]*
