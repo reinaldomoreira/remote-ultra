@@ -8,6 +8,7 @@
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
   // lib includes
   #include <QBuffer>
+  #include <QColorSpace>
   #include <QImage>
   #include <QMimeData>
   #include <QUrl>
@@ -106,6 +107,19 @@ TEST(ClipboardDesktopTest, ComposedImageIsMarkedAsOurs) {
   ASSERT_TRUE(mime);
   EXPECT_EQ(qvariant_cast<QImage>(mime->imageData()).size(), QSize(2, 1));
   EXPECT_FALSE(capture(*mime));
+}
+
+TEST(ClipboardDesktopTest, ComposedImageHasNoColorProfileOrText) {
+  auto image = small_image();
+  image.setColorSpace(QColorSpace::AdobeRgb);
+  image.setText("Comment", "from the client");
+  QBuffer png;
+  ASSERT_TRUE(image.save(&png, "PNG"));
+  const auto mime = compose({png_type, png.data().toStdString()});
+  ASSERT_TRUE(mime);
+  const auto composed = qvariant_cast<QImage>(mime->imageData());
+  EXPECT_FALSE(composed.colorSpace().isValid());
+  EXPECT_TRUE(composed.textKeys().isEmpty());
 }
 
 TEST(ClipboardDesktopTest, UndecodableImageIsNotComposed) {

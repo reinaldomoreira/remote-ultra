@@ -17,6 +17,7 @@
   // lib includes
   #include <QBuffer>
   #include <QClipboard>
+  #include <QColorSpace>
   #include <QGuiApplication>
   #include <QImage>
   #include <QMimeData>
@@ -159,11 +160,20 @@ namespace remote_ultra::clipboard {
       mime->setText(QString::fromStdString(content.body));
     } else {
       // The format is fixed so that no other image decoder ever sees remote data.
-      const auto image = QImage::fromData(QByteArray::fromStdString(content.body), "PNG");
+      auto image = QImage::fromData(QByteArray::fromStdString(content.body), "PNG");
       if (image.isNull()) {
         return nullptr;
       }
-      mime->setImageData(image);
+      // Only the pixels: Qt would hand the color profile over as it came, to be parsed by the app that pastes.
+      image = image.convertToFormat(image.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32);
+      if (image.colorSpace().isValid()) {
+        image.convertToColorSpace(QColorSpace::SRgb);
+      }
+      const auto pixels = QImage(image.constBits(), image.width(), image.height(), image.bytesPerLine(), image.format()).copy();
+      if (pixels.isNull()) {
+        return nullptr;
+      }
+      mime->setImageData(pixels);
     }
     mime->setData(marker, "1");
     return mime;
