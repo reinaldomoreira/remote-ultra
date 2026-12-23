@@ -70,16 +70,16 @@ namespace remote_ultra::account {
      * @brief Tell whether the account paired a client that is not in its list.
      * @details A power cut or a lost file can leave one behind.
      *
-     * @param uuid Identifier of the client.
+     * @param client Client.
      * @param der Its certificate.
      * @param list List of the account, or null outside one.
-     * @return Whether nothing explains it any more.
+     * @return Whether nothing explains it any more. One that was dealt with is none, even if the owner enabled it since.
      */
-    bool is_leftover(std::string_view uuid, std::string_view der, const format::list_t *list) {
+    bool is_leftover(const access::device_t &client, std::string_view der, const format::list_t *list) {
       const bool listed = list && std::ranges::any_of(list->devices, [&der](const format::device_t &device) {
                             return device.kind == "client" && device.certificate == der;
                           });
-      return !listed && uuid == client_uuid(der);
+      return !listed && !client.before_leaving && client.uuid == client_uuid(der);
     }
 
     /**
@@ -100,37 +100,45 @@ namespace remote_ultra::account {
      * @return Whether there is one.
      */
     bool has_leftovers(const format::list_t *list) {
-      return std::ranges::any_of(nvhttp::get_all_clients(), [list](const json &client) {
-        const auto uuid = client.at("uuid").get<std::string>();
-        return is_leftover(uuid, to_der(nvhttp::get_cert_by_uuid(uuid)), list);
+      return std::ranges::any_of(nvhttp::get_all_clients(), [list](const json &entry) {
+        const auto client = nvhttp::find_client(nvhttp::get_cert_by_uuid(entry.at("uuid").get<std::string>()));
+        return client && is_leftover(*client, to_der(client->cert), list);
       });
     }
 
     /**
-     * @brief Change the paired devices and end the streams of those that are unpaired, also when saving fails.
-     * @details What the account paired and is not in its list goes too.
+     * @brief Change the paired devices and end the streams of those that lose their access, also when saving fails.
+     * @details What the account paired and is not in its list goes too. If the owner had limited it, it stays disabled
+     * instead: joining again would forget the limit and give full access.
      *
      * @param changes What to change.
      * @param list List of the account, or null outside one. Then nothing is paired.
+     * @param leaves Whether the host leaves now. Then also what the owner enabled after an attempt to leave that failed loses its access.
      * @return Whether it was saved.
      */
-    bool apply(const format::changes_t &changes, const format::list_t *list) {
+    bool apply(const format::changes_t &changes, const format::list_t *list, bool leaves = false) {
       std::vector<access::device_t> pair;
       for (const auto &device : changes.pair) {
         if (auto x509 = format::certificate(device.certificate); x509 && list) {
           pair.push_back({crypto::pem(x509), client_uuid(device.certificate), device.name, true, access::make_grant(access::level_e::full, 0)});
         }
       }
-      std::vector<std::string> unpaired;
-      const bool saved = nvhttp::update_account_clients(pair, [&changes, &unpaired, list](const access::device_t &client) {
+      std::vector<std::string> closed;
+      const bool saved = nvhttp::update_account_clients(pair, [&changes, &closed, list, leaves](access::device_t &client) {
         const auto der = to_der(client.cert);
-        const bool goes = std::ranges::contains(changes.unpair, format::sha256(der)) || is_leftover(client.uuid, der, list);
-        if (goes) {
-          unpaired.push_back(client.cert);
+        const bool removed = std::ranges::contains(changes.unpair, format::sha256(der));
+        if (!removed && !is_leftover(client, der, list) && !(leaves && client.uuid == client_uuid(der))) {
+          return false;
         }
-        return goes;
+        closed.push_back(client.cert);
+        if (removed || (client.enabled && client.grant.level == access::level_e::full && client.grant.expires_at == 0)) {
+          return true;
+        }
+        client.before_leaving = client.enabled || client.before_leaving.value_or(false);
+        client.enabled = false;
+        return false;
       });
-      for (const auto &cert : unpaired) {
+      for (const auto &cert : closed) {
         rtsp_stream::terminate_sessions_by_cert(cert);
       }
       return saved;
@@ -509,7 +517,7 @@ namespace remote_ultra::account {
     };
     // The file first: a crash after it repeats the pairing, and none leaves clients that no account explains.
     try {
-      if (!apply({}, nullptr) || !erase(host.file)) {
+      if (!apply({}, nullptr, unreadable) || !erase(host.file)) {
         throw std::runtime_error {"the old account stays"};
       }
       save(adopted);
@@ -536,7 +544,7 @@ namespace remote_ultra::account {
     if (!membership && !unreadable) {
       throw refusal_t {"not_joined"};
     }
-    if (!apply({}, nullptr) || !erase(host.file)) {
+    if (!apply({}, nullptr, true) || !erase(host.file)) {
       throw refusal_t {"not_saved"};
     }
     BOOST_LOG(info) << "Left the account"sv;
@@ -555,7 +563,7 @@ namespace remote_ultra::account {
       changes.pair = format::host_changes(nullptr, after).pair;
     }
     // The clients first: a crash repeats the change instead of losing it.
-    if (!apply(changes, leaves ? nullptr : &after)) {
+    if (!apply(changes, leaves ? nullptr : &after, leaves)) {
       return false;
     }
     if (leaves) {
