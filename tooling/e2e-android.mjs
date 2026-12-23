@@ -81,23 +81,42 @@ async function main() {
     chown -R $(stat -c %u:%g $d) $d/shared_prefs; restorecon -R $d`);
 
   // The screen, once something on it matches; `uiautomator` fails while the screen changes
-  const screen = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => {
+  const dump = () => {
     try {
-      const all = nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString());
-      return all.some(match) && all;
+      return nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString());
     } catch {
-      return null;
+      return [];
     }
+  };
+  const screen = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => {
+    const all = dump();
+    return all.some(match) && all;
   });
   const find = async (what, seconds, match) => (await screen(what, seconds, match)).find(match);
-  const tap = async (...args) => {
-    const { x, y } = await find(...args);
-    shell(`input tap ${x} ${y}`);
+  // Android drops input while a screen opens or closes, so each act repeats until the screen shows its effect
+  const repeat = (what, seconds, act, done) => until(what, seconds, async () => {
+    await act();
+    await sleep(2000);
+    const all = dump();
+    return all.length > 0 && done(all) && all;
+  });
+  // Something that goes away when tapped
+  const tap = async (what, seconds, match, command = 'input tap') => {
+    let { x, y } = await find(what, seconds, match);
+    await repeat(`a tap on ${what} works`, 30, () => shell(`${command} ${x} ${y}`), (all) => {
+      const still = all.find(match);
+      if (still) ({ x, y } = still);
+      return !still;
+    });
   };
   const starts = (name) => ({ text }) => text.startsWith(name);
   const is = (name) => ({ text }) => text === name;
   const color = () => pixel(adb('exec-out', 'screencap'));
   const streaming = () => /ResumedActivity.*com\.limelight\.Game/.test(shell('dumpsys activity activities'));
+
+  const isHost = ({ text, id }) => text === HOST_NAME && id.endsWith('/grid_text'); // not the title of its app list
+  // Back closes an open menu, so only while there is none
+  const openMenu = () => repeat('Back opens the menu', 30, () => dump().some(is('Disconnect')) || shell('input keyevent BACK'), (all) => all.some(is('Disconnect')));
 
   // The app list, then Desktop left running on the host, and the entry opened beside it
   const openBesideDesktop = async (hostLog) => {
@@ -113,31 +132,28 @@ async function main() {
     const sentBefore = hostReport(hostLog()).sent;
     await tap('Desktop', 20, is('Desktop'));
     await until('the host sends the desktop', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
-    shell('input keyevent BACK');
+    await openMenu();
     await tap('Disconnect', 30, is('Disconnect'));
     const hold = async (match) => {
       const { x, y } = await find('the app list', 30, match);
-      shell(`input swipe ${x} ${y} ${x} ${y} 1500`);
+      return repeat('a long press opens the menu', 30, () => shell(`input swipe ${x} ${y} ${x} ${y} 1500`), (all) => all.some(is('View Details')));
     };
     // Only once the app knows that Desktop still runs is there something to end
     await until('Desktop offers to resume', 60, async () => {
-      await hold(is('Desktop'));
-      const menu = await screen('the menu of Desktop', 20, is('View Details'));
+      const menu = await hold(is('Desktop'));
       shell('input keyevent BACK');
       return menu.some(is('Resume Session'));
     });
-    await hold(starts(opt.entry));
-    const menu = await screen('the menu of the monitor', 20, is('Open Monitor'));
+    const menu = await hold(starts(opt.entry));
     if (menu.some(({ text }) => /quit/i.test(text))) throw new Error('opening a monitor offers to quit');
-    shell(`input tap ${menu.find(is('Open Monitor')).x} ${menu.find(is('Open Monitor')).y}`);
+    await tap('Open Monitor', 20, is('Open Monitor'));
     console.log('phone: opens a monitor beside the running desktop');
   };
 
   const tryMenu = async (hostLog) => {
     const clicks = () => hostLog().split('--begin mouse button packet--').length;
-    const handle = () => tap('the handle', 30, ({ id }) => id.endsWith('/remoteUltraMenuHandle'));
 
-    await handle();
+    await tap('the handle', 30, ({ id }) => id.endsWith('/remoteUltraMenuHandle'));
     await find('the current monitor', 30, ({ text }) => text.startsWith(opt.entry) && text.endsWith(', on screen'));
     await tap(opt['switch-to'], 20, starts(opt['switch-to']));
     await until(`the picture of ${opt['switch-to']}`, 60, () => isColor(color(), opt['switch-color']));
@@ -149,22 +165,22 @@ async function main() {
     await until('a tap beside the closed menu reaches the host', 20, () => clicks() > before);
     await sleep(2000);
     before = clicks();
-    shell('input keyevent BACK');
+    await openMenu();
     await tap('Show quality', 30, is('Show quality'));
     const { text } = await find('the quality', 60, ({ text }) => /^360p, [1-9]\d* fps, (Good|Reduced by the network)$/.test(text));
     console.log('phone:', text);
     if (Number(shell('getprop ro.build.version.sdk')) >= 33) {
       shell('input keycombination CTRL_LEFT ALT_LEFT SHIFT_LEFT O');
+      await find('the menu from the keyboard', 30, is('Disconnect'));
     } else {
-      shell('input keyevent BACK');
+      await openMenu();
     }
-    const { x, y } = await find('Hide quality', 30, is('Hide quality'));
-    shell(`input mouse tap ${x} ${y}`);
+    await tap('Hide quality', 30, is('Hide quality'), 'input mouse tap');
     await sleep(3000);
     if (clicks() !== before) throw new Error('the open menu let a click through to the host');
     console.log('phone: the menu works by touch, keys and mouse and keeps them from the host');
 
-    shell('input keyevent BACK');
+    await openMenu();
     await tap('Show keyboard', 30, is('Show keyboard'));
     await until('the keyboard shows', 30, () => /mInputShown=true/.test(shell('dumpsys input_method')));
     shell('input keyevent BACK');
@@ -172,8 +188,7 @@ async function main() {
     if (!streaming()) throw new Error('hiding the keyboard ended the stream');
     console.log('phone: shows the keyboard');
 
-    shell('input keyevent BACK');
-    await find('Disconnect', 30, is('Disconnect'));
+    await openMenu();
     shell('input keyevent DPAD_DOWN MOVE_END ENTER');
     await find('the app list', 60, is('Desktop'));
     console.log('phone: disconnects with the keyboard');
@@ -191,7 +206,7 @@ async function main() {
     console.log('phone: nothing over the picture in picture-in-picture');
 
     shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
-    await tap('the host', 30, is(HOST_NAME));
+    await tap('the host', 30, isHost);
     await tap(opt['switch-to'], 30, starts(opt['switch-to']));
     await until(`the picture of ${opt['switch-to']} after picture-in-picture`, 60, () => isColor(color(), opt['switch-color']));
     console.log('phone: opens the other monitor while one is in picture-in-picture');
@@ -202,13 +217,19 @@ async function main() {
     host: opt.host, encoder: 'software', hostSettings: { sunshine_name: HOST_NAME },
     run: async ({ address, api, hostLog }) => {
       shell(`am start -W -n ${opt.package}/com.limelight.preferences.AddComputerManually`);
-      await tap('the address field', 60, ({ id }) => id.endsWith('/hostTextView'));
-      shell(`input text 10.0.2.2:${address.split(':')[1]}`); // this machine, seen from the emulator
+      const hostAddress = `10.0.2.2:${address.split(':')[1]}`; // this machine, seen from the emulator
+      const { x, y } = await find('the address field', 60, ({ id }) => id.endsWith('/hostTextView'));
+      await until('the address is typed', 30, async () => {
+        if (dump().some(({ id, text }) => id.endsWith('/hostTextView') && text === hostAddress)) return true;
+        shell(`input tap ${x} ${y}; input keyevent MOVE_END ${'DEL '.repeat(30)}; input text ${hostAddress}`);
+        await sleep(1000);
+        return false;
+      });
       shell('input keyevent ENTER');
       // Leaving this screen earlier would drop the new host
       await until('the phone adds the host', 60, () => !/ResumedActivity.*AddComputerManually/.test(shell('dumpsys activity activities')));
       shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
-      await tap('the host', 60, ({ text }) => text === HOST_NAME);
+      await tap('the host', 60, isHost);
       const { text } = await find('the PIN', 60, (node) => /PIN on the target PC: \d{4}/.test(node.text));
       const pending = await until('the phone asks to pair', 20, async () => (await api('GET', 'pin')).pairings[0]);
       const answer = await api('POST', 'pin', { pairing_id: pending.id, pin: /: (\d{4})/.exec(text)[1], name: 'phone' });
