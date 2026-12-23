@@ -25,7 +25,7 @@ For the owner. `.github/workflows/release.yaml` builds and tests everything, col
 **`UPDATE_KEY`** also needs its public half in `packaging/updates.json`, in the release before the first signed one: a client
 accepts only the keys it was built with, and without any it never looks for updates. Print it with
 `openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64`. To replace a key, add the new public half beside the old
-one, release that signed with the old key, and change the secret afterwards. Whoever has this key can install programs on every
+one, release that signed with the old key, and change the secret afterwards; who skipped that release must install by hand. Whoever has this key can install programs on every
 user's computer. macOS will need an updater of its own; whether Sparkle can use the same key is not checked.
 
 Windows and macOS installers are not signed yet: the certificates are still to be chosen.

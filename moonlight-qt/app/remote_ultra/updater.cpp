@@ -18,6 +18,8 @@
 #include <QStandardPaths>
 #include <QtQml>
 
+#include <memory>
+
 #ifdef Q_OS_WIN32
 #include <qt_windows.h>
 #include <msi.h>
@@ -28,14 +30,30 @@
 #define CHECK_INTERVAL_S (24 * 60 * 60)
 #define MAX_FEED_SIZE (64 * 1024)
 #define SERVER_TIMEOUT_MS 30000
-#define HOST_TIMEOUT_MS 5000
+#define STREAM_WINDOW_MUTEX L"Local\\remote-ultra-stream-window"
 // shortcut: the host's default port, one on another port is not asked; upgrade when the host can tell
 #define HOST_ADDRESS "http://127.0.0.1:47989/serverinfo"
 
+// In the user's profile, which other users can't change, unlike some temporary folders
 static QString updatesFolder()
 {
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/updates";
 }
+
+#ifdef Q_OS_WIN32
+static const wchar_t* wide(const QString& text)
+{
+    return reinterpret_cast<const wchar_t*>(text.utf16());
+}
+
+// Only what our .msi installed is replaced by the next one: not a portable copy or one from another installer
+static bool isInstalledByUs()
+{
+    wchar_t product[39];
+    return QSettings::defaultFormat() != QSettings::IniFormat &&
+            MsiEnumRelatedProductsW(wide('{' + Brand::value("windowsUpgradeCode") + '}'), 0, 0, product) == ERROR_SUCCESS;
+}
+#endif
 
 Updater::Config Updater::Config::ours()
 {
@@ -43,7 +61,7 @@ Updater::Config Updater::Config::ours()
 #if defined(Q_OS_WIN32) && defined(Q_PROCESSOR_X86_64) && defined(VERSION_STR)
     QFile file(":/remote_ultra/updates.json");
     const QJsonObject updates = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
-    if (QSettings::defaultFormat() != QSettings::IniFormat) { // the installer would not touch a portable copy
+    if (isInstalledByUs()) {
         for (const QJsonValue& key : updates["publicKeys"].toArray()) {
             config.keys.append(QByteArray::fromBase64(key.toString().toLatin1()));
         }
@@ -63,8 +81,14 @@ Updater::Updater(const Config& config, QObject* parent)
     : QObject(parent),
       m_Config(config)
 {
+#ifdef Q_OS_WIN32
+    if (Launcher::isLaunchedProcess()) {
+        CreateMutexW(nullptr, FALSE, STREAM_WINDOW_MUTEX); // for askForStreams(), until this process ends
+    }
+#endif
+    m_File.setFileName(updatesFolder() + "/update.msi");
     if (available()) {
-        QDir(updatesFolder()).removeRecursively(); // the installer that brought this version
+        m_File.remove(); // it brought this version
     }
 }
 
@@ -101,27 +125,27 @@ void Updater::check()
     }
 
     m_Busy = true;
-    askHost([this, now](bool controlled) {
-        if (controlled) {
+    askForStreams([this, now](bool streaming) {
+        if (streaming) {
             m_Busy = false;
             return;
         }
+        QSettings().setValue(LAST_CHECK, now); // also if it fails: once a day is what we promise
         const QUrl address(m_Config.homepage + m_Config.feed);
         const auto feed = std::make_shared<QBuffer>();
         const auto signature = std::make_shared<QBuffer>();
         feed->open(QIODevice::ReadWrite);
         signature->open(QIODevice::ReadWrite);
-        download(address, MAX_FEED_SIZE, feed.get(), [this, now, address, feed, signature](bool hasFeed) {
+        download(address, MAX_FEED_SIZE, feed.get(), [this, address, feed, signature](bool hasFeed) {
             if (!hasFeed) {
                 m_Busy = false;
                 return;
             }
-            download(QUrl(address.toString() + ".sig"), MAX_FEED_SIZE, signature.get(), [this, now, feed, signature](bool hasSignature) {
+            download(QUrl(address.toString() + ".sig"), MAX_FEED_SIZE, signature.get(), [this, feed, signature](bool hasSignature) {
                 m_Busy = false;
                 if (!hasSignature) {
                     return;
                 }
-                QSettings().setValue(LAST_CHECK, now);
                 m_Update = UpdateFeed::read(feed->data(), signature->data(), m_Config.keys, m_Config.homepage, m_Config.version);
                 if (m_Update) {
                     emit found();
@@ -141,13 +165,11 @@ void Updater::install()
     m_Percent = 0;
     emit percentChanged();
 
-    askHost([this](bool controlled) {
-        // In the user's profile, which other users can't change, unlike some temporary folders
+    askForStreams([this](bool streaming) {
         QDir().mkpath(updatesFolder());
-        m_Folder = std::make_unique<QTemporaryDir>(updatesFolder() + "/XXXXXX");
-        m_File.setFileName(m_Folder->filePath("update.msi"));
-        if (controlled || m_Canceled || !m_Folder->isValid() || !m_File.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-            fail(controlled);
+        m_File.remove();
+        if (streaming || m_Canceled || !m_File.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            fail(streaming);
             return;
         }
         download(m_Update->url, m_Update->size, &m_File, [this](bool complete) {
@@ -157,13 +179,12 @@ void Updater::install()
                 fail();
                 return;
             }
-            // Somebody may have connected meanwhile
-            askHost([this](bool controlled) {
-                if (controlled || m_Canceled || !m_Config.start(m_File.fileName(), *m_Update)) {
-                    fail(controlled);
+            // A stream may have begun meanwhile
+            askForStreams([this](bool streaming) {
+                if (streaming || m_Canceled || !m_Config.start(m_File.fileName(), *m_Update)) {
+                    fail(streaming);
                     return;
                 }
-                m_Folder->setAutoRemove(false); // the installer reads it
                 emit started();
             });
         });
@@ -178,13 +199,12 @@ void Updater::cancel()
     }
 }
 
-void Updater::fail(bool controlled)
+void Updater::fail(bool streaming)
 {
-    m_File.close();
-    m_Folder.reset();
+    m_File.remove();
     m_Busy = false;
     if (!m_Canceled) {
-        emit failed(controlled);
+        emit failed(streaming);
     }
 }
 
@@ -197,6 +217,7 @@ void Updater::download(const QUrl& url, qint64 limit, QIODevice* target, std::fu
 
     QNetworkRequest request(url);
     request.setTransferTimeout(SERVER_TIMEOUT_MS);
+    request.setRawHeader("Accept-Language", "en"); // instead of the user's
     // GitHub sends us on to other servers: signature and hash decide, not the address. Never from https to http
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply* reply = m_Network.get(request);
@@ -222,26 +243,33 @@ void Updater::download(const QUrl& url, qint64 limit, QIODevice* target, std::fu
     });
 }
 
-void Updater::askHost(std::function<void(bool)> done)
+void Updater::askForStreams(std::function<void(bool)> done)
 {
+#ifdef Q_OS_WIN32
+    if (const HANDLE window = OpenMutexW(SYNCHRONIZE, FALSE, STREAM_WINDOW_MUTEX)) {
+        CloseHandle(window);
+        done(true);
+        return;
+    }
+#endif
+
     QNetworkRequest request(m_Config.host);
-    request.setTransferTimeout(HOST_TIMEOUT_MS);
+    request.setTransferTimeout(m_Config.hostTimeoutMs);
+    // Another program may have that port: no way from there to the internet, and no endless answer
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     auto network = new QNetworkAccessManager(this);
     network->setProxy(QNetworkProxy::NoProxy);
     QNetworkReply* reply = network->get(request);
+    reply->setReadBufferSize(MAX_FEED_SIZE);
     connect(reply, &QNetworkReply::finished, this, [network, reply, done] {
         network->deleteLater();
-        // Without an answer in time, better to wait
-        done(reply->error() == QNetworkReply::OperationCanceledError || reply->readAll().contains("SUNSHINE_SERVER_BUSY"));
+        // Without an answer in time (the error depends on Qt's version), better to wait
+        done(reply->error() == QNetworkReply::OperationCanceledError || reply->error() == QNetworkReply::TimeoutError ||
+             reply->readAll().contains("SUNSHINE_SERVER_BUSY"));
     });
 }
 
 #ifdef Q_OS_WIN32
-static const wchar_t* wide(const QString& text)
-{
-    return reinterpret_cast<const wchar_t*>(text.utf16());
-}
-
 static QString readProperty(MSIHANDLE database, const QString& name)
 {
     PMSIHANDLE view, record;
@@ -259,18 +287,27 @@ static QString readProperty(MSIHANDLE database, const QString& name)
 bool Updater::startInstaller(const QString& path, const Update& update, const QString& upgradeCode)
 {
 #ifdef Q_OS_WIN32
-    const QString file = QDir::toNativeSeparators(path);
-
-    // From here to the end of the installation nobody can change the file: the installer inherits the handle
+    // From here to the end of the installation the file can't be opened for writing, replaced or moved: the installer
+    // inherits the handle. A program that already runs as this user has other ways; only a signed .msi, whose
+    // publisher Windows shows, would help against those.
     SECURITY_ATTRIBUTES inherited { sizeof(inherited), nullptr, TRUE };
-    const HANDLE handle = CreateFileW(wide(file), GENERIC_READ, FILE_SHARE_READ, &inherited, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const HANDLE handle = CreateFileW(wide(QDir::toNativeSeparators(path)), GENERIC_READ, FILE_SHARE_READ, &inherited, OPEN_EXISTING,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         qWarning() << "Update: unable to lock the installer:" << GetLastError();
         return false;
     }
     const auto unlock = qScopeGuard([handle] { CloseHandle(handle); });
 
-    if (!update.matches(path)) {
+    // Where the file really is: a junction in the path could lead elsewhere the next time
+    wchar_t realPath[MAX_PATH * 2];
+    const DWORD length = GetFinalPathNameByHandleW(handle, realPath, ARRAYSIZE(realPath), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (length == 0 || length >= ARRAYSIZE(realPath)) {
+        return false;
+    }
+    const QString file = QString::fromWCharArray(realPath, int(length)).replace("\\\\?\\UNC\\", "\\\\").remove("\\\\?\\");
+
+    if (!update.matches(file)) {
         qWarning() << "Update: this is not the file of the feed";
         return false;
     }

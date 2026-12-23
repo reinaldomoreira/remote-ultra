@@ -4,7 +4,7 @@
 #include "settings/streamingpreferences.h"
 
 #include <QCryptographicHash>
-#include <QDirIterator>
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -69,6 +69,7 @@ class Server : public QTcpServer
 {
 public:
     QHash<QString, QByteArray> files;
+    QHash<QString, QByteArray> redirects;
     QStringList requests;
     std::function<void(const QString& path)> beforeAnswer = [](const QString&) {};
 
@@ -85,6 +86,11 @@ public:
                 const QString path = QString::fromLatin1(socket->readAll().split(' ').value(1));
                 requests.append(path);
                 beforeAnswer(path);
+                if (redirects.contains(path)) {
+                    socket->write("HTTP/1.1 302 Found\r\nLocation: " + redirects[path] + "\r\nContent-Length: 0\r\n\r\n");
+                    socket->disconnectFromHost();
+                    return;
+                }
                 const QByteArray body = files.value(path);
                 socket->write(files.contains(path) ? "HTTP/1.1 200 OK\r\n" : "HTTP/1.1 404 Not Found\r\n");
                 socket->write("Content-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
@@ -150,13 +156,7 @@ class TestUpdater : public QObject
 
     static QStringList leftovers()
     {
-        QStringList files;
-        QDirIterator it(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/updates", QDir::Files,
-                        QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            files.append(it.next());
-        }
-        return files;
+        return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/updates").entryList(QDir::Files);
     }
 
     // Each check begins with a question to the host, over a manager of its own
@@ -382,16 +382,30 @@ private slots:
         QCOMPARE(updater.available(), hasKey);
     }
 
-    void failedCheckIsRepeated()
+    void hostThatHangsCountsAsControlled()
+    {
+        QTcpServer silent;
+        QVERIFY(silent.listen(QHostAddress::LocalHost));
+        Server server;
+        publish(server);
+        Updater::Config values = config(server);
+        values.host = QUrl("http://127.0.0.1:" + QString::number(silent.serverPort()));
+        values.hostTimeoutMs = 100;
+        Updater updater(values);
+        updater.check();
+        QVERIFY(isAsking(updater));
+        QTRY_VERIFY(!isAsking(updater));
+        QVERIFY(!QSettings().contains("lastupdatecheck")); // written before the feed is asked for
+    }
+
+    void otherProgramOnTheHostsPortLeadsNowhere()
     {
         Server server;
         publish(server);
-        const QByteArray signature = server.files.take("/feed.json.sig");
+        server.redirects["/serverinfo"] = "/elsewhere";
         Updater updater(config(server));
-        QVERIFY(!finds(updater, server));
-        server.files["/feed.json.sig"] = signature;
-        server.requests.clear();
         QVERIFY(finds(updater, server));
+        QVERIFY(!server.requests.contains("/elsewhere"));
     }
 
     void controlledComputerIsLeftAlone()
@@ -493,6 +507,18 @@ private slots:
     }
 
 #ifdef Q_OS_WIN32
+    void openStreamWindowIsLeftAlone()
+    {
+        Server server;
+        publish(server);
+        Updater updater(config(server));
+        const HANDLE window = CreateMutexW(nullptr, FALSE, L"Local\\remote-ultra-stream-window");
+        updater.check();
+        QVERIFY(!isAsking(updater));
+        CloseHandle(window);
+        QVERIFY(finds(updater, server));
+    }
+
     // Installs a program: updater-installers.ps1 makes the files, on throwaway machines only
     void windowsInstallsOnlyTheRightInstaller()
     {

@@ -6,10 +6,8 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
-#include <QTemporaryDir>
 
 #include <functional>
-#include <memory>
 
 class QNetworkReply;
 
@@ -31,6 +29,7 @@ public:
         QString version;
         QUrl host; // of the host on this computer
         std::function<bool(const QString& path, const Update& update)> start;
+        int hostTimeoutMs = 5000;
 
         static Config ours();
     };
@@ -43,7 +42,7 @@ public:
     QString version() const;
     int percent() const;
 
-    // Looks for a newer version if the user allows it, the last look was a day ago and nobody controls this computer
+    // Looks for a newer version if the user allows it, the last look was a day ago and this computer is in no stream
     Q_INVOKABLE void check();
     // Downloads the version found and starts its installer
     Q_INVOKABLE void install();
@@ -57,17 +56,17 @@ signals:
     void percentChanged();
     // The program must quit now
     void started();
-    void failed(bool controlled);
+    void failed(bool streaming);
 
 private:
     void download(const QUrl& url, qint64 limit, QIODevice* target, std::function<void(bool complete)> done);
-    void askHost(std::function<void(bool controlled)> done);
-    void fail(bool controlled = false);
+    // Whether somebody controls this computer, or it shows another one in a window of its own
+    void askForStreams(std::function<void(bool streaming)> done);
+    void fail(bool streaming = false);
 
     const Config m_Config;
     QNetworkAccessManager m_Network;
     std::optional<Update> m_Update;
-    std::unique_ptr<QTemporaryDir> m_Folder;
     QFile m_File;
     QPointer<QNetworkReply> m_Download;
     int m_Percent = 0;
