@@ -44,6 +44,7 @@ jobs:
       virtual-macos: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.virtual-macos }}
       keyboard: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.keyboard }}
       kde: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.kde }}
+      cross-os: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.cross-os }}
       stream-android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream-android }}
       nat-lab: ${{ steps.filter.outputs.nat-lab }}
       packaging: ${{ steps.filter.outputs.packaging }}
@@ -84,11 +85,11 @@ jobs:
         run: |
           node --test "tooling/*.test.mjs" "mailbox/*.test.mjs"
           node tooling/upstream.mjs check
-          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/kde-session.sh tooling/nat-lab/run.sh
+          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/cross-os.sh tooling/kde-session.sh tooling/nat-lab/run.sh
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }} # ViGEmBus refuses Windows Server 2022
     timeout-minutes: 90
     defaults:
@@ -147,11 +148,12 @@ jobs:
         with:
           shell: msys2 {0}
       # An update of a library must not bring back files that are not under an open license. Qt's headers offer both.
-      - name: Check the licenses of the compiled files
+      - &check-licenses
+        name: Check the licenses of the compiled files
         working-directory: sunshine/build
         run: |
           ninja -t deps | tr -d '\r' | sed -n 's/^    //p' | grep -v '\.cmake$' | sort -u > compiled-files.txt
-          grep -q '/windows_backend\.cpp$' compiled-files.txt
+          grep -q '/libvirtualhid-src/src/platform/.*_backend\.cpp$' compiled-files.txt
           # With its errors: a file that can't be read must fail this too.
           tr '\n' '\0' < compiled-files.txt | xargs -0 grep -H 'LicenseRef-' 2>&1 | grep -v 'LicenseRef-Qt-Commercial OR ' | tee not-open.txt || true
           test ! -s not-open.txt
@@ -262,7 +264,7 @@ jobs:
       - *release-version
       - name: Install dependencies
         timeout-minutes: 10
-        run: brew install --force boost cmake node pkgconf miniupnpc openssl@4 opus qtbase qtsvg
+        run: brew install --force boost cmake ninja node pkgconf miniupnpc openssl@4 opus qtbase qtsvg
       - uses: ./.github/actions/ccache-restore
         with:
           name: sunshine-macos
@@ -275,12 +277,13 @@ jobs:
         run: uv sync --locked --python 3.14 --no-python-downloads --no-install-project
       - name: Build
         run: |
-          cmake -B build -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=Release \
+          cmake -B build -G Ninja -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=Release \
             -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@4)" -DOpus_ROOT_DIR="$(brew --prefix opus)" \
             -DQt6_DIR="$(brew --prefix qtbase)/lib/cmake/Qt6" -DQt6Svg_DIR="$(brew --prefix qtsvg)/lib/cmake/Qt6Svg"
-          cmake --build build -j "$(sysctl -n hw.ncpu)" -- -k
+          ninja -k 0 -C build
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
+      - *check-licenses
       - name: Test the web page # here because this job already has a current Node; upstream's ci-web.yml
         timeout-minutes: 5
         run: npx vitest run
@@ -327,7 +330,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -395,7 +398,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.virtual-macos == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -527,7 +530,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -1276,6 +1279,36 @@ jobs:
         if: failure()
         run: |
           for log in sway.log "$RUNNER_TEMP/kde/kwin.log" /tmp/remote-ultra-e2e-*/*.out; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
+
+  stream-cross-os: # our host on Linux and our client on Windows, then the other way round
+    needs: [changes, sunshine-windows, moonlight, sunshine-linux, moonlight-linux]
+    # The builds of a fork the PR doesn't touch are skipped, and then this is too
+    if: ${{ !cancelled() && needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' && needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success' }}
+    runs-on: windows-2025 # not WINDOWS_RUNNER: it changes the machine
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{host-windows,client-windows,installer-sunshine-linux,installer-moonlight-linux}'
+          path: built
+      - name: Stream
+        run: tooling/cross-os.sh built/host-windows built/client-windows built/installer-sunshine-linux/*.deb built/installer-moonlight-linux/*.AppImage
+      - name: Logs
+        if: failure()
+        run: |
+          tail -n 40 sway.log || true
+          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true

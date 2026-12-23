@@ -349,7 +349,7 @@ TEST_F(PairingDialogTest, MoreThanViewingShowsAWarning) {
     add_request("a");
     const window_t window;
     window.who->setCurrentIndex(2);
-    window.level->setCurrentIndex(2);
+    window.level->setCurrentIndex(window.level->count() - 1);
     EXPECT_TRUE(window.warning->isVisible());
     EXPECT_TRUE(window.warning->text().contains("approving other devices"));
   });
