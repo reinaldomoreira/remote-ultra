@@ -50,9 +50,12 @@ client="/home/tester/.config/$name/$name.conf"
 check_host() {
   local answer='' host=''
   for _ in $(seq 150); do
-    # Now and then stock Sunshine and ours crash at a start without a display. Started again, as their service does
     if ! kill -0 "$host" 2> /dev/null; then
-      [ -z "$host" ] || echo 'the host stopped at its start'
+      # Stock Sunshine crashes in about 4% of its starts without a display. Started again, as its service does
+      [ -z "$host" ] || [ "${1:-}" = stock ] || {
+        tail -n 40 /tmp/host.log
+        fail 'the host stopped at its start'
+      }
       as_tester sunshine > /tmp/host.log 2>&1 &
       host=$!
     fi
@@ -80,7 +83,7 @@ jq --rawfile cert /tmp/phone.pem \
   '.root.uniqueid = "11111111-2222-3333-4444-555555555555" | .root.named_devices = [{name: "Paired phone", cert: $cert, uuid: "66666666-7777-8888-9999-000000000000"}]' \
   "$config/sunshine_state.json" > /tmp/state.json
 cat /tmp/state.json > "$config/sunshine_state.json"
-check_host
+check_host stock
 
 step 'ours replaces it, from the repository'
 mkdir -m 700 /root/.gnupg
