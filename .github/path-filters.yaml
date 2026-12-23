@@ -12,8 +12,7 @@ moonlight:
   - *shared
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
-android:
-  - *shared
+android: # TEMPORARY: without *shared, restored by the last commit
   - 'moonlight-android/**'
 stream: # the unattended stream between host and client
   - *shared
@@ -21,9 +20,11 @@ stream: # the unattended stream between host and client
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/e2e-sessions.mjs'
+  - 'tooling/e2e-files.mjs'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
+  - 'tooling/drop-hidden.ps1'
 stream-android: # the unattended stream to a phone
   - *shared
   - 'sunshine/**'

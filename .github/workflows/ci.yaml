@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY, removed by the last commit of this branch
+    branches: [wt/files]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -576,7 +578,7 @@ jobs:
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
-    timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
+    timeout-minutes: 55 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
         shell: bash
@@ -624,6 +626,9 @@ jobs:
           if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host --pair-with "$stock_client"; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        run: node tooling/e2e-files.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Speed against stock
         env:
           BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
@@ -639,7 +644,8 @@ jobs:
       - name: Logs
         if: failure()
         run: |
-          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
+          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/{*.out,Moonlight-*.log}; do
+            [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
@@ -649,7 +655,7 @@ jobs:
     needs: [changes, sunshine-macos, moonlight]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
-    timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
+    timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -699,6 +705,13 @@ jobs:
           if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/Moonlight.app/Contents/MacOS/Moonlight; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        env:
+          VULKAN_IS_SLOW: '1' # as above
+        run: |
+          sudo ifconfig lo0 alias 127.0.0.2
+          node tooling/e2e-files.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
       - name: Speed against stock
         if: needs.moonlight.result == 'success' # the stock host gives ours no numbers to compare with, see perf.mjs
         env:
@@ -720,7 +733,7 @@ jobs:
     needs: [changes, sunshine-linux, moonlight-linux]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -770,6 +783,14 @@ jobs:
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb xclip xterm > /dev/null
+          # The terminal beside the client's window keeps the screen moving
+          xvfb-run -a -s '-screen 0 1600x720x24' bash -c '
+            xterm -geometry 40x40+1290+0 -e "while sleep 0.02; do date +%N; done" &
+            node tooling/e2e-files.mjs --host /usr/bin/sunshine --client built/squashfs-root/AppRun'
       - name: Join a stream of a still screen
         if: needs.sunshine-linux.result == 'success'
         run: |
