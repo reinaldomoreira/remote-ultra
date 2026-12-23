@@ -1,5 +1,5 @@
 <!-- The one Windows installer (x64): the client in <folder>\client and, if chosen, the host in <folder>. build.ps1 builds it.
-     Silent: msiexec /i <file> /qn [HOST=1] [REPLACE_STOCK=1] -->
+     Silent: msiexec /i <file> /qn [HOST=1] [REPLACE_STOCK=1]. REOPEN=1 starts the client at the end, for its updater. -->
 
 <!-- Whether a new installation includes the host. The only place that says so: 0 or 1. -->
 <?define HostByDefault = "0" ?>
@@ -21,6 +21,7 @@
     <Property Id="HOST" Secure="yes" />
     <?endif?>
     <Property Id="REPLACE_STOCK" Secure="yes" />
+    <Property Id="REOPEN" Secure="yes" />
     <!-- The start types of both services: #2 automatic, #3 manual, #4 disabled. Secure, as the search runs only once. -->
     <Property Id="HOST_START" Secure="yes">
       <RegistrySearch Id="HostStart" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\$(Service)" Name="Start" Type="raw" />
@@ -112,6 +113,8 @@
          The path comes from the working directory, as a quote in it would break the command. -->
     <CustomAction Id="InstallDriver" Directory="INSTALLFOLDER" Execute="immediate" Return="ignore"
                   ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -WindowStyle Hidden -NoProfile -Command &quot;Start-Process -Wait -Verb RunAs -FilePath (Join-Path $PWD.ProviderPath 'tools\remote_ultra_vdd.exe') -ArgumentList install&quot;" />
+    <!-- Immediate: with the rights of whoever started the installer, not with its own. -->
+    <CustomAction Id="Reopen" FileRef="ClientExe" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
 
     <InstallExecuteSequence>
       <!-- Announced in the dialog; without one, somebody has to say so. -->
@@ -124,6 +127,7 @@
       <Custom Action="SetUpHost" Before="InstallServices" Condition="&amp;Host=3" />
       <Custom Action="KeepHostType" After="InstallServices" Condition="HOST_TYPE AND &amp;Host=3" />
       <Custom Action="InstallDriver" After="InstallFinalize" Condition="&amp;Host=3 AND UILevel=5" />
+      <Custom Action="Reopen" After="InstallDriver" Condition="REOPEN=&quot;1&quot; AND &amp;Client=3" />
     </InstallExecuteSequence>
 
     <UI Id="AppUI">

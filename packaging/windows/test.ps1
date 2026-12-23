@@ -62,8 +62,10 @@ try {
     Set-Service $ourService -StartupType Manual
     Stop-Service $ourService
     $ourFiles = Get-Hashes $ourDir
-    Invoke-Msi '/i' $Newer
+    Invoke-Msi '/i' $Newer 'REOPEN=1'
     Assert-Version $Newer
+    Wait-For 'the client opens again' { Get-Process Moonlight -ErrorAction SilentlyContinue }
+    Stop-Process -Name Moonlight -Force
     Assert ((Get-StartType) -eq 'Manual' -and (Get-State $ourService) -eq 'Stopped') 'a host that was turned off stays off'
     Assert ((Get-Hashes $ourDir) -eq $ourFiles) 'settings and pairings are the same'
     Assert ((Test-Path "$ourDir\client\Moonlight.exe") -and (Test-Path $shortcut) -and (Get-Rule)) 'everything is still there'
