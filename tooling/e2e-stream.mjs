@@ -140,6 +140,11 @@ async function freePort() {
   }
 }
 
+function serviceCommand(command, service) {
+  const done = spawnSync('powershell', ['-NoProfile', '-Command', command, service], { encoding: 'utf8', timeout: 60_000 });
+  if (done.status !== 0) throw new Error(`${command} ${service}: ${done.error ?? done.stderr}`);
+}
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export const HOST = join(root, 'sunshine/build/sunshine.exe');
@@ -171,11 +176,12 @@ async function main() {
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
+// `service`: the name of the Windows service that runs the host, which then replaces its settings.
 // With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith,
+  stockHost = false, stockClient = false, pairWith, service,
 }) {
   const hostExe = resolve(hostPath);
   const clientExe = clientPath && resolve(clientPath);
@@ -224,7 +230,7 @@ export async function stream({
     .filter((file) => /^(.+-\d+\.log|stream\.out)$/.test(file))
     .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
 
-  const hostLog = () => readFileSync(join(dir, 'host.out'), 'utf8');
+  const hostLog = () => readFileSync(join(dir, service ? 'sunshine.log' : 'host.out'), 'utf8');
   const report = () => hostReport(hostLog());
 
   let passed = false;
@@ -233,7 +239,7 @@ export async function stream({
   try {
     if (badNetwork) proxy = await startProxy(conditions);
     writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
-    const conf = join(dir, 'sunshine.conf');
+    const conf = service ? join(dirname(hostExe), 'config/sunshine.conf') : join(dir, 'sunshine.conf');
     writeFileSync(conf, Object.entries({
       port,
       file_apps: join(dir, 'apps.json'),
@@ -260,15 +266,25 @@ export async function stream({
     const inBuild = { cwd: dirname(hostExe) };
     const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
-    const startHost = async () => {
-      host = start('host', hostExe, [conf], inBuild);
+    const hostAnswers = async () => {
       await until('the host answers', 60, async () => {
-        if (gone(host)) throw new Error('the host stopped at startup');
+        if (host && gone(host)) throw new Error('the host stopped at startup');
         return api('GET', 'clients/list').catch(() => null);
       });
       console.log('host: running');
     };
-    await startHost();
+    if (service) serviceCommand('Restart-Service', service);
+    else host = start('host', hostExe, [conf], inBuild);
+    await hostAnswers();
+    // Kills the host as a crash would. Its service starts it again by itself.
+    const crashHost = async () => {
+      if (service) serviceCommand('Stop-Process -Force -Name', 'sunshine');
+      else {
+        await stop(host);
+        host = start('host', hostExe, [conf], inBuild);
+      }
+      await hostAnswers();
+    };
 
     if (!clientPath) {
       const result = await run({ address, api, hostLog });
@@ -276,10 +292,10 @@ export async function stream({
       return result;
     }
 
-    const startIn = (home, name, args, exe = clientExe) => {
+    const startIn = (home, name, args, exe = clientExe, env = {}) => {
       const hidden = {
         cwd: home,
-        env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
+        env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv, ...env },
       };
       // Only Windows has hidden desktops: elsewhere the client's window shows
       return process.platform === 'win32'
@@ -288,8 +304,9 @@ export async function stream({
         ], hidden)
         : start(name, exe, args, hidden);
     };
-    // Pairs a client that keeps its identity and settings in the folder `home`; `access` goes into the answer to its PIN
-    const pairClient = async (name, home, access = {}) => {
+    // Pairs a client that keeps its identity and settings in the folder `home`; `access` goes into the answer to its PIN,
+    // `env` into its environment when it streams
+    const pairClient = async (name, home, access = {}, env = {}) => {
       const settings = join(home, pairingSettings);
       mkdirSync(dirname(settings), { recursive: true });
       writeFileSync(join(home, 'portable.dat'), '');
@@ -329,12 +346,12 @@ export async function stream({
         // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
         writeFileSync(settings, readFileSync(settings, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
       }
-      return (...args) => startIn(home, ...args);
+      return (streamName, args) => startIn(home, streamName, args, clientExe, env);
     };
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy, startHost, killHost: () => stop(host) });
+      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy, crashHost });
       passed = true;
       return result;
     }
@@ -409,6 +426,7 @@ export async function stream({
       await sleep(2000);
       await stop(host);
     }
+    if (service) serviceCommand('Stop-Service', service);
     proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });

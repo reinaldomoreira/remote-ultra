@@ -1,5 +1,5 @@
 // Several real streams on one machine, unattended, on top of e2e-stream.mjs and with its rules and limits:
-//   node tooling/e2e-sessions.mjs monitors|reconnect|join|virtual|headless [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>] [--stock-client]
+//   node tooling/e2e-sessions.mjs monitors|reconnect|join|virtual|headless [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>] [--stock-client] [--service <name>]
 // monitors: two monitors of this machine at once, each in its own client, then the desktop beside one. Needs two monitors.
 // reconnect: a stream must survive a 15 s outage, and must stay closed once the host ends it.
 // join: a view-only guest who joins while the screen is still must get its picture, and the first client must not notice.
@@ -9,8 +9,9 @@
 //   and goes away after the client closes or dies, or the host is killed. Needs the driver of our installer, an elevated
 //   shell and one screen of another size than those below. It changes the desktop: only on a machine nobody is using.
 // headless: the same rules, on a machine without any screen: the desktop gets a virtual monitor by itself.
+// --service: the installed host runs as this Windows service, whose settings are replaced: only on a throwaway machine.
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -323,13 +324,13 @@ function virtualTools(rig, codec) {
         return !found.length;
       }).catch(() => problems.push(...found.map((problem) => `${name}: ${problem}`)));
       const fps = await of(from).framesPerSecond(5);
-      console.log(`${name}:`, { screens: screens(), captures: captures(hostLog().slice(logged)), sentPerSecond: fps });
+      console.log(`${name}: ${fps} frames per second,`, JSON.stringify(screens()), 'captured', JSON.stringify(captures(hostLog().slice(logged)).at(-1)));
       for (const other of [...beside, { name, launcher }]) if (gone(other.launcher)) throw new Error(`${other.name} stopped`);
       return { name, launcher, mode, from, motion };
     },
     async close({ name, launcher, from }) {
       const stats = await of(from).close({ name, launcher });
-      console.log(`${name}:`, stats);
+      console.log(`${name}:`, JSON.stringify(stats));
       problems.push(...streamProblems(stats).map((problem) => `${name}: ${problem}`));
     },
     // Only what was there before the test may stay, in the same mode
@@ -344,7 +345,7 @@ function virtualTools(rig, codec) {
 }
 
 async function virtualTest(rig, { codec }) {
-  const { dir, killHost, pairClient, startHost } = rig;
+  const { crashHost, dir, hostLog, pairClient } = rig;
   const { before, close, open, problems, restored } = virtualTools(rig, codec);
   if (!before.length || before.some(isVirtual)) throw new Error('this test needs a screen, and no virtual monitor');
   const fullHd = { width: 1920, height: 1080, hz: 60 };
@@ -360,7 +361,10 @@ async function virtualTest(rig, { codec }) {
   other.launcher.kill();
   await restored('a client that died', DEAD_CLIENT_SECONDS + GONE_SECONDS);
 
-  const guest = await pairClient('guest', join(dir, 'guest'));
+  // Another profile, as on another computer: one person has a single window per monitor
+  const home = join(dir, 'guest');
+  mkdirSync(join(home, 'AppData/Local'), { recursive: true });
+  const guest = await pairClient('guest', home, {}, { USERPROFILE: home });
   const one = await open('one', VIRTUAL, fullHd);
   const two = await open('two', VIRTUAL, { width: 1280, height: 720, hz: 120 }, { from: guest, beside: [one] });
   await close(one);
@@ -368,10 +372,9 @@ async function virtualTest(rig, { codec }) {
   await restored('two clients');
 
   const { launcher } = await open('killed-host', VIRTUAL, fullHd);
-  await killHost();
   launcher.kill(); // or it would open the stream again
-  if (!screens().some(isVirtual)) problems.push('the monitor went away with the host, so this proves nothing about its next start');
-  await startHost();
+  await crashHost();
+  if (!hostLog().includes('Removed virtual monitors left by a crash')) problems.push('the host that came back found no monitor to remove');
   await restored('killing the host');
   await close(await open('after', VIRTUAL, fullHd));
   await restored('the host that came back');
@@ -399,6 +402,7 @@ async function main() {
       seconds: { type: 'string', default: '20' },
       codec: { type: 'string', default: 'H.264' },
       host: { type: 'string', default: HOST },
+      service: { type: 'string' },
       client: { type: 'string', default: CLIENT },
     },
   });
@@ -407,6 +411,7 @@ async function main() {
   await stream({
     host: opt.host,
     client: opt.client,
+    service: opt.service,
     stockClient: opt['stock-client'],
     // The host's screen may be a Wayland session; the clients' windows belong on another one
     ...(test === 'join' && { encoder: 'software', clientEnv: { WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined } }),
