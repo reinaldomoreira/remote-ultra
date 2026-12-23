@@ -64,7 +64,7 @@ async function main() {
     host: opt.host, client: opt.client, codec: 'H.264', encoder: 'software',
     // Nobody answers the prompt for the sound of a Mac, and a session waits for that before it ends
     hostSettings: { stream_audio: 'disabled', ...hostSettings },
-    run: (rigged) => run(rigged).finally(() => console.log(rigged.hostLog().split('\n').filter((line) => /irtual (display|monitor) |Terminate|Fatal|physical|lock the host|DISCONN/.test(line)).join('\n'))),
+    run: (rigged) => run(rigged).finally(() => console.log(rigged.hostLog().split('\n').filter((line) => /irtual (display|monitor) |Terminate|Fatal|physical|lock the host|DISCONN|Waiting for|Session ended|broadcasting/.test(line)).join('\n'))),
   });
   const runs = (rigged) => {
     let streams = 0;
@@ -106,11 +106,28 @@ async function main() {
     const start = Date.now();
     const now = await until(`${what}: the virtual monitor goes away`, seconds, () => only(state()))
       .catch((error) => { problems.push(error.message); return null; });
+    if (!now) {
+      const pid = spawnSync('pgrep', ['-x', 'Sunshine'], { encoding: 'utf8' }).stdout.trim();
+      console.log(spawnSync('sh', ['-c', `sample ${pid} 2 | sed -n '/Call graph/,/Total number/p' | cut -c1-170 | grep -v '^ *[+!:| ]*[0-9]* *start_wqthread' | head -400`], { encoding: 'utf8', maxBuffer: 1e8 }).stdout);
+    }
     console.log(`${what}:`, now ? `gone after ${(Date.now() - start) / 1000} s` : 'still there', state());
   };
 
   const tests = {
-    locktest: async () => { const x = spawnSync(tool, ['lock'], { encoding: 'utf8' }); console.log(x.stderr, x.stdout); },
+    locktest: async () => {
+      const red = keep('paint', physical.id, PHYSICAL);
+      await sleep(1000);
+      const x = spawn(tool, ['lock'], { stdio: 'inherit' });
+      while (x.exitCode === null) {
+        await new Promise((done) => {
+          const shot = spawn(tool, ['color', 'display', String(physical.id)]);
+          shot.stdout.on('data', (text) => console.log(new Date().toISOString(), String(text).trim()));
+          shot.on('close', done);
+        });
+        await sleep(50);
+      }
+      drop(red);
+    },
     modes: () => rig({}, async (rigged) => {
       const { open, closeApp, hostPid } = runs(rigged);
       let session = await open(ENTRY, '1600x900', 60);

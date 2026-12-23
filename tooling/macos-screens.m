@@ -1,7 +1,7 @@
 // What e2e-virtual-macos.mjs needs to see of a Mac's screens. That test builds and runs it:
 //   state                      the displays and whether the session is locked, as JSON
 //   paint <display> <rrggbb>   covers a display with a color until it is killed
-//   color display <id> | color window <pid>   the color in the middle of a display, or of a program's largest window
+//   color display <id> | color window <pid>   the color of a display, or of a client's stream
 //   disable <display>          disconnects a display until it is killed
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -78,7 +78,7 @@ static int color(BOOL of_window, uint32_t number) {
     }
     if (of_window) {
       for (SCWindow *window in content.windows) {
-        if (window.owningApplication.processID == (pid_t) number && window.frame.size.width * window.frame.size.height > size.width * size.height) {
+        if (window.owningApplication.processID == (pid_t) number && [window.title containsString:@" - "] && window.frame.size.width * window.frame.size.height > size.width * size.height) {
           size = window.frame.size;
           filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
         }
@@ -115,9 +115,9 @@ static int color(BOOL of_window, uint32_t number) {
     NSString *path = [NSString stringWithFormat:@"%s/%lld-%s-%u.png", getenv("SHOTS"), (long long) (NSDate.date.timeIntervalSince1970 * 1000), of_window ? "window" : "display", number];
     [[[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
   }
-  // The middle fifth, drawn onto a single pixel
+  // A part below the middle, where dialogs don't reach, drawn onto a single pixel
   const CGFloat width = CGImageGetWidth(image), height = CGImageGetHeight(image);
-  CGImageRef middle = CGImageCreateWithImageInRect(image, CGRectMake(width * 0.4, height * 0.4, width * 0.2, height * 0.2));
+  CGImageRef middle = CGImageCreateWithImageInRect(image, CGRectMake(width * 0.4, height * 0.7, width * 0.2, height * 0.2));
   uint8_t pixel[4] = {0};
   CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
   CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
@@ -165,9 +165,34 @@ int main(int argc, char *argv[]) {
     if ([command isEqual:@"lock"]) {  // TEMPORARY
       void *library = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY);
       int (*lock)(void) = library ? dlsym(library, "SACLockScreenImmediate") : NULL;
-      fprintf(stderr, "lock: %p returned %d\n", lock, lock ? lock() : -1);
-      sleep(8);
-      NSLog(@"session %@", CFBridgingRelease(CGSessionCopyCurrentDictionary()));
+      __auto_type locked = ^{ return [((NSDictionary *) CFBridgingRelease(CGSessionCopyCurrentDictionary()))[@"CGSSessionScreenIsLocked"] boolValue]; };
+      __auto_type turn = ^(double seconds) {
+        NSDate *end = [NSDate dateWithTimeIntervalSinceNow:seconds];
+        while (end.timeIntervalSinceNow > 0) [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:0.02] inMode:NSDefaultRunLoopMode dequeue:YES];
+      };
+      [NSApplication sharedApplication];
+      [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+      CGDirectDisplayID display = CGMainDisplayID();
+      NSLog(@"capture %d", CGDisplayCapture(display));
+      NSLog(@"lock captured %d", lock());
+      turn(8);
+      NSLog(@"locked while captured: %d", locked());
+      NSWindow *cover = [[NSWindow alloc] initWithContentRect:NSScreen.mainScreen.frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+      cover.backgroundColor = NSColor.blackColor;
+      cover.level = CGShieldingWindowLevel();
+      [cover orderFrontRegardless];
+      turn(1);
+      NSLog(@"release %d, locked %d", CGDisplayRelease(display), locked());
+      turn(3);
+      NSLog(@"locked by itself after the release: %d", locked());
+      const double start = NSDate.date.timeIntervalSince1970;
+      if (!locked()) NSLog(@"lock covered %d", lock());
+      while (!locked() && NSDate.date.timeIntervalSince1970 - start < 8) turn(0.05);
+      NSLog(@"locked after %.2f s: %d", NSDate.date.timeIntervalSince1970 - start, locked());
+      turn(2);
+      [cover close];
+      NSLog(@"cover gone");
+      turn(3);
       return state();
     }
     if ([command isEqual:@"disable"] && argc == 3) return disable(strtoul(argv[2], NULL, 10));

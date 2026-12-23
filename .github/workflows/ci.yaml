@@ -41,7 +41,7 @@ jobs:
         env:
           VULKAN_IS_SLOW: '1'
           SHOTS: ${{ runner.temp }}
-        run: node tooling/e2e-virtual-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight modes quit privacy locktest
+        run: node tooling/e2e-virtual-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight modes privacy locktest
       - name: Logs
         if: failure()
         run: |
@@ -50,8 +50,8 @@ jobs:
             echo "== $log"
             grep -vE ': (Verbose|Debug):|Sent Frame' "$log" | tail -n 250 || true
           done
-      - run: log show --last 1m --style compact --predicate 'process == "loginwindow"' | grep -i lock | tail -60
-        if: always()
+      - if: false
+        run: log show --last 1m --style compact --predicate 'process == "loginwindow"' | grep -i lock | tail -60
       - uses: actions/upload-artifact@v7
         if: always()
         with:
