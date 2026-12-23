@@ -8,7 +8,7 @@ Working name. Free, open-source remote desktop for games and work, built on fork
 ## First use
 
 There are no releases yet: use the [installers](#installers) of a `CI` run. They have no paid certificate, so the system
-warns about them. Download them only from this repository and never turn the protection off for the whole system.
+warns about them. Download them only from this repository, from a run of a merged pull request, and never turn the protection off for the whole system.
 They replace an installed stock Sunshine or Moonlight, except the Windows host, which installs next to Sunshine
 (as *Remote Ultra*, a working name) and [takes over its settings](#coming-from-sunshine-on-windows).
 
@@ -19,7 +19,8 @@ They replace an installed stock Sunshine or Moonlight, except the Windows host, 
      Then click *Open Anyway* at the bottom of *System Settings > Privacy & Security* and confirm with your password.
      It asks once per installed version.
 3. **macOS host only:** allow it (*Sunshine*, or *Remote Ultra Host* in the [single app](#one-app-on-macos)) under *Screen
-   Recording* and *Accessibility* in *Privacy & Security*, then restart it. macOS may ask again after each update.
+   Recording* and *Accessibility* in *Privacy & Security*, then restart it. macOS may ask again after each update;
+   if the host is listed there but doesn't work, remove it from the list and allow it again.
 4. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://localhost:47990/pin` instead.
@@ -47,10 +48,11 @@ Macs the app only connects to other computers, and *This computer* is hidden.
 - **Let this Mac be controlled:** choose *This computer* and confirm. The host starts at once and after every login, until you
   turn it off in the same place. It is off until you do this. If you turned it off under *Login Items* in *System
   Settings*, only you can allow it again there.
-- **After an update,** the old host keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
+- **After an update,** the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
 - **With Sunshine:** it uses the same settings and paired devices, `~/.config/sunshine`. Only one of the two can run: while
   Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then choose *This computer* again.
-- **To remove it,** turn the host off before you delete the app.
+- **To remove it,** turn the host off before you delete the app, or it keeps running until you log out. Then remove *Remote
+  Ultra Host* from *Screen Recording* and *Accessibility*. The settings and paired devices stay in `~/.config/sunshine`.
 
 ## Several monitors
 

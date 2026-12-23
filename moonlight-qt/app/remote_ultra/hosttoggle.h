@@ -15,6 +15,9 @@ namespace HostToggle
     // Asks a system service each time
     State state();
 
+    // Whether the host inside this app runs, however it was started
+    bool isRunning();
+
     // Starts it now and at every login. Also when it is on already but was quit, or still runs from an app since replaced
     bool turnOn();
 

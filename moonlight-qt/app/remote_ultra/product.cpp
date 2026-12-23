@@ -55,7 +55,9 @@ Product::Product(QObject* parent)
     const QSettings service("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\" + Brand::value("windowsService"),
                             QSettings::NativeFormat);
     m_Host = findWindowsHost(service.value("ImagePath").toString(), programFiles());
-#elif !defined(Q_OS_DARWIN)
+#elif defined(Q_OS_DARWIN)
+    m_HostInstalled = HostToggle::state() != HostToggle::State::Unavailable;
+#else
     const QString dir = QCoreApplication::applicationDirPath();
     if (dir.startsWith("/opt/")) { // spares everyone else the call
         m_Host = findLinuxHost(dir, "/usr/bin/sunshine", unitPath());
@@ -105,16 +107,17 @@ QString Product::homepage() const
 
 bool Product::hostInstalled() const
 {
-#ifdef Q_OS_DARWIN
-    return HostToggle::state() != HostToggle::State::Unavailable;
-#else
-    return m_Host.has_value();
-#endif
+    return m_HostInstalled || m_Host.has_value();
 }
 
 #ifdef Q_OS_DARWIN
 void Product::openHost()
 {
+    // The user can also open the host without us, and must be able to stop it here
+    if (HostToggle::isRunning()) {
+        emit hostIsOn();
+        return;
+    }
     switch (HostToggle::state()) {
     case HostToggle::State::Off:
         emit hostIsOff();
@@ -150,6 +153,7 @@ void Product::turnHostOn()
 
 void Product::turnHostOff()
 {
+    m_OpeningHost = false; // stops waiting for the page
     if (!HostToggle::turnOff()) {
         emit hostNotChanged();
     }
@@ -195,6 +199,9 @@ void Product::openHost()
 // The browser would show an error while the host still starts
 void Product::openPage(QDeadlineTimer deadline)
 {
+    if (!m_OpeningHost) {
+        return;
+    }
     auto socket = new QTcpSocket(this);
     connect(socket, &QTcpSocket::stateChanged, this, [this, socket, deadline](QAbstractSocket::SocketState state) {
         if (state != QAbstractSocket::ConnectedState && state != QAbstractSocket::UnconnectedState) {
@@ -203,7 +210,12 @@ void Product::openPage(QDeadlineTimer deadline)
         socket->disconnect(this);
         socket->deleteLater();
 
-        if (state == QAbstractSocket::ConnectedState) {
+        bool isHost = state == QAbstractSocket::ConnectedState;
+#ifdef Q_OS_DARWIN
+        // Another program on the port, such as stock Sunshine, keeps ours from starting
+        isHost = isHost && HostToggle::isRunning();
+#endif
+        if (isHost) {
             m_OpeningHost = false;
             QDesktopServices::openUrl(QUrl(QString("https://" HOST_PAGE_ADDRESS ":%1").arg(HOST_PAGE_PORT)));
         }

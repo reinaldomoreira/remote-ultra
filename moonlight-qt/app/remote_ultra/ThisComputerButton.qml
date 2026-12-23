@@ -50,7 +50,7 @@ NavigableToolButton {
     NavigableMessageDialog {
         id: hostOffDialog
         standardButtons: Dialog.Yes | Dialog.No
-        text: qsTr("Let this computer be controlled? Other devices can then connect to it once you pair them. It starts now and at every login, until you turn it off here.")
+        text: qsTr("Let this computer be controlled? Devices that you paired with it before, also with %1, can connect right away; new ones must be paired first. It starts now and at every login, until you turn it off here.").arg("Sunshine")
         onAccepted: Product.turnHostOn()
     }
 
@@ -72,7 +72,7 @@ NavigableToolButton {
         onOpened: openPageButton.forceActiveFocus(Qt.TabFocus)
 
         Label {
-            text: qsTr("This computer can be controlled.")
+            text: qsTr("Control of this computer is turned on.")
         }
 
         footer: DialogButtonBox {

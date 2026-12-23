@@ -46,7 +46,6 @@ rebrand "$host" "$name Host" "$id.host"
 binary="$host/Contents/MacOS/$(plutil -extract CFBundleExecutable raw -o - "$host/Contents/Info.plist")"
 plutil -replace LSMinimumSystemVersion -string "$(otool -l "$binary" | awk '$1 == "minos" { print $2; exit }')" "$host/Contents/Info.plist"
 
-# No hardened runtime without a certificate: its library validation rejects ad-hoc signed libraries.
 sign() {
   if [ -n "${SIGNING_IDENTITY:-}" ]; then
     codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$@"
@@ -66,7 +65,12 @@ rm -rf "$app/Contents/PlugIns/sqldrivers"
 
 xattr -cr "$app"
 sign_contents "$host"
-sign --entitlements "$here/../../sunshine/src_assets/macos/entitlements.plist" "$host"
+# The hardened runtime also without a certificate: without it, any program could load its code into the host and use its
+# permissions to record the screen. Its check of libraries has to go then, as it rejects ad-hoc signatures.
+cp "$here/../../sunshine/src_assets/macos/entitlements.plist" "$work/host.plist"
+[ -n "${SIGNING_IDENTITY:-}" ] ||
+  plutil -insert 'com\.apple\.security\.cs\.disable-library-validation' -bool true "$work/host.plist"
+sign --options runtime --entitlements "$work/host.plist" "$host"
 sign_contents "$app"
 sign "$app"
 

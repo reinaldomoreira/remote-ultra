@@ -14,6 +14,8 @@
 // The host needs up to 10 seconds to end its streams before it gives up by itself
 #define STOP_TIMEOUT_MS 11000
 #define STOP_INTERVAL_MS 50
+// launchd has already told the one that it started, and the host may not like to hear it twice
+#define STOP_ASK_AFTER_MS 2000
 
 static NSBundle* findHost()
 {
@@ -81,22 +83,26 @@ static bool stop(NSBundle* host, SMAppService* service)
 {
     std::vector<pid_t> hosts;
     for (NSRunningApplication* running in runningHosts(host)) {
-        hosts.push_back(running.processIdentifier);
+        if (running.processIdentifier > 0) { // -1 would mean every process of the user to kill()
+            hosts.push_back(running.processIdentifier);
+        }
     }
 
     NSError* error = nil;
-    if (![service unregisterAndReturnError:&error]) {
+    if (HostToggle::state() != HostToggle::State::Off && ![service unregisterAndReturnError:&error]) {
         NSLog(@"Unable to unregister the host: %@", error);
     }
 
-    // launchd stops only the one that it started, not one the user opened
-    for (const pid_t pid : hosts) {
-        kill(pid, SIGTERM);
-    }
     for (int waited = 0; waited < STOP_TIMEOUT_MS; waited += STOP_INTERVAL_MS) {
         hosts.erase(std::remove_if(hosts.begin(), hosts.end(), [](pid_t pid) { return kill(pid, 0) != 0; }), hosts.end());
         if (hosts.empty()) {
             return true;
+        }
+        // One that the user opened, or that started itself again
+        if (waited == STOP_ASK_AFTER_MS) {
+            for (const pid_t pid : hosts) {
+                kill(pid, SIGTERM);
+            }
         }
         usleep(STOP_INTERVAL_MS * 1000);
     }
@@ -122,6 +128,19 @@ HostToggle::State HostToggle::state()
     }
 }
 
+bool HostToggle::isRunning()
+{
+    @autoreleasepool {
+        NSBundle* host = findHost();
+        for (NSRunningApplication* running in host ? runningHosts(host) : @[]) {
+            if (isCurrent(running, host)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
 bool HostToggle::turnOn()
 {
     @autoreleasepool {
@@ -132,22 +151,16 @@ bool HostToggle::turnOn()
 
         NSBundle* host = findHost();
         SMAppService* service = [SMAppService loginItemServiceWithIdentifier:host.bundleIdentifier];
-        if (before == State::On) {
-            for (NSRunningApplication* running in runningHosts(host)) {
-                if (isCurrent(running, host)) {
-                    return true;
-                }
-            }
+        if (before == State::On && isRunning()) {
+            return true;
         }
         // Registering starts the host, but not one that is registered already
-        if (!stop(host, service)) {
-            return false;
-        }
+        const bool stopped = stop(host, service);
         NSError* error = nil;
         if (![service registerAndReturnError:&error]) {
             NSLog(@"Unable to register the host: %@", error);
         }
-        return service.status == SMAppServiceStatusEnabled;
+        return stopped && service.status == SMAppServiceStatusEnabled;
     }
 }
 

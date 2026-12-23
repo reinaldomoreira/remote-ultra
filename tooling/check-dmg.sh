@@ -19,7 +19,7 @@ check_app() {
   [ -z "$combined" ] || while IFS= read -r -d '' file; do
     file -b "$file" | grep -q '^Mach-O' || continue
     # A library's own name, which otool lists too, loads nothing
-    outside=$(otool -l "$file" | awk '$1 == "cmd" { cmd = $2 }
+    outside=$(otool -arch all -l "$file" | awk '$1 == "cmd" { cmd = $2 }
       cmd ~ /^LC_(LOAD|REEXPORT|LAZY_LOAD|LOAD_WEAK|LOAD_UPWARD)_?DYLIB$/ && $1 == "name" || cmd == "LC_RPATH" && $1 == "path" { print $2 }' |
       grep -vE '^(@(rpath|loader_path|executable_path)(/|$)|/usr/lib/|/System/Library/)' || true)
     [ -z "$outside" ] || fail "$file is linked to: $outside"
@@ -28,11 +28,11 @@ check_app() {
 
 # check_brand <app> <name> <id> <architecture...>
 check_brand() {
-  local app=$1 key binary
+  local app=$1 binary
   [ "$(info "$app" CFBundleName)" = "$2" ] || fail "wrong name in $app"
   [ "$(info "$app" CFBundleDisplayName)" = "$2" ] || fail "wrong display name in $app"
   [ "$(info "$app" CFBundleIdentifier)" = "$3" ] || fail "wrong id in $app"
-  codesign --display --verbose=2 "$app" 2>&1 | grep -qxF "Identifier=$3" || fail "signed with another id: $app"
+  codesign --display --verbose=2 "$app" 2>&1 | grep -xF "Identifier=$3" > /dev/null || fail "signed with another id: $app"
   binary="$app/Contents/MacOS/$(info "$app" CFBundleExecutable)"
   lipo "$binary" -verify_arch "${@:4}" || fail "$app is not for ${*:4}: $(lipo -archs "$binary")"
   [ -f "$app/Contents/Resources/$(info "$app" CFBundleIconFile)" ] || fail "no icon in $app"
@@ -61,5 +61,6 @@ check_brand "$app" "$name" "$id" x86_64 arm64
 check_brand "$host" "$name Host" "$id.host" arm64
 check_app "$app"
 check_app "$host"
-codesign --display --entitlements - --xml "$host" 2> /dev/null | grep -q com.apple.security.device.audio-input || fail "the host lost its entitlement"
+codesign --display --verbose=2 "$host" 2>&1 | grep 'flags=.*runtime' > /dev/null || fail "the host lacks the hardened runtime"
+codesign --display --entitlements - --xml "$host" 2> /dev/null | grep com.apple.security.device.audio-input > /dev/null || fail "the host lost its entitlement"
 [ "$(ls "$app/Contents/Library/LoginItems")" = "$name Host.app" ] || fail "more than one login item"

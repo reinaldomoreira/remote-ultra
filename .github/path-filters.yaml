@@ -8,12 +8,14 @@ sunshine:
   - *shared
   - 'packaging/brand.json'
   - 'packaging/macos/**'
+  - 'packaging/linux/icon.svg'
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
 moonlight:
   - *shared
   - 'packaging/brand.json'
   - 'packaging/macos/**'
+  - 'packaging/linux/icon.svg'
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 android:
@@ -23,6 +25,8 @@ stream: # the unattended stream between host and client
   - *shared
   - 'packaging/brand.json'
   - 'packaging/macos/**'
+  - 'packaging/linux/icon.svg'
+  - 'tooling/check-dmg.sh'
   - 'sunshine/**'
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'

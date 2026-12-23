@@ -52,5 +52,6 @@ private:
     void openPage(QDeadlineTimer deadline);
 
     std::optional<Host> m_Host;
+    bool m_HostInstalled = false; // macOS, which has no m_Host
     bool m_OpeningHost = false;
 };

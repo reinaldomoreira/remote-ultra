@@ -25,6 +25,7 @@ cleanup() {
   hdiutil detach "$mount" -force > /dev/null 2>&1 || true
   rm -rf "$app" "${work:?}"
 }
+[ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || { echo 'Only for a GitHub-hosted runner' >&2; exit 1; }
 [ ! -e "$app" ] || { echo "$app exists already" >&2; exit 1; }
 trap cleanup EXIT
 
@@ -49,7 +50,7 @@ install() {
   cp "$work/client" "$client"
   plutil -replace CFBundleVersion -string "$1" "$app/Contents/Info.plist"
   plutil -replace CFBundleVersion -string "$1" "$host/Contents/Info.plist"
-  codesign --force --sign - --preserve-metadata=entitlements "$host"
+  codesign --force --sign - --preserve-metadata=entitlements,flags,runtime "$host"
   codesign --force --sign - "$app"
 }
 expect() { # <on|off|state> <state>
@@ -66,6 +67,8 @@ wait_for() { # <seconds> <command...>
   done
 }
 no_page() { ! page; }
+job() { launchctl print "gui/$(id -u)/$host_id" 2> /dev/null | awk -F ' = ' -v key="$1" '{ gsub(/^[ \t]+/, "", $1) } $1 == key { print $2; exit }'; }
+is() { [ "$(job "$1")" = "$2" ]; }
 stopped() { ! pgrep -f "$host" > /dev/null && ! launchctl print "gui/$(id -u)/$host_id" > /dev/null 2>&1; }
 
 echo '== off until the user turns it on'
@@ -77,12 +80,23 @@ echo '== on'
 expect on On
 wait_for 60 page
 
+echo '== a host that runs is left alone'
+pid=$(job pid)
+expect on On
+is pid "$pid" || fail 'it was started again'
+
+echo '== quit by the user: it stays off until asked, and starts again'
+kill "$pid"
+wait_for 20 is state 'not running'
+expect on On
+wait_for 60 page
+
 echo '== the app is replaced by a newer build while its host runs'
 install 2
 expect state On
 expect on On
 wait_for 60 page
-[ "$(launchctl print "gui/$(id -u)/$host_id" | awk '/parent bundle version/ { print $NF }')" = 2 ] || fail 'the old build still runs'
+is 'parent bundle version' 2 || fail 'the old build still runs'
 
 echo '== off'
 expect off Off
@@ -96,7 +110,8 @@ listener=$!
 wait_for 20 nc -z 127.0.0.1 47990
 expect on On
 wait_for 30 grep -q 'only one of them can' "$log"
-launchctl print "gui/$(id -u)/$host_id" | grep -E 'runs =|last exit code'
-wait_for 10 test "$(launchctl print "gui/$(id -u)/$host_id" | awk '/last exit code/ { print $NF }')" = 0
+wait_for 10 is 'last exit code' 0
+sleep 12 # launchd starts a failed one again after 10 s
+is runs 1 || fail 'launchd started it again'
 expect off Off
 echo 'The host turns on and off'
