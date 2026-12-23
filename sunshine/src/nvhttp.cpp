@@ -231,6 +231,7 @@ namespace nvhttp {
     std::string cert;  ///< Certificate PEM string or path.
     bool enabled = true;  ///< Whether this persisted client entry may connect.
     remote_ultra::access::grant_t grant = {};  ///< What the client may do, and until when.
+    std::optional<bool> before_leaving = {};  ///< See `remote_ultra::access::device_t`.
   };
 
   /**
@@ -343,11 +344,14 @@ namespace nvhttp {
       const bool limited = grant.level != remote_ultra::access::level_e::full || grant.expires_at != 0;
       // Upstream, which would give full control to a limited client, sees it as disabled.
       named_cert_node.put("enabled"s, named_cert.enabled && !limited);
-      if (limited) {
+      if (limited || named_cert.before_leaving) {
         named_cert_node.put("remote_ultra.enabled"s, named_cert.enabled);
         named_cert_node.put("remote_ultra.access"s, std::string {remote_ultra::access::to_string(grant.level)});
         named_cert_node.put("remote_ultra.granted_at"s, grant.granted_at);
         named_cert_node.put("remote_ultra.expires_at"s, grant.expires_at);
+        if (named_cert.before_leaving) {
+          named_cert_node.put("remote_ultra.before_leaving"s, *named_cert.before_leaving);
+        }
       }
       named_cert_nodes.push_back(std::make_pair(""s, named_cert_node));
     }
@@ -380,7 +384,7 @@ namespace nvhttp {
    * @return The same client.
    */
   remote_ultra::access::device_t to_device(const named_cert_t &client) {
-    return {client.cert, client.uuid, client.name, client.enabled, client.grant};
+    return {client.cert, client.uuid, client.name, client.enabled, client.grant, client.before_leaving};
   }
 
   /**
@@ -524,6 +528,9 @@ namespace nvhttp {
           named_cert.grant.granted_at = access->get<std::int64_t>("granted_at", 0);
           // Unreadable means already over, not endless
           named_cert.grant.expires_at = access->get<std::int64_t>("expires_at", 1);
+          if (const auto before_leaving = access->get_optional<bool>("before_leaving")) {
+            named_cert.before_leaving = *before_leaving;
+          }
         }
         client.named_devices.emplace_back(named_cert);
       }
@@ -2175,6 +2182,9 @@ namespace nvhttp {
     for (auto &named_cert : client_root.named_devices) {
       if (named_cert.uuid == uuid) {
         const bool switched = std::exchange(named_cert.enabled, enabled) != enabled;
+        if (named_cert.before_leaving) {
+          named_cert.before_leaving = enabled;
+        }
         rebuild_client_cert_chain();
         if (switched) {
           record_access(remote_ultra::connection_log::event_e::changed, named_cert);
@@ -2210,41 +2220,50 @@ namespace nvhttp {
     return to_device(*client);
   }
 
-  bool update_account_clients(const std::vector<remote_ultra::access::device_t> &pair, const std::function<bool(const remote_ultra::access::device_t &)> &unpair) {
+  bool update_account_clients(const std::vector<remote_ultra::access::device_t> &pair, const std::function<bool(remote_ultra::access::device_t &)> &unpair) {
+    using remote_ultra::connection_log::event_e;
     std::lock_guard lock {client_auth_mutex()};
     auto &clients = client_root.named_devices;
-    const auto removed = std::erase_if(clients, [&unpair](const named_cert_t &client) {
-      if (!unpair(to_device(client))) {
-        return false;
+    std::vector<named_cert_t> kept;
+    for (auto &client : clients) {
+      auto device = to_device(client);
+      if (unpair(device)) {
+        record_access(event_e::removed, client);
+        continue;
       }
-      record_access(remote_ultra::connection_log::event_e::removed, client);
-      return true;
-    });
-
-    if (removed != 0) {
-      rebuild_client_cert_chain();  // before saving, which can take long
+      client.before_leaving = device.before_leaving;
+      if (std::exchange(client.enabled, device.enabled) != device.enabled) {
+        record_access(event_e::changed, client);
+      }
+      kept.push_back(client);
     }
+    clients = kept;
+    rebuild_client_cert_chain();  // before saving, which can take long
 
-    const auto old_count = clients.size();
+    std::vector<std::pair<event_e, named_cert_t>> opened;
     for (const auto &device : pair) {
       const auto certificate = crypto::x509(device.cert);
-      const bool known = std::ranges::any_of(clients, [&certificate](const named_cert_t &client) {
+      const auto known = std::ranges::find_if(clients, [&certificate](const named_cert_t &client) {
         const auto existing = crypto::x509(client.cert);
         return existing && X509_cmp(existing.get(), certificate.get()) == 0;
       });
-      if (!known) {
-        clients.push_back({device.name, device.uuid, device.cert, device.enabled, device.grant});
+      if (known == clients.end()) {
+        opened.emplace_back(event_e::approved, clients.emplace_back(named_cert_t {device.name, device.uuid, device.cert, device.enabled, device.grant}));
+      } else if (const auto before_leaving = std::exchange(known->before_leaving, std::nullopt)) {
+        if (std::exchange(known->enabled, *before_leaving) != *before_leaving) {
+          opened.emplace_back(event_e::changed, *known);
+        }
       }
     }
 
     // Also when nothing changed here: an earlier change may not be in the file yet.
     const bool saved = save_state();
     if (saved) {
-      std::for_each(clients.begin() + old_count, clients.end(), [](const named_cert_t &client) {
-        record_access(remote_ultra::connection_log::event_e::approved, client);
-      });
+      for (const auto &[event, client] : opened) {
+        record_access(event, client);
+      }
     } else {
-      clients.erase(clients.begin() + old_count, clients.end());
+      clients = std::move(kept);
     }
     rebuild_client_cert_chain();
     return saved;

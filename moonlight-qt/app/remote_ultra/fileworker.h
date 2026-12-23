@@ -31,8 +31,8 @@ namespace FileRules
     bool hasRoom(qint64 availableBytes, qint64 neededBytes);
 
     // Moves a finished part to its name, or to "name (1)" and so on. Never replaces a file.
-    // Returns the name it got, empty on failure.
-    QString publish(const QString& partPath, const QString& directory, const QString& name);
+    // Returns the name it got, empty on failure, or nothing while another program has the part open: worth another try.
+    std::optional<QString> publish(const QString& partPath, const QString& directory, const QString& name);
 
     // What fits the font of the overlay, which has no letters beyond ASCII.
     QString displayName(const QString& name);
@@ -80,6 +80,7 @@ public:
     int m_RetryMs = 5000;
     int m_ForbiddenKeptMs = 15000; // a stream that the host ended is noticed here within 10 seconds
     std::function<qint64(const QString& directory)> m_AvailableBytes;
+    std::function<int()> m_NamePauseMs = []() { return 50; }; // before another try to name a file
 
 signals:
     void ready(); // the host exchanges files
@@ -151,6 +152,7 @@ private:
     std::unique_ptr<QLockFile> m_PartLock;
     qint64 m_Offset = -1; // -1: the host has not said where an upload goes on
     bool m_Corrected = false; // the host has just moved the offset
+    int m_NameTries = 0; // of a finished download
     bool m_MaybeSent = false; // the answer to the end of the file was lost
 
     // Since the last time there was nothing to do
