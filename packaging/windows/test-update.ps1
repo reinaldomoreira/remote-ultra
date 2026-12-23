@@ -193,7 +193,6 @@ function Test-Failure([string]$What, [bool]$Begun = $true) {
 try {
     $policies = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
     Get-ItemProperty $policies | Select-Object EnableLUA, Consent*, PromptOnSecureDesktop | Out-String | Write-Host
-    query session
     Assert ((Get-ItemProperty $policies).EnableLUA -eq 1) 'Windows asks before it installs'
     Set-ItemProperty $policies PromptOnSecureDesktop 0 # its own desktop, where no test can reach it
     Set-ItemProperty $policies ConsentPromptBehaviorUser 3 # as Windows comes: asks for the password of an administrator
