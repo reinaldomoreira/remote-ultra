@@ -67,7 +67,7 @@ namespace remote_ultra::files {
    *
    * @param server Server that receives the resource.
    * @param user Access to the signed-in user.
-   * @return Guard that waits for the work in progress; destroy it before the server.
+   * @return Guard that waits for the request in progress and drops the others; destroy it before the server.
    */
   [[nodiscard]] std::shared_ptr<void> mount(server_t &server, user_t user = {});
 }  // namespace remote_ultra::files

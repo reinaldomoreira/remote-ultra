@@ -49,8 +49,20 @@ namespace remote_ultra::files {
   namespace fs = std::filesystem;
 
 #ifdef _WIN32
+  namespace {
+    /**
+     * @brief Check whether this is the Windows service. Call it first outside as_user(), which hides the answer.
+     *
+     * @return True when the process has the rights of the system.
+     */
+    bool is_service() {
+      static const bool result = platf::is_running_as_system();
+      return result;
+    }
+  }  // namespace
+
   bool as_user(const std::function<void()> &action) {
-    if (!platf::is_running_as_system()) {
+    if (!is_service()) {
       action();
       return true;
     }
@@ -87,7 +99,7 @@ namespace remote_ultra::files {
         CloseHandle(token);
       }
     });
-    if (!token && platf::is_running_as_system()) {
+    if (!token && is_service()) {
       return {};
     }
     return SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, KF_FLAG_CREATE, token, &folder)) ? fs::path {folder} : fs::path {};
@@ -125,7 +137,7 @@ namespace remote_ultra::files {
     folder = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation).toStdString();
   #endif
     // Linux answers with the home folder when there is no other, where a new file such as .profile would be run.
-    if (folder.empty() || folder.lexically_normal() == fs::path {home}.lexically_normal()) {
+    if (std::error_code ec; folder.empty() || fs::equivalent(folder, home, ec)) {
       folder = fs::path {home} / "Downloads";
     }
     fs::create_directories(folder);

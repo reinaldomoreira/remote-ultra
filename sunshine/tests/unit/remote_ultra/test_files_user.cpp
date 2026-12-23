@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -33,6 +34,7 @@
 
 // local includes
 #include <src/remote_ultra/files_user.h>
+#include <src/utility.h>
 #include <src/uuid.h>
 
 using namespace remote_ultra::files;
@@ -75,6 +77,23 @@ TEST_F(FilesUserTest, OrdinaryFileIsNotALink) {
 TEST_F(FilesUserTest, BrokenLinkIsALink) {
   fs::create_symlink(folder / "missing", folder / "link");
   EXPECT_TRUE(is_link(folder / "link"));
+}
+#endif
+
+#ifdef __linux__
+TEST_F(FilesUserTest, DownloadsAreNeverTheHomeFolder) {
+  const auto set = [](const char *name, const fs::path &value) {
+    const char *const old = std::getenv(name);
+    const std::optional<std::string> saved = old ? std::optional<std::string> {old} : std::nullopt;
+    setenv(name, value.c_str(), 1);
+    return util::fail_guard([name, saved]() {
+      saved ? setenv(name, saved->c_str(), 1) : unsetenv(name);
+    });
+  };
+  const auto restore_home = set("HOME", folder.string() + "/");
+  const auto restore_config = set("XDG_CONFIG_HOME", folder);
+  std::ofstream {folder / "user-dirs.dirs"} << "XDG_DOWNLOAD_DIR=\"$HOME/\"\n";
+  EXPECT_EQ(fs::canonical(downloads()), fs::canonical(folder) / "Downloads");
 }
 #endif
 

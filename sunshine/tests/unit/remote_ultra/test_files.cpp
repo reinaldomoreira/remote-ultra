@@ -83,6 +83,7 @@ namespace {
                              },
                              [this]() {
                                ++clipboard_reads;
+                               on_read();
                                return clipboard;
                              },
                              [this](const auto &) {
@@ -216,6 +217,8 @@ namespace {
     fs::path root;  ///< Folder of the test.
     fs::path folder;  ///< Downloads folder of the user.
     std::optional<std::vector<fs::path>> clipboard = std::vector<fs::path> {};  ///< Files copied on the host.
+    std::function<void()> on_read = []() {
+    };  ///< Called while the clipboard is read.
     int clipboard_reads = 0;  ///< Times the clipboard was read.
     std::uintmax_t available = 2 * min_free;  ///< Bytes free on the disk.
     bool signed_in = true;  ///< Whether a user is signed in.
@@ -331,6 +334,16 @@ TEST_F(FilesTest, StreamThatIsNotRunningIsForbidden) {
   running = false;
   EXPECT_EQ(get().status, "403");
   EXPECT_EQ(clipboard_reads, 0);
+}
+
+TEST_F(FilesTest, StreamThatEndsWhileTheListIsMadeIsForbidden) {
+  copy_file("abc");
+  on_read = [this]() {
+    stream.reset();
+  };
+  const auto answer = get();
+  EXPECT_EQ(answer.status, "403");
+  EXPECT_TRUE(answer.body.empty());
 }
 
 TEST_F(FilesTest, FileArrivesInPieces) {

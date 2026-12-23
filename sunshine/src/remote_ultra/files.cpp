@@ -382,7 +382,9 @@ namespace remote_ultra::files {
           {"size", file.size},
         });
       }
-      const nlohmann::json body {{"offer", offer.id}, {"files", std::move(files)}, {"folders", folders}};
+      const nlohmann::json listing {{"offer", offer.id}, {"files", std::move(files)}, {"folders", folders}};
+      // A name on Linux may be no valid text.
+      auto body = listing.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 
       // Asked again: the stream may have ended meanwhile, and its offers with it.
       const std::scoped_lock lock {stream_access::mutex()};
@@ -395,8 +397,7 @@ namespace remote_ultra::files {
       if (kept.size() > max_offers) {
         kept.pop_front();
       }
-      // A name on Linux may be no valid text.
-      return {status_e::success_ok, 0, {}, body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json"};
+      return {status_e::success_ok, 0, {}, std::move(body), "application/json"};
     }
 
     /**
@@ -471,11 +472,23 @@ namespace remote_ultra::files {
      * @brief Do what a request asks.
      *
      * @param user Access to the user.
-     * @param request Authorized request.
-     * @param cert Certificate of the client.
+     * @param request Request to answer.
      * @return Answer to the client.
      */
-    answer_t handle(const user_t &user, const request_t &request, const std::string &cert) {
+    answer_t handle(const user_t &user, const request_t &request) {
+      std::string cert;
+      {
+        // Here and not when the request arrived: its stream may have ended while it waited.
+        const std::scoped_lock lock {stream_access::mutex()};
+        const auto *const stream = stream_access::authorize(request->header);
+        if (!stream) {
+          return {status_e::client_error_forbidden};
+        }
+        cert = stream->cert;
+      }
+      if (request->content.size() > max_chunk) {
+        return {status_e::client_error_payload_too_large};
+      }
       if (request->method == "POST") {
         return post(user, request, cert);
       }
@@ -579,24 +592,16 @@ namespace remote_ultra::files {
     }();
 
     // One thread of its own: a slow disk must not stop the server, and requests for one file must not cross.
-    auto worker = std::make_shared<boost::asio::thread_pool>(1);
+    const auto worker = std::make_shared<boost::asio::thread_pool>(1);
     auto &resource = server.resource["^/remote-ultra/files$"];
-    resource["GET"] = resource["POST"] = [worker, user = std::make_shared<const user_t>(std::move(user))](const response_t &response, const request_t &request) {
-      std::string cert;
-      {
-        const std::scoped_lock lock {stream_access::mutex()};
-        const auto *const stream = stream_access::authorize(request->header);
-        if (!stream) {
-          return reply(response, {status_e::client_error_forbidden});
-        }
-        cert = stream->cert;
+    resource["GET"] = resource["POST"] = [worker = std::weak_ptr {worker}, user = std::make_shared<const user_t>(std::move(user))](const response_t &response, const request_t &request) {
+      const auto pool = worker.lock();
+      if (!pool) {
+        return;
       }
-      if (request->content.size() > max_chunk) {
-        return reply(response, {status_e::client_error_payload_too_large});
-      }
-      boost::asio::post(*worker, [user, response, request, cert = std::move(cert)]() {
+      boost::asio::post(*pool, [user, response, request]() {
         try {
-          reply(response, handle(*user, request, cert));
+          reply(response, handle(*user, request));
         } catch (const std::system_error &error) {
           // Not what(), which has the path.
           BOOST_LOG(warning) << "File transfer failed: "sv << error.code().message();
@@ -608,8 +613,6 @@ namespace remote_ultra::files {
       });
     };
 
-    return {nullptr, [worker](std::nullptr_t) {
-              worker->join();
-            }};
+    return worker;  // Its end drops what waits, while the server can still take the answers.
   }
 }  // namespace remote_ultra::files
