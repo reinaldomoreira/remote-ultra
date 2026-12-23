@@ -9,9 +9,9 @@ name: CI
 # moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml,
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
+on:
   push: # TEMPORARY
     branches: [wt/access]
-on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -291,6 +291,7 @@ jobs:
         timeout-minutes: 15
         run: |
           sudo modprobe vgem # KWin's OpenGL needs a DRM device
+          bash tests/unit/remote_ultra/kwin-session.sh
       - name: TEMPORARY web tests
         run: npm ci --ignore-scripts && npx vitest run
       - name: TEMPORARY host without the picture for who joins
@@ -304,7 +305,6 @@ jobs:
         with:
           name: host-linux-without
           path: sunshine/build/cpack_artifacts/*.deb
-          bash tests/unit/remote_ultra/kwin-session.sh
 
   moonlight:
     needs: changes
@@ -742,18 +742,6 @@ jobs:
       - name: Unpack the programs
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: host-linux-without
-          path: without
-      - name: TEMPORARY must fail
-        run: |
-          sudo apt-get install -y --reinstall --allow-downgrades ./without/*.deb > /dev/null
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session" WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
-          pgrep sway || (WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c sway.conf > sway2.log 2>&1 & sleep 5)
-          ls "$XDG_RUNTIME_DIR"
-          if xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join \
-            --host /usr/bin/sunshine --client stock/squashfs-root/AppRun --stock-client; then exit 1; fi
           SUNSHINE: v2026.914.233613
           SUNSHINE_SHA256: c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21
           MOONLIGHT: 6.2.0
@@ -800,6 +788,18 @@ jobs:
           client=(built/squashfs-root/AppRun)
           [ -f "${client[0]}" ] || client=(stock/squashfs-root/AppRun --stock-client)
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join --host /usr/bin/sunshine --client "${client[@]}"
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-linux-without
+          path: without
+      - name: TEMPORARY must fail
+        run: |
+          sudo apt-get install -y --reinstall --allow-downgrades ./without/*.deb > /dev/null
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session" WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          pgrep sway || (WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c sway.conf > sway2.log 2>&1 & sleep 5)
+          ls "$XDG_RUNTIME_DIR"
+          if xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join \
+            --host /usr/bin/sunshine --client stock/squashfs-root/AppRun --stock-client; then exit 1; fi
       - name: Logs
         if: failure()
         run: |
