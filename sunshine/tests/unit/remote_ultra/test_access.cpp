@@ -76,12 +76,22 @@ namespace {
   }
 
   TEST_F(AccessTest, ControllersNeedGamepadAccess) {
-    for (const std::uint32_t magic : {MULTI_CONTROLLER_MAGIC_GEN5, SS_CONTROLLER_ARRIVAL_MAGIC, SS_CONTROLLER_TOUCH_MAGIC, SS_CONTROLLER_MOTION_MAGIC, SS_CONTROLLER_BATTERY_MAGIC}) {
+    for (const std::uint32_t magic : {MULTI_CONTROLLER_MAGIC_GEN5, SS_CONTROLLER_ARRIVAL_MAGIC, SS_CONTROLLER_MOTION_MAGIC, SS_CONTROLLER_BATTERY_MAGIC}) {
       EXPECT_FALSE(allows(level_e::none, magic)) << magic;
       EXPECT_FALSE(allows(level_e::view, magic)) << magic;
       EXPECT_TRUE(allows(level_e::gamepad, magic)) << magic;
       EXPECT_TRUE(allows(level_e::full, magic)) << magic;
     }
+  }
+
+  TEST_F(AccessTest, ControllerTouchpadNeedsFullAccessWhereItMovesThePointer) {
+#ifdef __linux__
+    EXPECT_FALSE(allows(level_e::gamepad, SS_CONTROLLER_TOUCH_MAGIC));
+#else
+    EXPECT_TRUE(allows(level_e::gamepad, SS_CONTROLLER_TOUCH_MAGIC));
+#endif
+    EXPECT_FALSE(allows(level_e::view, SS_CONTROLLER_TOUCH_MAGIC));
+    EXPECT_TRUE(allows(level_e::full, SS_CONTROLLER_TOUCH_MAGIC));
   }
 
   TEST_F(AccessTest, UnknownInputTypeNeedsFullAccess) {

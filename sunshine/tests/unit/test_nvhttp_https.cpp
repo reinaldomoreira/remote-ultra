@@ -20,6 +20,10 @@
 #include <vector>
 
 // lib includes
+#include <boost/process/v1.hpp>
+#ifdef _WIN32
+  #include <boost/process/v1/windows.hpp>
+#endif
 #include <Simple-Web-Server/client_https.hpp>
 
 #ifdef _WIN32
@@ -583,6 +587,26 @@ namespace {
     const auto answer = connection_t {port, guest}.get("/launch?rikey=00000000000000000000000000000000&rikeyid=1&localAudioPlayMode=0&appid=12");
     EXPECT_TRUE(answer.contains("status_code=\"403\"")) << answer;
     EXPECT_TRUE(answer.contains("limited access")) << answer;
+  }
+
+  /**
+   * @brief A guest with limited access who quits does not close the app of the owner.
+   */
+  TEST_F(ClientIdentityTest, LimitedGuestCannotCloseTheApp) {
+    // Windows refuses to let a test launch an app as execute() does, so adopt a process that outlives the test.
+#ifdef _WIN32
+    boost::process::v1::child child {"ping -n 60 127.0.0.1", boost::process::v1::std_out > boost::process::v1::null, boost::process::v1::windows::create_no_window};
+#else
+    boost::process::v1::child child {"/bin/sleep 60"};
+#endif
+    proc::proc.adopt_for_testing(42, std::move(child));
+    const auto stop_app = util::fail_guard([]() {
+      proc::proc.terminate();
+    });
+    ASSERT_EQ(proc::proc.running(), 42);
+    ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::gamepad, std::nullopt));
+    EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(proc::proc.running(), 42);
   }
 
   /**

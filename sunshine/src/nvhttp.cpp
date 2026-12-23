@@ -1592,7 +1592,7 @@ namespace nvhttp {
       host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
     }
     // Only full access may mute the speakers of the host
-    auto launch_session = make_launch_session(host_audio || (no_active_sessions && !full_access), args);
+    auto launch_session = make_launch_session(host_audio || !full_access, args);
     launch_session->output_name = monitor.value_or("");
     if (monitor) {
       launch_session->display_lease = remote_ultra::monitors::hold(launch_session->client_cert, *monitor);
@@ -1723,7 +1723,7 @@ namespace nvhttp {
     if (no_active_sessions && full_access && args.find("localAudioPlayMode"s) != std::end(args)) {
       host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
     }
-    const auto launch_session = make_launch_session(host_audio || (no_active_sessions && !full_access), args);
+    const auto launch_session = make_launch_session(host_audio || !full_access, args);
     const auto monitor = remote_ultra::monitors::find(launch_session->appid);
     launch_session->output_name = monitor.value_or("");
     if (monitor) {
@@ -2184,6 +2184,7 @@ namespace nvhttp {
       auto server = std::make_unique<test_https_server_t>(certificate_file, private_key_file);
       server->resource["^/appasset$"]["GET"] = appasset;
       server->resource["^/applist$"]["GET"] = applist;
+      server->resource["^/cancel$"]["GET"] = cancel;
       server->resource["^/launch$"]["GET"] = [](auto response, auto request) {
         bool host_audio = false;
         launch(host_audio, response, request);

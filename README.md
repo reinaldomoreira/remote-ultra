@@ -67,6 +67,8 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
 - You approve a guest once; until their time ends they can connect again without asking, even while you are away.
 - *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
   even during a stream, and shows who connected in the last 90 days.
+- When a guest's time ends, their stream closes and the computer looks unpaired to them. Renew the time there; they don't
+  need to pair again.
 - Guests connect on your network or VPN ([remote access](docs/remote-access.md)). Their Moonlight needs no changes, but it
   says nothing when a view-only guest presses a key.
 

@@ -2480,6 +2480,8 @@ namespace input {
     }
     dispatch_input_task([input]() {
       reset_input_state(input);
+      platf::touch_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
+      platf::pen_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
     });
   }
 

@@ -1452,11 +1452,11 @@ namespace confighttp {
    * @brief Check whether an app must keep running when a client is disabled or removed.
    *
    * @param cert Certificate of the client.
-   * @return True for a client that could not have started it.
+   * @return True for a guest: a client with limited or temporary access.
    */
   bool keeps_app(const std::string &cert) {
     const auto client = nvhttp::find_client(cert);
-    return client && client->grant.level != remote_ultra::access::level_e::full;
+    return client && (client->grant.level != remote_ultra::access::level_e::full || client->grant.expires_at != 0);
   }
 
   /**

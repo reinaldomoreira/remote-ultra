@@ -64,7 +64,7 @@ function renew(event) {
         {{ $t(`remote_ultra.access_${duration.name}`) }}
       </option>
     </select>
-    <small v-if="client.access !== 'view'">{{ $t(`remote_ultra.access_${client.access}_warning`) }}</small>
+    <small v-if="client.access === 'gamepad' || (client.access === 'full' && client.expires_at)">{{ $t(`remote_ultra.access_${client.access}_warning`) }}</small>
     <small class="text-danger" role="alert" v-if="failed">{{ $t('remote_ultra.access_failed') }}</small>
   </div>
 </template>

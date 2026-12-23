@@ -193,7 +193,7 @@ namespace remote_ultra::connection_log {
 
   std::shared_ptr<void> visit(const std::string &cert, const std::string &address) {
     const auto device = nvhttp::find_client(cert);
-    if (!device) {
+    if (!device || config::sunshine.flags[config::flag::FRESH_STATE]) {
       return nullptr;
     }
     const auto start = access::now();

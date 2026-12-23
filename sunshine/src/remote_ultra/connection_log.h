@@ -58,7 +58,7 @@ namespace remote_ultra::connection_log {
    *
    * @param cert Certificate of the device.
    * @param address Address it connected from.
-   * @return Guard to keep during the stream; null for an unknown device.
+   * @return Guard to keep during the stream; null for an unknown device, or when the host keeps no state.
    */
   [[nodiscard]] std::shared_ptr<void> visit(const std::string &cert, const std::string &address);
 

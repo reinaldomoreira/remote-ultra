@@ -224,7 +224,8 @@ namespace remote_ultra::pairing {
       void show_addresses() {
         QStringList found;
         for (const auto &[address, prefix, interface_index, stable] : interfaces::addresses()) {
-          if (address.is_v4() && !address.is_loopback() && !address.to_v4().is_link_local()) {
+          constexpr std::uint32_t link_local = 0xA9FE;  // 169.254.0.0/16
+          if (address.is_v4() && !address.is_loopback() && address.to_v4().to_uint() >> 16 != link_local) {
             found += QString::fromStdString(net::addr_to_normalized_string(address));
           }
         }

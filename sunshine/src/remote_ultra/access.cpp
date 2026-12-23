@@ -139,9 +139,11 @@ namespace remote_ultra::access {
 
   bool allows(level_e level, std::uint32_t input_magic) {
     switch (input_magic) {
+#ifndef __linux__  // where the touchpad of a PlayStation controller moves the desktop's pointer
+      case SS_CONTROLLER_TOUCH_MAGIC:
+#endif
       case MULTI_CONTROLLER_MAGIC_GEN5:
       case SS_CONTROLLER_ARRIVAL_MAGIC:
-      case SS_CONTROLLER_TOUCH_MAGIC:
       case SS_CONTROLLER_MOTION_MAGIC:
       case SS_CONTROLLER_BATTERY_MAGIC:
         return level >= level_e::gamepad;

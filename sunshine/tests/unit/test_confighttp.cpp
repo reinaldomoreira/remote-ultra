@@ -22,6 +22,10 @@
 #include <utility>
 
 // lib includes
+#include <boost/process/v1.hpp>
+#ifdef _WIN32
+  #include <boost/process/v1/windows.hpp>
+#endif
 #include <Simple-Web-Server/client_https.hpp>
 #include <Simple-Web-Server/crypto.hpp>
 #include <Simple-Web-Server/server_https.hpp>
@@ -872,7 +876,8 @@ TEST_F(UnpairTest, InvalidAccessChangesNothing) {
 }
 
 TEST_F(UnpairTest, AccessChangeIsInTheConnectionRecord) {
-  const auto original_fresh_state = std::exchange(config::sunshine.flags[config::flag::FRESH_STATE], false);
+  const bool original_fresh_state = config::sunshine.flags[config::flag::FRESH_STATE];
+  config::sunshine.flags[config::flag::FRESH_STATE] = false;
   const auto headers = authenticated_json_headers();
   client->request("POST", "/update-client-test", nlohmann::json {{"uuid", guest_uuid}, {"access", "gamepad"}, {"expires_in", 60}}.dump(), headers);
   const auto response = client->request("GET", "/connections-test", "", headers);
@@ -883,6 +888,24 @@ TEST_F(UnpairTest, AccessChangeIsInTheConnectionRecord) {
   EXPECT_EQ(entry["event"], "changed");
   EXPECT_EQ(entry["name"], "guest");
   EXPECT_EQ(entry["level"], "gamepad");
+}
+
+TEST_F(UnpairTest, SwitchingAGuestOffKeepsTheApp) {
+  // Windows refuses to let a test launch an app as execute() does, so adopt a process that outlives the test.
+#ifdef _WIN32
+  boost::process::v1::child child {"ping -n 60 127.0.0.1", boost::process::v1::std_out > boost::process::v1::null, boost::process::v1::windows::create_no_window};
+#else
+  boost::process::v1::child child {"/bin/sleep 60"};
+#endif
+  proc::proc.adopt_for_testing(42, std::move(child));
+  const auto stop_app = util::fail_guard([]() {
+    proc::proc.terminate();
+  });
+  rtsp_stream::terminate_sessions();
+  ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, std::nullopt, 60));
+  const auto response = client->request("POST", "/update-client-test", nlohmann::json {{"uuid", guest_uuid}, {"enabled", false}}.dump(), authenticated_json_headers());
+  ASSERT_EQ(response->status_code, "200 OK");
+  EXPECT_EQ(proc::proc.running(), 42);
 }
 
 TEST_F(UnpairTest, ConnectionRecordNeedsALogin) {

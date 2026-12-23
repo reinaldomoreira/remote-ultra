@@ -164,9 +164,10 @@ namespace {
    * @brief Type a PIN for a client that completes the real handshake.
    *
    * @param typed_pin PIN typed in the window.
+   * @param who Entry chosen for whose device it is.
    * @return Result shown by the window.
    */
-  QString pair_with_client(const char *typed_pin) {
+  QString pair_with_client(const char *typed_pin, const int who = 1) {
     config::sunshine.flags[config::flag::FRESH_STATE] = true;  // Never write the paired client to disk.
     nvhttp::test_support::reset_client_state();
     const auto host = crypto::gen_creds("Host", 2048);
@@ -190,6 +191,7 @@ namespace {
       std::this_thread::yield();
     }
     window.answer(typed_pin);
+    window.who->setCurrentIndex(who);
     window.pair->click();
     while (!window.pin->isEnabled()) {
       QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
@@ -476,6 +478,16 @@ TEST_F(PairingDialogTest, RightPinPairs) {
     EXPECT_EQ(pair_with_client(client_pin).toStdString(), "Laptop is paired.");
     ASSERT_EQ(nvhttp::get_all_clients().size(), 1);
     EXPECT_EQ(nvhttp::get_all_clients().front()["access"], "full");
+  });
+}
+
+TEST_F(PairingDialogTest, GuestIsPairedWithTheChosenAccess) {
+  expect_passes([]() {
+    pair_with_client(client_pin, 2);
+    ASSERT_EQ(nvhttp::get_all_clients().size(), 1);
+    const auto guest = nvhttp::get_all_clients().front();
+    EXPECT_EQ(guest["access"], "view");
+    EXPECT_GT(guest["expires_at"], 0);
   });
 }
 
