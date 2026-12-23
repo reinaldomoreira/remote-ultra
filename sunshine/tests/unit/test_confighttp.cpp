@@ -30,10 +30,15 @@
 #include <src/config.h>
 #include <src/confighttp.h>
 #include <src/crypto.h>
+#include <src/globals.h>
 #include <src/httpcommon.h>
+#include <src/input.h>
 #include <src/network.h>
 #include <src/nvhttp.h>
+#include <src/platform/virtualhid_input.h>
 #include <src/process.h>
+#include <src/rtsp.h>
+#include <src/stream.h>
 #include <src/utility.h>
 
 #ifdef SUNSHINE_BUILD_PORTAL
@@ -41,6 +46,19 @@
 #endif
 
 using namespace std::literals;
+
+namespace confighttp {
+  void unpair(const resp_https_t &response, const req_https_t &request);
+  void unpairAll(const resp_https_t &response, const req_https_t &request);
+}  // namespace confighttp
+
+namespace rtsp_stream {
+  void test_insert_session(const std::shared_ptr<stream::session_t> &session);
+}
+
+namespace stream {
+  std::shared_ptr<session_t> test_monitor_session(const std::string &cert);
+}
 
 namespace {
   // Test certificates
@@ -346,6 +364,8 @@ protected:
     server->resource["^/portal-token-reset-test$"]["POST"] = confighttp::resetPortalToken;
     server->resource["^/api/apps$"]["POST"] = confighttp::saveApp;
     server->resource["^/password-test$"]["POST"] = confighttp::savePassword;
+    server->resource["^/unpair-test$"]["POST"] = confighttp::unpair;
+    server->resource["^/unpair-all-test$"]["POST"] = confighttp::unpairAll;
     server->default_resource["GET"] = confighttp::getFallbackPage;
 
     // Start server
@@ -752,6 +772,80 @@ TEST_F(ConfigHttpTest, PairingRestApiReportsIncompleteHandshakeAsFailure) {
   ASSERT_EQ(response->status_code, "200 OK");
   EXPECT_FALSE(nlohmann::json::parse(response->content.string()).at("status").get<bool>());
   EXPECT_TRUE(nvhttp::get_pending_pairings().empty());
+}
+
+/**
+ * @brief Fixture with two paired clients that each show a monitor, using fake input devices.
+ */
+class UnpairTest: public ConfigHttpTest {
+protected:
+  void SetUp() override {
+    ConfigHttpTest::SetUp();
+    original_state_file = config::nvhttp.file_state;
+    config::nvhttp.file_state = (test_web_dir / "state.json").string();
+    nvhttp::test_support::reset_client_state();
+
+    original_input = config::input;
+    config::input.controller = false;
+    auto platform_input = platf::input();
+    ASSERT_TRUE(platform_input);
+    platf::virtualhid::get_input_context(platform_input) = platf::virtualhid::input_context_t {lvh::BackendKind::fake};
+    input::testing::set_platform_input(std::move(platform_input));
+
+    guest_uuid = nvhttp::test_support::add_client("guest", guest.x509, true);
+    ASSERT_FALSE(guest_uuid.empty());
+    ASSERT_FALSE(nvhttp::test_support::add_client("owner", owner.x509, true).empty());
+    guest_session = stream::test_monitor_session(guest.x509);
+    owner_session = stream::test_monitor_session(owner.x509);
+    rtsp_stream::test_insert_session(guest_session);
+    rtsp_stream::test_insert_session(owner_session);
+  }
+
+  void TearDown() override {
+    rtsp_stream::terminate_sessions();
+    while (auto task = task_pool.pop()) {
+      (*task)->run();
+    }
+    input::testing::set_platform_input({});
+    config::input = original_input;
+    nvhttp::test_support::reset_client_state();
+    config::nvhttp.file_state = original_state_file;
+    ConfigHttpTest::TearDown();
+  }
+
+  /**
+   * @brief Check whether a session is still streaming.
+   *
+   * @param session Session to check.
+   * @return True while it runs.
+   */
+  static bool is_running(const std::shared_ptr<stream::session_t> &session) {
+    return stream::session::state(*session) == stream::session::state_e::RUNNING;
+  }
+
+  const crypto::creds_t guest = crypto::gen_creds("Guest", 2048);  ///< Credentials of the client to remove.
+  const crypto::creds_t owner = crypto::gen_creds("Owner", 2048);  ///< Credentials of the other client.
+  std::string guest_uuid;  ///< Paired record of the client to remove.
+  std::shared_ptr<stream::session_t> guest_session;  ///< Monitor session of the client to remove.
+  std::shared_ptr<stream::session_t> owner_session;  ///< Monitor session of the other client.
+
+private:
+  std::string original_state_file;  ///< State file restored after each test.
+  config::input_t original_input;  ///< Input settings restored after each test.
+};
+
+TEST_F(UnpairTest, UnpairingAClientEndsOnlyItsMonitorSession) {
+  const auto response = client->request("POST", "/unpair-test", nlohmann::json {{"uuid", guest_uuid}}.dump(), authenticated_json_headers());
+  ASSERT_EQ(response->status_code, "200 OK");
+  EXPECT_FALSE(is_running(guest_session));
+  EXPECT_TRUE(is_running(owner_session));
+}
+
+TEST_F(UnpairTest, UnpairingAllClientsEndsEveryMonitorSession) {
+  const auto response = client->request("POST", "/unpair-all-test", "", authenticated_json_headers());
+  ASSERT_EQ(response->status_code, "200 OK");
+  EXPECT_FALSE(is_running(guest_session));
+  EXPECT_FALSE(is_running(owner_session));
 }
 
 /**

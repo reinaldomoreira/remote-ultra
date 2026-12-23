@@ -2770,4 +2770,33 @@ namespace stream {
       return session;
     }
   }  // namespace session
+
+#ifdef SUNSHINE_TESTS
+  /**
+   * @brief Create a running monitor session without capture, audio or a connected peer.
+   *
+   * @param cert Certificate of its client.
+   * @return Session that can be ended and joined.
+   */
+  std::shared_ptr<session_t> test_monitor_session(const std::string &cert) {
+    // Counted twice, as if another session were running, so that joining it leaves the platform alone.
+    session::running_sessions += 2;
+    std::shared_ptr<session_t> session {new session_t {}, [](session_t *ptr) {
+                                          --session::running_sessions;
+                                          delete ptr;
+                                        }};
+    session->mail = std::make_shared<safe::mail_raw_t>();
+    session->shutdown_event = session->mail->event<bool>(mail::shutdown);
+    session->client_cert = cert;
+    session->is_monitor = true;
+    session->input = input::alloc(session->mail, cert, "monitor");
+    session->videoThread = std::jthread {[]() {
+    }};
+    session->audioThread = std::jthread {[]() {
+    }};
+    session->controlEnd.raise(true);
+    session->state = session::state_e::RUNNING;
+    return session;
+  }
+#endif
 }  // namespace stream
