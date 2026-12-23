@@ -259,5 +259,6 @@ private:
     QString getSuffixFromLanguage(Language lang);
 
     QQmlEngine* m_QmlEngine;
+    bool m_SavedContactInternet;
 };
 

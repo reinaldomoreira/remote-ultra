@@ -204,6 +204,12 @@ namespace platf {
     return true;
   }
 
+  void reserve_environment_variables() {
+    for (const auto *name : {"AMD_DEBUG", "RADV_PERFTEST", "RADV_EXPERIMENTAL", "QT_QPA_PLATFORM"}) {
+      setenv(name, "", 0);
+    }
+  }
+
   bool log_missing_graphical_session_hint() {
     // KMS capture runs without a session, so the hint does not apply to it.
     if (std::string value; config::video.capture == "kms" || lizardbyte::common::get_env("WAYLAND_DISPLAY", value) || lizardbyte::common::get_env("DISPLAY", value)) {

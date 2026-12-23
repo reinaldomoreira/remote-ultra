@@ -2092,6 +2092,9 @@ namespace nvhttp {
 
     ssl.join();
     tcp.join();
+
+    // A pairing that waits for its PIN holds a response of these servers, and map_id_sess outlives them
+    expire_pair_sessions(std::chrono::steady_clock::time_point::max());
   }
 
   bool erase_all_clients() {

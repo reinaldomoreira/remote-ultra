@@ -1,5 +1,5 @@
 <!-- The one Windows installer (x64): the client in <folder>\client and, if chosen, the host in <folder>. build.ps1 builds it.
-     Silent: msiexec /i <file> /qn [HOST=1] [REPLACE_STOCK=1]. REOPEN=1 starts the client at the end, for its updater. -->
+     Silent: msiexec /i <file> /qn [HOST=1] [REPLACE_STOCK=1] [CONTACT_INTERNET=0]. REOPEN=1 starts the client at the end, for its updater. -->
 
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
@@ -18,6 +18,16 @@
     <Property Id="HOST" Secure="yes" />
     <Property Id="REPLACE_STOCK" Secure="yes" />
     <Property Id="REOPEN" Secure="yes" />
+    <!-- Whether the client may contact servers on the internet, for users who didn't choose in the app. Anything but 1 is no. -->
+    <Property Id="CONTACT_INTERNET" Secure="yes" />
+    <Property Id="CONTACT_BEFORE" Secure="yes">
+      <RegistrySearch Id="ContactBefore" Root="HKLM" Key="Software\$(Name)\$(Name)" Name="contactinternet" Type="raw" />
+    </Property>
+    <SetProperty Action="ContactByDefault" Id="CONTACT_INTERNET" Value="1" After="AppSearch" Sequence="first" Condition="NOT CONTACT_INTERNET AND NOT CONTACT_BEFORE=&quot;#0&quot;" />
+    <!-- ADDLOCAL beats the levels of the features: the "no" must not get lost with it. -->
+    <SetProperty Action="AddOffline" Id="ADDLOCAL" Value="[ADDLOCAL],Offline" Before="CostInitialize" Sequence="execute" Condition="ADDLOCAL AND NOT ADDLOCAL~=&quot;ALL&quot; AND NOT Installed AND NOT CONTACT_INTERNET=&quot;1&quot;" />
+    <!-- A box is ticked by any value. -->
+    <SetProperty Action="UntickContact" Id="CONTACT_INTERNET" Value="{}" Before="CostInitialize" Sequence="ui" Condition="NOT CONTACT_INTERNET=&quot;1&quot;" />
     <!-- The start types of both services: #2 automatic, #3 manual, #4 disabled. Secure, as the search runs only once. -->
     <Property Id="HOST_START" Secure="yes">
       <RegistrySearch Id="HostStart" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\$(Service)" Name="Start" Type="raw" />
@@ -47,6 +57,15 @@
         <Exclude Files="$(ClientDir)\Moonlight.exe" />
         <Exclude Files="$(ClientDir)\portable.dat*" />
       </Files>
+      <!-- Only the "no" is written, where the client's QSettings looks when the user has no value: never into the user's settings,
+           as the import from Moonlight needs them empty. A feature of its own, so that Modify can change it, and
+           inside the client's, which ADDLOCAL=Offline then keeps. -->
+      <Feature Id="Offline" Title="Contact no servers on the internet" Level="2">
+        <Level Value="1" Condition="NOT CONTACT_INTERNET=&quot;1&quot;" />
+        <Component Id="ContactNoServers" Directory="ClientFolder">
+          <RegistryValue Root="HKLM" Key="Software\$(Name)\$(Name)" Name="contactinternet" Type="integer" Value="0" KeyPath="yes" />
+        </Component>
+      </Feature>
     </Feature>
 
     <Feature Id="Host" Title="Let this computer be controlled" Level="2">
@@ -168,6 +187,25 @@
         </Control>
       </Dialog>
 
+      <!-- What it changes in the system has to be true: see docs/signing.md. -->
+      <Dialog Id="PrivacyDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Privacy, and what this changes in Windows" />
+        <Control Id="Contact" Type="CheckBox" X="25" Y="40" Width="320" Height="17" Property="CONTACT_INTERNET" CheckBoxValue="1" Text="&amp;Contact servers on the internet" />
+        <Control Id="ContactNote" Type="Text" X="37" Y="58" Width="308" Height="38" NoPrefix="yes" Text="To find your address for connecting from outside, newer versions, layouts of gamepads and more. Without it, the app contacts only your own computers. Each user can change this in its settings." />
+        <Control Id="Policy" Type="Hyperlink" X="37" Y="98" Width="308" Height="12" Text="&lt;a href=&quot;$(Homepage)/blob/main/PRIVACY.md&quot;&gt;Which servers, and what each one gets&lt;/a&gt;" />
+        <Control Id="Changes" Type="Text" X="25" Y="118" Width="320" Height="12" NoPrefix="yes" Text="Besides the program, this adds to Windows:" />
+        <Control Id="ClientChanges" Type="Text" X="37" Y="131" Width="308" Height="12" NoPrefix="yes" Text="- A firewall rule for the app." />
+        <Control Id="HostChanges" Type="Text" X="37" Y="144" Width="308" Height="48" Hidden="yes" NoPrefix="yes" ShowCondition="HOST=&quot;1&quot;" HideCondition="NOT HOST=&quot;1&quot;"
+                 Text="- To let this computer be controlled: a service that starts with Windows, a firewall rule, and a driver for virtual monitors, about which Windows asks you first. If Steam is installed, the host also sets up its sound drivers." />
+        <Control Id="Stays" Type="Text" X="25" Y="194" Width="320" Height="38" NoPrefix="yes" Text="Uninstalling leaves settings, pairings, logs, files you received, the sound drivers of Steam, and the trust in the publisher of the driver if you gave it." />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ChoiceDlg" Condition="NOT Installed" />
       <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
       <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="ChoiceDlg" />
@@ -178,8 +216,12 @@
       <Publish Dialog="ChoiceDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Condition="Installed" />
       <Publish Dialog="ChoiceDlg" Control="Next" Event="AddLocal" Value="Host" Order="1" Condition="HOST=&quot;1&quot;" />
       <Publish Dialog="ChoiceDlg" Control="Next" Event="Remove" Value="Host" Order="2" Condition="NOT HOST=&quot;1&quot;" />
-      <Publish Dialog="ChoiceDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="3" />
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ChoiceDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode=&quot;Change&quot;" />
+      <Publish Dialog="ChoiceDlg" Control="Next" Event="NewDialog" Value="PrivacyDlg" Order="3" />
+      <Publish Dialog="PrivacyDlg" Control="Back" Event="NewDialog" Value="ChoiceDlg" />
+      <Publish Dialog="PrivacyDlg" Control="Next" Event="AddLocal" Value="Offline" Order="1" Condition="NOT CONTACT_INTERNET=&quot;1&quot;" />
+      <Publish Dialog="PrivacyDlg" Control="Next" Event="Remove" Value="Offline" Order="2" Condition="CONTACT_INTERNET=&quot;1&quot;" />
+      <Publish Dialog="PrivacyDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="3" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="PrivacyDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode=&quot;Change&quot;" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT WixUI_InstallMode=&quot;Change&quot;" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
     </UI>

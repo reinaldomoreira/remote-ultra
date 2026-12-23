@@ -1,0 +1,439 @@
+// The inside of the NAT lab: run.sh starts it in a container without a network.
+// Every row builds its own small internet out of network namespaces, all with the same addresses:
+//
+//   client (9.9.1.2) --- [carrier] --- router --- host (192.168.1.10) and another computer (192.168.1.20)
+//
+// The host is NatLabTest in test_sunshine, which runs the real mapping code. A row passes when the host reports what it
+// should, the client reaches exactly the ports it should, and the host leaves nothing open on the router at the end.
+import { execFileSync, spawn } from 'node:child_process';
+import dgram from 'node:dgram';
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
+import { isDeepStrictEqual } from 'node:util';
+
+const CLIENT = '9.9.1.2';
+const ROUTER = '9.9.1.1'; // not a documentation address: miniupnpd takes those for private ones
+const NEW_ROUTER = '9.9.1.3';
+const HOST = '192.168.1.10';
+const OTHER = '192.168.1.20';
+const HOST_V6 = '2001:db8:2::10';
+const VPN_HOST = '10.66.0.10';
+
+const TCP = [47984, 47989, 48010];
+const UDP = [47998, 47999, 48000];
+const WEB_UI = 47990; // the host never asks a router to open it
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(what, seconds, check) {
+  const deadline = Date.now() + seconds * 1000;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error(`gave up after ${seconds} s: ${typeof what === 'function' ? what() : what}`);
+    await sleep(100);
+  }
+}
+
+// --- The parts that run inside a namespace, each as its own process ---
+
+// Resolves to the answer of a port, 'closed' when something said so, or 'silent'.
+function knock(udp, address, port) {
+  return new Promise((resolve) => {
+    const socket = udp ? dgram.createSocket(net.isIPv6(address) ? 'udp6' : 'udp4') : net.connect(port, address);
+    const timer = setTimeout(() => done('silent'), 3000);
+    const done = (result) => {
+      clearTimeout(timer);
+      if (udp) socket.close();
+      else socket.destroy();
+      resolve(result);
+    };
+    socket.once('error', () => done('closed'));
+    socket.once(udp ? 'message' : 'data', (data) => done(String(data)));
+    if (udp) socket.connect(port, address, () => socket.send('?'));
+    else socket.once('end', () => done('silent'));
+  });
+}
+
+const parts = {
+  async probe(address) {
+    const ports = [...[...TCP, WEB_UI].map((port) => ['TCP', port]), ...UDP.map((port) => ['UDP', port])];
+    const results = await Promise.all(ports.map(async ([proto, port]) => [`${proto} ${port}`, await knock(proto === 'UDP', address, port)]));
+    console.log(JSON.stringify(Object.fromEntries(results)));
+  },
+  // Tells each sender the port it seems to come from
+  mirror() {
+    for (const port of [5001, 5002]) {
+      const socket = dgram.createSocket('udp4');
+      socket.on('message', (_, from) => socket.send(String(from.port), from.port, from.address));
+      socket.bind(port);
+    }
+  },
+  // The ports that two destinations see for one socket
+  async ports() {
+    const socket = dgram.createSocket('udp4');
+    const seen = {};
+    socket.on('message', (data, from) => (seen[from.port] = String(data)));
+    await until('the mirror answers', 10, () => {
+      for (const port of [5001, 5002]) if (!seen[port]) socket.send('?', port, CLIENT);
+      return Object.keys(seen).length === 2;
+    });
+    socket.close();
+    console.log(JSON.stringify(Object.values(seen)));
+  },
+  other() {
+    net.createServer((socket) => socket.end('other')).listen(TCP[1], OTHER);
+  },
+};
+
+// --- One row ---
+
+class Lab {
+  constructor(name) {
+    this.name = name;
+    this.folder = `/tmp/lab/${name}`;
+    this.processes = [];
+    mkdirSync(this.folder, { recursive: true });
+  }
+
+  // Runs shell commands in a namespace and returns what they print
+  run(space, script) {
+    return execFileSync('ip', ['netns', 'exec', `${this.name}-${space}`, 'sh', '-ec', script], { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  }
+
+  start(space, log, command, env = {}) {
+    const output = openSync(`${this.folder}/${log}.log`, 'a');
+    const child = spawn('ip', ['netns', 'exec', `${this.name}-${space}`, ...command], { cwd: this.folder, env: { ...process.env, ...env }, stdio: ['ignore', output, output] });
+    child.ended = new Promise((resolve) => child.on('close', (code, signal) => resolve(code ?? signal)));
+    this.processes.push(child);
+    return child;
+  }
+
+  space(name) {
+    execFileSync('ip', ['netns', 'add', `${this.name}-${name}`]);
+    this.run(name, `
+      ip link set lo up
+      cd /proc/sys/net
+      echo 0 > ipv6/conf/all/accept_dad; echo 0 > ipv6/conf/default/accept_dad # addresses work at once
+      echo 0 > ipv4/icmp_ratelimit; echo 0 > ipv6/icmp/ratelimit # every closed port says so`);
+  }
+
+  cable(a, nameA, b, nameB) {
+    this.run(a, `ip link add ${nameA} type veth peer name ${nameB} netns ${this.name}-${b}; ip link set ${nameA} up`);
+    this.run(b, `ip link set ${nameB} up`);
+  }
+
+  forward(space) {
+    this.run(space, 'echo 1 > /proc/sys/net/ipv4/ip_forward; echo 1 > /proc/sys/net/ipv6/conf/all/forwarding');
+  }
+
+  // nat: null for none, or the options of masquerade. ipv6: 'accept' or 'reject' for what comes from outside.
+  build({ nat = 'persistent', ipv6 = 'reject', carrier = false } = {}) {
+    this.wan = carrier ? '100.64.0.2' : ROUTER;
+    for (const space of ['client', 'router', 'host', 'other']) this.space(space);
+    this.cable('router', 'lan1', 'host', 'eth0');
+    this.cable('router', 'lan2', 'other', 'eth0');
+    this.run('router', `
+      ip link add lan type bridge; ip link set lan1 master lan; ip link set lan2 master lan; ip link set lan up
+      ip addr add 192.168.1.1/24 dev lan; ip addr add 2001:db8:2::1/64 dev lan; ip addr add fe80::1/64 dev lan`);
+    this.forward('router');
+    this.run('host', `
+      echo 2 > /proc/sys/net/ipv6/conf/eth0/use_tempaddr
+      ip addr add ${nat === null ? '9.9.2.10' : HOST}/24 dev eth0
+      ip addr add ${HOST_V6}/64 dev eth0 mngtmpaddr # with a temporary address beside it, as desktops have
+      ip route add default via ${nat === null ? '9.9.2.1' : '192.168.1.1'}
+      ip route add default via fe80::1 dev eth0`);
+    this.run('other', `ip addr add ${OTHER}/24 dev eth0; ip route add default via 192.168.1.1`);
+
+    if (carrier) {
+      this.space('carrier');
+      this.cable('client', 'eth0', 'carrier', 'wan');
+      this.cable('carrier', 'lan', 'router', 'wan');
+      this.forward('carrier');
+      this.run('carrier', `
+        ip addr add ${ROUTER}/24 dev wan; ip addr add 100.64.0.1/24 dev lan
+        ip addr add 2001:db8:1::1/64 dev wan; ip addr add 2001:db8:3::1/64 dev lan
+        ip route add 2001:db8:2::/64 via 2001:db8:3::2
+        nft 'table ip nat { chain postrouting { type nat hook postrouting priority 100; oifname "wan" masquerade; }; }'`);
+      this.run('router', `
+        ip addr add ${this.wan}/24 dev wan; ip route add default via 100.64.0.1
+        ip addr add 2001:db8:3::2/64 dev wan; ip route add default via 2001:db8:3::1`);
+    } else {
+      this.cable('client', 'eth0', 'router', 'wan');
+      this.run('router', `
+        ip addr add ${this.wan}/24 dev wan; ip addr add 2001:db8:1::1/64 dev wan
+        ip route add default via ${CLIENT}; ip route add default via 2001:db8:1::2`);
+    }
+    this.run('client', `
+      ip addr add ${CLIENT}/24 dev eth0; ip addr add 2001:db8:1::2/64 dev eth0
+      ip route add default via 2001:db8:1::1`);
+
+    // The chains without rules are miniupnpd's
+    this.rules = `
+      flush ruleset
+      table inet filter {
+        chain miniupnpd { }
+        chain prerouting_miniupnpd { }
+        chain postrouting_miniupnpd { }
+        chain forward {
+          type filter hook forward priority 0; policy accept;
+          iifname "lan" accept
+          ct state established,related accept
+          jump miniupnpd
+          meta nfproto ipv6 ${ipv6}
+          ${nat === null ? '' : 'reject'}
+        }
+        chain prerouting { type nat hook prerouting priority -100; jump prerouting_miniupnpd; }
+        chain postrouting {
+          type nat hook postrouting priority 100; jump postrouting_miniupnpd;
+          ${nat === null ? '' : `meta nfproto ipv4 oifname "wan" masquerade ${nat}`}
+        }
+      }`;
+    this.loadRules();
+    if (nat === null) {
+      this.run('router', 'ip addr add 9.9.2.1/24 dev lan');
+      this.run('client', `ip route add 9.9.2.0/24 via ${ROUTER}`);
+    }
+  }
+
+  loadRules() {
+    writeFileSync(`${this.folder}/rules.nft`, this.rules);
+    this.run('router', `nft -f ${this.folder}/rules.nft`);
+  }
+
+  // Starts the software of the router that opens ports
+  async openRouter(options) {
+    const settings = { ext_ifname: 'wan', listening_ip: 'lan', enable_upnp: 'no', enable_pcp_pmp: 'no', secure_mode: 'yes', ...options };
+    const lines = Object.entries(settings).map(([key, value]) => `${key}=${value}`);
+    writeFileSync(`${this.folder}/miniupnpd.conf`, [...lines, 'allow 1024-65535 192.168.1.0/24 1024-65535', 'deny 0-65535 0.0.0.0/0 0-65535', ''].join('\n'));
+    this.router = this.start('router', 'router', ['miniupnpd', '-d', '-f', `${this.folder}/miniupnpd.conf`, '-P', `${this.folder}/miniupnpd.pid`]);
+    const ports = [settings.enable_upnp === 'yes' && 1900, settings.enable_pcp_pmp === 'yes' && 5351].filter(Boolean);
+    await until('the router listens', 10, () => {
+      const sockets = this.run('router', 'ss -Hlun');
+      return ports.every((port) => sockets.includes(`:${port} `));
+    });
+  }
+
+  startHost() {
+    this.host = this.start('host', 'host', ['/libs/ld-linux-x86-64.so.2', '--library-path', '/libs', '/test_sunshine', '--gtest_filter=NatLabTest.*'], {
+      REMOTE_ULTRA_TEST_NAT_LAB: this.folder,
+      GCOV_PREFIX: this.folder, // the build directory the coverage counters go to does not exist here
+    });
+  }
+
+  // Waits until the host reports exactly this. Before its first look at the router it reports no IPv6.
+  async reports(expected, seconds = 30) {
+    const wanted = { status: true, v4: 'unmapped', v6: 'unverified', external_ip: '', ipv6: HOST_V6, double_nat: false, conflicts: [], ...expected };
+    let state;
+    await until(() => `the host reports ${JSON.stringify(wanted)}, last ${JSON.stringify(state)}`, seconds, () => {
+      if (existsSync(`${this.folder}/state.json`)) state = JSON.parse(readFileSync(`${this.folder}/state.json`, 'utf8'));
+      return isDeepStrictEqual(state, wanted);
+    });
+  }
+
+  // Tries every port from the client. The host answers with where it thinks the client is.
+  reaches(address, { from = 'client', ports = 'closed', web = 'closed', origin = 'internet', ...others } = {}) {
+    const wanted = Object.fromEntries([
+      ...TCP.map((port) => [`TCP ${port}`, ports === 'open' ? origin : ports]),
+      [`TCP ${WEB_UI}`, web === 'open' ? origin : web],
+      ...UDP.map((port) => [`UDP ${port}`, ports === 'open' ? 'host' : ports]),
+    ]);
+    Object.assign(wanted, others);
+    const found = JSON.parse(this.run(from, `node /lab.mjs --part probe ${address}`));
+    if (!isDeepStrictEqual(found, wanted)) throw new Error(`${address}: wanted ${JSON.stringify(wanted)}, found ${JSON.stringify(found)}`);
+  }
+
+  // Whether two destinations see the same port for one socket of the host
+  keepsPort() {
+    this.start('client', 'mirror', ['node', '/lab.mjs', '--part', 'mirror']);
+    const [first, second] = JSON.parse(this.run('host', 'node /lab.mjs --part ports'));
+    return first === second;
+  }
+
+  // The router's rules that lead to the host. nft prints the address of an IPv6 pinhole as a plain number.
+  openings() {
+    const lines = this.run('router', 'nft list ruleset').split('\n');
+    return { v4: lines.filter((line) => /192\.168\.1\.10\b/.test(line)), v6: lines.filter((line) => /2001:db8:2:|20010db80002/.test(line)) };
+  }
+
+  // Ends the host, which must close what it opened
+  async finish() {
+    const { v4, v6 } = JSON.parse(readFileSync(`${this.folder}/state.json`, 'utf8'));
+    const before = this.openings();
+    if ((this.router && v4 === 'mapped' && !before.v4.length) || (v6 === 'pinholed' && !before.v6.length)) throw new Error('the open ports are not among the rules of the router');
+    writeFileSync(`${this.folder}/stop`, '');
+    let code;
+    this.host.ended.then((result) => (code = result));
+    await until('the host ends', 30, () => code !== undefined);
+    if (code !== 0 || !readFileSync(`${this.folder}/host.log`, 'utf8').includes('[  PASSED  ] 1 test')) throw new Error(`the host's test failed: ${code}`);
+    const left = Object.values(this.openings()).flat();
+    if (left.length) throw new Error(`left open on the router: ${left.join('; ')}`);
+  }
+}
+
+const mapped = { v4: 'mapped', external_ip: ROUTER };
+const UPNP = { enable_upnp: 'yes', ipv6_disable: 'yes' };
+const PCP = { enable_pcp_pmp: 'yes' };
+
+const rows = {
+  async public(lab) {
+    lab.build({ nat: null });
+    lab.startHost();
+    await lab.reports({ v4: 'mapped', external_ip: '9.9.2.10' });
+    lab.reaches('9.9.2.10', { ports: 'open', web: 'open' });
+    lab.reaches(HOST_V6);
+  },
+  async upnp(lab) {
+    lab.build();
+    if (!lab.keepsPort()) throw new Error('this NAT is symmetric');
+    await lab.openRouter(UPNP);
+    lab.startHost();
+    await lab.reports(mapped);
+    lab.reaches(ROUTER, { ports: 'open' });
+  },
+  async pcp(lab) {
+    lab.build();
+    await lab.openRouter({ ...PCP, ipv6_disable: 'yes' });
+    lab.startHost();
+    await lab.reports(mapped);
+    lab.reaches(ROUTER, { ports: 'open' });
+  },
+  // Also the row of a blocked IPv6
+  async unmapped(lab) {
+    lab.build();
+    lab.startHost();
+    await lab.reports({});
+    lab.reaches(ROUTER);
+    lab.reaches(HOST_V6);
+  },
+  async symmetric(lab) {
+    lab.build({ nat: 'random,fully-random' });
+    if (lab.keepsPort()) throw new Error('this NAT is not symmetric');
+    await lab.openRouter(UPNP);
+    lab.startHost();
+    await lab.reports(mapped);
+    lab.reaches(ROUTER, { ports: 'open' });
+  },
+  // ext_ip because miniupnpd otherwise hides an address that is not public, and the host then only knows that its ports are open
+  async cgnat(lab) {
+    lab.build({ carrier: true });
+    await lab.openRouter({ ...UPNP, ext_allow_private_ipv4: 'yes', ext_ip: '100.64.0.2' });
+    lab.startHost();
+    await lab.reports({ v4: 'cgnat' });
+    lab.reaches('100.64.0.2', { from: 'carrier', ports: 'open' }); // the home router did open them
+    lab.reaches(ROUTER);
+  },
+  // A router that refuses to open ports, because it sees that its own address is not public
+  async 'cgnat-refused'(lab) {
+    lab.build({ carrier: true });
+    await lab.openRouter(UPNP);
+    lab.startHost();
+    await lab.reports({ v4: 'cgnat' });
+    lab.reaches('100.64.0.2', { from: 'carrier' });
+    lab.reaches(ROUTER);
+  },
+  async 'ipv6-open'(lab) {
+    lab.build({ ipv6: 'accept' });
+    lab.startHost();
+    await lab.reports({});
+    lab.reaches(HOST_V6, { ports: 'open', web: 'open' });
+  },
+  async 'ipv6-pcp'(lab) {
+    lab.build();
+    await lab.openRouter(PCP);
+    lab.startHost();
+    await lab.reports({ ...mapped, v6: 'pinholed' });
+    lab.reaches(HOST_V6, { ports: 'open' });
+  },
+  // UPnP opens the temporary address. miniupnpd always speaks PCP over IPv6, so the host can still open the lasting one.
+  async 'ipv6-upnp'(lab) {
+    lab.build();
+    await lab.openRouter({ enable_upnp: 'yes' });
+    lab.startHost();
+    await lab.reports({ ...mapped, v6: 'pinholed' });
+    lab.reaches(HOST_V6, { ports: 'open' });
+  },
+  async 'ipv6-upnp-only'(lab) {
+    lab.build();
+    lab.run('router', "nft 'table ip6 no_pcp { chain input { type filter hook input priority 0; udp dport 5351 reject; }; }'");
+    await lab.openRouter({ enable_upnp: 'yes' });
+    lab.startHost();
+    const temporary = lab.run('host', 'ip -6 -o addr show dev eth0 scope global temporary').match(/inet6 ([^/]+)/)[1];
+    await lab.reports({ ...mapped, v6: 'pinholed', ipv6: temporary });
+    lab.reaches(temporary, { ports: 'open' });
+    lab.reaches(HOST_V6);
+  },
+  async conflict(lab) {
+    lab.build();
+    await lab.openRouter(UPNP);
+    lab.start('other', 'other', ['node', '/lab.mjs', '--part', 'other']);
+    lab.run('other', `upnpc -a ${OTHER} ${TCP[1]} ${TCP[1]} TCP`);
+    lab.startHost();
+    await lab.reports({ conflicts: [`TCP ${TCP[1]}`] });
+    lab.reaches(ROUTER, { ports: 'open', [`TCP ${TCP[1]}`]: 'other' });
+    await lab.finish();
+    lab.reaches(ROUTER, { [`TCP ${TCP[1]}`]: 'other' }); // not ours to close
+  },
+  async restart(lab) {
+    lab.build();
+    await lab.openRouter(UPNP);
+    lab.startHost();
+    await lab.reports(mapped);
+    lab.router.kill('SIGKILL');
+    await lab.router.ended;
+    lab.run('router', `ip addr del ${ROUTER}/24 dev wan; ip addr add ${NEW_ROUTER}/24 dev wan; ip route replace default via ${CLIENT}`);
+    lab.loadRules();
+    lab.reaches(NEW_ROUTER);
+    await lab.openRouter(UPNP);
+    await lab.reports({ ...mapped, external_ip: NEW_ROUTER }, 150); // the host looks every two minutes
+    lab.reaches(NEW_ROUTER, { ports: 'open' });
+  },
+  async wireguard(lab) {
+    lab.build();
+    lab.run('client', `
+      umask 077; wg genkey > ${lab.folder}/client.key; wg genkey > ${lab.folder}/host.key
+      ip link add wg0 type wireguard; ip addr add 10.66.0.1/24 dev wg0
+      wg set wg0 listen-port 51820 private-key ${lab.folder}/client.key peer $(wg pubkey < ${lab.folder}/host.key) allowed-ips ${VPN_HOST}/32
+      ip link set wg0 up`);
+    lab.run('host', `
+      ip link add wg0 type wireguard; ip addr add ${VPN_HOST}/24 dev wg0
+      wg set wg0 private-key ${lab.folder}/host.key peer $(wg pubkey < ${lab.folder}/client.key) allowed-ips 10.66.0.0/24 endpoint ${CLIENT}:51820 persistent-keepalive 1
+      ip link set wg0 up`);
+    await until('the tunnel is up', 20, () => /\t[1-9]\d*$/m.test(lab.run('client', 'wg show wg0 latest-handshakes')));
+    lab.startHost();
+    await lab.reports({});
+    lab.reaches(ROUTER);
+    lab.reaches(VPN_HOST, { ports: 'open', web: 'open', origin: 'local' });
+  },
+};
+
+async function runRow(name) {
+  const lab = new Lab(name);
+  const started = Date.now();
+  let error;
+  try {
+    await rows[name](lab);
+    if (!existsSync(`${lab.folder}/stop`)) await lab.finish();
+  } catch (reason) {
+    error = reason;
+  }
+  for (const child of lab.processes) child.kill('SIGKILL');
+  console.log(`${error ? 'FAILED' : 'ok    '} ${name} (${Math.round((Date.now() - started) / 1000)} s)`);
+  if (error) {
+    console.log(error.stderr || error.message);
+    for (const log of ['host', 'test_sunshine', 'router']) {
+      const file = `${lab.folder}/${log}.log`;
+      if (existsSync(file)) console.log(`--- ${name}: end of ${log}.log\n${readFileSync(file, 'utf8').split('\n').slice(-40).join('\n')}`);
+    }
+  }
+  return !error;
+}
+
+const args = process.argv.slice(2);
+if (args[0] === '--part') {
+  await parts[args[1]](...args.slice(2));
+} else {
+  const unknown = args.filter((name) => !rows[name]);
+  if (unknown.length) throw new Error(`no such row: ${unknown.join(', ')}. Rows: ${Object.keys(rows).join(', ')}`);
+  // All at once: one of them waits two minutes for the host's next look at the router
+  const results = await Promise.all((args.length ? args : Object.keys(rows)).map(runRow));
+  process.exit(results.every(Boolean) ? 0 : 1);
+}

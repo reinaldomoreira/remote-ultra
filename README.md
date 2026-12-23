@@ -26,7 +26,7 @@ an earlier test build, first. That deletes Moonlight's paired computers and pref
    if the host is listed there but doesn't work, remove it from the list and allow it again.
 4. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
-   `https://localhost:47990/pin` instead.
+   `https://127.0.0.1:47990/pin` instead.
 
 ## This computer
 
@@ -129,7 +129,7 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
   microphone, send or fetch files, create virtual monitors, close a game or change your screens, but quitting closes the
   plain desktop once nobody streams it. A monitor nobody else is watching can stay black until something moves on it.
 - You approve a guest once; until their time ends they can connect again without asking, even while you are away.
-- *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
+- *Troubleshooting* in the web page `https://127.0.0.1:47990` changes, renews or removes the access of each device, at once
   even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.
 - When a guest's time ends, their stream closes and our desktop client tells them why. In other clients, and for a host
   with a certificate from a public authority, the computer looks unpaired. Renew the time there; they don't need to pair again.
@@ -181,7 +181,15 @@ Every pull request that touches a fork builds its installers, kept for 7 days as
 `.msi` and `.exe` for Windows, `.dmg` for macOS (host and client apart, or [both in one app](#one-app-on-macos)), `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
 
 A run that builds both also has `installer-windows`, one `.msi` (x64) with host and client. To add or remove the host later,
-open *Apps*, *Remote Ultra*, *Modify*. Silent: `msiexec /i <file> /qn HOST=1`, or `ADDLOCAL=Host` instead of `HOST=1` if the same version is installed without it. An uninstall keeps your settings and pairings.
+open *Apps*, *Remote Ultra*, *Modify*. Silent: `msiexec /i <file> /qn HOST=1`, or `ADDLOCAL=Host` instead of `HOST=1` if the same version is installed without it.
+It also asks whether the client may [contact servers on the internet](PRIVACY.md#desktop-client); silent: `CONTACT_INTERNET=0`,
+or with the same version already installed `ADDLOCAL=Offline` for no and `REMOVE=Offline` for yes. `ADDLOCAL=ALL` also means no.
+
+Besides the program it adds a firewall rule and, with the host, a service, another firewall rule and the virtual display
+driver. If Steam is installed, the host also sets up Steam's drivers for streaming sound. Microsoft's Visual C++ files are only
+in the client's folder, and GameInput is not installed; the client's own `.exe` does install both in Windows, where they stay.
+An uninstall leaves settings, pairings, logs, received files, Steam's sound drivers, a stock Sunshine turned off, the trust in the
+display driver's publisher if you gave it, and the driver itself if the host was unticked while upgrading.
 
 It also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client. It adds one entry,
 *Remote Ultra*, to the menu; its right-click menu starts the host. It replaces an installed Sunshine and keeps its
