@@ -103,8 +103,9 @@ anything: the list replaces the old one and `key` becomes the trusted key.
 1. It asks every host of its list that is online for its list and takes over what the checks accept. One that doesn't
    follow from its own is merged, or ignored if that is not allowed (below).
 2. It checks that words and seed give the `key` of that list, and makes the change, keeping fields it doesn't know. The
-   version is one above every list with a right signature whose key is its own or leads to it. A list that leaves no
-   higher version, up to 2^31-1, is ignored and its host named.
+   version is one above every list with a right signature whose key is its own or leads to it. A list more than
+   2^20 versions above its own, or that leaves none up to 2^31-1, is ignored here and in a merge, and its host named: that
+   host has to leave and join again. Otherwise a replaced key could use up the versions, and nobody could edit any more.
 3. It checks its result as a receiver would, limits included, before it signs.
 4. It sends it to every host, a removed one included, tells the person which have not confirmed, and tries those again
    whenever it reaches them. When a `ring_ok` shows a lower `list_version` it sends its list; when higher, it asks for the
@@ -128,7 +129,9 @@ key, with its own list. An editor that meets a list which doesn't follow from it
   the words give with the seed that the list has for this device. A bad host can sign a list of its own. A seed that
   doesn't open means no. If the words were changed on one side, the person is asked for both.
 - **Has nothing to merge** if that list has a lower version, no device and no `removed` entry that its own lacks (a device it
-  removed counts as known), and the links of its own lead from that key: the host is only behind. It just sends its own.
+  removed counts as known), and the links of its own lead from that key: the host is only behind. The same
+  goes for a list that is already merged into its own: the editor remembers the SHA-256 of the last 32. Otherwise a host
+  could block every edit, its own removal too, by sending such a list again and again. It just sends its own.
 - **Asks the person** about each key that only the other list has, and each of its own that the other removed: does it stay?
   Otherwise someone who knows the words and has the seed of a removed client could slip a device in, or throw all others out. A
   new key with a certificate it knows is one question: did this computer join again? Only one of the two keys stays. Without an
