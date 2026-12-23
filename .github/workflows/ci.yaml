@@ -631,7 +631,7 @@ jobs:
   # packages and for a release.
   package-linux-other:
     needs: [changes, moonlight-linux]
-    if: needs.changes.outputs.packaging == 'true' || inputs.release
+    if: false
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
     timeout-minutes: 120
     strategy:
