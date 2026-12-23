@@ -67,17 +67,12 @@ wait_for kwin_renders
 
 mkdir /tmp/run
 cd /tmp/run
-pw-dump -m > /tmp/dump.json &
-sleep 1
-for i in 1 2 3; do
-  /lib64/ld-linux-x86-64.so.2 --library-path /usr/lib:/libs /tests/test_sunshine --gtest_filter=DesktopLayoutKwinSessionTest.FollowsARotatedAndScaledMonitor > out.log 2>&1 || true
-  grep -a 'stream created\|object serial\|Size:\|OK\|FAILED\|Which is' out.log || true
-  echo "-- $i"
+pacman -Q kwin
+for how in none.scale.1 left.scale.1 left.scale.1.25 inverted.scale.1.25 right.scale.1.25; do
+  kscreen-doctor "output.Virtual-0.rotation.${how%%.*}" "output.Virtual-0.scale.${how#*.scale.}"
+  sleep 1
+  { echo "start Virtual-0 1280 800 /tmp/run/x.h264"; sleep 4; echo frames; sleep 1; echo stop; sleep 1; } \
+    | ROTATION_CAPTURE=kwin /lib64/ld-linux-x86-64.so.2 --library-path /usr/lib:/libs /tests/test_sunshine --gtest_filter=TemporaryRotation.* 3>&1 > out.log 2>&1 || true
+  echo "-- $how"
+  cat test_sunshine.log out.log 2> /dev/null | grep -a 'object serial\|Size:\|negotiated Res\|Logical size' | tail -n 6
 done
-sleep 1
-echo '=== dump'
-grep -a '"id":\|"type": "PipeWire:Interface:[NL]\|"output-node-id"\|"input-node-id"\|"media.name"\|"target.object"\|"object.serial"\|"width"\|"height"\|"state"\|"info": null' /tmp/dump.json | grep -A12 'Interface:[NL]' | tr -s ' ' | tail -n 500
-echo '=== wireplumber'
-tail -n 150 /tmp/wireplumber.log
-echo '=== kwin'
-tail -n 30 /tmp/kwin.log
