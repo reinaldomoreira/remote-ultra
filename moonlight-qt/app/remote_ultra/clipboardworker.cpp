@@ -1,5 +1,6 @@
 #include "clipboardworker.h"
 #include "hostrequest.h"
+#include "backend/nvhttp.h"
 
 #include <QBuffer>
 #include <QColorSpace>
@@ -204,7 +205,7 @@ void ClipboardWorker::start()
 {
     // Created here to belong to the worker thread
     m_Nam = new QNetworkAccessManager(this);
-    HostRequest::pinCertificate(m_Nam, m_ServerCert, [this]() { stop(); });
+    m_Nam->setProxy(QNetworkProxy::NoProxy);
 
     probe();
 }
@@ -385,11 +386,16 @@ QNetworkReply* ClipboardWorker::request(const QString& query, const QByteArray& 
     url.setQuery(query);
 
     QNetworkRequest request = HostRequest::create(url, m_SslConfig, m_Token, m_IdleTimeoutMs);
+    QNetworkReply* reply;
     if (contentType == nullptr) {
-        return m_Nam->get(request);
+        reply = m_Nam->get(request);
     }
-    request.setHeader(QNetworkRequest::ContentTypeHeader, contentType);
-    return m_Nam->post(request, body);
+    else {
+        request.setHeader(QNetworkRequest::ContentTypeHeader, contentType);
+        reply = m_Nam->post(request, body);
+    }
+    NvHTTP::pinServerCert(reply, m_ServerCert, [this]() { stop(); });
+    return reply;
 }
 
 int ClipboardWorker::finish(QNetworkReply* reply)

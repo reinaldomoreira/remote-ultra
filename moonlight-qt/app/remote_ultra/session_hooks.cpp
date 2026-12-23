@@ -177,7 +177,7 @@ static QString pendingFilesPath(const QString& hostUuid, int appId)
 
 void Session::startFiles()
 {
-    m_Files = std::make_unique<FileTransfer>(m_Computer, m_StreamConfig.remoteInputAesKey);
+    m_Files = std::make_unique<FileTransfer>(m_Computer.data(), m_StreamConfig.remoteInputAesKey);
 
     QFile record(pendingFilesPath(m_Computer->uuid, m_App.id));
     if (record.open(QIODevice::ReadOnly)) {
@@ -189,9 +189,12 @@ void Session::startFiles()
     }
 }
 
-// Before the connection ends: the transfer measures it
+// Before the connection ends: the transfer measures it. Not on the main thread: a slow disk can hold it.
 void Session::stopFiles()
 {
+    if (!m_Files) {
+        return; // the stream never started: what an earlier one left stays for the next try
+    }
     if (!m_RelaunchArguments.isEmpty()) {
         QFile record(pendingFilesPath(m_Computer->uuid, m_RelaunchAppId));
         if (record.open(QIODevice::WriteOnly)) { // even if empty, over what a failed launch may have left
@@ -398,13 +401,16 @@ bool Session::retryLaunch()
     return retry.has_value();
 }
 
-// Called in a thread of common-c. It only records the loss: the event loop, which sees it within a second,
-// knows whether the user quit first.
-bool Session::connectionLost(int errorCode)
+// lostTicks: when it was lost, which the event loop may see much later. It only records the loss:
+// checkConnection(), which runs next, knows whether the user quit first.
+bool Session::connectionLost(int errorCode, Uint32 lostTicks)
 {
     // Read before the current time, or the difference could wrap
     const QList<quint32> signsOfLife { m_LastFrameTicks, m_LastAudioTicks, m_ConnectedTicks };
-    if (Reconnect::endedByHost(errorCode, Reconnect::silentMs(signsOfLife, SDL_GetTicks()))) {
+    const quint32 now = SDL_GetTicks();
+    const quint32 silentMs = Reconnect::silentMs(signsOfLife, now);
+    const quint32 delayMs = now - lostTicks;
+    if (Reconnect::endedByHost(errorCode, silentMs - qMin(silentMs, delayMs))) {
         return false;
     }
 

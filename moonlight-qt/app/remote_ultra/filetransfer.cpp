@@ -33,7 +33,7 @@ FileTransfer::FileTransfer(NvComputer* computer, const char* rikey)
     }
 
     NvHTTP http(computer);
-    m_Worker = new FileWorker(http.m_BaseUrlHttps, IdentityManager::get()->getSslConfig(), http.serverCert(),
+    m_Worker = new FileWorker(http.m_BaseUrlHttps, NvHTTP::getSslConfig(http.serverCert()), http.serverCert(),
                               ClipboardData::sessionToken(QByteArray(rikey, 16)),
                               FileRules::downloads(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation), QDir::homePath()),
                               streamRttMs);

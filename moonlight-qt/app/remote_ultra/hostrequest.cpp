@@ -1,28 +1,5 @@
 #include "hostrequest.h"
 
-#include <QNetworkProxy>
-#include <QNetworkReply>
-
-void HostRequest::pinCertificate(QNetworkAccessManager* nam, const QSslCertificate& serverCert, std::function<void()> onMismatch)
-{
-    nam->setProxy(QNetworkProxy::NoProxy);
-
-    QObject::connect(nam, &QNetworkAccessManager::sslErrors, nam, [serverCert](QNetworkReply* reply, const QList<QSslError>& errors) {
-        for (const QSslError& error : errors) {
-            if (error.certificate() != serverCert) {
-                return;
-            }
-        }
-        reply->ignoreSslErrors(errors);
-    });
-    // A certificate from a public CA raises no error above. Nothing has been sent yet at this point.
-    QObject::connect(nam, &QNetworkAccessManager::encrypted, nam, [serverCert, onMismatch = std::move(onMismatch)](QNetworkReply* reply) {
-        if (reply->sslConfiguration().peerCertificate() != serverCert) {
-            onMismatch();
-        }
-    });
-}
-
 QNetworkRequest HostRequest::create(const QUrl& url, const QSslConfiguration& sslConfig, const QByteArray& token, int timeoutMs,
                                     int idleSeconds)
 {

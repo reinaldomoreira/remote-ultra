@@ -1,5 +1,6 @@
 #include "fileworker.h"
 #include "hostrequest.h"
+#include "backend/nvhttp.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -212,7 +213,7 @@ void FileWorker::start()
 {
     // Created here to belong to the worker thread
     m_Nam = new QNetworkAccessManager(this);
-    HostRequest::pinCertificate(m_Nam, m_ServerCert, [this]() { stop(); });
+    m_Nam->setProxy(QNetworkProxy::NoProxy);
     m_Timer = new QTimer(this);
     m_Timer->setSingleShot(true);
     connect(m_Timer, &QTimer::timeout, this, [this]() { (this->*m_Step)(); });
@@ -772,6 +773,7 @@ void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(i
 {
     m_Reply = reply;
     m_RequestTime.start();
+    NvHTTP::pinServerCert(reply, m_ServerCert, [this]() { stop(); });
     connect(reply, &QNetworkReply::downloadProgress, this, [this, reply, maxBytes](qint64 received, qint64 total) {
         if (qMax(received, total) > maxBytes && reply == m_Reply) {
             reply->setProperty("tooLarge", true);
@@ -784,13 +786,6 @@ void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(i
             return;
         }
         m_Reply = nullptr;
-
-        // Every connection was checked before its first request. This also covers the replies of the later ones.
-        if (reply->url().scheme() == "https" && reply->sslConfiguration().peerCertificate() != m_ServerCert &&
-            reply->hasRawHeader(FILES_HEADER)) {
-            stop();
-            return;
-        }
 
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status != 0 && !reply->hasRawHeader(FILES_HEADER)) {
