@@ -7,6 +7,9 @@ cd "$tests/../../build/tests"
 # On Linux `qmake` can be Qt 5's
 "$(command -v qmake6 || command -v qmake)" "$tests/remote_ultra.pro" CONFIG+=release
 make -j4
-# On macOS libssl and libcrypto are looked for where the app has them
-[ "$(uname)" != Darwin ] || ln -sfn "$tests/../../libs/mac/lib" ../Frameworks
+if [ "$(uname)" = Darwin ]; then
+    # They look for each other, and the tests for them, in the folder that the app has them in
+    mkdir -p ../Frameworks
+    cp "$tests"/../../libs/mac/lib/lib{ssl,crypto}.3.dylib ../Frameworks/
+fi
 ./tst_remote_ultra "$@"
