@@ -397,7 +397,7 @@ export async function stream({
       throw new Error(found.join('; '));
     }
     passed = true;
-    return { ...after, ...stats, hostLog: hostLog() };
+    return { ...after, ...stats, hostLog: hostLog(), clientLog: clientLogs() };
   } finally {
     // The client first, so the host ends the session and undoes what it changed for it
     for (const child of children) if (child !== host) await stop(child);
