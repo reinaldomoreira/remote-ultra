@@ -161,7 +161,7 @@ void StreamingPreferences::reload()
     keepAwake = settings.value(SER_KEEPAWAKE, true).toBool();
     matchHostShortcuts = settings.value(SER_MATCHHOSTSHORTCUTS, true).toBool();
     sendCharacters = settings.value(SER_SENDCHARACTERS, false).toBool();
-    contactInternet = settings.value(SER_CONTACTINTERNET, true).toBool();
+    contactInternet = m_SavedContactInternet = settings.value(SER_CONTACTINTERNET, true).toBool();
     checkForUpdates = settings.value(SER_CHECKFORUPDATES, true).toBool();
     enableHdr = settings.value(SER_HDR, false).toBool();
     captureSysKeysMode = static_cast<CaptureSysKeysMode>(settings.value(SER_CAPTURESYSKEYS,
@@ -378,8 +378,9 @@ void StreamingPreferences::save()
     settings.setValue(SER_MATCHHOSTSHORTCUTS, matchHostShortcuts);
     settings.setValue(SER_SENDCHARACTERS, sendCharacters);
     // Until the user changes it, the one that the Windows installer wrote for all users counts: QSettings falls back to it
-    if (contactInternet != settings.value(SER_CONTACTINTERNET, true).toBool()) {
+    if (contactInternet != m_SavedContactInternet) {
         settings.setValue(SER_CONTACTINTERNET, contactInternet);
+        m_SavedContactInternet = contactInternet;
     }
     settings.setValue(SER_CHECKFORUPDATES, checkForUpdates);
 }

@@ -104,6 +104,31 @@ private slots:
         QVERIFY(!Internet::allowed());
     }
 
+    void machineValueChangedWhileOpenIsNotOverwritten()
+    {
+        StreamingPreferences* prefs = StreamingPreferences::get();
+        setMachineValue(0);
+        prefs->save();
+
+        prefs->reload();
+
+        QVERIFY(!Internet::allowed());
+    }
+
+    void changingBackIsAChoiceToo()
+    {
+        StreamingPreferences* prefs = StreamingPreferences::get();
+        prefs->contactInternet = false;
+        prefs->save();
+        prefs->contactInternet = true;
+        prefs->save();
+        setMachineValue(0);
+
+        prefs->reload();
+
+        QVERIFY(Internet::allowed());
+    }
+
     void choiceWinsOverTheMachine_data() { addStates(); }
     void choiceWinsOverTheMachine()
     {

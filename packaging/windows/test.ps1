@@ -112,7 +112,7 @@ try {
 
     Write-Host 'An upgrade adds the host'
     Invoke-Msi '/x' $Newer
-    Remove-Item "HKCU:\Software\$($brand.name)" -Recurse  # of the client that was opened above
+    Remove-Item "HKCU:\Software\$($brand.name)" -Recurse -ErrorAction Ignore  # of the client that was opened above
     Invoke-Msi '/i' $Older 'CONTACT_INTERNET=0'
     Assert (-not (Get-Service $ourService -ErrorAction SilentlyContinue)) 'the client alone'
     Assert ((Get-Contact) -eq 0) 'no servers on the internet'
@@ -140,6 +140,10 @@ try {
     Assert ((Get-Contact) -eq 0) 'no servers on the internet'
     Invoke-Msi '/x' $Newer
     Assert ($null -eq (Get-Contact)) 'nothing of it stays'
+    Invoke-Msi '/i' $Older 'ADDLOCAL=Client CONTACT_INTERNET=0'
+    Assert ((Get-Contact) -eq 0) 'a list of features does not lose it'
+    Invoke-Msi '/i' $Newer 'CONTACT_INTERNET=1'
+    Assert ($null -eq (Get-Contact)) 'an upgrade can turn it on again'
     Write-Host 'All passed'
 } catch {
     Show-Logs

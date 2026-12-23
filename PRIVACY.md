@@ -11,7 +11,8 @@ Any server sees your internet address and the time. This is what else each one g
 
 *Settings > Advanced Settings > Contact servers on the internet* turns all of these off, except in stream windows that are
 already open. It is on by default, so the first start asks for the gamepad list before you can choose. The common Windows
-installer asks first: its choice counts for every user of the computer who hasn't changed the switch in the app.
+installer asks first: its choice counts for every user of the computer who hasn't changed the switch in the app, except in
+portable copies.
 
 | Server | When | What it gets | Without it |
 |---|---|---|---|

@@ -23,7 +23,9 @@
     <Property Id="CONTACT_BEFORE" Secure="yes">
       <RegistrySearch Id="ContactBefore" Root="HKLM" Key="Software\$(Name)\$(Name)" Name="contactinternet" Type="raw" />
     </Property>
-    <SetProperty Action="ContactByDefault" Id="CONTACT_INTERNET" Value="1" After="AppSearch" Sequence="both" Condition="NOT CONTACT_INTERNET AND NOT CONTACT_BEFORE=&quot;#0&quot;" />
+    <SetProperty Action="ContactByDefault" Id="CONTACT_INTERNET" Value="1" After="AppSearch" Sequence="first" Condition="NOT CONTACT_INTERNET AND NOT CONTACT_BEFORE=&quot;#0&quot;" />
+    <!-- ADDLOCAL beats the levels of the features: the "no" must not get lost with it. -->
+    <SetProperty Action="AddOffline" Id="ADDLOCAL" Value="[ADDLOCAL],Offline" Before="CostInitialize" Sequence="execute" Condition="ADDLOCAL AND NOT ADDLOCAL~=&quot;ALL&quot; AND NOT Installed AND NOT CONTACT_INTERNET=&quot;1&quot;" />
     <!-- A box is ticked by any value. -->
     <SetProperty Action="UntickContact" Id="CONTACT_INTERNET" Value="{}" Before="CostInitialize" Sequence="ui" Condition="NOT CONTACT_INTERNET=&quot;1&quot;" />
     <!-- The start types of both services: #2 automatic, #3 manual, #4 disabled. Secure, as the search runs only once. -->
@@ -55,6 +57,15 @@
         <Exclude Files="$(ClientDir)\Moonlight.exe" />
         <Exclude Files="$(ClientDir)\portable.dat*" />
       </Files>
+      <!-- Only the "no" is written, where the client's QSettings looks when the user has no value: never into the user's settings,
+           as the import from Moonlight needs them empty. A feature of its own, so that Modify can change it, and
+           inside the client's, which ADDLOCAL=Offline then keeps. -->
+      <Feature Id="Offline" Title="Contact no servers on the internet" Level="2">
+        <Level Value="1" Condition="NOT CONTACT_INTERNET=&quot;1&quot;" />
+        <Component Id="ContactNoServers" Directory="ClientFolder">
+          <RegistryValue Root="HKLM" Key="Software\$(Name)\$(Name)" Name="contactinternet" Type="integer" Value="0" KeyPath="yes" />
+        </Component>
+      </Feature>
     </Feature>
 
     <Feature Id="Host" Title="Let this computer be controlled" Level="2">
@@ -89,15 +100,6 @@
         <Exclude Files="$(HostDir)\scripts\*-firewall-rule.bat" />
         <Exclude Files="$(HostDir)\scripts\update-path.bat" />
       </Files>
-    </Feature>
-
-    <!-- Only the "no" is written, where the client's QSettings looks when the user has no value: never into the user's settings,
-         as the import from Moonlight needs them empty. A feature of its own, so that Modify can change it. -->
-    <Feature Id="Offline" Title="Contact no servers on the internet" Level="2">
-      <Level Value="1" Condition="NOT CONTACT_INTERNET=&quot;1&quot;" />
-      <Component Id="ContactNoServers" Directory="ClientFolder">
-        <RegistryValue Root="HKLM" Key="Software\$(Name)\$(Name)" Name="contactinternet" Type="integer" Value="0" KeyPath="yes" />
-      </Component>
     </Feature>
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -189,13 +191,13 @@
       <Dialog Id="PrivacyDlg" Width="370" Height="270" Title="[ProductName] Setup">
         <Control Id="Title" Type="Text" X="15" Y="15" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Privacy, and what this changes in Windows" />
         <Control Id="Contact" Type="CheckBox" X="25" Y="40" Width="320" Height="17" Property="CONTACT_INTERNET" CheckBoxValue="1" Text="&amp;Contact servers on the internet" />
-        <Control Id="ContactNote" Type="Text" X="37" Y="58" Width="308" Height="38" NoPrefix="yes" Text="To find your address for connecting from outside, newer versions and layouts of gamepads. Without it, only your own computers are contacted. Each user can change this in the settings of the app." />
+        <Control Id="ContactNote" Type="Text" X="37" Y="58" Width="308" Height="38" NoPrefix="yes" Text="To find your address for connecting from outside, newer versions, layouts of gamepads and more. Without it, the app contacts only your own computers. Each user can change this in its settings." />
         <Control Id="Policy" Type="Hyperlink" X="37" Y="98" Width="308" Height="12" Text="&lt;a href=&quot;$(Homepage)/blob/main/PRIVACY.md&quot;&gt;Which servers, and what each one gets&lt;/a&gt;" />
         <Control Id="Changes" Type="Text" X="25" Y="118" Width="320" Height="12" NoPrefix="yes" Text="Besides the program, this adds to Windows:" />
         <Control Id="ClientChanges" Type="Text" X="37" Y="131" Width="308" Height="12" NoPrefix="yes" Text="- A firewall rule for the app." />
-        <Control Id="HostChanges" Type="Text" X="37" Y="144" Width="308" Height="36" Hidden="yes" NoPrefix="yes" ShowCondition="HOST=&quot;1&quot;" HideCondition="NOT HOST=&quot;1&quot;"
-                 Text="- To let this computer be controlled: a service that starts with Windows, a firewall rule, and a driver for virtual monitors, about which Windows asks you first." />
-        <Control Id="Stays" Type="Text" X="25" Y="184" Width="320" Height="46" NoPrefix="yes" Text="Uninstalling removes all of this. What stays: settings, pairings, logs, files you received, and the trust in the driver's publisher if you gave it." />
+        <Control Id="HostChanges" Type="Text" X="37" Y="144" Width="308" Height="48" Hidden="yes" NoPrefix="yes" ShowCondition="HOST=&quot;1&quot;" HideCondition="NOT HOST=&quot;1&quot;"
+                 Text="- To let this computer be controlled: a service that starts with Windows, a firewall rule, and a driver for virtual monitors, about which Windows asks you first. If Steam is installed, the host also sets up its sound drivers." />
+        <Control Id="Stays" Type="Text" X="25" Y="194" Width="320" Height="38" NoPrefix="yes" Text="Uninstalling leaves settings, pairings, logs, files you received, the sound drivers of Steam, and the trust in the publisher of the driver if you gave it. The rest goes." />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
