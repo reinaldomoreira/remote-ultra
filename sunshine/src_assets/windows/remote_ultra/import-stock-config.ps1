@@ -3,8 +3,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File import-stock-config.ps1 [-Target <our folder>] [-Source <stock's folder>]
 # Without -Source it refuses a stock folder that ordinary users can change: this program runs with full rights, and anybody could
 # have put a pairing or a command there. With -Source, whoever runs it vouches for the folder.
-# Exit code 0: copied, or nothing to do. 1: failed; ours is still empty, so it can run again until the first start,
-# which creates files there.
+# Exit code 0: copied, or nothing to do. 1: failed, and nothing was copied. The setup then goes on and creates files in ours, so
+# another try needs our config folder deleted first.
 param(
     [string]$Target = (Split-Path -Parent $PSScriptRoot),
     [string]$Source
@@ -138,6 +138,12 @@ try {
         $text = [IO.File]::ReadAllText($file.FullName)
         $new = $stockPath.Replace($text, [Text.RegularExpressions.MatchEvaluator]$ourPath)
         if ($new -cne $text) { [IO.File]::WriteAllText($file.FullName, $new) }
+    }
+
+    # It has the hash of the web password. As migrate-config.bat, for whoever runs only this script.
+    if (Test-Path -LiteralPath "$staging\sunshine_state.json") {
+        icacls "$staging\sunshine_state.json" /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' | Out-Null
+        if ($LASTEXITCODE) { throw "Couldn't protect sunshine_state.json" }
     }
 
     if (Test-Path -LiteralPath $config) { [IO.Directory]::Delete($config, $true) }  # it holds no files

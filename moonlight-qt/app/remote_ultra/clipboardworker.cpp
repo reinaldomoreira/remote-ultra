@@ -1,4 +1,5 @@
 #include "clipboardworker.h"
+#include "hostrequest.h"
 #include "backend/nvhttp.h"
 
 #include <QBuffer>
@@ -385,25 +386,7 @@ QNetworkReply* ClipboardWorker::request(const QString& query, const QByteArray& 
     QUrl url(m_Url);
     url.setQuery(query);
 
-    QNetworkRequest request(url);
-    request.setSslConfiguration(m_SslConfig);
-    request.setRawHeader("X-Remote-Ultra-Session", m_Token);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual); // as in NvHTTP
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    request.setTransferTimeout(m_IdleTimeoutMs); // restarts while bytes flow
-#endif
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-#endif
-
-    // No idle connections, as in NvHTTP: a POST could pick one that the host is closing
-#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, -1);
-#elif QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
-#endif
-
+    QNetworkRequest request = HostRequest::create(url, m_SslConfig, m_Token, m_IdleTimeoutMs);
     QNetworkReply* reply;
     if (contentType == nullptr) {
         reply = m_Nam->get(request);

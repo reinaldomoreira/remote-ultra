@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=@name@
+Comment=Use your computers from anywhere, for games and work
+Exec=@slug@
+Icon=@id@
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=remote desktop;stream;games;moonlight;sunshine;
+StartupWMClass=com.moonlight_stream.Moonlight
+Actions=Host;
+
+[Desktop Action Host]
+Name=Let this computer be controlled
+Exec=systemctl --user start app-dev.lizardbyte.app.Sunshine

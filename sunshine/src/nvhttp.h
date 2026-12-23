@@ -113,6 +113,14 @@ namespace nvhttp {
   };
 
   /**
+   * @brief Get the certificate of the client that sent a request.
+   *
+   * @param request Request being handled, on the server's thread.
+   * @return PEM certificate, as in launch_session_t::client_cert, or empty without one.
+   */
+  std::string client_cert(const SimpleWeb::ServerBase<SunshineHTTPS>::Request &request);
+
+  /**
    * @brief Enumerates supported pAIR PHASE options.
    */
   enum class PAIR_PHASE {

@@ -70,6 +70,8 @@
 #include "remote_ultra/brand.h"
 #include "remote_ultra/product.h"
 #include "remote_ultra/settingsimport.h"
+#include "remote_ultra/tlssettings.h"
+#include "remote_ultra/updater.h"
 
 #if defined(Q_OS_WIN32)
 #define IS_UNSPECIFIED_HANDLE(x) ((x) == INVALID_HANDLE_VALUE || (x) == NULL)
@@ -468,6 +470,8 @@ void configureSignalHandlers()
 
 int main(int argc, char *argv[])
 {
+    TlsSettings::useBuiltin();
+
     SDL_SetMainReady();
 
     // Set the app version for the QCommandLineParser's showVersion() command
@@ -1016,6 +1020,7 @@ int main(int argc, char *argv[])
                                                    });
 
     Product::registerType();
+    Updater::registerType();
 
     // Create the identity manager on the main thread
     IdentityManager::get();
