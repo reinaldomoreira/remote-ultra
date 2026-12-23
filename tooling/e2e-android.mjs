@@ -1,12 +1,14 @@
 // Moonlight for Android in an emulator against a host on this machine: pairs, checks the app list, streams, counts the
 // frames Android showed and compares the colour of the picture. For CI (Linux with KVM); starts neither emulator nor screen.
-//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20]
+//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--keyboard <file>]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
+// `--keyboard`, with the app of the androidTest folder, also types on the phone; see e2e-android-keyboard.mjs.
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { checkKeyboard } from './e2e-android-keyboard.mjs';
 import { hostReport, stream, until } from './e2e-stream.mjs';
 
 const HOST_NAME = 'e2e-host';
@@ -51,6 +53,7 @@ async function main() {
       entries: { type: 'string', default: 'Desktop' },
       entry: { type: 'string', default: 'Desktop' },
       seconds: { type: 'string', default: '20' },
+      keyboard: { type: 'string' },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -64,6 +67,7 @@ async function main() {
     }
   });
   adb('install', '-r', opt.apk);
+  if (opt.keyboard) adb('install', '-r', opt.keyboard);
   shell('logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
   // What a CI machine can encode, decode and draw at once; warnings would cover the picture
   shell(`d=/data/data/${opt.package}; mkdir -p $d/shared_prefs
@@ -85,7 +89,7 @@ async function main() {
 
   const seconds = Number(opt.seconds);
   const result = await stream({
-    host: opt.host, encoder: 'software', hostSettings: { sunshine_name: HOST_NAME },
+    host: opt.host, encoder: 'software', hostSettings: { sunshine_name: HOST_NAME, ...(opt.keyboard && { keyboard: 'enabled' }) },
     run: async ({ address, api, hostLog }) => {
       shell(`am start -W -n ${opt.package}/com.limelight.preferences.AddComputerManually`);
       await tap('the address field', 60, ({ id }) => id.endsWith('/hostTextView'));
@@ -121,6 +125,7 @@ async function main() {
       // Android and the video each shift colours a little
       if (!measured.color.every((value, i) => Math.abs(value - wanted[i]) <= 40)) problems.push(`the picture is ${measured.color}, not ${wanted}`);
       if (problems.length) throw new Error(problems.join('; '));
+      if (opt.keyboard) await checkKeyboard({ shell, tap, find, hostLog, packageName: opt.package });
       return measured;
     },
   });

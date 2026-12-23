@@ -1,0 +1,69 @@
+package com.limelight.remote_ultra;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.inputmethodservice.InputMethodService;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.inputmethod.InputConnection;
+
+/**
+ * An on-screen keyboard that types what a broadcast says, the way real ones do. The extra "do" holds steps between "|":
+ * show, compose:text, commit:text, delete:count, backspace.
+ */
+public class TestKeyboard extends InputMethodService {
+    private static TestKeyboard instance;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+    }
+
+    @Override
+    public View onCreateInputView() {
+        final View view = new View(this);
+        view.setMinimumHeight(300);
+        view.setBackgroundColor(0xFF808080);
+        return view;
+    }
+
+    @Override
+    public boolean onEvaluateFullscreenMode() {
+        return false;
+    }
+
+    private void run(String step) {
+        final String[] parts = step.split(":", 2);
+        final InputConnection connection = getCurrentInputConnection();
+        switch (parts[0]) {
+            case "show":
+                requestShowSelf(0);
+                break;
+            case "compose":
+                connection.setComposingText(parts[1], 1);
+                break;
+            case "commit":
+                connection.commitText(parts[1], 1);
+                break;
+            case "delete":
+                connection.deleteSurroundingText(Integer.parseInt(parts[1]), 0);
+                break;
+            case "backspace":
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+                break;
+            default:
+                throw new IllegalArgumentException(step);
+        }
+    }
+
+    public static class Commands extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            for (String step : intent.getStringExtra("do").split("\\|")) {
+                instance.run(step);
+            }
+        }
+    }
+}

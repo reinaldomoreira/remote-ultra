@@ -49,6 +49,8 @@ public class NvConnection {
     private static Semaphore connectionAllowed = new Semaphore(1);
     private final boolean isMonkey;
     private final Context appContext;
+    public volatile String remoteUltraPlatform; // null on a stock host, and until the connection starts
+    public volatile Runnable clickListener; // on any thread
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
     {
@@ -244,6 +246,7 @@ public class NvConnection {
 
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
+        remoteUltraPlatform = details.remoteUltraPlatform;
 
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);
@@ -482,8 +485,16 @@ public class NvConnection {
         }
     }
 
+    private void notifyClick() {
+        final Runnable listener = clickListener;
+        if (listener != null) {
+            listener.run();
+        }
+    }
+
     public void sendMouseButtonDown(final byte mouseButton)
     {
+        notifyClick();
         if (!isMonkey) {
             MoonBridge.sendMouseButton(MouseButtonPacket.PRESS_EVENT, mouseButton);
         }
@@ -552,6 +563,9 @@ public class NvConnection {
     public int sendPenEvent(byte eventType, byte toolType, byte penButtons, float x, float y,
                             float pressureOrDistance, float contactAreaMajor, float contactAreaMinor,
                             short rotation, byte tilt) {
+        if (eventType == MoonBridge.LI_TOUCH_EVENT_DOWN) {
+            notifyClick();
+        }
         if (!isMonkey) {
             return MoonBridge.sendPenEvent(eventType, toolType, penButtons, x, y, pressureOrDistance,
                     contactAreaMajor, contactAreaMinor, rotation, tilt);

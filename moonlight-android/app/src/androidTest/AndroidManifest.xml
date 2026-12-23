@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An app of its own: the on-screen keyboard of the phone test, tooling/e2e-android-keyboard.mjs -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service
+            android:name="com.limelight.remote_ultra.TestKeyboard"
+            android:exported="true"
+            android:label="Test keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/test_keyboard" />
+        </service>
+        <receiver
+            android:name="com.limelight.remote_ultra.TestKeyboard$Commands"
+            android:exported="true" />
+    </application>
+</manifest>

@@ -35,6 +35,11 @@ public class GameHooks {
         keyboard.onWindowFocusChanged(hasFocus);
     }
 
+    /** UI thread, while the stream may still run. */
+    public void onPause() {
+        keyboard.onPause();
+    }
+
     /** UI thread: the stream runs. */
     public void onConnected() {
         reconnect.onConnected();
