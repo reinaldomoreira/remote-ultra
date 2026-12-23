@@ -215,9 +215,9 @@ namespace remote_ultra::desktop_layout {
     [[noreturn]] void watch_session(wl_display *display, const std::filesystem::path &socket) {
       while (true) {
         watch(display);
-        while (!(display = wl_display_connect(socket.c_str()))) {
+        do {
           std::this_thread::sleep_for(std::chrono::seconds {1});
-        }
+        } while (!(display = wl_display_connect(socket.c_str())));
       }
     }
   }  // namespace

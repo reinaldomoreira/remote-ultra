@@ -1735,6 +1735,11 @@ namespace platf {
           }
         }
 
+        // Without a logical size the compositor was not reachable when capture started, and starting again would not end
+        if (logical_width > 0 && remote_ultra::desktop_layout::turned(output_name, layout_transform)) {
+          return capture_e::reinit;
+        }
+
         plane_t plane {drmModeGetPlane(card.fd.el, plane_id)};
         frame_timestamp = std::chrono::steady_clock::now();
         if (const auto vblank = std::exchange(vblank_capture.timestamp, std::nullopt)) {
@@ -1794,8 +1799,7 @@ namespace platf {
 
         if (
           fb->width != img_width ||
-          fb->height != img_height ||
-          (logical_width > 0 && remote_ultra::desktop_layout::turned(output_name, layout_transform))
+          fb->height != img_height
         ) {
           return capture_e::reinit;
         }

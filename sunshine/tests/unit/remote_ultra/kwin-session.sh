@@ -69,6 +69,7 @@ mkdir /tmp/run
 cd /tmp/run
 # The layout's thread never ends, so it stays out of the tests that fork
 for filter in 'DesktopLayoutKwinSessionTest.*' 'VirtualDisplayKwinSessionTest.*:ClipboardWaylandSessionTest.*'; do
+  wait_for kwin_renders
   /libs/ld-linux-x86-64.so.2 --library-path /libs /tests/test_sunshine --gtest_color=yes --gtest_filter="$filter" | tee -a out.log || {
     tail -n 30 /tmp/kwin.log
     exit 1
