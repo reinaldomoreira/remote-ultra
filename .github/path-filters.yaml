@@ -4,8 +4,7 @@ shared: &shared
   - '.github/workflows/ci.yaml'
   - '.github/actions/**'
   - '.github/path-filters.yaml'
-sunshine:
-  - *shared
+sunshine: # TEMPORARY: without *shared, restore in the last commit
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
 moonlight:
