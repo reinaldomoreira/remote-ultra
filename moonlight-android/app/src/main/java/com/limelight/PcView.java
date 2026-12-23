@@ -731,6 +731,11 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         if (existingEntry != null) {
             // Replace the information in the existing entry
             existingEntry.details = details;
+
+            // Android drops a tap if the list is refreshed during it, and we get here every 2 seconds
+            if (existingEntry.look().equals(existingEntry.drawnLook)) {
+                return;
+            }
         }
         else {
             // Add a new entry
@@ -775,12 +780,18 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
     public static class ComputerObject {
         public ComputerDetails details;
+        public String drawnLook; // look() when the list last drew it
 
         public ComputerObject(ComputerDetails details) {
             if (details == null) {
                 throw new IllegalArgumentException("details must not be null");
             }
             this.details = details;
+        }
+
+        // All that PcGridAdapter shows. The polling thread changes the details in place
+        public String look() {
+            return details.state + " " + details.pairState + " " + details.name;
         }
 
         @Override

@@ -37,7 +37,7 @@ jobs:
       max-parallel: 4 # old: the app and test as they were; 1 and 2: stock's app with the wait, our fixed app without
       matrix:
         api: [30, 35]
-        shard: [1, 2, 3]
+        shard: [1, 2, aim-old, aim-new]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -47,7 +47,7 @@ jobs:
           node-version: 22
       - run: |
           gh run download 51267540948 -n installer-sunshine-linux --dir host
-          if [ ${{ matrix.shard }} = old ]; then gh run download 51267540948 -n installer-android --dir app; else gh run download $GITHUB_RUN_ID -n fixed --dir app; fi
+          if [ ${{ matrix.shard }} = aim-old ]; then gh run download 51267540948 -n installer-android --dir app; else gh run download $GITHUB_RUN_ID -n fixed --dir app; fi
           gh release download v12.2 --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
           echo 'a871f6190365386ef3ac5722a016d4da015ee1555631ec257f6e5dc3f4a45fe0 *moonlight.apk' | sha256sum -c
           sudo apt-get update -q > /dev/null
@@ -66,10 +66,15 @@ jobs:
           red=0
           for i in 1 2 3 4 5 6 7 8 9 10; do
             for app in com.limelight io.github.reinaldomoreira.remoteultra.debug; do
+              case ${{ matrix.shard }} in aim-*)
+                [ $app != com.limelight ] || continue
+                [ ${{ matrix.api }} = 30 ] && first=136 || first=30
+                export AIM=$(printf '%d.%02d' $(((first + 2 * i) / 100)) $(((first + 2 * i) % 100)));; esac
               [ $app = com.limelight ] && apk=moonlight.apk || apk=$(ls app/*.apk)
               adb logcat -b all -c || true
-                            if node tooling/e2e-android.mjs --apk $apk --package $app --host /usr/bin/sunshine --color 2060c0 > out 2>&1; then r=ok; grep -a 'tapping again' out || true; else r=RED; red=1; grep -a 'FAIL\|kept' out; fi
-              echo "RESULT $i $app $r"
+                            if timeout 200 node tooling/e2e-android.mjs --apk $apk --package $app --host /usr/bin/sunshine --color 2060c0 > out 2>&1; then r=ok; grep -a 'tapping again' out || true; else r=RED; red=1; grep -a 'FAIL\|kept' out; fi
+              echo "RESULT $i $app $r $AIM"
+              adb logcat -b all -d | grep -a 'input_interaction.*PcView\|arallel poll' | grep -a -B3 -A2 input_inter | cut -c7-120 || true
               adb uninstall $app > /dev/null
             done
           done

@@ -125,16 +125,19 @@ async function main() {
       await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
       // Its lock: until the app knows that the host is online, a tap opens a menu instead
       const lock = ({ id }) => id.endsWith('/grid_overlay');
-      await tap('the host, online and not paired', 60, lock);
-      // The app redraws its list at each check of the host, every 2 s, and Android drops a tap that this
-      // meets (AbsListView.onTouchUp). At the second look, as the PIN may be on its way, and only while no
-      // pairing waits at the host: a PIN that vanished must fail
+      const online = await find('the host, online and not paired', 60, lock);
+      // TEMPORARY: a tap that meets the next result of the app's check of the host
+      if (process.env.AIM) shell(`logcat -T 1 -s com.limelight.LimeLog | while read l; do case "$l" in *'Starting parallel'*) sleep ${process.env.AIM}; input tap ${online.x} ${online.y}; break;; esac; done`);
+      else shell(`input tap ${online.x} ${online.y}`);
+      // Stock's app redraws its list at each check of the host, every 2 s, and Android drops a tap that this
+      // meets (AbsListView.onTouchUp); ours must not. At the second look, as the PIN may be on its way, and
+      // only while no pairing waits at the host: a PIN that vanished must fail
       let looks = 0;
       const { text } = await until('the phone shows the PIN', 60, async () => {
         const shown = screen();
         const pin = shown.find((node) => /PIN on the target PC: \d{4}/.test(node.text));
         const host = shown.find(lock);
-        if (!pin && host && ++looks % 2 === 0 && !(await api('GET', 'pin')).pairings.length) {
+        if (opt.package === 'com.limelight' && !pin && host && ++looks % 2 === 0 && !(await api('GET', 'pin')).pairings.length) {
           console.log('phone: the tap was lost, tapping again');
           shell(`input tap ${host.x} ${host.y}`);
         }
