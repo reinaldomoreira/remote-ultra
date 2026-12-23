@@ -164,8 +164,8 @@
         <translation>Não deu certo (%1). Tente novamente.</translation>
     </message>
     <message>
-        <source>The recovery code that was shown here is not valid any more: another device has made a newer one. Destroy this one and keep the newer sheet.</source>
-        <translation>O código de recuperação que apareceu aqui não vale mais: outro dispositivo criou um mais novo. Destrua este e guarde a folha mais nova.</translation>
+        <source>Another device has made a newer recovery code than the one shown here. Keep the newer sheet, and destroy this one once Account in the settings shows all your computers as up to date.</source>
+        <translation>Outro dispositivo criou um código de recuperação mais novo que o mostrado aqui. Guarde a folha mais nova e destrua esta quando Conta, nas configurações, mostrar todos os seus computadores como atualizados.</translation>
     </message>
     <message>
         <source>The new words and the new recovery code are not valid: destroy them. The old ones still are.</source>

@@ -576,6 +576,8 @@ private slots:
         app.press("codeNext");
         QTRY_VERIFY(!app.sheet()->property("visible").toBool());
         QVERIFY(app.calls().contains("confirmSheet"));
+        app.settle();
+        QCOMPARE(app.message(), QString()); // the code is the valid one
     }
 
     void codeThatAnotherDeviceReplacedIsNotShown()
@@ -589,9 +591,12 @@ private slots:
         QVERIFY(app.sheet()->property("visible").toBool());
         app.account->setProperty("unsavedCode", "");
         QMetaObject::invokeMethod(app.account, "changed");
-        QTRY_VERIFY(app.message().contains("not valid any more"));
+        QMetaObject::invokeMethod(app.account, "changed");
+        QTRY_VERIFY(app.message().contains("a newer recovery code"));
         QVERIFY(!app.sheet()->property("visible").toBool());
         QVERIFY(!app.calls().contains("confirmSheet"));
+        app.closeMessage();
+        QCOMPARE(app.message(), QString()); // once
     }
 
     void sheetGetsTheKeysBackFromAnotherDialog()

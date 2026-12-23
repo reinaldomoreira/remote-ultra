@@ -142,8 +142,9 @@ Item {
             // The computers answered after the start: another device has replaced this code, and has the newer sheet
             if (sheetDialog.visible && sheetDialog.again && account.unsavedCode !== sheetDialog.code) {
                 const saved = sheetDialog.path
+                sheetDialog.again = false // it is visible until it has faded out
                 sheetDialog.close()
-                say(qsTr("The recovery code that was shown here is not valid any more: another device has made a newer one. Destroy this one and keep the newer sheet.") + (saved ? "\n\n" + saved : ""))
+                say(qsTr("Another device has made a newer recovery code than the one shown here. Keep the newer sheet, and destroy this one once Account in the settings shows all your computers as up to date.") + (saved ? "\n\n" + saved : ""))
             }
         }
         function onFinished(code) {
@@ -270,6 +271,7 @@ Item {
 
         function done() {
             newWordsInUse = !waiting
+            again = false // or onChanged() would take confirmSheet() for a newer code
             close()
             account.confirmWords(true) // does nothing if none wait for it
             account.confirmSheet()

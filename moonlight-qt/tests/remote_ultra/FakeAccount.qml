@@ -37,7 +37,7 @@ QtObject {
     function remove(key, words) { note("remove", key, words) }
     function changeWords(words) { note("changeWords", words) }
     function confirmWords(kept) { note("confirmWords", kept) }
-    function confirmSheet() { note("confirmSheet") }
+    function confirmSheet() { note("confirmSheet"); unsavedCode = ""; changed() }
     function sheetFile() { return "file:///C:/Users/Maria/Downloads/remote-ultra-recovery-2026-12-23.txt" }
     function saveSheet(file, text) { note("saveSheet", file); return "C:\\Users\\Maria\\Downloads\\remote-ultra-recovery-2026-12-23.txt" }
     function dismiss(key) { note("dismiss", key) }
