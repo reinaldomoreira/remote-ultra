@@ -835,7 +835,7 @@ jobs:
         run: |
           tail -n 40 sway.log seatd.log "$RUNNER_TEMP/emulator.log" || true
           adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
-          adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime MediaCodec | tail -n 100 || true
+          adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime:E ActivityManager:I ActivityTaskManager:I MediaCodec | tail -n 100 || true
           for log in /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
