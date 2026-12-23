@@ -135,6 +135,14 @@ namespace platf {
   bool sanitize_process_environment();
 
   /**
+   * @brief Add every environment variable that Sunshine and its libraries set at runtime.
+   *
+   * Call it after the configuration is read and before the log starts: on glibc before 2.41, adding a variable can
+   * crash any thread that reads the environment at that moment.
+   */
+  void prepare_process_environment();
+
+  /**
    * @brief Log a hint when no graphical session is visible to Sunshine.
    *
    * Called after every capture method failed to initialize. When neither `WAYLAND_DISPLAY` nor `DISPLAY` is set

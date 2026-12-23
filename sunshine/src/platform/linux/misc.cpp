@@ -204,6 +204,27 @@ namespace platf {
     return true;
   }
 
+  void prepare_process_environment() {
+    // enable low latency mode for AMD
+    // https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/30039
+    lizardbyte::common::set_env("AMD_DEBUG", "lowlatencyenc");
+
+    // Overriding the video_encode extension can cause corrupt video due to outdated FW. Override
+    // only if the user explicitly selects Vulkan so that the autoprobe path will select VAAPI on
+    // such systems.
+    // Ref: https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16457
+    if (config::video.encoder == "vulkan") {
+      // enable Vulkan video extensions for AMD RADV
+      lizardbyte::common::set_env("RADV_PERFTEST", "video_encode");
+      // Above is deprecated on Mesa 26.1+ and replaced by (keep both to ensure best compatibility):
+      lizardbyte::common::append_env("RADV_EXPERIMENTAL", "video_encode", ",");
+    }
+
+    // The tray fills this in while other threads run. Replacing a value leaves the environment array in place;
+    // adding a variable frees it under their getenv(). Qt and the tray take an empty value as unset.
+    setenv("QT_QPA_PLATFORM", "", 0);
+  }
+
   bool log_missing_graphical_session_hint() {
     // KMS capture runs without a session, so the hint does not apply to it.
     if (std::string value; config::video.capture == "kms" || lizardbyte::common::get_env("WAYLAND_DISPLAY", value) || lizardbyte::common::get_env("DISPLAY", value)) {
@@ -1574,21 +1595,6 @@ namespace platf {
    * @brief Initialize the Linux high-precision timer file descriptor.
    */
   std::unique_ptr<deinit_t> init() {
-    // enable low latency mode for AMD
-    // https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/30039
-    lizardbyte::common::set_env("AMD_DEBUG", "lowlatencyenc");
-
-    // Overriding the video_encode extension can cause corrupt video due to outdated FW. Override
-    // only if the user explicitly selects Vulkan so that the autoprobe path will select VAAPI on
-    // such systems.
-    // Ref: https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16457
-    if (config::video.encoder == "vulkan") {
-      // enable Vulkan video extensions for AMD RADV
-      lizardbyte::common::set_env("RADV_PERFTEST", "video_encode");
-      // Above is deprecated on Mesa 26.1+ and replaced by (keep both to ensure best compatibility):
-      lizardbyte::common::append_env("RADV_EXPERIMENTAL", "video_encode", ",");
-    }
-
     // These are allowed to fail.
     gbm::init();
 

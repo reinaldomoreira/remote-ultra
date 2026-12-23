@@ -25,6 +25,9 @@
 
   #include <sys/auxv.h>
 #endif
+#ifdef __FreeBSD__
+  #include "platform/linux/misc.h"
+#endif
 
 // lib includes
 #include <rs.h>
@@ -260,6 +263,10 @@ int main(int argc, char *argv[]) {
   if (config::parse(argc, argv)) {
     return 0;
   }
+
+#if defined(__linux__) || defined(__FreeBSD__)
+  platf::prepare_process_environment();
+#endif
 
   auto log_deinit_guard = logging::init(config::sunshine.min_log_level, config::sunshine.log_file);
   if (!log_deinit_guard) {

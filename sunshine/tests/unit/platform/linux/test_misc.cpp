@@ -15,6 +15,9 @@
   #include <optional>
   #include <string>
 
+  // platform includes
+  #include <unistd.h>
+
   // local includes
   #include "src/config.h"
   #include "src/logging.h"
@@ -143,6 +146,37 @@ TEST_F(ProcessEnvironmentSecurity, PreservesTraySessionVariables) {
   ASSERT_TRUE(platf::sanitize_process_environment());
   EXPECT_STREQ(std::getenv("QT_QPA_PLATFORMTHEME"), "gtk3");
   EXPECT_STREQ(std::getenv("WAYLAND_DISPLAY"), "wayland-test");
+}
+
+TEST_F(ProcessEnvironmentSecurity, LaterChangesAddNoVariable) {
+  constexpr std::array variables {"AMD_DEBUG", "RADV_PERFTEST", "RADV_EXPERIMENTAL", "QT_QPA_PLATFORM"};
+  std::array<std::optional<environment_guard_t>, variables.size()> guards;
+  for (std::size_t index = 0; index < variables.size(); ++index) {
+    guards[index].emplace(variables[index]);
+    ASSERT_EQ(unsetenv(variables[index]), 0);
+  }
+  const auto count = []() {
+    std::size_t entries = 0;
+    while (environ[entries]) {
+      ++entries;
+    }
+    return entries;
+  };
+
+  platf::prepare_process_environment();
+  const auto prepared = count();
+  ASSERT_EQ(setenv("QT_QPA_PLATFORM", "minimal", 1), 0);  // As the tray does once the other threads run
+
+  EXPECT_EQ(count(), prepared);
+}
+
+TEST_F(ProcessEnvironmentSecurity, KeepsTheUsersQtPlatform) {
+  environment_guard_t guard {"QT_QPA_PLATFORM"};
+  ASSERT_EQ(setenv("QT_QPA_PLATFORM", "xcb", 1), 0);
+
+  platf::prepare_process_environment();
+
+  EXPECT_STREQ(std::getenv("QT_QPA_PLATFORM"), "xcb");
 }
 
 TEST(LinuxCaptureSessionHint, LogsOnlyWithoutSessionVariablesAndWithoutKms) {
