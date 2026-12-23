@@ -77,6 +77,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('paired devices', () => {
+  it('says when a change was not saved and reads the connections again', async () => {
+    const wrapper = await mountTroubleshooting()
+    const host = fetch.getMockImplementation()
+    fetch.mockImplementation(async (url, options) => options?.method === 'POST' ? { ok: true, json: async () => ({ status: false }) } : host(url))
+    fetch.mockClear()
+    wrapper.vm.toggleClient('u', false)
+    await flushPromises()
+    expect(wrapper.text()).toContain('remote_ultra.access_failed')
+    expect(fetch.mock.calls.filter(([url]) => url === './api/connections')).toHaveLength(1)
+  })
+})
+
 describe('virtual input troubleshooting', () => {
   it.each([
     ['valid', false],

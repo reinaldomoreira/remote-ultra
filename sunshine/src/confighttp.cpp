@@ -1505,16 +1505,14 @@ namespace confighttp {
       if (choice.level || choice.expires_in) {
         updated = nvhttp::set_client_access(uuid, choice.level, choice.expires_in);
       }
-      if (has_enabled) {
-        updated = updated && nvhttp::set_client_enabled(uuid, enabled);
+      if (has_enabled && (updated || !enabled)) {
+        updated = nvhttp::set_client_enabled(uuid, enabled) && updated;
       }
       output_tree["status"] = updated;
 
-      if (!enabled && output_tree["status"]) {
-        auto cert = nvhttp::get_cert_by_uuid(uuid);
-        if (!cert.empty()) {
-          rtsp_stream::terminate_sessions_by_cert(cert);
-        }
+      // Also when the change could not be saved
+      if (const auto cert = nvhttp::get_cert_by_uuid(uuid); !enabled && !cert.empty()) {
+        rtsp_stream::terminate_sessions_by_cert(cert);
 
         if (rtsp_stream::session_count() == 0 && proc::proc.running() > 0 && !keeps_app(cert)) {
           proc::proc.terminate();
@@ -1569,11 +1567,12 @@ namespace confighttp {
       const bool removed = nvhttp::unpair_client(uuid);
       output_tree["status"] = removed;
 
-      if (removed && !cert.empty()) {
+      // Also when the removal could not be saved
+      if (!cert.empty()) {
         rtsp_stream::terminate_sessions_by_cert(cert);
       }
 
-      if (removed && !keep_app && nvhttp::get_all_clients().empty()) {
+      if (!cert.empty() && !keep_app && nvhttp::get_all_clients().empty()) {
         proc::proc.terminate();
       }
 
@@ -1603,13 +1602,13 @@ namespace confighttp {
 
     print_req(request);
 
-    nvhttp::erase_all_clients();
+    const bool erased = nvhttp::erase_all_clients();
     // Monitor sessions outlive the app
     rtsp_stream::terminate_sessions();
     proc::proc.terminate();
 
     nlohmann::json output_tree;
-    output_tree["status"] = true;
+    output_tree["status"] = erased;
     send_response(response, output_tree);
   }
 

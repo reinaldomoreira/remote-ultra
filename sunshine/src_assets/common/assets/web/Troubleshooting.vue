@@ -441,6 +441,10 @@
           <div><b>{{ $t('_common.success') }}</b> {{ $t('troubleshooting.unpair_single_success') }}</div>
           <button class="btn btn-success ms-auto" @click="clickedApplyBanner">{{ $t('_common.dismiss') }}</button>
         </div>
+        <div class="alert alert-danger" role="alert" v-if="clientChangeFailed">
+          <alert-circle :size="18" class="icon"></alert-circle>
+          {{ $t('remote_ultra.access_failed') }}
+        </div>
         <div class="alert alert-success" v-if="unpairAllStatus === true">
           <check-circle :size="18" class="icon"></check-circle>
           {{ $t('troubleshooting.unpair_all_success') }}
@@ -474,7 +478,7 @@
         </li>
       </ul>
     </div>
-    <ConnectionLog></ConnectionLog>
+    <ConnectionLog ref="connectionLog"></ConnectionLog>
     <!-- Logs -->
     <div class="card my-4">
       <div class="card-body">
@@ -606,6 +610,7 @@
           gamepadDriver: '',
           unpairAllPressed: false,
           unpairAllStatus: null,
+          clientChangeFailed: false,
           virtualhid: {
             installed: false,
             version: '',
@@ -917,8 +922,9 @@
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({ uuid })
-          }).then(() => {
-            this.showApplyMessage = true;
+          }).then((r) => r.json()).then((r) => {
+            this.showApplyMessage = r.status === true;
+            this.clientChangeFailed = r.status !== true;
             this.refreshClients();
           });
         },
@@ -929,11 +935,13 @@
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({ uuid, enabled })
-          }).then(() => {
+          }).then((r) => r.json()).then((r) => {
+            this.clientChangeFailed = r.status !== true;
             this.refreshClients();
           });
         },
         refreshClients() {
+          this.$refs.connectionLog?.load();
           fetch("./api/clients/list")
             .then((response) => response.json())
             .then((response) => {

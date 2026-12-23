@@ -307,8 +307,10 @@ namespace nvhttp {
 
   /**
    * @brief Persist the current state to its backing store.
+   *
+   * @return True when it was written.
    */
-  void save_state() {
+  bool save_state() {
     pt::ptree root;
 
     if (fs::exists(config::nvhttp.file_state)) {
@@ -316,7 +318,7 @@ namespace nvhttp {
         pt::read_json(config::nvhttp.file_state, root);
       } catch (std::exception &e) {
         BOOST_LOG(error) << "Couldn't read "sv << config::nvhttp.file_state << ": "sv << e.what();
-        return;
+        return false;
       }
     }
 
@@ -350,8 +352,9 @@ namespace nvhttp {
       pt::write_json(config::nvhttp.file_state, root);
     } catch (std::exception &e) {
       BOOST_LOG(error) << "Couldn't write "sv << config::nvhttp.file_state << ": "sv << e.what();
-      return;
+      return false;
     }
+    return true;
   }
 
   /**
@@ -1469,6 +1472,17 @@ namespace nvhttp {
   }
 
   /**
+   * @brief Check whether an app is hidden from the client whose request is being handled.
+   *
+   * @param app App to check.
+   * @param running_app Id of the running app.
+   * @return True for an app that a client with limited access may neither start nor join.
+   */
+  bool is_hidden(const proc::ctx_t &app, const std::string &running_app) {
+    return client_access() != remote_ultra::access::level_e::full && app.id != running_app && !remote_ultra::access::starts_nothing(app);
+  }
+
+  /**
    * @brief Build the GameStream application list response.
    *
    * @param response HTTP response object to populate.
@@ -1492,10 +1506,9 @@ namespace nvhttp {
 
     apps.put("<xmlattr>.status_code", 200);
 
-    const auto access = client_access();
     const auto running_app = std::to_string(proc::proc.running());
     for (auto &proc : proc::proc.get_apps()) {
-      if (access != remote_ultra::access::level_e::full && proc.id != running_app && !remote_ultra::access::starts_nothing(proc)) {
+      if (is_hidden(proc, running_app)) {
         continue;
       }
       pt::ptree app;
@@ -1508,7 +1521,7 @@ namespace nvhttp {
     }
 
     remote_ultra::monitors::append_to(apps, remote_ultra::monitors::list(last_verified_client_cert), video::active_hevc_mode >= 3);
-    if (access == remote_ultra::access::level_e::full) {
+    if (client_access() == remote_ultra::access::level_e::full) {
       remote_ultra::virtual_display::append_entry(apps);
     }
   }
@@ -1807,7 +1820,8 @@ namespace nvhttp {
     tree.put("root.cancel", 1);
     tree.put("root.<xmlattr>.status_code", 200);
 
-    const bool full_access = client_access() == remote_ultra::access::level_e::full;
+    const auto access = client_access();
+    const bool full_access = access == remote_ultra::access::level_e::full;
     if (full_access && proc::proc.running() > 0) {
       rtsp_stream::terminate_sessions();
     } else {
@@ -1815,7 +1829,9 @@ namespace nvhttp {
       rtsp_stream::terminate_sessions_by_cert(last_verified_client_cert);
     }
 
-    if (full_access && proc::proc.running() > 0) {
+    // A guest may close what they could have opened, once nobody uses it.
+    const auto running_app = proc::proc.running();
+    if (running_app > 0 && (full_access || (rtsp_stream::session_count() == 0 && remote_ultra::access::may_launch(access, proc::proc.get_apps(), running_app)))) {
       proc::proc.terminate();
     }
 
@@ -1840,7 +1856,14 @@ namespace nvhttp {
     });
 
     auto args = request->parse_query_string();
-    const auto app_image = proc::proc.get_app_image((int) util::from_view(get_arg(args, "appid")));
+    const auto app_id = (int) util::from_view(get_arg(args, "appid"));
+    if (std::ranges::any_of(proc::proc.get_apps(), [id = std::to_string(app_id), running_app = std::to_string(proc::proc.running())](const proc::ctx_t &app) {
+          return app.id == id && is_hidden(app, running_app);
+        })) {
+      response->write(SimpleWeb::StatusCode::client_error_not_found);
+      return;
+    }
+    const auto app_image = proc::proc.get_app_image(app_id);
 
     std::error_code ec;
     const auto status = fs::status(app_image, ec);
@@ -2061,14 +2084,14 @@ namespace nvhttp {
     tcp.join();
   }
 
-  void erase_all_clients() {
+  bool erase_all_clients() {
     std::lock_guard lock {client_auth_mutex()};
     for (const auto &named_cert : client_root.named_devices) {
       record_access(remote_ultra::connection_log::event_e::removed, named_cert);
     }
     client_root = {};
     rebuild_client_cert_chain();
-    save_state();
+    return save_state();
   }
 
   bool unpair_client(const std::string_view uuid) {
@@ -2085,8 +2108,7 @@ namespace nvhttp {
     }
 
     rebuild_client_cert_chain();
-    save_state();
-    return removed;
+    return save_state() && removed;
   }
 
   bool set_client_enabled(const std::string_view uuid, bool enabled) {
@@ -2095,8 +2117,7 @@ namespace nvhttp {
       if (named_cert.uuid == uuid) {
         named_cert.enabled = enabled;
         rebuild_client_cert_chain();
-        save_state();
-        return true;
+        return save_state();
       }
     }
     return false;
@@ -2114,9 +2135,8 @@ namespace nvhttp {
     }
     client->grant.level = new_level;
     rebuild_client_cert_chain();
-    save_state();
     record_access(remote_ultra::connection_log::event_e::changed, *client);
-    return true;
+    return save_state();
   }
 
   std::optional<remote_ultra::access::device_t> find_client(const std::string_view cert) {

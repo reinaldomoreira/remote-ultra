@@ -1316,6 +1316,8 @@ namespace stream {
     if (level == remote_ultra::access::level_e::none) {
       BOOST_LOG(info) << "Ending the stream of a client that has no access any more"sv;
       session::end(*session);
+      input::release(session->input);
+      input::terminate_gamepads(session->client_cert);
     } else if (level < previous) {
       input::release(session->input);
     }

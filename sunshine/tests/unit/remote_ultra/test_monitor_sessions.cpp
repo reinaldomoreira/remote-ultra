@@ -400,6 +400,50 @@ TEST_F(GuestSessionTest, AccessThatEndsEndsTheSession) {
   EXPECT_NE(stream::session::state(*session_), stream::session::state_e::RUNNING);
 }
 
+TEST_F(GuestSessionTest, AccessThatEndsUnplugsTheGamepad) {
+  send_controller();
+  input::testing::process_queued_messages(input_);
+  ASSERT_GE(input::testing::gamepad_id(input_, 0), 0);
+  set_access(level_e::none);
+  EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
+}
+
+TEST_F(GuestSessionTest, LoweredAccessForgetsTheHeldModifier) {
+  std::vector<input::testing::keyboard_event_t> events;
+  input::testing::set_keyboard_sink([&events](const auto &event) {
+    events.push_back(event);
+  });
+  const auto restore = util::fail_guard([]() {
+    input::testing::reset_keyboard_state();
+    input::testing::set_keyboard_sink({});
+  });
+  input::testing::reset_keyboard_state();
+  config::input.keyboard = true;
+  config::input.key_repeat_delay = std::chrono::milliseconds {0};
+  constexpr std::uint16_t left_control = 0xA2;
+  input::testing::send_keyboard_packet(input_, left_control, MODIFIER_CTRL, 0, false);
+  set_access(level_e::gamepad);
+  set_access(level_e::full);
+  events.clear();
+
+  // The host no longer holds Control, so it has to press it for this key.
+  input::testing::send_keyboard_packet(input_, 'C', MODIFIER_CTRL, 0, false);
+  EXPECT_GT(events.size(), 1);
+}
+
+TEST_F(MonitorInputTest, EndingASessionDropsWhatIsQueued) {
+  auto session = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  NV_MULTI_CONTROLLER_PACKET packet {};
+  packet.header.size = util::endian::big<std::uint32_t>(sizeof(packet) - sizeof(packet.header.size));
+  packet.header.magic = util::endian::little<std::uint32_t>(MULTI_CONTROLLER_MAGIC_GEN5);
+  std::vector<std::uint8_t> bytes(sizeof(packet));
+  std::memcpy(bytes.data(), &packet, sizeof(packet));
+  input::passthrough(session, std::move(bytes));
+  ASSERT_EQ(input::testing::queued_input_packet_count(session), 1);
+  end_stream(session);
+  EXPECT_EQ(input::testing::queued_input_packet_count(session), 0);
+}
+
 TEST_F(MonitorInputTest, EndingOneSessionKeepsTheKeysHeldInAnother) {
   std::vector<input::testing::keyboard_event_t> events;
   input::testing::set_keyboard_sink([&events](const auto &event) {

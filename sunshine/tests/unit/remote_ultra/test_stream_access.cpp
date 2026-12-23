@@ -8,6 +8,7 @@
 // standard includes
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 // local includes
@@ -91,12 +92,13 @@ TEST_F(StreamAccessTest, StreamThatIsNotRunningIsRefused) {
   EXPECT_EQ(owner_of(session_token(key)), "none");
 }
 
-TEST_F(StreamAccessTest, LimitedAccessIsRefusedWhileTheStreamRuns) {
+// Every feature beside the stream (clipboard, microphone, files) relies on this. Keep it when merging one.
+TEST_F(StreamAccessTest, ViewAndGamepadGuestsAreRefusedByEveryFeatureBesideTheStream) {
   using remote_ultra::access::level_e;
   const auto stream = track(running, key, "cert");
-  for (const auto level : {level_e::view, level_e::gamepad}) {
+  for (const auto &[level, owner] : {std::pair {level_e::view, "none"}, std::pair {level_e::gamepad, "none"}, std::pair {level_e::full, "cert"}}) {
     remote_ultra::access::sync({{"cert", "", "", true, {level}}});
-    EXPECT_EQ(owner_of(session_token(key)), "none");
+    EXPECT_EQ(owner_of(session_token(key)), owner) << remote_ultra::access::to_string(level);
   }
 }
 

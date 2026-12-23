@@ -4,18 +4,25 @@ import { onMounted, ref } from 'vue'
 const connections = ref([])
 const failed = ref(false)
 
-onMounted(async () => {
+/**
+ * @brief Read the record again.
+ */
+async function load() {
   try {
     const response = await fetch('./api/connections')
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`)
     }
     connections.value = (await response.json()).connections.reverse()
+    failed.value = false
   } catch (e) {
     console.error('Could not read the connection record', e)
     failed.value = true
   }
-})
+}
+
+onMounted(load)
+defineExpose({ load })
 
 /**
  * @brief Format a duration.

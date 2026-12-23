@@ -255,6 +255,21 @@ TEST_F(ClientAuthorizationTest, UnreadableStoredEndMeansNoAccess) {
   EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
 }
 
+TEST_F(ClientAuthorizationTest, ChangeThatCannotBeSavedIsReportedAndStillApplies) {
+  const auto cert = crypto::gen_creds("Guest", 2048).x509;
+  const auto uuid = nvhttp::test_support::add_client("guest", cert, true);
+  ASSERT_FALSE(uuid.empty());
+  config::nvhttp.file_state = SUNSHINE_TEST_BIN_DIR;  // a folder, so it can't be read or written
+
+  EXPECT_FALSE(nvhttp::set_client_access(uuid, remote_ultra::access::level_e::view, std::nullopt));
+  EXPECT_EQ(nvhttp::find_client(cert)->grant.level, remote_ultra::access::level_e::view);
+  EXPECT_FALSE(nvhttp::set_client_enabled(uuid, false));
+  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(cert));
+  EXPECT_FALSE(nvhttp::unpair_client(uuid));
+  EXPECT_FALSE(nvhttp::find_client(cert));
+  EXPECT_FALSE(nvhttp::erase_all_clients());
+}
+
 TEST_F(ClientAuthorizationTest, PairingAgainKeepsTheAccess) {
   const auto credentials = crypto::gen_creds("Sunshine Guest", 2048);
   const auto uuid = nvhttp::test_support::add_client("guest", credentials.x509, true);

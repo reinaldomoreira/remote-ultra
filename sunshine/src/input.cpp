@@ -2453,6 +2453,10 @@ namespace input {
   void reset_input_state(const std::shared_ptr<input_t> &input) {
     reset_mouse_buttons(input.get());
     reset_keyboard_keys(input.get());
+    input->shortcutFlags = 0;
+    input->shift_keys = {};
+    input->control_keys = {};
+    input->alt_keys = {};
     platf::touch_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
     if (std::exchange(input->used_pen, false)) {
       platf::pen_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
@@ -2470,6 +2474,11 @@ namespace input {
     {
       std::lock_guard lock {retained_input_state().mutex};
       --input->active_streams;
+    }
+    {
+      // What is still queued would run after the reset and stay pressed.
+      std::lock_guard lock {input->input_queue_lock};
+      input->input_queue.clear();
     }
 
     // The key repeat may be another session's. It ends by itself once its key is released.

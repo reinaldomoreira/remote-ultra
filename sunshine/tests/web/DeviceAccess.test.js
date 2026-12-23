@@ -94,10 +94,19 @@ describe('access of a paired device', () => {
     expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 
+  it('sets a new end only when told to apply it', async () => {
+    const wrapper = await mountWith(DeviceAccess, () => ({ status: true }), { client })
+    expect(wrapper.get('button').element.disabled).toBe(true)
+    await wrapper.findAll('select')[1].setValue('7200')
+    await flushPromises()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('renews access that ended', async () => {
     const wrapper = await mountWith(DeviceAccess, () => ({ status: true }), { client })
     expect(wrapper.text()).toContain(en.remote_ultra.access_expired)
     await wrapper.findAll('select')[1].setValue('86400')
+    await wrapper.get('button').trigger('click')
     await flushPromises()
     expect(lastPost()).toEqual({ uuid: 'u', expires_in: 86400 })
   })

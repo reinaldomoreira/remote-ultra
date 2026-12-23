@@ -11,6 +11,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['changed'])
 const failed = ref(false)
+const newEnd = ref('')
 
 /**
  * @brief Change what the device may do or until when.
@@ -33,13 +34,11 @@ async function update(change) {
 }
 
 /**
- * @brief Set a new end, counted from now.
- *
- * @param {Event} event Change of the duration list, which goes back to its title.
+ * @brief Set the chosen end, counted from now. The list goes back to its title.
  */
-function renew(event) {
-  const seconds = Number(event.target.value)
-  event.target.value = ''
+function renew() {
+  const seconds = newEnd.value
+  newEnd.value = ''
   update({ expires_in: seconds })
 }
 </script>
@@ -58,12 +57,16 @@ function renew(event) {
     </small>
     <select class="form-select form-select-sm w-auto"
             :aria-label="`${$t('remote_ultra.access_renew')}: ${client.name}`"
-            @change="renew">
-      <option value="" selected disabled>{{ $t('remote_ultra.access_renew') }}</option>
+            v-model="newEnd">
+      <option value="" disabled>{{ $t('remote_ultra.access_renew') }}</option>
       <option v-for="duration in durations" :key="duration.name" :value="duration.seconds">
         {{ $t(`remote_ultra.access_${duration.name}`) }}
       </option>
     </select>
+    <button type="button" class="btn btn-secondary btn-sm"
+            :aria-label="`${$t('_common.apply')}: ${client.name}`"
+            :disabled="newEnd === ''"
+            @click="renew">{{ $t('_common.apply') }}</button>
     <small v-if="client.access === 'gamepad' || (client.access === 'full' && client.expires_at)">{{ $t(`remote_ultra.access_${client.access}_warning`) }}</small>
     <small class="text-danger" role="alert" v-if="failed">{{ $t('remote_ultra.access_failed') }}</small>
   </div>

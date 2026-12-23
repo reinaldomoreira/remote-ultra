@@ -350,7 +350,7 @@ namespace nvhttp {
    * nvhttp::unpair_client("4D7BB2DD-5704-A405-B41C-891A022932E1");
    * @examples_end
    *
-   * @return True when the client entry was found and removed.
+   * @return True when the client entry was found and its removal saved. Unsaved, it lasts until a restart.
    */
   bool unpair_client(std::string_view uuid);
 
@@ -358,7 +358,7 @@ namespace nvhttp {
    * @brief Enable or disable a client.
    * @param uuid The UUID of the client.
    * @param enabled Whether the client should be enabled.
-   * @return true if the client was found and updated.
+   * @return true if the client was found and the change saved. Unsaved, it lasts until a restart.
    */
   bool set_client_enabled(std::string_view uuid, bool enabled);
 
@@ -368,7 +368,7 @@ namespace nvhttp {
    * @param uuid The UUID of the client.
    * @param level New level, or nothing to keep it.
    * @param expires_in Seconds of access from now, 0 for no end, or nothing to keep the end it has.
-   * @return true if the client was found and updated.
+   * @return true if the client was found and the change saved. Unsaved, it lasts until a restart.
    */
   bool set_client_access(std::string_view uuid, std::optional<remote_ultra::access::level_e> level, std::optional<std::int64_t> expires_in);
 
@@ -410,8 +410,10 @@ namespace nvhttp {
    * @examples
    * nvhttp::erase_all_clients();
    * @examples_end
+   *
+   * @return True when their removal was saved. Unsaved, it lasts until a restart.
    */
-  void erase_all_clients();
+  bool erase_all_clients();
 
   /**
    * @brief Get codec mode flags.

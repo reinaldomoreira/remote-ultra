@@ -590,6 +590,32 @@ namespace {
   }
 
   /**
+   * @brief A guest with limited access gets no picture of an app that the list hides.
+   */
+  TEST_F(ClientIdentityTest, LimitedGuestGetsNoPictureOfAHiddenApp) {
+    const auto image = fs::path {SUNSHINE_TEST_BIN_DIR} / ("cover-" + uuid_util::uuid_t::generate().string() + ".png");
+    std::ofstream {image, std::ios::binary} << "\x{89}PNG\r\n\x{1a}\nimage";
+    proc::ctx_t desktop;
+    desktop.id = "11";
+    desktop.image_path = image.string();
+    auto game = desktop;
+    game.id = "12";
+    game.cmd = "game";
+    std::vector apps {desktop, game};
+    apps.swap(proc::proc.get_apps());
+    const auto restore = util::fail_guard([&apps, &image]() {
+      apps.swap(proc::proc.get_apps());
+      std::error_code ec;
+      fs::remove(image, ec);
+    });
+    ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::view, std::nullopt));
+
+    EXPECT_FALSE((connection_t {port, owner}.get("/appasset?appid=12").empty()));
+    EXPECT_FALSE((connection_t {port, guest}.get("/appasset?appid=11").empty()));
+    EXPECT_TRUE((connection_t {port, guest}.get("/appasset?appid=12").empty()));
+  }
+
+  /**
    * @brief A guest with limited access who quits does not close the app of the owner.
    */
   TEST_F(ClientIdentityTest, LimitedGuestCannotCloseTheApp) {
@@ -607,6 +633,17 @@ namespace {
     ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::gamepad, std::nullopt));
     EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
     EXPECT_EQ(proc::proc.running(), 42);
+
+    // Unless it is one they could have opened themselves
+    proc::ctx_t desktop;
+    desktop.id = "42";
+    std::vector apps {desktop};
+    apps.swap(proc::proc.get_apps());
+    const auto restore = util::fail_guard([&apps]() {
+      apps.swap(proc::proc.get_apps());
+    });
+    EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(proc::proc.running(), 0);
   }
 
   /**

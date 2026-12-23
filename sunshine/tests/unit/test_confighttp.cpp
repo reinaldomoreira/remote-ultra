@@ -866,6 +866,14 @@ TEST_F(UnpairTest, ChangingTheAccessDoesNotEnableTheClient) {
   EXPECT_FALSE(device->enabled);
 }
 
+TEST_F(UnpairTest, SwitchingOffEndsTheStreamEvenWhenItCannotBeSaved) {
+  config::nvhttp.file_state = test_web_dir.string();  // a folder, so it can't be read or written
+  const auto response = client->request("POST", "/update-client-test", nlohmann::json {{"uuid", guest_uuid}, {"access", "view"}, {"enabled", false}}.dump(), authenticated_json_headers());
+  ASSERT_EQ(response->status_code, "200 OK");
+  EXPECT_EQ(nlohmann::json::parse(response->content.string())["status"], false);
+  EXPECT_FALSE(is_running(guest_session));
+}
+
 TEST_F(UnpairTest, InvalidAccessChangesNothing) {
   const auto response = client->request("POST", "/update-client-test", nlohmann::json {{"uuid", guest_uuid}, {"access", "view"}, {"expires_in", -1}, {"enabled", false}}.dump(), authenticated_json_headers());
   EXPECT_EQ(response->status_code, "400 Bad Request");
