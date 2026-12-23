@@ -163,16 +163,15 @@ export async function checkGestures({ adb, shell, hostLog, reopen }) {
     // Trackpad, how the app starts
     const plain = box();
     const middle = inWindow(plain, 0.5, 0.5);
-    // The first position of a stream makes the host create its mouse anew, and the desktop may miss it
-    await gesture(...pinch(middle, 40, 60));
-    let got = await gesture(...pinch(middle, 60, 110));
+    let got = await gesture(...pinch(middle, 40, 110));
     let zoomed = box();
     const scale = zoomed.width / plain.width;
-    check('trackpad: pinch zooms the picture', scale > 1.7 && near(zoomed.height / plain.height, scale, 0.1), { plain, zoomed });
-    check('trackpad: after a pinch the pointer is where the app thinks', isAt(got.at, WINDOW.width / 2, WINDOW.height / 2) && !got.buttons, got);
+    check('trackpad: pinch zooms the picture', scale > 1.7 && near(zoomed.height / plain.height, scale, 0.1) && !got.buttons, { plain, zoomed });
+    // The pinch also put the pointer where the app thinks it is, in the middle. Not checked before a move: the first
+    // position of a stream makes the host create its mouse anew, and the desktop may miss it
     got = await gesture(...line([300, 500], [380, 500], 40).map((finger) => [finger]), 50, [null]);
     const moved = got.at?.x - WINDOW.width / 2;
-    check('trackpad: a zoomed move goes right, as far as the picture is large', moved > 10 && moved < 80 && near(got.at.y, WINDOW.height / 2), got);
+    check('trackpad: a zoomed move goes right from the middle, as far as the picture is large', moved > 10 && moved < 80 && near(got.at.y, WINDOW.height / 2), got);
     got = await gesture(...tap([300, 500]));
     check('trackpad: tap clicks', got.buttons === click(LEFT), got);
     got = await gesture(...tap([300, 500], [400, 500]));
@@ -206,7 +205,7 @@ export async function checkGestures({ adb, shell, hostLog, reopen }) {
 
     // Direct touch
     await reopen('<boolean name="checkbox_touchscreen_trackpad" value="false"/>');
-    await gesture(...tap([100, 100])); // beside the window, for the same reason
+    await gesture(...tap([100, 100])); // beside the window: the first position, as above
     await startWev();
     const direct = box();
     const [x, y] = [0.25, 0.25];
