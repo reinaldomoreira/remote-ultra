@@ -182,13 +182,6 @@ QString Account::key() const
     return list()["key"].toString();
 }
 
-bool Account::upToDate(const QString& host) const
-{
-    // What it confirmed before says nothing if it now refuses to talk about it
-    static const QStringList REFUSALS { "newer_format", "version_limit", "unknown_sender" };
-    return m_State.confirmed.value(host) == versionOf(list()) && !m_Others.contains(host) && !REFUSALS.contains(m_Codes.value(host));
-}
-
 QJsonObject Account::ownEntryIn(const QJsonObject& list) const
 {
     return deviceOf(list, hex(publicOf(KeyType::Agree, m_State.device)));
@@ -215,7 +208,7 @@ QVariantList Account::devices() const
             { "kind", device["kind"].toString() },
             { "name", device["name"].toString() },
             { "self", key == self },
-            { "confirmed", device["kind"] != "host" || upToDate(key) },
+            { "confirmed", device["kind"] != "host" || (m_State.confirmed.value(key) == versionOf(mine) && !m_Others.contains(key)) },
             { "code", m_Codes.value(key) },
             { "otherCertificate", m_OtherCertificate.contains(key) },
         });
@@ -233,10 +226,11 @@ QVariantList Account::unconfirmed() const
     const auto add = [&](const QJsonObject& host, bool removed) {
         const QString key = host["key"].toString();
         hosts.append(QVariantMap { { "key", key }, { "name", host["name"].toString() }, { "removed", removed },
-                                    { "code", m_Others.contains(key) ? "conflict" : m_Codes.value(key) } }); // whatever it said
+                                    { "code", conflicts(key) ? "conflict" : m_Others.contains(key) ? "unknown_key" : m_Codes.value(key) } }); // whatever it said
     };
     for (const QJsonObject& host : devicesOf(mine, "host")) {
-        if (!upToDate(host["key"].toString())) {
+        const QString key = host["key"].toString();
+        if (m_State.confirmed.value(key) != versionOf(mine) || m_Others.contains(key)) {
             add(host, false);
         }
     }
@@ -248,12 +242,17 @@ QVariantList Account::unconfirmed() const
     return hosts;
 }
 
+bool Account::conflicts(const QString& host) const
+{
+    const auto other = m_Others.constFind(host);
+    return other != m_Others.constEnd() && (other->trusted || other->related || !deviceOf(list(), host).isEmpty());
+}
+
 QStringList Account::conflictWith() const
 {
     QStringList names;
-    const QJsonObject mine = list();
     for (auto it = m_Others.begin(); it != m_Others.end(); ++it) {
-        if (it->trusted || !deviceOf(mine, it.key()).isEmpty()) {
+        if (conflicts(it.key())) {
             names.append(it->name);
         }
     }
@@ -512,7 +511,7 @@ void Account::ring(const QJsonObject& host)
     const QString key = host["key"].toString();
     m_Rung[key] = m_Config.steady();
     ask(host, { { "type", "ring" }, { "list_version", versionOf(list()) } }, [this, host, key](const QJsonObject& answer) {
-        m_Codes[key] = answer["code"].toString();
+        heard(key, answer["code"].toString());
         const QJsonObject mine = list();
         if (deviceOf(mine, key)["kind"] != "host") {
             return; // it left meanwhile
@@ -541,6 +540,10 @@ void Account::ring(const QJsonObject& host)
             }
 
             const qint64 version = answer["list_version"].toInteger();
+            if (version != versionOf(mine) && m_State.confirmed.value(key) == versionOf(mine)) {
+                unconfirm(key);
+                m_Sent.remove(key); // it may have confirmed after it gave this answer, and does so again
+            }
             if (version > versionOf(mine)) {
                 ask(host, { { "type", "list" } }, [this, host](const QJsonObject& answer) { takeAnswer(host, answer); });
             }
@@ -623,9 +626,27 @@ void Account::notKnownBy(const QString& host)
     }
 }
 
+void Account::heard(const QString& host, const QString& code)
+{
+    static const QStringList REFUSALS { "newer_format", "version_limit", "unknown_sender" };
+    m_Codes[host] = code;
+    if (REFUSALS.contains(code)) {
+        unconfirm(host);
+    }
+}
+
+// What it confirmed before is not so any more. It stays known as one that had this device, see notKnownBy()
+void Account::unconfirm(const QString& host)
+{
+    if (m_State.confirmed.value(host) != 0) {
+        m_State.confirmed[host] = 0;
+        save(m_State);
+    }
+}
+
 void Account::takeAnswer(const QJsonObject& host, const QJsonObject& answer)
 {
-    m_Codes[host["key"].toString()] = answer["code"].toString();
+    heard(host["key"].toString(), answer["code"].toString());
     if (answer["code"] == "unknown_sender") {
         notKnownBy(host["key"].toString());
     }
@@ -654,16 +675,16 @@ void Account::consider(const QJsonObject& host, const Signed& theirs)
         return;
     }
     if (read.isEmpty() || code == "bad_signature") {
-        m_Codes[from] = code;
+        heard(from, code);
         return;
     }
 
     if (versionOf(read) == MAX_VERSION) {
-        m_Codes[from] = "version_limit"; // no list can follow it
+        heard(from, "version_limit"); // no list can follow it
         return;
     }
     if (versionOf(read) - versionOf(mine) > MAX_VERSION_STEP) {
-        m_Codes[from] = "version_limit";
+        heard(from, "version_limit");
         return;
     }
     if (code == "accepted") {
@@ -691,7 +712,12 @@ void Account::consider(const QJsonObject& host, const Signed& theirs)
     if (leadsTo(mine["links"].toArray(), read["key"].toString(), key())) {
         m_Floor = qMax(m_Floor, qint64(versionOf(read)));
     }
-    m_Others[from] = { theirs, code != "unknown_key" || (known.trusted && known.list.list == theirs.list), host["name"].toString() };
+    const QJsonArray links = mine["links"].toArray();
+    const bool related = std::any_of(links.begin(), links.end(), [&](const QJsonValue& link) {
+        const QString before = link["from"].toString();
+        return leadsTo(links, before, key()) && leadsTo(read["links"].toArray(), before, read["key"].toString());
+    });
+    m_Others[from] = { theirs, code != "unknown_key" || (known.trusted && known.list.list == theirs.list), host["name"].toString(), related };
 }
 
 void Account::takeOver(const Signed& theirs)
@@ -727,7 +753,9 @@ void Account::takeOver(const Signed& theirs)
         return !old.isEmpty() && old["kind"] == device["kind"] && old["certificate"] == device["certificate"];
     });
     for (const QJsonObject& device : added) {
-        next.notices.append(QJsonObject { { "what", "added" }, { "name", device["name"] }, { "kind", device["kind"] } });
+        if (next.notices.size() < MAX_DEVICES) { // more would only keep the person from the page where they can act
+            next.notices.append(QJsonObject { { "what", "added" }, { "name", fitName(device["name"].toString()) }, { "kind", device["kind"] } });
+        }
     }
     if (!save(next)) {
         return;
@@ -929,14 +957,17 @@ void Account::confirmSheet()
 
 void Account::noticed(const QVariantMap& notice)
 {
+    if (!m_Busy) {
+        load(); // another window of this app may have changed it
+    }
     for (int i = 0; i < m_State.notices.size(); i++) {
         if (m_State.notices.at(i).toObject().toVariantMap() == notice) {
             m_State.notices.removeAt(i);
-            save(m_State); // if that fails it comes back at the next start, but not now, again and again
-            emit changed();
-            return;
+            save(m_State); // if that fails it comes back later, but not at once
+            break;
         }
     }
+    emit changed();
 }
 
 QUrl Account::sheetFile() const

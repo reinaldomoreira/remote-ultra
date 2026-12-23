@@ -44,7 +44,8 @@ class Account : public QObject
     // A computer has a list that doesn't follow from ours: merge() makes one of both. Until merge() has
     // checked it with the words, it may also be one that the computer made up, and has no questions
     Q_PROPERTY(bool conflict READ conflict NOTIFY changed)
-    // The names of the computers with such a list. Not a removed one, which could keep a made-up list forever
+    // The names of the computers with such a list. Not a removed one with a list that
+    // it may have made up: nothing would end that
     Q_PROPERTY(QStringList conflictWith READ conflictWith NOTIFY changed)
     // What merge() needs to know: { key, name, kind, added, replaces, stays }. added: only the other list has it; otherwise
     // the other list removed it. replaces: the name of the device that goes if this one stays. stays: undefined without an answer
@@ -177,6 +178,7 @@ private:
         AccountFormat::Signed list;
         bool trusted; // somebody with the words of this account made it
         QString name; // of the host, which may be in no list of ours any more
+        bool related; // its key follows from one that ours had too, which no host can make up
     };
     // What scrypt gives for an edit or a merge
     struct Keys
@@ -200,8 +202,6 @@ private:
 
     QJsonObject list() const;
     QString key() const;
-    // Whether a host of the list has it, as far as is known
-    bool upToDate(const QString& host) const;
     // The entry of this device; empty if there is none
     QJsonObject ownEntryIn(const QJsonObject& list) const;
     // This client as a new device
@@ -212,6 +212,9 @@ private:
     void ask(const QJsonObject& host, QJsonObject request, std::function<void(const QJsonObject&)> done, std::optional<qint64> hostTime = {});
     void ring(const QJsonObject& host);
     void sendList(const QJsonObject& host);
+    void heard(const QString& host, const QString& code);
+    void unconfirm(const QString& host);
+    bool conflicts(const QString& host) const;
     void takeAnswer(const QJsonObject& host, const QJsonObject& answer);
     void consider(const QJsonObject& host, const AccountFormat::Signed& theirs);
     void takeOver(const AccountFormat::Signed& theirs);

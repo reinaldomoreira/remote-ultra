@@ -398,12 +398,12 @@
         <translation>Ele não conhece este dispositivo. Veja em outro dispositivo da conta se este foi removido.</translation>
     </message>
     <message>
-        <source>If this stays, leave the account at that computer too.</source>
-        <translation>Se isso continuar, saia da conta também nesse computador.</translation>
-    </message>
-    <message>
         <source>It has other changes. Choose &quot;Compare the changes&quot;.</source>
         <translation>Ele tem outras alterações. Escolha &quot;Comparar as alterações&quot;.</translation>
+    </message>
+    <message>
+        <source>If this stays, leave the account at that computer too.</source>
+        <translation>Se isso continuar, saia da conta também nesse computador.</translation>
     </message>
     <message>
         <source>If this stays, leave the account at that computer and add it again.</source>
@@ -766,8 +766,8 @@
         <translation>Nenhum outro dispositivo seu pode alterar a conta. Sem este, só o código de recuperação junto com as suas cinco palavras a traz de volta.</translation>
     </message>
     <message>
-        <source>Not all your computers have the newest list yet, and this device then stops telling them. Until another device of yours does, they still let in devices that you removed.</source>
-        <translation>Nem todos os seus computadores têm a lista mais nova, e este dispositivo deixa então de avisá-los. Até que outro dispositivo seu os avise, eles ainda deixam entrar os dispositivos que você removeu.</translation>
+        <source>Some of your computers don&apos;t have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.</source>
+        <translation>Alguns dos seus computadores ainda não têm a lista mais nova. Se você sair, este dispositivo deixa de enviá-la a eles. Até que outro dispositivo seu faça isso, eles ainda deixam entrar os dispositivos que você removeu.</translation>
     </message>
 </context>
 <context>

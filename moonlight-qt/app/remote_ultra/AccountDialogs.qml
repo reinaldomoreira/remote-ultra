@@ -222,6 +222,7 @@ Item {
 
         closePolicy: Popup.NoAutoClose
         onOpened: noticeLabel.forceActiveFocus(Qt.TabFocusReason)
+        onAboutToHide: noticeLabel.forceActiveFocus() // the next one starts with what had the keys last, until it has faded in
         onClosed: Qt.callLater(next)
 
         ColumnLayout {

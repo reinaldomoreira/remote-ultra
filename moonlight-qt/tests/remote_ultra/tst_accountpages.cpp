@@ -649,6 +649,19 @@ private slots:
         QVERIFY(app.calls().contains("noticed Attic"));
     }
 
+    void nextNoticeDoesntStartAtItsButton()
+    {
+        App app;
+        app.account->setProperty("notices", QVariantList { notice("added", "Attic", "host"), notice("added", "Phone", "client") });
+        QTRY_VERIFY(app.notice().contains("\"Attic\""));
+        app.press("noticeButton");
+        // Also while it fades in
+        QTRY_VERIFY(app.noticeDialog()->property("visible").toBool() && App::evalIn(app.sheet(), "noticeLabel.text").toString().contains("\"Phone\""));
+        app.key(Qt::Key_Return);
+        QVERIFY(!app.calls().contains("noticed Phone"));
+        QTRY_VERIFY(app.notice().contains("\"Phone\""));
+    }
+
     void unreadNoticeIsShownAtTheNextStart()
     {
         App app([](QObject* account) { account->setProperty("notices", QVariantList { notice("added", "Attic", "host") }); });
@@ -991,9 +1004,25 @@ private slots:
         member(app);
         app.openPage();
         QObject* dialog = app.window->findChild<QObject*>("leaveDialog");
-        QVERIFY(dialog->property("text").toString().contains("Not all your computers have the newest list yet"));
+        QVERIFY(dialog->property("text").toString().contains("Some of your computers don't have the newest list yet"));
         app.account->setProperty("unconfirmed", QVariantList());
         QVERIFY(!dialog->property("text").toString().contains("newest list"));
+    }
+
+    void leavingStartsAtNoAlsoTheSecondTime()
+    {
+        App app;
+        member(app);
+        app.openPage();
+        QObject* dialog = app.window->findChild<QObject*>("leaveDialog");
+        app.press("leave");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QMetaObject::invokeMethod(App::evalIn(dialog, "footer.standardButton(0x4000)").value<QObject*>(), "forceActiveFocus");
+        app.key(Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        // What gets the keys as soon as it opens
+        QVERIFY(App::evalIn(dialog, "footer.standardButton(0x10000).focus").toBool());
+        QVERIFY(!App::evalIn(dialog, "footer.standardButton(0x4000).focus").toBool());
     }
 
     void answersReachTheAccount()

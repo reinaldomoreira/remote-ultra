@@ -835,7 +835,16 @@ private slots:
         QTRY_COMPARE(deviceNamed(*client, "desk")["code"].toString(), code);
         QCOMPARE(deviceNamed(*client, "desk")["confirmed"].toBool(), false);
         QCOMPARE(client->unconfirmed().size(), 1);
+
+        // Silence is no confirmation, and neither is a restart
+        desk.setOnline(false);
+        refresh(*client);
+        QTRY_COMPARE(deviceNamed(*client, "desk")["code"].toString(), QString("offline"));
+        QCOMPARE(deviceNamed(*client, "desk")["confirmed"].toBool(), false);
+        QCOMPARE(Client(m_Mailbox->url(), "laptop").unconfirmed().size(), 1);
+
         desk.instead = {};
+        desk.setOnline(true);
         refresh(*client);
         QTRY_VERIFY(client->unconfirmed().isEmpty());
     }
@@ -855,10 +864,22 @@ private slots:
         QCOMPARE(client->run([&]() { client->remove(desk.key(), client->words); }), QString());
 
         QTRY_COMPARE(client->unconfirmed().size(), 1);
-        QTRY_COMPARE(client->unconfirmed()[0].toMap()["code"].toString(), QString("conflict"));
+        QTRY_COMPARE(client->unconfirmed()[0].toMap()["code"].toString(), QString("unknown_key"));
         QVERIFY(!client->conflict());
         QVERIFY(client->conflictWith().isEmpty());
         QCOMPARE(client->run([&]() { client->merge(client->words); }), QString("nothing_to_merge"));
+    }
+
+    // Only the removed computer has what the other client did
+    void removedComputerCanStillShowARealConflict()
+    {
+        const Fork both = fork([](Fork& fork) { QCOMPARE(fork.laptop->run([&]() { fork.laptop->changeWords(fork.laptop->words); }), QString()); },
+                               [](Fork& fork) { QCOMPARE(fork.phone->run([&]() { fork.phone->changeWords(fork.phone->words); }), QString()); });
+
+        QCOMPARE(both.laptop->run([&]() { both.laptop->remove(both.attic->key(), both.laptop->words); }), QString());
+
+        QTRY_COMPARE(both.laptop->conflictWith(), QStringList("attic"));
+        QCOMPARE(both.laptop->run([&]() { both.laptop->merge(both.laptop->words); }), QString("no_match")); // it asks for the other words
     }
 
     void codeSaysThatNoComputerAnswered()

@@ -166,9 +166,7 @@ FocusScope {
             return removed ? qsTr("It doesn't know this device. Leave the account at that computer too.") :
                              qsTr("It doesn't know this device. Look on another device of the account whether this one was removed.")
         case "conflict":
-        case "unknown_key":
-            return removed ? qsTr("If this stays, leave the account at that computer too.") : Account.conflict ? qsTr("It has other changes. Choose \"Compare the changes\".") :
-                                      qsTr("If this stays, leave the account at that computer and add it again.")
+            return qsTr("It has other changes. Choose \"Compare the changes\".")
         }
         return removed ? qsTr("If this stays, leave the account at that computer too.") :
                          qsTr("If this stays, leave the account at that computer and add it again.")
@@ -864,9 +862,11 @@ FocusScope {
               (!hasComputer && accountState === "member" ? "\n\n" + qsTr("If no other device has it, the account is then gone.") :
                (accountState === "member" || accountState === "maybe_removed") && !devices.some(device => device.kind === "client" && !device.self) ?
                    "\n\n" + qsTr("No other device of yours can change the account. Without this one, only the recovery code together with your five words gets it back.") : "") +
-              (unconfirmed.length > 0 ? "\n\n" + qsTr("Not all your computers have the newest list yet, and this device then stops telling them. Until another device of yours does, they still let in devices that you removed.") : "")
-        // Some systems put Yes last, where the keys start
+              // With "maybe_removed" this device is the one with the old list
+              (unconfirmed.length > 0 && accountState !== "maybe_removed" ? "\n\n" + qsTr("Some of your computers don't have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.") : "")
+        // Some systems put Yes last, where the keys start. Once more at the end, as the dialog has that focus while it fades in again
         onOpened: footer.standardButton(Dialog.No).forceActiveFocus(Qt.TabFocusReason)
+        onAboutToHide: footer.standardButton(Dialog.No).forceActiveFocus()
         onAccepted: Account.leave()
     }
 }

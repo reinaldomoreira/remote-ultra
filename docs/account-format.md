@@ -133,6 +133,8 @@ key, with its own list. An editor that meets a list which doesn't follow from it
   removed counts as known), and the links of its own lead from that key: the host is only behind, and the editor just sends its own. The
   same goes for a list that it already merged into its own: it remembers the SHA-256 of the last 32. Otherwise a host could
   block every edit, its own removal too, by sending such a list again and again.
+- **Doesn't tell the person** of the list of a host that it removed, unless that list's `key` follows from one that its own
+  had too: the host may have made it up, and nothing would end the notice.
 - **Asks the person** about each key that only the other list has, and each of its own that the other removed: does it stay?
   Otherwise someone who knows the words and has the seed of a removed client could slip a device in, or throw all others out. A
   new key with a certificate it knows is one question: did this computer join again? Only one of the two keys stays. Without an
