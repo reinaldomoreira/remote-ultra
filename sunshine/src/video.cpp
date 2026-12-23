@@ -37,6 +37,7 @@ extern "C" {
 #include "nvenc/nvenc_encoder.h"
 #include "platform/common.h"
 #include "remote_ultra/adaptive_bitrate.h"
+#include "remote_ultra/linux/virtual_display_kwin.h"
 #include "remote_ultra/share_handle_lock.h"
 #include "stream.h"
 #include "sync.h"
@@ -1858,7 +1859,11 @@ namespace video {
       auto display_name {source.map_output_name(pinned_output)};
 #if !defined(_WIN32) && !defined(__APPLE__)
       // Backends here capture another output when they don't know the name
-      if (!std::ranges::contains(source.display_names(dev_type), display_name)) {
+      bool known = std::ranges::contains(source.display_names(dev_type), display_name);
+  #ifdef SUNSHINE_BUILD_KWIN
+      known = known || std::ranges::contains(remote_ultra::virtual_display::kwin::existing(), display_name);
+  #endif
+      if (!known) {
         display_name.clear();
       }
 #endif
@@ -1882,6 +1887,11 @@ namespace video {
     // Refresh the display names
     auto old_display_names = std::move(display_names);
     display_names = source.display_names(dev_type);
+#ifdef SUNSHINE_BUILD_KWIN
+    if (platf::waits_for_monitor(current_display_name, display_names)) {
+      display_names.clear();
+    }
+#endif
 
     // If we now have no displays, let's put the old display array back and fail
     if (display_names.empty() && !old_display_names.empty()) {
@@ -3738,6 +3748,19 @@ namespace video {
     return flag;
   }
 
+  /**
+   * @brief Get the display to probe the encoders with.
+   *
+   * @return Display name, empty for any.
+   */
+  static std::string probe_output_name() {
+    auto name = display_device::map_output_name(config::video.output_name);
+#ifdef SUNSHINE_BUILD_KWIN
+    name = remote_ultra::virtual_display::kwin::probe_output(name);
+#endif
+    return name;
+  }
+
   bool validate_legacy_codec(encoder_t &encoder, int video_format) {
     if (!is_legacy_video_format(video_format)) {
       return false;
@@ -3750,7 +3773,7 @@ namespace video {
 
     config_t config {1920, 1080, 60, 6000, 1000, 1, 1, 1, video_format, 0, 0, 0};
     std::shared_ptr<platf::display_t> display;
-    reset_display(display, encoder.platform_formats->dev_type, display_device::map_output_name(config::video.output_name), config);
+    reset_display(display, encoder.platform_formats->dev_type, probe_output_name(), config);
     if (!display || !display->is_codec_supported(codec.name, config)) {
       return false;
     }
@@ -3782,7 +3805,7 @@ namespace video {
    * @brief Validate encoder before it is used.
    */
   bool validate_encoder(encoder_t &encoder, bool expect_failure) {
-    const auto output_name {display_device::map_output_name(config::video.output_name)};
+    const auto output_name {probe_output_name()};
     std::shared_ptr<platf::display_t> disp;
 
     BOOST_LOG(info) << "Trying encoder ["sv << encoder.name << ']';

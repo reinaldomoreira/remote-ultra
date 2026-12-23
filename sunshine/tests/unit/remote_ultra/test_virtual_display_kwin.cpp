@@ -8,7 +8,6 @@
   #include "../../tests_common.h"
 
   // standard includes
-  #include <algorithm>
   #include <chrono>
   #include <cstdio>
   #include <cstdlib>
@@ -24,7 +23,10 @@
   // local includes
   #include <src/config.h>
   #include <src/platform/common.h>
+  #include <src/platform/linux/misc.h>
   #include <src/remote_ultra/linux/virtual_display_kwin.h>
+  #include <src/video.h>
+  #include <src/video_capture_groups.h>
 
 namespace {
   using namespace remote_ultra::virtual_display;
@@ -61,68 +63,36 @@ TEST(VirtualDisplayKwinTests, OnlyOutputsOfThisBackendAreOurs) {
   EXPECT_FALSE(is_ours(""));
 }
 
-class VirtualMonitorCaptureTest: public testing::Test {
-protected:
-  void TearDown() override {
-    set_live(OURS, false);
-    set_live(output_name(2), false);
-  }
-
-  // What monitor_to_capture() chooses while the host has these other monitors.
-  static std::string choice(const std::string &name, std::vector<std::string> others) {
-    return monitor_to_capture(name, [&others]() {
-      add_live(others);
-      return others;
-    });
-  }
-
-  const std::string OURS = output_name(1);
-};
-
-TEST_F(VirtualMonitorCaptureTest, WithoutVirtualMonitorNothingChanges) {
-  EXPECT_EQ(choice("", {}), "");
-  EXPECT_EQ(choice("DP-1", {"DP-1"}), "");
-  EXPECT_EQ(choice(OURS, {"DP-1"}), "");
-}
-
-TEST_F(VirtualMonitorCaptureTest, OnlyTheVirtualMonitorIsCapturedThroughKwin) {
-  set_live(OURS, true);
-  EXPECT_EQ(choice(OURS, {"DP-1"}), OURS);
-  EXPECT_EQ(choice("DP-1", {"DP-1"}), "");
-  EXPECT_EQ(choice("", {"DP-1"}), "");
-}
-
-TEST_F(VirtualMonitorCaptureTest, EachSessionGetsItsOwnVirtualMonitor) {
-  set_live(OURS, true);
-  set_live(output_name(2), true);
-  EXPECT_EQ(choice(output_name(2), {}), output_name(2));
-}
-
-// The encoder probe of a host without a lit monitor
-TEST_F(VirtualMonitorCaptureTest, VirtualMonitorStandsInWhenThereIsNoOther) {
-  set_live(OURS, true);
-  EXPECT_EQ(choice("", {}), OURS);
-  EXPECT_EQ(choice("DP-1", {}), OURS);
-}
-
-TEST_F(VirtualMonitorCaptureTest, RemovedVirtualMonitorIsForgotten) {
-  set_live(OURS, true);
-  set_live(OURS, false);
-  EXPECT_EQ(choice(OURS, {}), "");
-}
-
-TEST_F(VirtualMonitorCaptureTest, VirtualMonitorIsListedOnceAndLast) {
-  set_live(OURS, true);
+TEST(VirtualDisplayKwinTests, StreamOfAPhysicalMonitorWaitsForItInsteadOfAVirtualOne) {
+  platf::reset_capture_sources_for_testing();
+  const video::display_source_t source {
+    .map_output_name = [](const std::string &name) {
+      return name;
+    },
+    .display_names = [](platf::mem_type_e) {
+      return std::vector {output_name(1)};
+    },
+  };
   std::vector<std::string> names {"DP-1"};
-  add_live(names);
-  add_live(names);
-  EXPECT_EQ(names, (std::vector<std::string> {"DP-1", OURS}));
+  int index = 0;
+  video::refresh_displays(platf::mem_type_e::system, names, index, {}, source);
+  EXPECT_EQ(names.at(index), "DP-1");
 }
 
-TEST_F(VirtualMonitorCaptureTest, CaptureListsTheVirtualMonitorWhateverItsMethod) {
-  EXPECT_FALSE(std::ranges::contains(platf::display_names(platf::mem_type_e::system), OURS));
-  set_live(OURS, true);
-  EXPECT_TRUE(std::ranges::contains(platf::display_names(platf::mem_type_e::system), OURS));
+TEST(VirtualDisplayKwinTests, StreamWithoutAMonitorYetTakesTheVirtualOne) {
+  platf::reset_capture_sources_for_testing();
+  const video::display_source_t source {
+    .map_output_name = [](const std::string &name) {
+      return name;
+    },
+    .display_names = [](platf::mem_type_e) {
+      return std::vector {output_name(1)};
+    },
+  };
+  std::vector<std::string> names;
+  int index = -1;
+  video::refresh_displays(platf::mem_type_e::system, names, index, {}, source);
+  EXPECT_EQ(names.at(index), output_name(1));
 }
 
 TEST(VirtualDisplayKwinTests, ParsesOutputsAndModes) {
@@ -261,6 +231,61 @@ TEST_F(VirtualDisplayKwinSessionTest, SameMonitorTakesANewMode) {
   const auto monitor = backend->create(make_request(2560, 1440, 60000));
   ASSERT_TRUE(monitor) << monitor.error();
   EXPECT_EQ(current_mode(output_name(1)), "2560x1440@60000");
+}
+
+// Automatic capture that found nothing yet, as KMS without a lit screen: the outputs of this session are KWin's alone.
+class VirtualDisplayKwinCaptureSessionTest: public VirtualDisplayKwinSessionTest {
+protected:
+  void SetUp() override {
+    platf::reset_capture_sources_for_testing();
+    platf::set_kms_verifier_for_testing([]() {
+      return false;
+    });
+    VirtualDisplayKwinSessionTest::SetUp();
+  }
+
+  void TearDown() override {
+    platf::set_kms_verifier_for_testing({});
+    VirtualDisplayKwinSessionTest::TearDown();
+  }
+
+  static std::string captured(const std::string &name) {
+    const auto display = platf::display(platf::mem_type_e::system, name, {.width = 1280, .height = 720, .framerate = 60});
+    return display ? display->output_name : "nothing";
+  }
+
+  const std::string ours = output_name(1);
+};
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorIsCapturedThroughKwinWhateverTheMethod) {
+  const auto monitor = backend->create(make_request(1280, 720, 60000));
+  ASSERT_TRUE(monitor) << monitor.error();
+  EXPECT_EQ(captured(ours), ours);
+}
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, MissingVirtualMonitorIsNotReplacedByAnother) {
+  EXPECT_EQ(captured(ours), "nothing");
+}
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorStandsInForMissingOnes) {
+  EXPECT_EQ(platf::display_names(platf::mem_type_e::unknown), std::vector<std::string> {});
+  EXPECT_EQ(probe_output("DP-1"), "DP-1");
+  {
+    const auto monitor = backend->create(make_request(1280, 720, 60000));
+    ASSERT_TRUE(monitor) << monitor.error();
+    EXPECT_EQ(platf::display_names(platf::mem_type_e::unknown), std::vector<std::string> {ours});
+    EXPECT_EQ(probe_output("DP-1"), ours);
+  }
+  EXPECT_EQ(platf::display_names(platf::mem_type_e::unknown), std::vector<std::string> {});
+}
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorThatKwinTurnedOffDoesNotExist) {
+  const auto monitor = backend->create(make_request(1280, 720, 60000));
+  ASSERT_TRUE(monitor) << monitor.error();
+  EXPECT_EQ(existing(), std::vector<std::string> {ours});
+  output_of(std::format("kscreen-doctor output.{}.disable", ours).c_str());
+  EXPECT_EQ(existing(), std::vector<std::string> {});
+  EXPECT_EQ(captured(ours), "nothing");
 }
 
 TEST_F(VirtualDisplayKwinSessionTest, ForcedCaptureOfAnotherKindHasAReason) {

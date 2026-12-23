@@ -6,7 +6,6 @@
 
 // standard includes
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -68,20 +67,19 @@ namespace remote_ultra::virtual_display::kwin {
   void set_live(const std::string &name, bool exists);
 
   /**
-   * @brief Add the monitors of this backend to those that a capture method lists, unless it knows them.
+   * @brief List the monitors of this backend that KWin has, whatever captures the physical ones.
    *
-   * @param names Connector names, in the order of preference.
+   * @return Connector names.
    */
-  void add_live(std::vector<std::string> &names);
+  std::vector<std::string> existing();
 
   /**
-   * @brief Find the monitor that must be captured through KWin, whatever captures the others: KMS can't see ours.
+   * @brief Choose the monitor to probe the encoders with.
    *
-   * @param display_name Name to capture; the encoder probe gives none, or that of a physical monitor.
-   * @param list Lists all monitors, add_live() included.
-   * @return One of ours if it was named or if the host has no others, or an empty name.
+   * @param configured Name from the settings; may be empty.
+   * @return One of ours if the host has no others, which no other capture method than KWin's could open, or `configured`.
    */
-  std::string monitor_to_capture(const std::string &display_name, const std::function<std::vector<std::string>()> &list);
+  std::string probe_output(const std::string &configured);
 
   /**
    * @brief Explain why a Plasma host with a forced capture method has no virtual monitors.
@@ -138,3 +136,14 @@ namespace remote_ultra::virtual_display::kwin {
    */
   std::vector<std::string> enable_arguments(const std::vector<output_t> &outputs, const std::vector<std::string> &names, bool enabled);
 }  // namespace remote_ultra::virtual_display::kwin
+
+namespace platf {
+  /**
+   * @brief Check whether a stream must wait for its monitor. Defined in misc.cpp, which knows the capture method.
+   *
+   * @param current Monitor of the stream; empty when it has none yet.
+   * @param names Monitors left.
+   * @return Whether only virtual ones are left, which other clients opened, and the stream is of a physical one.
+   */
+  bool waits_for_monitor(const std::string &current, const std::vector<std::string> &names);
+}  // namespace platf

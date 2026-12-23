@@ -82,25 +82,24 @@ namespace remote_ultra::virtual_display {
       }
     }
 
-    void add_live(std::vector<std::string> &names) {
-      std::scoped_lock lock {live_mutex};
-      for (const auto &name : live) {
-        if (!std::ranges::contains(names, name)) {
-          names.push_back(name);
-        }
+    std::vector<std::string> existing() {
+      std::vector<std::string> names;
+      {
+        std::scoped_lock lock {live_mutex};
+        names = live;
       }
+      if (!names.empty()) {
+        const auto outputs = platf::kwin_display_names();
+        std::erase_if(names, [&outputs](const std::string &name) {
+          return !std::ranges::contains(outputs, name);
+        });
+      }
+      return names;
     }
 
-    std::string monitor_to_capture(const std::string &display_name, const std::function<std::vector<std::string>()> &list) {
-      std::vector<std::string> ours;
-      add_live(ours);
-      if (ours.empty()) {
-        return {};
-      }
-      if (std::ranges::contains(ours, display_name)) {
-        return display_name;
-      }
-      return std::ranges::all_of(list(), is_ours) ? ours.front() : "";
+    std::string probe_output(const std::string &configured) {
+      const auto ours = existing();
+      return !ours.empty() && std::ranges::all_of(platf::display_names(platf::mem_type_e::unknown), is_ours) ? ours.front() : configured;
     }
 
     std::vector<output_t> parse_outputs(const std::string &json) {

@@ -1455,7 +1455,9 @@ namespace platf {
    */
   static std::vector<std::string> cache_outputs(std::vector<std::string> names) {
 #ifdef SUNSHINE_BUILD_KWIN
-    remote_ultra::virtual_display::kwin::add_live(names);
+    if (names.empty()) {
+      names = remote_ultra::virtual_display::kwin::existing();
+    }
 #endif
     display_device::set_capture_outputs(names);
     return names;
@@ -1522,6 +1524,13 @@ namespace platf {
     return {};
   }
 
+#ifdef SUNSHINE_BUILD_KWIN
+  bool waits_for_monitor(const std::string &current, const std::vector<std::string> &names) {
+    using remote_ultra::virtual_display::kwin::is_ours;
+    return !sources[source::KWIN] && !current.empty() && !is_ours(current) && std::ranges::all_of(names, is_ours);
+  }
+#endif
+
   /**
    * @brief Report whether encoder backends should be probed again before streaming.
    *
@@ -1542,14 +1551,11 @@ namespace platf {
 
   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
 #ifdef SUNSHINE_BUILD_KWIN
-    if (!sources[source::KWIN]) {
-      if (const auto monitor = remote_ultra::virtual_display::kwin::monitor_to_capture(display_name, []() {
-            return display_names(mem_type_e::unknown);
-          });
-          !monitor.empty()) {
-        BOOST_LOG(info) << "Screencasting the virtual monitor with KWin ScreenCast"sv;
-        return kwin_display(hwdevice_type, monitor, config);
-      }
+    if (!sources[source::KWIN] && remote_ultra::virtual_display::kwin::is_ours(display_name)) {
+      // No other method sees our virtual monitors, and KWin's captures another output when it doesn't know the name
+      BOOST_LOG(info) << "Screencasting with KWin ScreenCast"sv;
+      auto monitor = kwin_display(hwdevice_type, display_name, config);
+      return monitor && monitor->output_name == display_name ? monitor : nullptr;
     }
 #endif
     if (!choose_kms_capture_if_none() && kms_retry_allowed()) {

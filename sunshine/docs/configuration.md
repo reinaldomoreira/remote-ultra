@@ -2891,7 +2891,8 @@ settings below have no effect.}
     </tr>
     <tr>
         <td>kwin</td>
-        <td>Capture with KDE/KWin Wayland compositor directly via KDE screencasting.
+        <td>Capture with KDE/KWin Wayland compositor directly via KDE screencasting. When capture is automatic, virtual
+            monitors are captured this way even if another method captures the physical ones.
             @note{Applies to Linux only.}
             @warning{Flatpak users currently shouldn't use this capture method and use `portal` instead. KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 is necessary to make this capture method work with Flatpak but that has security implications.}</td>
     </tr>
