@@ -211,7 +211,7 @@ when you are done, and its logs name your computers and their addresses, so do n
 ## More
 
 The texts we added are in English and Brazilian Portuguese; in other languages they appear in English, as the menu and
-messages over the desktop client's stream always do.
+messages over the desktop client's stream and the host's tray menu and *Pair a Device* window always do.
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
 Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).

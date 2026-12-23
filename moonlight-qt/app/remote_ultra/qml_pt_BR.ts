@@ -163,6 +163,10 @@
         <translation>Copiado. O relatório inclui todos os seus computadores.</translation>
     </message>
     <message>
+        <source>Please enter %1 on your host PC. This dialog will close when pairing is completed.</source>
+        <translation>Digite o PIN %1 no PC host. Esta janela será fechada quando o pareamento terminar.</translation>
+    </message>
+    <message>
         <source>If your host PC does not ask for the PIN, click its pairing notification or choose &quot;Pair a Device&quot; in the tray menu of its host program. If you see neither, enter the PIN in the web page of that program.</source>
         <translation>Se o PC host não pedir o PIN, clique na notificação de pareamento dele ou escolha &quot;Pair a Device&quot; no menu do programa host na bandeja do sistema. Se não encontrar nenhum dos dois, digite o PIN na página web desse programa.</translation>
     </message>
@@ -248,7 +252,7 @@
     </message>
     <message>
         <source>Characters types what your own keyboard layout produces, for when the host uses another layout. Games and input methods (IMEs), such as those for Chinese, Japanese and Korean, need Physical keys. Linux hosts always use Physical keys. Needs a remote-ultra host.</source>
-        <translation>Caracteres digita o que o layout do seu teclado produz, para quando o host usa outro layout. Jogos e métodos de entrada (IMEs), como os de chinês, japonês e coreano, precisam de Teclas físicas. Hosts Linux sempre usam Teclas físicas. Requer um host remote-ultra.</translation>
+        <translation>A opção Caracteres digita o que o layout do seu teclado produz, para quando o host usa outro layout. Jogos e métodos de entrada (IMEs), como os de chinês, japonês e coreano, precisam da opção Teclas físicas. Hosts Linux sempre usam a opção Teclas físicas. Requer um host remote-ultra.</translation>
     </message>
     <message>
         <source>Renderer</source>

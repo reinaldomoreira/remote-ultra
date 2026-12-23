@@ -152,13 +152,16 @@ private slots:
     // Upstream's file or ours has it. Add what is missing to app/remote_ultra/qml_pt_BR.ts and run lrelease on it.
     void everyTextHasPortuguese()
     {
-        BrandTranslator translator;
-        QVERIFY(translator.load(":/languages/qml_pt_BR"));
+        // Not BrandTranslator: it answers in English for a text that names the product
+        QTranslator upstream, own;
+        QVERIFY(upstream.load(":/languages/qml_pt_BR"));
+        QVERIFY(own.load(":/remote_ultra/qml_pt_BR"));
 
         static const QRegularExpression comment("^\\s*//.*$", QRegularExpression::MultilineOption);
-        static const QRegularExpression call(R"re((?:(\w+)::)?\b(qsTr|tr|translate|qsTranslate)\(\s*(?:"(\w+)",\s*)?("(?:[^"\\]|\\.)*"(?:\s*\+?\s*"(?:[^"\\]|\\.)*")*))re");
+        // Not raw strings: moc then loses the class
+        static const QRegularExpression call("(?:(\\w+)::)?\\b(qsTr|tr|translate|qsTranslate)\\(\\s*(?:\"(\\w+)\",\\s*)?(\"(?:[^\"\\\\]|\\\\.)*\"(?:\\s*\\+?\\s*\"(?:[^\"\\\\]|\\\\.)*\")*)");
         static const QRegularExpression method("^\\w[^;=\\n]*?(\\w+)::~?\\w+\\(", QRegularExpression::MultilineOption);
-        static const QRegularExpression join(R"re("\s*\+?\s*")re");
+        static const QRegularExpression join("\"\\s*\\+?\\s*\"");
 
         QStringList missing;
         int found = 0;
@@ -187,7 +190,9 @@ private slots:
                 QString text = match.captured(4).remove(join);
                 text = text.mid(1, text.size() - 2).replace("\\n", "\n").replace("\\\"", "\"");
                 found++;
-                if (translator.translate(qPrintable(context), text.toUtf8().constData()).isEmpty()) {
+                const QByteArray source = text.toUtf8();
+                if (own.translate(qPrintable(context), source.constData()).isEmpty() &&
+                        upstream.translate(qPrintable(context), source.constData()).isEmpty()) {
                     missing << context + ": " + text;
                 }
             }
