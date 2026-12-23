@@ -50,7 +50,7 @@ NavigableToolButton {
     NavigableMessageDialog {
         id: hostOffDialog
         standardButtons: Dialog.Yes | Dialog.No
-        text: qsTr("Let this computer be controlled? Devices that you paired with it before, also with %1, can connect right away; new ones must be paired first. It starts now and at every login, until you turn it off here.").arg("Sunshine")
+        text: qsTr("Let this computer be controlled? Devices paired with it, also those paired earlier with %1, can then connect, and it starts at every login.").arg("Sunshine")
         onAccepted: Product.turnHostOn()
     }
 
