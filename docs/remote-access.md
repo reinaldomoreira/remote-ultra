@@ -35,8 +35,8 @@ Limits of this check:
 
 *Copy Network Report*, in the menu of a computer, copies how often your streams worked over each kind of path and where they
 failed. It covers all your computers and [names none](../PRIVACY.md#what-stays-on-your-computers).
-*Not reachable* counts the windows whose computer never answered, also when it was only off; a computer that the list
-already shows as offline is not tried, so not counted.
+*Not reachable* counts new windows whose computer never answered, also when it was only off. Not counted: a computer that
+the list already shows as offline, and a window closed while it was still connecting.
 
 ## If a paired host stays offline
 

@@ -57,7 +57,7 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 - **Client:** its settings, the list of your computers with their addresses, its key, box art, and its last logs in the
   system's temporary folder. On Windows, a crash also leaves a file there with part of the program's memory.
 - **Client, the record of connections:** for each of the last 500 attempts to stream, when it was, the kind of path (local
-  network, IPv4, IPv6 or VPN), how the host says its router is set up, whether it continued another stream, and how long
+  network, IPv4, IPv6, VPN or not reachable), how the host says its router is set up, whether it continued another stream, and how long
   the video took or where it failed, with the error number. It holds no name, address or identifier of a computer or
   network. It is the file `network-report.jsonl` in `%LOCALAPPDATA%\Remote Ultra\Remote Ultra` on Windows,
   `~/Library/Application Support/Remote Ultra/Remote Ultra` on macOS and `~/.local/share/Remote Ultra/Remote Ultra` on

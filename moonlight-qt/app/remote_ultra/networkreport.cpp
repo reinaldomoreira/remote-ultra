@@ -150,6 +150,10 @@ void NetworkReport::addUnreachable(bool continued)
 
 QList<NetworkReport::Attempt> NetworkReport::read(const QString& path)
 {
+    if (!QFile::exists(path)) {
+        return {}; // nor may there be a folder to lock in
+    }
+
     // Windows can't replace a file that is open
     QLockFile lock(path + ".lock");
     lock.tryLock(LOCK_TIMEOUT_MS);

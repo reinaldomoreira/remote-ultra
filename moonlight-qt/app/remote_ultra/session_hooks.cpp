@@ -389,7 +389,7 @@ void Session::finishHooks()
             m_Attempt.firstFrameMs = firstFrame - m_AttemptTicks;
         }
         // An interruption shows only once the request in progress returns, so its duration tells nothing.
-        // shortcut: closing the app during a request of over 30 s records nothing; upgrade by cancelling it.
+        // shortcut: closing the app while it connects records nothing, as exec() never runs; upgrade by recording at quit.
         const auto attempt = NetworkReport::finished(m_Attempt, m_Interrupted ? 0 : SDL_GetTicks() - m_AttemptTicks);
         if (attempt && !NetworkReport::add(NetworkReport::filePath(), *attempt)) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Unable to write the network report");
