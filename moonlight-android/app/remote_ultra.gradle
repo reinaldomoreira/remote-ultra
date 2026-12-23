@@ -1,0 +1,60 @@
+// What makes this app ours, applied by the last line of build.gradle, so that upstream's values stay untouched there.
+
+android {
+    productFlavors {
+        nonRoot {
+            applicationId "io.github.reinaldomoreira.remoteultra" // permanent once published
+        }
+    }
+    buildTypes {
+        debug {
+            resValue "string", "app_label", "Remote Ultra"
+        }
+        release {
+            applicationIdSuffix null
+            resValue "string", "app_label", "Remote Ultra"
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Upstream's texts call the app Moonlight, in thirty languages. This overlays them with our name at build time.
+abstract class RenameStringsTask extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getStrings()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void rename() {
+        File out = outputDir.get().asFile
+        out.deleteDir()
+        strings.each { file ->
+            def renamed = file.getText('UTF-8').findAll(/(?s)<string name="\w+"[^>]*>.*?<\/string>/).findAll {
+                // These two speak of Moonlight's own servers and policy
+                it.contains('Moonlight') && !(it =~ /name="(nettest_text_inconclusive|summary_privacy_policy)"/)
+            }
+            if (renamed) {
+                // "Moonlight Internet Hosting Tool" is another program
+                def text = renamed.join('\n').replaceAll(/Moonlight(?! Internet)/, 'Remote Ultra')
+                File target = new File(out, "${file.parentFile.name}/remote_ultra_renamed.xml")
+                target.parentFile.mkdirs()
+                target.setText("<resources>\n${text}\n</resources>\n", 'UTF-8')
+            }
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withFlavor("root", "nonRoot")) { variant ->
+        def renameStrings = tasks.register("rename${variant.name.capitalize()}Strings", RenameStringsTask) {
+            strings.from(fileTree('src/main/res') { include 'values*/strings.xml' })
+        }
+        variant.sources.res.addGeneratedSourceDirectory(renameStrings, { it.outputDir })
+    }
+}

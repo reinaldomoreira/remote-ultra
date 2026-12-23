@@ -13,6 +13,7 @@ def DEPS_ORGANIZATION = "moonlight-stream"
 def DEPS_REPO = "moonlight-mobile-deps"
 def DEPS_TAG = "v4"
 def DEPS_ASSET = "moonlight-android-deps.zip"
+def DEPS_SHA256 = "2452d0fdbd964dc13700583c7fca0252da77e5a835fd565701a6061b83579b4e" // of this tag's zip
 
 abstract class DownloadPrebuiltDepsTask extends DefaultTask {
     @Input
@@ -20,6 +21,9 @@ abstract class DownloadPrebuiltDepsTask extends DefaultTask {
 
     @Input
     abstract Property<String> getDepsUrl()
+
+    @Input
+    abstract Property<String> getDepsSha256()
 
     @OutputDirectory
     abstract DirectoryProperty getOutputDir()
@@ -42,6 +46,10 @@ abstract class DownloadPrebuiltDepsTask extends DefaultTask {
             HttpResponse<Path> response = client.send(request, HttpResponse.BodyHandlers.ofFile(tempZip))
             if (response.statusCode() != 200) {
                 throw new GradleException("Failed to download prebuilt dependencies from ${url} (HTTP ${response.statusCode()})")
+            }
+            String sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(tempZip)).encodeHex().toString()
+            if (sha256 != depsSha256.get()) {
+                throw new GradleException("Unexpected SHA-256 of ${url}: ${sha256}")
             }
 
             if (Files.exists(destDir)) {
@@ -80,6 +88,7 @@ abstract class DownloadPrebuiltDepsTask extends DefaultTask {
 
 def setupDeps = tasks.register("setupDeps", DownloadPrebuiltDepsTask) {
     depsTag.set(DEPS_TAG)
+    depsSha256.set(DEPS_SHA256)
     depsUrl.set("https://github.com/${DEPS_ORGANIZATION}/${DEPS_REPO}/releases/download/${DEPS_TAG}/${DEPS_ASSET}")
     outputDir.set(rootProject.layout.projectDirectory.dir("libs"))
 }
@@ -236,3 +245,5 @@ dependencies {
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 }
+
+apply from: 'remote_ultra.gradle'
