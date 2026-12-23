@@ -40,11 +40,7 @@ jobs:
       - name: Virtual monitors
         env:
           VULKAN_IS_SLOW: '1'
-        run: |
-          node_() { node tooling/e2e-virtual-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight "$@"; }
-          node_ modes headless nap || true
-          defaults write -g NSAppSleepDisabled -bool YES
-          node_ headless nap
+        run: node tooling/e2e-virtual-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight modes headless headless headless
       - name: Logs
         if: failure()
         run: |

@@ -129,21 +129,6 @@ async function main() {
       await goes('the host was killed');
       session.end();
     }),
-    nap: async () => { // TEMPORARY
-      for (const idle of [5, 40, 90]) {
-        await rig({}, async (rigged) => {
-          const { hostPid } = runs(rigged);
-          await sleep(idle * 1000);
-          const pid = hostPid();
-          const start = Date.now();
-          process.kill(pid, 'SIGTERM');
-          await sleep(3000);
-          if (hostPid()) console.log(spawnSync('sample', [String(pid), '1'], { encoding: 'utf8', maxBuffer: 1e8 }).stdout.split('\n').slice(0, 260).map((line) => line.slice(0, 170)).join('\n'));
-          await until('gone', 15, () => !hostPid()).catch(() => {});
-          console.log(`NAP idle ${idle} s: quit in ${(Date.now() - start) / 1000} s`);
-        }).catch((error) => console.log(error.message));
-      }
-    },
     quit: () => rig({}, async (rigged) => {
       const { open, hostPid } = runs(rigged);
       const session = await open(ENTRY, '1600x900', 60);
