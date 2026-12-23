@@ -332,6 +332,23 @@ TEST(AdaptiveBitrateTests, DoesNotTakeALinkThatWorsensInStepsForRandomLoss) {
   }
 }
 
+TEST(AdaptiveBitrateTests, DoesNotReturnToTheFullBitrateWhenAFastLinkCollapsesInSteps) {
+  for (const double queue_ms : {20.0, 40.0}) {
+    for (const int offset : {0, 300, 600}) {
+      link_t link {60'000};
+      link.queue_ms = queue_ms;
+      link.run(std::chrono::milliseconds {5000 + offset});
+      for (const int capacity : {57'600, 14'400, 5'800}) {
+        link.capacity = capacity;
+        link.run(1s);
+      }
+      link.run(7s);
+      link.run(20s);
+      EXPECT_LE(link.lost_share(), 0.1) << queue_ms << ' ' << offset;
+    }
+  }
+}
+
 TEST(AdaptiveBitrateTests, RestoresTheBitrateWhenCutsDoNotReduceTheLoss) {
   link_t link {20'000};
   link.loss = 0.15;
@@ -356,6 +373,20 @@ TEST(AdaptiveBitrateTests, KeepsIgnoringRandomLossThatVariesAtLowBitrates) {
       }
       EXPECT_LE(cut, 1) << ceiling << ' ' << loss;
     }
+  }
+}
+
+TEST(AdaptiveBitrateTests, NoticesASlowLinkWhileIgnoringRandomLoss) {
+  for (const int ceiling : {10'000, 20'000, 60'000}) {
+    link_t link {ceiling};
+    link.path_ms = 10;
+    link.queue_ms = 30;
+    link.loss = 0.15;
+    link.run(10s);
+    ASSERT_EQ(link.controller.bitrate(), ceiling);
+    link.capacity = link.wire_rate() * 0.8;
+    link.run(40s);
+    EXPECT_LE(link.lost_share(), 0.5) << ceiling;
   }
 }
 

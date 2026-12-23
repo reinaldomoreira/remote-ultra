@@ -56,6 +56,9 @@ namespace remote_ultra::adaptive_bitrate {
   // Two measurements of the same random loss differ, so a slightly lower one is not an improvement
   constexpr double SAME_LOSS = 0.75;
   constexpr auto RANDOM_LOSS_IGNORED = 60s;
+  // Ignoring loss is for a picture that is still worth its bitrate. With more frames lost than this there is none, and a
+  // link that is too slow soon gets there, while random loss that FEC nearly makes up for does not.
+  constexpr double MAX_IGNORED_LOST_FRAMES = 0.5;
 
   // Below the smallest raise and cut, so that each of them is applied before the next one
   constexpr double REPLACEMENT_STEP = 0.10;
@@ -99,8 +102,8 @@ namespace remote_ultra::adaptive_bitrate {
     const bool unreported = stats.rtt >= SOME_QUEUE && ((keyframe_requests >= COLLAPSE_LOST_FRAMES && keyframe_requests > frames_lost * 4) || invalidations > (frames_lost + 1) * repair_frames);
     // Reports arrive late, so a window can hold more losses than packets
     const double measured_loss = sent ? std::min(1.0, static_cast<double>(lost) / sent) : 0;
-    // Clearly more loss than before the cuts comes from the link. A low bitrate has few packets, so random loss varies a lot.
-    if (elapsed >= WINDOW && measured_loss > loss_before_cuts / SAME_LOSS + MAX_LOSS) {
+    const bool most_frames_lost = frames_lost > (stats.frames_sent - previous.frames_sent) * MAX_IGNORED_LOST_FRAMES;
+    if (elapsed >= WINDOW && most_frames_lost) {
       ignore_loss_until = now;
     }
     const bool ignore_loss = now < ignore_loss_until;
@@ -138,7 +141,7 @@ namespace remote_ultra::adaptive_bitrate {
     const bool settled = kbps <= target * SETTLED;
     const bool more_loss = lossy && loss > MAX_LOSS && settled;
     if ((lossy || delayed) && (now >= no_cut_until || more_loss)) {
-      if (lossy && !slow && !unreported && settled && cuts >= RANDOM_LOSS_CUTS && loss >= loss_before_cuts * SAME_LOSS) {
+      if (lossy && !slow && !unreported && settled && !most_frames_lost && cuts >= RANDOM_LOSS_CUTS && loss >= loss_before_cuts * SAME_LOSS) {
         target = target_before_cuts;
         cuts = 0;
         ignore_loss_until = now + RANDOM_LOSS_IGNORED;
