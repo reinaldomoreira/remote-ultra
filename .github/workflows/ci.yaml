@@ -30,10 +30,15 @@ permissions:
 
 jobs:
   virtual-windows:
+    needs: sunshine-windows
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-2022]
+        include:
+          - { os: windows-2022, build: old }
+          - { os: windows-2022, build: new }
+          - { os: windows-2025, build: new }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -45,7 +50,7 @@ jobs:
         with:
           name: host-windows
           path: built/host-windows
-          run-id: 51330408554
+          run-id: ${{ matrix.build == 'old' && 51330408554 || github.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
@@ -57,11 +62,12 @@ jobs:
         with:
           name: installer-sunshine-windows
           path: built
-          run-id: 51330408554
+          run-id: ${{ matrix.build == 'old' && 51330408554 || github.run_id }}
           github-token: ${{ github.token }}
       - name: Install
         shell: pwsh
         run: |
+          Set-ItemProperty 'HKCU:/Control Panel/Desktop' MonitorRemovalRecalcBehavior 1 -Type DWord
           $s = Get-AuthenticodeSignature built/host-windows/drivers/virtual-display/MttVDD.cat
           if ($s.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'signer' }
           $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
@@ -74,10 +80,11 @@ jobs:
             built/host-windows/tools/remote_ultra_vdd.exe install --silent
             'HOST=built/host-windows/sunshine.exe' >> $env:GITHUB_ENV
           }
-          Get-PnpDevice -Class Display | Format-List FriendlyName, InstanceId, Status
       - name: Virtual monitors
         shell: bash
-        run: node tooling/e2e-sessions.mjs virtual $SERVICE --host "$HOST" --client built/client-windows/Moonlight.exe
+        run: |
+          for i in 1 2 3; do node tooling/e2e-sessions.mjs virtual $SERVICE --host "$HOST" --client built/client-windows/Moonlight.exe || bad=1; sleep 5; done
+          exit ${bad:-0}
       - name: Logs
         if: always()
         shell: bash
@@ -85,7 +92,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: logs-${{ matrix.os }}
+          name: logs-${{ matrix.os }}-${{ matrix.build }}
           path: logs-*
           retention-days: 1
 
@@ -143,7 +150,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false
+    if: ${{ !cancelled() }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -203,6 +210,7 @@ jobs:
           shell: msys2 {0}
       # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
       - name: Test
+        if: false
         timeout-minutes: 15
         working-directory: sunshine/build/tests
         env:
@@ -248,7 +256,7 @@ jobs:
         run: tests/remote_ultra/import-stock-config.test.ps1
       # Last: it installs both hosts.
       - name: Test our host beside stock Sunshine
-        if: runner.environment == 'github-hosted'
+        if: false
         shell: pwsh
         timeout-minutes: 15
         env:
