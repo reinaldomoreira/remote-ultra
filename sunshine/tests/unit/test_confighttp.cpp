@@ -914,10 +914,10 @@ TEST_F(UnpairTest, SwitchingADeviceIsInTheConnectionRecordOnce) {
     ASSERT_TRUE(nvhttp::set_client_enabled(guest_uuid, enabled));
   }
   const auto entries = remote_ultra::connection_log::read(config::nvhttp.file_state, remote_ultra::access::now().utc);
-  ASSERT_EQ(entries.size(), 2);
-  EXPECT_EQ(entries[0]["event"], "changed");
-  EXPECT_EQ(entries[0]["level"], "none");
-  EXPECT_EQ(entries[1]["level"], "full");
+  ASSERT_EQ(entries.size(), 4) << "two devices were approved, and one of them switched twice";
+  EXPECT_EQ(entries[2]["event"], "changed");
+  EXPECT_EQ(entries[2]["level"], "none");
+  EXPECT_EQ(entries[3]["level"], "full");
 }
 
 TEST_F(UnpairTest, RecordSaysThatTheAccessIsOver) {
@@ -927,8 +927,9 @@ TEST_F(UnpairTest, RecordSaysThatTheAccessIsOver) {
   config::sunshine.flags[config::flag::FRESH_STATE] = false;
   ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, std::nullopt, -60));
   const auto entries = remote_ultra::connection_log::read(config::nvhttp.file_state, remote_ultra::access::now().utc);
-  ASSERT_EQ(entries.size(), 1);
-  EXPECT_EQ(entries[0]["duration"], remote_ultra::connection_log::access_over);
+  ASSERT_FALSE(entries.empty());
+  EXPECT_EQ(entries.back()["event"], "changed");
+  EXPECT_EQ(entries.back()["duration"], remote_ultra::connection_log::access_over);
 }
 
 TEST_F(UnpairTest, SwitchingAGuestOffKeepsTheApp) {

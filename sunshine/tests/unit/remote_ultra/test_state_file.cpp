@@ -6,6 +6,8 @@
 #include "../../tests_common.h"
 
 // standard includes
+#include <array>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -20,13 +22,19 @@
   #include <sys/resource.h>
   #include <sys/stat.h>
   #include <unistd.h>
+#else
+  #include <Windows.h>
+  // Windows.h must come first
+  #include <sddl.h>
 #endif
 
 // local includes
 #include <src/config.h>
 #include <src/httpcommon.h>
+#include <src/logging.h>
 #include <src/nvhttp.h>
 #include <src/remote_ultra/state_file.h>
+#include <src/utility.h>
 #include <src/uuid.h>
 
 namespace {
@@ -158,6 +166,16 @@ namespace {
     }
   }
 
+  TEST_F(StateFileTest, WriteProtectedFileIsRefused) {
+    if (geteuid() == 0) {
+      GTEST_SKIP() << "Root may write everything";
+    }
+    write(file.string(), tree("old"));
+    fs::permissions(file, fs::perms::owner_read);
+    EXPECT_ANY_THROW(write(file.string(), tree("new")));
+    EXPECT_EQ(value(file), "old");
+  }
+
   TEST_F(StateFileTest, OwnerIsKept) {
     if (geteuid() != 0) {
       GTEST_SKIP() << "Only root can give a file away";
@@ -183,6 +201,7 @@ namespace {
     rlimit limit {};
     ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &limit), 0);
     auto *const handler = std::signal(SIGXFSZ, SIG_IGN);
+    logging::log_flush();  // The limit is for the whole process.
     const rlimit small {16, limit.rlim_max};
     ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &small), 0);
     EXPECT_THROW(write(file.string(), tree("a longer value than fits")), std::system_error);
@@ -190,6 +209,33 @@ namespace {
     std::signal(SIGXFSZ, handler);
     EXPECT_EQ(value(file), "old");
     EXPECT_EQ(entries(), 1);
+  }
+#else
+  TEST_F(StateFileTest, PermissionsAreKept) {
+    write(file.string(), tree("old"));
+    // As the installer does: nothing inherited from the folder.
+    PSECURITY_DESCRIPTOR wanted = nullptr;
+    ASSERT_TRUE(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;OW)", SDDL_REVISION_1, &wanted, nullptr));
+    const auto release = util::fail_guard([wanted]() {
+      LocalFree(wanted);
+    });
+    ASSERT_TRUE(SetFileSecurityW(file.c_str(), DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, wanted));
+    const auto permissions = [this]() {
+      std::array<std::byte, 1024> buffer;
+      DWORD size = 0;
+      LPWSTR text = nullptr;
+      EXPECT_TRUE(GetFileSecurityW(file.c_str(), DACL_SECURITY_INFORMATION, buffer.data(), buffer.size(), &size));
+      EXPECT_TRUE(ConvertSecurityDescriptorToStringSecurityDescriptorW(buffer.data(), SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &text, nullptr));
+      const std::wstring result {text};
+      LocalFree(text);
+      return result;
+    };
+    const auto before = permissions();
+    EXPECT_NE(before.find(L"(A;;FA;;;BA)"), std::wstring::npos);
+    write(file.string(), tree("new"));
+    EXPECT_EQ(value(file), "new");
+    EXPECT_EQ(permissions().substr(permissions().find(L'(')), before.substr(before.find(L'(')));
+    EXPECT_TRUE(permissions().starts_with(L"D:P"));
   }
 #endif
 }  // namespace

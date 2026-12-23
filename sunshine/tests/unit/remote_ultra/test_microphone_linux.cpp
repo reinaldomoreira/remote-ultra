@@ -11,6 +11,7 @@
   #include <algorithm>
   #include <atomic>
   #include <cmath>
+  #include <csignal>
   #include <cstdlib>
   #include <thread>
 
@@ -37,15 +38,13 @@ namespace {
     }
     return *std::ranges::max_element(samples);
   }
-}  // namespace
 
-TEST(MicrophoneLinuxTest, AppsRecordWhatIsPlayedWhileTheDeviceIsOpen) {
-  if (!std::getenv("REMOTE_ULTRA_TEST_PULSE")) {
-    GTEST_SKIP() << "Set REMOTE_ULTRA_TEST_PULSE where the sound server is for the tests alone";
-  }
-  {
-    const auto device = open_device();
-    ASSERT_TRUE(device) << device.error();
+  /**
+   * @brief Play a tone while an app records from the microphone.
+   *
+   * @return Loudest sample the app heard, or what record() answers without a microphone.
+   */
+  float play_and_record(device_t &device) {
     std::atomic<float> loudest = -2;
     std::jthread app {[&loudest]() {
       loudest = record();
@@ -56,12 +55,43 @@ TEST(MicrophoneLinuxTest, AppsRecordWhatIsPlayedWhileTheDeviceIsOpen) {
     }
     // The device paces this loop: 500 frames are ten seconds.
     for (int frame = 0; frame < 500 && loudest == -2; ++frame) {
-      ASSERT_TRUE((*device)->play(tone));
+      EXPECT_TRUE(device.play(tone));
     }
     app.join();
-    EXPECT_NEAR(loudest, 0.5F, 0.1F);
+    return loudest;
+  }
+}  // namespace
+
+TEST(MicrophoneLinuxTest, AppsRecordWhatIsPlayedWhileTheDeviceIsOpen) {
+  if (!std::getenv("REMOTE_ULTRA_TEST_PULSE")) {
+    GTEST_SKIP() << "Set REMOTE_ULTRA_TEST_PULSE where the sound server is for the tests alone";
+  }
+  {
+    const auto device = open_device();
+    ASSERT_TRUE(device) << device.error();
+    EXPECT_NEAR(play_and_record(**device), 0.5F, 0.1F);
   }
   EXPECT_EQ(record(), -1) << "the microphone must go away with the device";
+}
+
+TEST(MicrophoneLinuxTest, MicrophoneOfAKilledHostIsReplaced) {
+  if (!std::getenv("REMOTE_ULTRA_TEST_PULSE")) {
+    GTEST_SKIP() << "Set REMOTE_ULTRA_TEST_PULSE where the sound server is for the tests alone";
+  }
+  EXPECT_EXIT(
+    {
+      const auto device = open_device();
+      std::raise(device ? SIGKILL : SIGTERM);
+    },
+    testing::KilledBySignal(SIGKILL),
+    ""
+  );
+  {
+    const auto device = open_device();
+    ASSERT_TRUE(device) << device.error();
+    EXPECT_NEAR(play_and_record(**device), 0.5F, 0.1F);
+  }
+  EXPECT_EQ(record(), -1) << "nothing of the killed host may be left";
 }
 
 #endif

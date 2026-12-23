@@ -46,7 +46,7 @@ namespace remote_ultra::microphone {
       modules_t &operator=(const modules_t &) = delete;
 
       /**
-       * @brief Unload the modules of a host that was killed: the sound server keeps them, and new ones would get other names.
+       * @brief Unload the modules of a host that was killed: the sound server keeps them, and apps would see two microphones.
        *
        * @param text Text that only the arguments of our modules contain.
        */
@@ -121,6 +121,7 @@ namespace remote_ultra::microphone {
        * @return Whether it worked.
        */
       bool open() {
+        // shortcut: also takes the microphone of a second host of the same user; name it after the port if anyone runs two.
         modules.unload_leftovers("remote-ultra-microphone-input");
         if (!modules.load("module-null-sink", "sink_name=remote-ultra-microphone-input rate=48000 channels=1 channel_map=mono sink_properties=device.description=Remote-Ultra-Microphone-Input") ||
             !modules.load("module-remap-source", "master=remote-ultra-microphone-input.monitor source_name=remote-ultra-microphone source_properties=device.description=Remote-Ultra-Microphone")) {
