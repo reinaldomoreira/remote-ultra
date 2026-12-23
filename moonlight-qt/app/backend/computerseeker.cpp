@@ -1,5 +1,6 @@
 #include "computerseeker.h"
 #include "computermanager.h"
+#include "remote_ultra/launcher.h"
 #include "remote_ultra/reconnect.h"
 #include <QTimer>
 
@@ -30,7 +31,7 @@ void ComputerSeeker::start(int timeout)
     //
     // NB: We don't do this unconditionally because it will wipe out the user's
     // manual address if they pass another reachable hostname/address.
-    if (!findMatchingComputer()) {
+    if (!findMatchingComputer() && !Launcher::isLaunchedProcess()) {
         m_ComputerManager->addNewHostManually(m_ComputerName);
     }
 
@@ -55,9 +56,17 @@ bool ComputerSeeker::matchComputer(QSharedPointer<NvComputer> computer) const
 
     {
         QReadLocker lock(&computer->lock);
-        if (computer->name.toLower() == value ||
-            computer->uuid.toLower() == value ||
+        if (computer->uuid.toLower() == value ||
             (!computer->serverId.isEmpty() && computer->serverId.toLower() == value)) {
+            return true;
+        }
+
+        // Our own windows are given an id. Names and addresses, which come from the network, are for users.
+        if (Launcher::isLaunchedProcess()) {
+            return false;
+        }
+
+        if (computer->name.toLower() == value) {
             return true;
         }
     }

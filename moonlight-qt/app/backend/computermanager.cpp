@@ -3,6 +3,7 @@
 #include "identitymanager.h"
 #include "nvhttp.h"
 #include "nvpairingmanager.h"
+#include "remote_ultra/internet.h"
 #include "remote_ultra/launcher.h"
 
 #include <Limelight.h>
@@ -479,8 +480,9 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
         m_LastSerializedHosts[computer->uuid] = *computer;
     }
 
-    // Fetch latest compatibility data asynchronously
-    m_CompatFetcher.start();
+    // m_CompatFetcher is not started: its list is about NVIDIA's discontinued host. An old copy, which would no longer
+    // be updated, could refuse other hosts
+    QSettings().remove("latestsupportedversion-v1");
 
     // Start the delayed flush thread to handle saveHosts() calls
     m_DelayedFlushThread = new DelayedFlushThread(this);
@@ -1235,7 +1237,7 @@ private:
                 if (m_ComputerManager->m_Prefs->detectNetworkBlocking) {
                     // We failed to connect to the specified PC. Let's test to make sure this network
                     // isn't blocking Moonlight, so we can tell the user about it.
-                    portTestResult = LiTestClientConnectivity("qt.conntest.moonlight-stream.org", 443,
+                    portTestResult = Internet::testClientConnectivity("qt.conntest.moonlight-stream.org", 443,
                                                               ML_PORT_FLAG_TCP_47984 | ML_PORT_FLAG_TCP_47989);
                 }
                 else {
@@ -1289,7 +1291,7 @@ private:
             if (!m_Mdns) {
                 unsigned int portTestResult = 0;
                 if (verified.status == LI_SID_CONNECT_FAILED && m_ComputerManager->m_Prefs->detectNetworkBlocking) {
-                    portTestResult = LiTestClientConnectivity("qt.conntest.moonlight-stream.org", 443,
+                    portTestResult = Internet::testClientConnectivity("qt.conntest.moonlight-stream.org", 443,
                                                               ML_PORT_FLAG_TCP_47984 | ML_PORT_FLAG_TCP_47989);
                 }
                 emit computerAddCompleted(false, portTestResult != 0 && portTestResult != ML_TEST_RESULT_INCONCLUSIVE);
@@ -1367,7 +1369,7 @@ private:
             }
             httpsComputer.uuid = verified.serverId;
             httpsComputer.serverId = verified.serverId;
-            newComputer->update(httpsComputer);
+            *newComputer = httpsComputer; // keeps nothing of the first answer, which came over HTTP
         }
 
         // Update addresses depending on the context
@@ -1380,9 +1382,10 @@ private:
             }
 
             // Get the WAN IP address using STUN if we're on mDNS over IPv4
-            if (QHostAddress(newComputer->localAddress.address()).protocol() == QAbstractSocket::IPv4Protocol) {
+            // (its port is the one that the host gives over HTTPS)
+            if (!newComputer->pairingRefused && QHostAddress(newComputer->localAddress.address()).protocol() == QAbstractSocket::IPv4Protocol) {
                 quint32 addr;
-                int err = LiFindExternalAddressIP4("stun.moonlight-stream.org", 3478, &addr);
+                int err = Internet::findExternalAddressIP4("stun.moonlight-stream.org", 3478, &addr);
                 if (err == 0) {
                     newComputer->setRemoteAddress(QHostAddress(qFromBigEndian(addr)));
                 }
@@ -1486,7 +1489,7 @@ private:
                 // go ahead and do the STUN request now to populate an external address.
                 if (!m_Mdns && addressIsSiteLocalV4 && newComputer->getActiveAddressReachability() != NvComputer::RI_VPN) {
                     quint32 addr;
-                    int err = LiFindExternalAddressIP4("stun.moonlight-stream.org", 3478, &addr);
+                    int err = Internet::findExternalAddressIP4("stun.moonlight-stream.org", 3478, &addr);
                     if (err == 0) {
                         newComputer->setRemoteAddress(QHostAddress(qFromBigEndian(addr)));
                     }
@@ -1523,7 +1526,8 @@ private:
             }
             httpsComputer.uuid = verified.serverId;
             httpsComputer.serverId = verified.serverId;
-            newComputer->update(httpsComputer);
+            httpsComputer.manualAddress = newComputer->manualAddress;
+            *newComputer = httpsComputer;
         }
     }
 

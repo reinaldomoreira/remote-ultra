@@ -284,3 +284,14 @@ describe('fileBrowserNavigate', () => {
     expect(ctx.fileBrowserCurrentPath).toBe('/old')
   })
 })
+
+describe('created', () => {
+  it('asks only this host', () => {
+    const fetchMock = vi.fn(() => new Promise(() => {}))
+    vi.stubGlobal('fetch', fetchMock)
+
+    Apps.created.call({ loadApps: vi.fn() })
+
+    expect(fetchMock.mock.calls).toEqual([['./api/config']])
+  })
+})

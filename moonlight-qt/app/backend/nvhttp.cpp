@@ -1,5 +1,6 @@
 #include "nvhttp.h"
 #include "nvcomputer.h"
+#include "remote_ultra/microphone.h"
 #include <Limelight.h>
 
 #include <QCoreApplication>
@@ -23,6 +24,10 @@
 #define LAUNCH_TIMEOUT_MS 120000
 #define RESUME_TIMEOUT_MS 30000
 #define QUIT_TIMEOUT_MS 30000
+
+#define MAX_REFUSAL_LENGTH 300
+// What Sunshine and GFE say to every client that is not paired: no reason worth showing
+#define NOT_PAIRED_MESSAGE "The client is not authorized. Certificate verification failed."
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #define XML_NAME_EQUALS(x, y) ((x) == (y))
@@ -207,6 +212,8 @@ QString
 NvHTTP::getServerInfo(NvLogLevel logLevel, bool fastFail)
 {
     QString serverInfo;
+    m_PairingRefused = false;
+    m_RefusalReason.clear();
 
     // Check if we have a CA-trusted host or a pinned cert and HTTPS port for this host yet
     if ((m_PreferHttps || !m_ServerCert.isNull()) && httpsPort() != 0)
@@ -234,6 +241,10 @@ NvHTTP::getServerInfo(NvLogLevel logLevel, bool fastFail)
                                                     fastFail ? FAST_FAIL_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
                                                     logLevel);
                 verifyResponseStatus(serverInfo);
+                m_PairingRefused = !m_ServerCert.isNull();
+                if (m_PairingRefused && strcmp(e.getStatusMessage(), NOT_PAIRED_MESSAGE) != 0) {
+                    m_RefusalReason = MicrophoneData::forOverlay(QString::fromUtf8(e.getStatusMessage()), MAX_REFUSAL_LENGTH);
+                }
             }
             else
             {
@@ -556,15 +567,11 @@ NvHTTP::getXmlString(QString xml,
     return QString();
 }
 
-void NvHTTP::handleSslErrors(QNetworkReply* reply, const QList<QSslError>& errors)
+void NvHTTP::handleSslErrors(QNetworkReply* reply, const QList<QSslError>& errors, const QSslCertificate& serverCert)
 {
-    if (m_ServerCert.isNull()) {
-        return;
-    }
-
     bool ignoreErrors = true;
     for (const QSslError& error : errors) {
-        if (m_ServerCert != error.certificate()) {
+        if (serverCert != error.certificate()) {
             ignoreErrors = false;
             break;
         }
@@ -592,9 +599,42 @@ void NvHTTP::handleSslErrors(QNetworkReply* reply, const QList<QSslError>& error
         }
     }
 
-    if (isSameSelfSignedSpki(m_ServerCert, peerCert)) {
+    if (isSameSelfSignedSpki(serverCert, peerCert)) {
         reply->ignoreSslErrors(errors);
     }
+}
+
+QSslConfiguration NvHTTP::getSslConfig(const QSslCertificate& serverCert)
+{
+    QSslConfiguration config = IdentityManager::get()->getSslConfig();
+    // Not for a certificate from a CA: the errors could then be about the CA's, which handleSslErrors() refuses
+    if (!computeSelfSignedSpkiId(serverCert).isEmpty()) {
+        config.setCaCertificates({ serverCert });
+    }
+    return config;
+}
+
+void NvHTTP::pinServerCert(QNetworkReply* reply, const QSslCertificate& serverCert, std::function<void()> onMismatch)
+{
+    if (serverCert.isNull()) {
+        return;
+    }
+
+    connect(reply, &QNetworkReply::sslErrors, reply, [reply, serverCert](const QList<QSslError>& errors) {
+        handleSslErrors(reply, errors, serverCert);
+    });
+
+    // Checked also when the system trusts the certificate
+    connect(reply, &QNetworkReply::encrypted, reply, [reply, serverCert, onMismatch = std::move(onMismatch)]() {
+        const QList<QSslCertificate> peerChain = reply->sslConfiguration().peerCertificateChain();
+        const QSslCertificate peerCert = reply->sslConfiguration().peerCertificate();
+        if (peerCert != serverCert && (peerChain.size() != 1 || !isSameSelfSignedSpki(serverCert, peerCert))) {
+            if (onMismatch) {
+                onMismatch();
+            }
+            reply->abort();
+        }
+    });
 }
 
 QString
@@ -664,10 +704,20 @@ NvHTTP::openConnection(QUrl url,
     // Port must be set
     Q_ASSERT(url.port(0) != 0);
 
+    // Only a host with a CA identity has no pinned certificate once it is paired
+    if (url.scheme() == "https" && m_ServerCert.isNull() && !m_PreferHttps) {
+        throw QtNetworkReplyException(QNetworkReply::SslHandshakeFailedError, "The host is not paired");
+    }
+
+    const QString loggedUrl = url.toString(QUrl::RemoveQuery);
+
     QNetworkRequest request(url);
 
     // Add our client certificate
-    request.setSslConfiguration(IdentityManager::get()->getSslConfig());
+    request.setSslConfiguration(getSslConfig(m_ServerCert));
+
+    // Never sign in to a host with the credentials of the system's user
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     // Disable HTTP/2 (GFE 3.22 doesn't like it) and Qt 6 enables it by default
@@ -684,7 +734,6 @@ NvHTTP::openConnection(QUrl url,
     request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
 #endif
 
-    auto sslErrorsConnection = connect(m_Nam, &QNetworkAccessManager::sslErrors, this, &NvHTTP::handleSslErrors);
     QNetworkReply* reply;
     if (postBody != nullptr) {
         if (!contentType.isEmpty()) {
@@ -695,6 +744,7 @@ NvHTTP::openConnection(QUrl url,
     else {
         reply = m_Nam->get(request);
     }
+    pinServerCert(reply, m_ServerCert);
     QEventLoop loop;
 
     // Connect the quit signals
@@ -710,10 +760,10 @@ NvHTTP::openConnection(QUrl url,
     // Time the request to distinguish a slow response from an unreachable host
     auto* connectTimer = new QTimer(reply);
     connectTimer->setSingleShot(true);
-    connect(connectTimer, &QTimer::timeout, reply, [reply, logLevel, url]() {
+    connect(connectTimer, &QTimer::timeout, reply, [reply, logLevel, loggedUrl]() {
         if (!reply->isFinished()) {
             if (logLevel >= NvLogLevel::NVLL_ERROR) {
-                qWarning() << "Aborting timed out connection for" << url.toString();
+                qWarning() << "Aborting timed out connection for" << loggedUrl;
             }
 
             reply->setProperty("timeout_reason", "connection_timeout");
@@ -725,7 +775,7 @@ NvHTTP::openConnection(QUrl url,
 #endif
 
     if (logLevel >= NvLogLevel::NVLL_VERBOSE) {
-        qInfo() << "Executing request:" << url.toString();
+        qInfo() << "Executing request:" << loggedUrl;
     }
     loop.exec(QEventLoop::ExcludeUserInputEvents);
 
@@ -733,7 +783,7 @@ NvHTTP::openConnection(QUrl url,
     if (!reply->isFinished())
     {
         if (logLevel >= NvLogLevel::NVLL_ERROR) {
-            qWarning() << "Aborting timed out request for" << url.toString();
+            qWarning() << "Aborting timed out request for" << loggedUrl;
         }
         reply->abort();
     }
@@ -742,7 +792,6 @@ NvHTTP::openConnection(QUrl url,
     // If we couldn't use fine-grained connection idle timeouts, kill them all now
     m_Nam->clearAccessCache();
 #endif
-    disconnect(sslErrorsConnection);
 
     // Handle error
     if (reply->error() != QNetworkReply::NoError)
@@ -761,7 +810,9 @@ NvHTTP::openConnection(QUrl url,
             throw exception;
         }
         else {
-            QtNetworkReplyException exception(reply->error(), reply->errorString());
+            // Qt quotes the whole URL, and callers show and log this text
+            QtNetworkReplyException exception(reply->error(), reply->errorString().replace(
+                reply->url().toDisplayString(), reply->url().toDisplayString(QUrl::RemoveQuery)));
             delete reply;
             throw exception;
         }
