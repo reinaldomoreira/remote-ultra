@@ -49,6 +49,8 @@ if [ "$(id -u)" = 0 ]; then
   mkdir -p /etc/xdg/menus
   echo '<Menu><Name>Applications</Name><DefaultAppDirs/><Include><All/></Include></Menu>' > /etc/xdg/menus/applications.menu
   chmod a+rw /dev/dri/"$(basename /sys/devices/*/vkms/drm/card*)" # not the machine's other card, whose empty console the host would capture
+  mountpoint -q /sys/kernel/debug || mount -t debugfs none /sys/kernel/debug
+  mount -o remount,mode=755 /sys/kernel/debug # for the format of the screen, below
   useradd -m -u "$2" tester # KWin refuses to run as root
   exec runuser -u tester -- bash "$0" inside
 fi
@@ -76,9 +78,15 @@ wireplumber > /tmp/wireplumber.log 2>&1 &
 connector=$(echo /sys/devices/*/vkms/drm/card*/card*-Virtual-*)
 ln -s "$connector" "$XDG_RUNTIME_DIR/connector"
 card=$(basename "$(dirname "$connector")")
-# Without the seed it takes another order of colors at each start, and the machine's Mesa can't read some of them
-QT_HASH_SEED=0 KWIN_DRM_DEVICES=/dev/dri/$card kwin_wayland --drm --socket "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
-wait_for kwin_renders
+# KWin picks one of four orders of colors at random, and the machine's Mesa, with which the host reads the screen, knows two
+cat /sys/kernel/debug/dri/*/framebuffer > /dev/null # ends here when it can't be read
+for _ in $(seq 20); do
+  KWIN_DRM_DEVICES=/dev/dri/$card kwin_wayland --drm --socket "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
+  wait_for kwin_renders
+  grep -q 'format=[BR]A24' /sys/kernel/debug/dri/*/framebuffer || break
+  kill $!
+  wait $! || true
+done
 # One color for that monitor, another for those that come later
 swaybg -o "${connector##*/"$card"-}" -m solid_color -c c06020 -o '*' -m solid_color -c 2060c0 > /tmp/swaybg.log 2>&1 &
 touch "$XDG_RUNTIME_DIR/ready"
