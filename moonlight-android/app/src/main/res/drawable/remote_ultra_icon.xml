@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Before Android 8, which has adaptive icons -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/remote_ultra_background" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/remote_ultra_foreground" />
+</layer-list>
