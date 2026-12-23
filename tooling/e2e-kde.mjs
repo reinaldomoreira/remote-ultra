@@ -21,7 +21,7 @@ const POINTS = [[0.25, 0.25], [0.9, 0.2], [0.5, 0.75]];
 const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 
 // The monitors that are on, from what KWin tells about itself: { [name]: { x, y, width, height, hz } }.
-// Not from kscreen-doctor, which still calls a dark one enabled.
+// Not from kscreen-doctor: the host relies on that one.
 export function monitorsOn(support) {
   return Object.fromEntries(support.replaceAll('\\n', '\n').split(/^Screen \d+:$/m).slice(1).flatMap((text) => {
     const field = (label) => new RegExp(`^${label}: (.*)$`, 'm').exec(text)?.[1];
@@ -122,7 +122,6 @@ function tools(rig, session, checks) {
         color = pixel(run('xwd', ['-root', '-silent'], { encoding: 'buffer' }), x + (width >> 1), y + (height >> 3));
         return alike(color, OUR_COLOR);
       }).catch(({ message }) => console.log(message));
-      spawnSync('sh', ['-c', `xwd -root -silent | convert xwd:- 'kde-shots/${when}.png'`], { stdio: 'inherit' });
       check(alike(color, OUR_COLOR), `${when}: the stream shows the virtual monitor (${color})`);
     },
     // The client's pointer lands on the same spot of our monitor
@@ -221,7 +220,6 @@ async function privacyTest(rig, session, checks) {
 
   const first = await open('private', 'Desktop');
   console.log('monitors, privacy mode:', session.on());
-  for (const o of JSON.parse(session.tool('kscreen-doctor', ['--json'])).outputs) console.log('kscreen:', JSON.stringify({ ...o, modes: 0 }));
   check(!session.lit(), "the machine's monitor is dark");
   check(ours()?.hz > 70, 'the stream has a virtual monitor');
   await picture('in privacy mode');
@@ -268,7 +266,7 @@ async function main() {
       host: opt.host,
       client: opt.client,
       encoder: 'software',
-      hostSettings: { capture: 'kwin', mouse: 'enabled', keyboard: 'enabled', ...hostSettings },
+      hostSettings: { ...(process.env.CAPTURE !== 'default' && { capture: 'kwin' }), mouse: 'enabled', keyboard: 'enabled', ...hostSettings },
       clientEnv: { WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined, DBUS_SESSION_BUS_ADDRESS: undefined },
       // Thrown inside, so that a failure keeps the logs
       run: async (rig) => {
