@@ -60,8 +60,19 @@ Google account, but not the key that opens them.
   each, its log, and a record of who connected.
 
 Nobody else gets the logs unless you send them. Do not publish one: it holds names, addresses and data of your connections.
+The desktop client leaves the parameters of its requests out, and with them the keys of a stream. The host writes those
+keys only when its log level is *Debug* or *Verbose*.
 
-On the local network the host announces the computer's name, so that clients can find it.
+## What anyone who reaches the host can read
+
+On the local network the host announces the computer's name, so that clients can find it. Anyone who can reach its port, on
+that network or from the internet if you opened it, can also read this without being paired:
+
+- the computer's name, and an identifier that stays the same
+- the host's ports, and the video formats it can send
+- the public address, if you typed one in the settings
+- the computer's local address, and whether something is running, with the app's number but not its name. To a request it
+  recognises as coming from the internet, the host always answers that nothing is running and leaves the address out.
 
 ## What the host's owner sees about a guest
 
@@ -71,3 +82,5 @@ On the local network the host announces the computer's name, so that clients can
 - What the guest does on the owner's computer, as anyone at its screen would, and what they type there.
 - With full control, the text or image on the guest's clipboard whenever they enter the stream window, even if copied
   before the stream, unless they turn off *Share clipboard with the host PC*.
+- With full control, the sound of the guest's microphone while they have it on. It is off at the start of every stream, and
+  the guest turns it on in the stream menu. Any program on the host can record it meanwhile.

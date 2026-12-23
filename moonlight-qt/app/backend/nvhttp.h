@@ -13,6 +13,7 @@
 #include <QVector>
 
 #include <exception>
+#include <functional>
 
 class NvComputer;
 
@@ -168,6 +169,12 @@ public:
 
     bool useTrueUid();
 
+    // The paired host refused the last getServerInfo() over HTTPS, so that answer came over plain HTTP
+    bool pairingRefused() const { return m_PairingRefused; }
+
+    // Why it did, in the words of the host over HTTPS, for the user. Empty if it gave no reason of its own.
+    QString refusalReason() const { return m_RefusalReason; }
+
     static
     QVector<int>
     parseQuad(QString quad);
@@ -201,11 +208,24 @@ public:
     QVector<NvDisplayMode>
     getDisplayModeList(QString serverInfo);
 
+    // For requests to a host with this pinned certificate: no other authority counts, also on a connection that
+    // pinServerCert() doesn't see because the request that opened it is gone.
+    static
+    QSslConfiguration
+    getSslConfig(const QSslCertificate& serverCert);
+
+    // Accepts only the server certificate pinned when pairing, or one renewed with the same key, and otherwise aborts
+    // the request before it is sent. With no pinned certificate, the system's rules apply.
+    static
+    void
+    pinServerCert(QNetworkReply* reply, const QSslCertificate& serverCert, std::function<void()> onMismatch = {});
+
     QUrl m_BaseUrlHttp;
     QUrl m_BaseUrlHttps;
 private:
+    static
     void
-    handleSslErrors(QNetworkReply* reply, const QList<QSslError>& errors);
+    handleSslErrors(QNetworkReply* reply, const QList<QSslError>& errors, const QSslCertificate& serverCert);
 
     QNetworkReply*
     openConnection(QUrl baseUrl,
@@ -226,4 +246,6 @@ private:
     QSslCertificate m_ServerCert;
     bool m_PreferHttps;
     bool m_UseTrueUid;
+    bool m_PairingRefused = false;
+    QString m_RefusalReason;
 };

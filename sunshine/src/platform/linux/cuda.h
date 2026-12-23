@@ -632,6 +632,15 @@ namespace cuda {
      */
     static std::optional<tex_t> make(int height, int pitch);
 
+    /**
+     * @brief Fill the array with black.
+     *
+     * @param height Array height in rows.
+     * @param pitch Bytes of a row of the picture.
+     * @return 0 on success or -1 on failure.
+     */
+    int clear(int height, int pitch);
+
     tex_t();
     tex_t(tex_t &&) noexcept;
 

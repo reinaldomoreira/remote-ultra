@@ -16,6 +16,8 @@ android:
   - 'none' # TEMPORARY
 stream: # the unattended stream between host and client
   - 'none' # TEMPORARY
+microphone: # the client's microphone on the host, which only both Linux builds together can prove
+  - 'none' # TEMPORARY
 stream-android: # the unattended stream to a phone
   - 'none' # TEMPORARY
 packaging: # the Linux package with host and client

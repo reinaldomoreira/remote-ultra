@@ -38,6 +38,11 @@ StreamMenu::StreamMenu(const QStringList& monitors, const QString& currentMonito
 {
 }
 
+void StreamMenu::setMicrophone(std::optional<MicrophoneData::State> state)
+{
+    m_Microphone = state;
+}
+
 StreamMenu::Result StreamMenu::handleEvent(const SDL_Event& event)
 {
     Result result;
@@ -173,6 +178,9 @@ QStringList StreamMenu::items() const
         if (m_CanReopen) {
             items << "Quality";
         }
+        if (m_Microphone) {
+            items << (*m_Microphone == MicrophoneData::State::Off ? "Turn microphone on" : "Turn microphone off");
+        }
         items << "Quit";
         break;
     case Page::Monitor:
@@ -208,17 +216,17 @@ StreamMenu::Result StreamMenu::choose()
     Result result;
 
     if (m_Page == Page::Main) {
-        switch (m_Selected + 3 - items().count()) { // only the first ones can be missing
-        case 0:
+        const QString item = items()[m_Selected];
+        if (item == "Monitor") {
             open(Page::Monitor);
             return result;
-        case 1:
+        }
+        if (item == "Quality") {
             open(Page::Quality);
             return result;
-        default:
-            result.action = Action::Quit;
-            break;
         }
+        result.action = item == "Quit" ? Action::Quit : Action::SetMicrophone;
+        result.microphoneOn = m_Microphone == MicrophoneData::State::Off;
     }
     else if (m_Selected != currentItem()) { // reconnecting to the same thing would only interrupt the stream
         if (m_Page == Page::Monitor) {

@@ -98,6 +98,8 @@ int main(int argc, char* argv[])
     qputenv("QT_QPA_PLATFORM", usesClipboard && qEnvironmentVariableIsSet("REMOTE_ULTRA_TEST_X11") ? "xcb" : "offscreen");
     // Without a console, as in CI, Qt on Windows would send the results to the debugger
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
+    // As the client does: without it, TLS may use the keychain of the machine
+    qputenv("QT_SSL_USE_TEMPORARY_KEYCHAIN", "1");
     QGuiApplication app(argc, argv);
 
     if (argc == 2 && !strcmp(argv[1], "--hold-lock")) {

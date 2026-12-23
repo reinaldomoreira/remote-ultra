@@ -19,13 +19,17 @@
 
 // local includes
 #include <src/config.h>
+#include <src/remote_ultra/access.h>
 #include <src/remote_ultra/clipboard.h>
+#include <src/remote_ultra/stream_access.h>
 #include <src/utility.h>
 #include <src/uuid.h>
 
 namespace {
   using namespace std::literals;
   using namespace remote_ultra::clipboard;
+  using remote_ultra::stream_access::session_token;
+  using remote_ultra::stream_access::track;
   namespace fs = std::filesystem;
 
   /**
@@ -71,6 +75,7 @@ namespace {
   struct ClipboardTest: BaseTest {
     void SetUp() override {
       BaseTest::SetUp();
+      remote_ultra::access::sync({{"a", "", "", true, {}}, {"b", "", "", true, {}}});
       const auto credentials = crypto::gen_creds("Clipboard test", 2048);
       const auto prefix = "clipboard-" + uuid_util::uuid_t::generate().string();
       certificate_file = fs::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-cert.pem");
@@ -115,6 +120,7 @@ namespace {
       std::error_code ec;
       fs::remove(certificate_file, ec);
       fs::remove(private_key_file, ec);
+      remote_ultra::access::sync({});
       BaseTest::TearDown();
     }
 
@@ -234,14 +240,6 @@ namespace {
   const content_t other_text {text_type, "other"};  ///< Another valid text item.
 }  // namespace
 
-TEST(ClipboardTokenTest, MatchesTheContractVector) {
-  crypto::aes_t key;
-  for (std::uint8_t byte = 0; byte < 16; ++byte) {
-    key.push_back(byte);
-  }
-  EXPECT_EQ(session_token(key), "afb541976b50dcdeef3dc361fc06629d485322f3f4fd417fbf63481a0725ad9f");
-}
-
 TEST_F(ClipboardTest, UnknownTokenIsForbidden) {
   const auto stream = start_stream(1, "a");
   const auto answer = ask("GET", session_token(crypto::aes_t(16, 2)));
@@ -254,6 +252,17 @@ TEST_F(ClipboardTest, StreamThatIsNotRunningIsForbidden) {
   stream->running = false;
   EXPECT_EQ(ask("POST", stream->token, "", text).status, "403");
   EXPECT_TRUE(written.empty());
+}
+
+TEST_F(ClipboardTest, HeldPollOfAClientWithLimitedAccessIsForbidden) {
+  const auto guest = start_stream(1, "a");
+  const auto owner = start_stream(2, "b");
+  const auto poll = hold(*guest);
+  remote_ultra::access::sync({{"a", "", "", true, {remote_ultra::access::level_e::gamepad}}, {"b", "", "", true, {}}});
+  on_change(text);
+  finish(poll);
+  EXPECT_EQ(poll->status, "403");
+  EXPECT_TRUE(poll->body.empty());
 }
 
 TEST_F(ClipboardTest, EndedStreamIsForbidden) {

@@ -2428,6 +2428,9 @@ void Session::exec()
                 }
             }
 
+            // The new renderer has none of the overlays yet
+            m_OverlayManager.setOverlayTextUpdated(Overlay::OverlayStatusUpdate);
+
             // Request an IDR frame to complete the reset
             LiRequestIdrFrame();
 
@@ -2507,6 +2510,8 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    stopMicrophone();
+
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
 

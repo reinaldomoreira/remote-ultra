@@ -7,11 +7,9 @@
 // standard includes
 #include <functional>
 #include <memory>
-#include <string>
 
 // local includes
 #include "clipboard_desktop.h"
-#include "src/crypto.h"
 #include "src/nvhttp.h"
 
 namespace remote_ultra::clipboard {
@@ -27,24 +25,6 @@ namespace remote_ultra::clipboard {
     std::function<bool(std::function<void(content_t)>, std::function<bool()>)> start = desktop_start;  ///< See desktop_start().
     std::function<void(content_t)> write = desktop_write;  ///< See desktop_write().
   };
-
-  /**
-   * @brief Derive the token that ties a clipboard request to one live stream.
-   *
-   * @param key Raw `rikey` bytes of the stream.
-   * @return Lowercase hexadecimal SHA-256.
-   */
-  std::string session_token(const crypto::aes_t &key);
-
-  /**
-   * @brief Give a stream access to the clipboard.
-   *
-   * @param is_running Whether the stream is running. Called with the clipboard locked, until the returned guard is destroyed.
-   * @param key Raw `rikey` bytes of the stream.
-   * @param cert Certificate of the client that owns the stream.
-   * @return Guard that ends the access when destroyed.
-   */
-  [[nodiscard]] std::shared_ptr<void> track(std::function<bool()> is_running, const crypto::aes_t &key, std::string cert);
 
   /**
    * @brief Serve the clipboard. Call before the server starts.

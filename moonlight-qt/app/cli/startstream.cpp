@@ -156,6 +156,12 @@ public:
                     QString msg = QObject::tr("Computer %1 has not been paired. "
                                               "Please open Moonlight to pair before streaming.")
                             .arg(event.computer->name);
+                    {
+                        QReadLocker lock(&event.computer->lock);
+                        if (!event.computer->refusalReason.isEmpty()) {
+                            msg = event.computer->refusalReason;
+                        }
+                    }
                     emit q->failed(msg);
                 }
             }
