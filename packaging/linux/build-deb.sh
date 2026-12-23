@@ -20,6 +20,7 @@ root=$work/root
 share=$root/usr/share
 
 dpkg-deb -R "$host" "$root"
+chmod 755 "$root/DEBIAN/postinst" # CPack keeps the mode of the source file, which dpkg-deb refuses
 # One app, one entry: the host's own stays, hidden. Its store page describes stock Sunshine
 sed -i '/^\[Desktop Entry\]/a NoDisplay=true' "$share/applications/dev.lizardbyte.app.Sunshine.desktop"
 rm "${share:?}/metainfo/dev.lizardbyte.app.Sunshine.metainfo.xml"
