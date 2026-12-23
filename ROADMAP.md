@@ -11,12 +11,12 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **0.1** Validate real streams between two machines, across Windows, macOS and Linux, and from the stock Moonlight apps on Android and iOS. Include the lock screen, UAC prompts, and access before login and after a reboot. *[Partial: Windows and macOS stream to themselves, also with stock Sunshine and Moonlight, macOS only in CI and in software; two machines, Linux and phones not tried]*
 - **0.2** Repeatable latency measurement; set the target from the first results. *[Partial: the tool exists; nothing measured, no target]*
 - **0.3** Unsigned installers from CI; Linux build and tests in CI. *[Built]*
-- **0.4** Encryption on the local network: off by default upstream. Measure its cost and turn it on by default if the cost is low. *[Partial: still off by default; the cost is not measured]*
+- **0.4** Encryption on the local network: off by default upstream. Measure its cost and turn it on by default if the cost is low. *[Partial: still off by default. At 150 Mbps on one busy Windows PC (host and client together) it added 0.35 ms per frame (95% bounds 0.11 to 0.59), against a limit of 0.2: inconclusive, to repeat on an idle one]*
 - **0.5** Decide on virtual gamepads. Upstream needs a driver with a paid license on macOS, and for modern gamepad profiles on Windows, where the free alternative (ViGEmBus) is limited to Xbox 360 and DualShock 4 and has reached end of life. This conflicts with "free and open". *[Open]*
 
 ## Phase 1: Multiple monitors
 
-- **1.1** Host: each session picks its monitor (today the setting is global). *[Tested: two monitors at once, on Windows]*
+- **1.1** Host: each session picks its monitor. *[Tested: two monitors at once, on Windows]*
 - **1.2** Client: one window per remote monitor, opened with one click, positions remembered. *[Built: two windows at once tested on Windows, not the clicks and positions]*
 - **1.3** Mouse and keyboard move between windows; audio plays once. *[Built]*
 - **1.4** Monitors have clear names (name, position, resolution) and appear in the app list, so stock phone apps can choose one. *[Built: the list tested on Windows, not on phones]*
@@ -73,7 +73,7 @@ Until then the stock apps work with PIN pairing and an address or VPN, without t
 - **Multiple monitors use multiple connections,** one client process each, because the client protocol library supports one connection per process. This keeps stock Moonlight compatible at the cost of more GPU and bandwidth. Measure it before promising three or more monitors.
 - **No relay server.** Video goes directly between the machines. Some networks (carrier-grade NAT on both sides, corporate) will not connect without a VPN, and VPNs such as Tailscale may relay traffic themselves. Review only if the failure rate measured in 4A.1 is high.
 - **Third-party virtual display driver on Windows,** because our own would need Microsoft's signature. The host installer ships Virtual Display Driver 26.12.3 (MIT, signed by SignPath Foundation), x64 only: ARM64 Windows rejects it. Windows asks once whether to trust the publisher; without that, as in a silent install, everything else works. An upgrade keeps the installed driver, even when it cannot ask about a newer one.
-- **Private addresses that may belong to a stranger are encrypted by default,** such as another subnet, WireGuard or a router that hides where a connection came from. The added latency is estimated well under 1 ms per frame and still has to be measured (0.4).
+- **Private addresses that may belong to a stranger are encrypted by default,** such as another subnet, WireGuard or a router that hides where a connection came from. It adds about 0.35 ms per frame (0.4).
 - **Private API on macOS** for virtual monitors, as there is no public one. A system update can break it, and the app can't ship on the App Store.
 
 ## Out of scope for now

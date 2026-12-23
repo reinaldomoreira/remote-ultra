@@ -81,6 +81,12 @@ namespace stream {
      */
     void end(session_t &session);
     /**
+     * @brief Have the client of a session that is about to stop told to connect again.
+     *
+     * @param session Active streaming session.
+     */
+    void reopen(session_t &session);
+    /**
      * @brief Wait for worker threads owned by the session to exit.
      *
      * @param session Active streaming or pairing session for the request.

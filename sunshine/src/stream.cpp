@@ -46,6 +46,7 @@ constexpr int IDX_LOSS_STATS = 3;  ///< Control-stream message index for loss st
 constexpr int IDX_INPUT_DATA = 5;  ///< Control-stream message index for input data.
 constexpr int IDX_RUMBLE_DATA = 6;  ///< Control-stream message index for rumble data.
 constexpr int IDX_TERMINATION = 7;  ///< Control-stream message index for termination.
+constexpr std::uint32_t REOPEN_REASON = 0xA0520001;  ///< Tells our client to connect again; an error to others. Same as HOST_ASKS_TO_REOPEN in moonlight-qt/app/remote_ultra/reconnect.h.
 constexpr int IDX_PERIODIC_PING = 8;  ///< Control-stream message index for periodic ping.
 constexpr int IDX_REQUEST_IDR_FRAME = 9;  ///< Control-stream message index for request idr frame.
 constexpr int IDX_ENCRYPTED = 10;  ///< Control-stream message index for encrypted.
@@ -582,6 +583,7 @@ namespace stream {
     safe::mail_raw_t::event_t<bool> shutdown_event;  ///< Event raised when the stream should shut down.
     safe::signal_t controlEnd;  ///< Signal raised when the control channel exits.
     std::atomic_bool ended_on_purpose;  ///< Whether the client must be told that its session ended.
+    std::atomic_bool must_reopen;  ///< Whether the client must be told to connect again.
 
     std::atomic<session::state_e> state;  ///< Current lifecycle state observed by stream workers.
     std::shared_ptr<void> clipboard;  ///< Clipboard access; last, so that it ends before the state it reads is destroyed.
@@ -1222,19 +1224,17 @@ namespace stream {
   }
 
   /**
-   * @brief Tell a client that its session ended gracefully.
+   * @brief Tell a client why its session ended.
    *
    * @param server Control server the client is connected to.
    * @param session Session that is ending.
+   * @param reason Reason for the client; graceful termination by default.
    */
-  void send_termination(control_server_t &server, session_t *session) {
+  void send_termination(control_server_t &server, session_t *session, std::uint32_t reason = 0x80030023) {
     // We may not have gotten far enough to have an ENet connection yet
     if (!session->control.peer) {
       return;
     }
-
-    // reason: graceful termination
-    std::uint32_t reason = 0x80030023;
 
     control_terminate_t plaintext;
     plaintext.header.type = packetTypes[IDX_TERMINATION];
@@ -1291,6 +1291,8 @@ namespace stream {
 
     if (session->ended_on_purpose) {
       send_termination(server, session);
+    } else if (session->must_reopen) {
+      send_termination(server, session, REOPEN_REASON);
     }
     // Not now: a client that receives the disconnect together with the reason for it drops the reason unread
     enet_peer_disconnect_later(session->control.peer, 0);
@@ -2594,6 +2596,10 @@ namespace stream {
         session.ended_on_purpose = true;
       }
       stop(session);
+    }
+
+    void reopen(session_t &session) {
+      session.must_reopen = true;
     }
 
     /**

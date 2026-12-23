@@ -136,14 +136,16 @@ namespace remote_ultra::monitors {
   std::vector<entry_t> entries(std::vector<monitor_t> monitors, const std::set<int> &app_ids);
 
   /**
-   * @brief Choose the entries a client sees: a single monitor adds nothing to the desktop entry, unless the
-   *        client opened it while there were more and may have to reconnect to it.
+   * @brief Choose the entries a client sees: a single monitor adds nothing to the desktop entry, unless a
+   *        virtual one may have become the desktop, or the client opened it while there were more and may have to
+   *        reconnect to it.
    *
    * @param entries Entries of all monitors.
+   * @param virtual_exists Whether there is a virtual monitor, which has no entry here.
    * @param opened Whether the client streams the monitor with this device id, or did recently.
    * @return Entries to show.
    */
-  std::vector<entry_t> offered(std::vector<entry_t> entries, const std::function<bool(const std::string &)> &opened);
+  std::vector<entry_t> offered(std::vector<entry_t> entries, bool virtual_exists, const std::function<bool(const std::string &)> &opened);
 
   /**
    * @brief Build the app list entries of this host's monitors right now.

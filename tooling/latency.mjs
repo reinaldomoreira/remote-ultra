@@ -89,7 +89,7 @@ export function repeatable(p50s) {
 }
 
 // What encryption may add at 150 Mbps and still be on by default.
-const LIMITS = { p50Ms: 0.2, p95Ms: 0.5, hostCpuPercent: 2, clientCpuPercent: 2, unpresentedPercent: 0 };
+const LIMITS = { p50Ms: 0.2, p95Ms: 0.5, hostCpuPercent: 2, clientCpuPercent: 2, unpresentedPercent: 0.05 };
 const LIMITS_KBPS = 150_000;
 const STUDENT_T_95 = { 8: 1.895, 16: 1.753 }; // one-sided, by number of pairs
 

@@ -205,8 +205,8 @@ namespace remote_ultra::monitors {
     return entries;
   }
 
-  std::vector<entry_t> offered(std::vector<entry_t> entries, const std::function<bool(const std::string &)> &opened) {
-    if (entries.size() < 2) {
+  std::vector<entry_t> offered(std::vector<entry_t> entries, const bool virtual_exists, const std::function<bool(const std::string &)> &opened) {
+    if (entries.size() < 2 && !virtual_exists) {
       std::erase_if(entries, [&opened](const entry_t &entry) {
         return !opened(entry.device_id);
       });
@@ -215,7 +215,7 @@ namespace remote_ultra::monitors {
   }
 
   std::vector<entry_t> list(const std::string &client) {
-    return offered(all(), [&client](const std::string &device_id) {
+    return offered(all(), virtual_display::in_use(), [&client](const std::string &device_id) {
       return opened().has(client, device_id);
     });
   }
