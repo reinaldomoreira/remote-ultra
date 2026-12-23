@@ -55,58 +55,42 @@ for image in old v1; do
     "$bundle/Contents/MacOS/$(info "$bundle" CFBundleExecutable)" --version 2>&1 | head -12; echo "$image $(basename "$bundle"): exit ${PIPESTATUS[0]}"
   done
 done
-"$repo/tooling/check-dmg.sh" v1.dmg
-
-echo "== is an app that just answered --version still listed?"
-cat > listed.m <<'C'
-#import <AppKit/AppKit.h>
-#include <spawn.h>
-#include <sys/wait.h>
-extern char **environ;
-static long listed(void) { @autoreleasepool { return [NSRunningApplication runningApplicationsWithBundleIdentifier:@ID].count; } }
-int main(int c, char **v) { @autoreleasepool {
-  int late = 0, seen = 0, longest = 0;
-  for (int i = 0; i < 50; i++) {
-    system("rm -rf staged; mkdir staged; /bin/cp -Rc \"$APP\" staged/new.app");
-    __block int during = 0, status = 0;
-    dispatch_async(dispatch_get_global_queue(0, 0), ^{
-      pid_t pid; char *a[] = {v[1], "--version", NULL};
-      posix_spawn(&pid, v[1], NULL, NULL, a, environ);
-      while (waitpid(pid, &status, WNOHANG) == 0) { if (listed()) during = 1; usleep(2000); }
-      dispatch_async(dispatch_get_main_queue(), ^{ CFRunLoopStop(CFRunLoopGetMain()); });
-    });
-    CFRunLoopRun();
-    long now = listed(); int ms = 0;
-    while (listed() && ms < 10000) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false); ms += 10; }
-    seen += during; late += now > 0; if (ms > longest) longest = ms;
-    if (status) printf("round %d: status %d\n", i, status);
-  }
-  printf("50 rounds: listed while it ran %d, right after it ended %d, longest %d ms\n", seen, late, longest); } }
-C
-clang -DID="\"$id\"" -framework AppKit listed.m -o listed
-APP="$out/v1-app/$name.app" ./listed "$out/staged/new.app/Contents/MacOS/Moonlight" 2> /dev/null | grep round
+control="old-app/$name.app/Contents/Library/LoginItems/$name Host.app"
+codesign --force --options runtime --sign - --entitlements "$repo/sunshine/src_assets/macos/entitlements.plist" "$control"
+"$control/Contents/MacOS/$(info "$control" CFBundleExecutable)" --version > /dev/null 2>&1; echo "control, ad hoc with the check of libraries: exit $?"
 
 dmg=$site/remote-ultra-0.0.2-macos.dmg; cp v2.dmg "$dmg"
 (cd "$repo" && echo 0.0.2 > moonlight-qt/app/version.txt && UPDATE_KEY="$(cat "$RUNNER_TEMP/test-key.pem")" packaging/sign-update.sh "$out/$dmg")
 mv "$site"/update-macos.json* "$feed/"; cat "$feed/update-macos.json"
-python3 -m http.server --bind 127.0.0.1 8098 > server.log 2>&1 &
+cat > server.js <<'C'
+const fs = require("fs"); require("http").createServer((q, a) => { console.log(q.url);
+  const f = "." + q.url; if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { a.statusCode = 404; return a.end(); }
+  a.setHeader("Content-Length", fs.statSync(f).size); fs.createReadStream(f).pipe(a); }).listen(8098, "127.0.0.1");
+C
+node server.js > server.log 2>&1 &
 
 time curl -s --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8098/ | wc -l
 hdiutil attach v1.dmg -readonly -nobrowse -mountpoint "$out/mnt" > /dev/null; ditto "mnt/$name.app" "$app"; hdiutil detach mnt > /dev/null
-grant "$app/Contents/Library/LoginItems/$name Host.app" "$id.host"
-echo "host: $("$app/Contents/MacOS/toggle" on)"
-for i in $(seq 60); do curl -ks --max-time 2 https://127.0.0.1:47990 -o /dev/null && break; sleep 1; done
+allow() { for i in 1 2 3 4 5 6; do osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' 2>&1 | tail -1; sleep 1; done; }
+rows() { sudo sqlite3 "$tcc" "select service,client,auth_value from access where client like '$id%'"; }
+turn_on() { echo "host: $("$app/Contents/MacOS/toggle" on)"; for i in $(seq 60); do curl -ks --max-time 2 https://127.0.0.1:47990 -o /dev/null && break; sleep 1; done; sleep 5; }
+state() { echo "$1: no screen permission $(grep -c 'No screen capture permission' ~/.config/sunshine/sunshine.log), log from $(head -1 ~/.config/sunshine/sunshine.log | cut -c1-25)"; }
+asked() { sudo log show --last 2m --info --debug --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "remoteultra"' 2> /dev/null | grep -E "ATTRIBUTION|SUBJECT|service=|kTCCService(Screen|Post|Access)" | cut -c1-900 | sort -u -k 6 | tail -${1:-14}; }
+turn_on; allow; shot 0-asked; state "never allowed"; rows; asked 25
+echo "== allowed for the host only"; grant "$app/Contents/Library/LoginItems/$name Host.app" "$id.host"
+"$app/Contents/MacOS/toggle" off; sleep 3; turn_on; state "host allowed"; rows
+echo "== allowed for the app that holds it"; grant "$app" "$id"
+"$app/Contents/MacOS/toggle" off; sleep 3; turn_on; state "app allowed"; rows
 hostpid() { launchctl print "gui/$(id -u)/$id.host" 2> /dev/null | awk '$1 == "pid" { print $3; exit }'; }
 oldhost=$(hostpid); echo "old host: $oldhost"
 curl -s --max-time 10 -w '\nserverinfo %{http_code} in %{time_total} s\n' http://127.0.0.1:47989/serverinfo | tail -c 300
 grep -i "permission\|screen" ~/.config/sunshine/sunshine.log | tail -5
 shot 0-host
-allow() { for i in 1 2 3 4 5 6; do osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' 2>&1 | tail -1; sleep 1; done; }
 key() { osascript -e "tell application \"$name\" to activate" -e 'delay 1' -e "tell application \"System Events\" to key code $1"; }
 
 echo "== macOS refuses the exchange"
 open --stderr "$out/app1.log" "$app"; sleep 15; allow; sleep 5; shot 1-offer; chflags uchg "$app"; key 36; sleep 40; shot 2-refused
-chflags nouchg "$app"; echo "version: $(info "$app" CFBundleShortVersionString)"; grep -hiE "update" app1.log | tail
+chflags nouchg "$app"; echo "version: $(info "$app" CFBundleShortVersionString)"; grep -hi "update" "/tmp/$name"-*.log | tail
 ls "$TMPDIR/TemporaryItems"; mount | grep NSIRD
 osascript -e "tell application \"$name\" to quit"; sleep 5; pkill -f "MacOS/Moonlight"; sleep 2
 
@@ -122,7 +106,8 @@ xattr -l "$app"; codesign --verify --deep --strict "$app" && echo valid; spctl -
 ls -la "$TMPDIR" "$TMPDIR/TemporaryItems" 2> /dev/null | head -40; mount | grep -i "remote\|image"
 ls -la "$HOME/Library/Application Support/$name/$name/updates"
 grep -i "permission\|screen" ~/.config/sunshine/sunshine.log | tail -8
-cat server.log; tail -n 60 app2.log | grep -i update
+cat server.log; grep -hi "update" "/tmp/$name"-*.log | tail
+state "after the update"
 log show --last 5m --predicate 'process == "tccd" AND eventMessage CONTAINS "AppBundles"' 2> /dev/null | tail -8
 sudo sqlite3 "$tcc" "select service,client,auth_value from access where client like '$id%'"
 [ "$(info "$app" CFBundleShortVersionString)" = 0.0.2 ]
