@@ -2,8 +2,9 @@
 
 The privacy policy of Remote Ultra: its host, desktop client and Android app.
 
-There is no account, no telemetry, no advertising and no server of ours. Picture, sound, input and files go straight from one of
-your computers to the other.
+There is no telemetry, no advertising and today no account and no server of ours. Picture, sound, input and files go straight
+from one of your computers to the other. An [optional account](#the-optional-account-not-available-yet) is being built and is
+not available yet.
 
 ## Servers they contact
 
@@ -26,9 +27,25 @@ portable copies.
 
 The app keeps trying every address saved for a computer, including a public one that may have changed since.
 
+### The optional account (not available yet)
+
+Its server is not published, so the programs hide the account and contact nobody for it. Once it is:
+
+- **Who runs it:** we do, on Cloudflare. It passes sealed messages between your devices that are online, and has no list of
+  users. It asks for no name, e-mail or password.
+- **When the desktop client contacts it:** only on a device that is in an account, or while you add or recover one: when you
+  open the list of your computers, connect to one, or change the account, and when one of them stops answering.
+- **When the host contacts it:** while its computer is in an account, it stays connected, so that your devices find it.
+- **What it sees:** internet addresses, times, the size of the messages, the public key of the device that sends, and which
+  of its mailboxes send to and answer each other. So it can tell which devices belong together.
+- **What it can't see:** the messages, the names of your devices, your words, or picture, sound, input and files, which never
+  pass through it. It writes no message or address to a disk or log.
+- **Without it:** the client's *Contact servers on the internet* turns it off too; on the host, leave the account. Computers you
+  already have in the list keep working.
+
 ### Host
 
-The host program contacts no server by itself, except to fetch a cover you picked. The other contacts are made by the
+The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for the account. The other contacts are made by the
 browser that shows its settings page. They have no switch, because each needs a click. Servers also get what a browser
 always sends, such as its version and the address of the settings page.
 
@@ -59,6 +76,11 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 
 - **Client:** its settings, the list of your computers with their addresses, its key, box art, and its last logs in the
   system's temporary folder. On Windows, a crash also leaves a file there with part of the program's memory.
+- **Client, only with an [account](#the-optional-account-not-available-yet):** the keys of this device, the account's list
+  of devices with their names, and what the recovery code is made from. The five words are never saved. *Save as a file*
+  puts the recovery code where you choose, or in your Downloads folder where the app can't ask, as in the AppImage. Only
+  your user can read it, if the drive has permissions, which a USB stick often doesn't. A service such as OneDrive or
+  iCloud may copy that folder to its servers. Print the file and delete it, there too.
 - **Client, the record of connections:** for each of the last 500 attempts to stream, when it was, the kind of path
   (local network, IPv4, IPv6, VPN or not reachable), how the host says its router is set up, whether it continued
   another stream, and how long the video took or where it failed, with the error number. It holds no name, address or
@@ -71,6 +93,7 @@ Android's cloud backup gets neither the list of your computers nor the key that 
   box art, and for each computer the time of the last copy it sent there. An image copied on the host is kept in memory, and
   passes through a file that is deleted at once when an app pastes it. When you set up a new phone from the old one, Android
   12 and newer can copy the list, but not the key. Logs go to Android's own log.
+- **Host, only with an account:** its keys there and the account's list of devices with their names.
 - **Host:** its settings and key, a hash of the settings page's password, the devices you approved with the name you gave
   each, its log, and a record of who connected.
 - **The single app for macOS:** what client and host keep, and once you let the Mac be controlled, a login item that

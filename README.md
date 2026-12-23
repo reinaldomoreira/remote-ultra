@@ -256,6 +256,9 @@ when you are done, and its logs name your computers and their addresses, so do n
 The texts we added are in English and Brazilian Portuguese; in other languages they appear in English, as the menu and
 messages over the desktop client's stream and the host's tray menu and *Pair a Device* window always do.
 
+An optional account, without e-mail or password, that puts your computers in the list on all your devices is being built. It is
+[not available yet](docs/remote-access.md#account-not-available-yet), and everything works without it.
+
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
 Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).
 [Code signing policy](docs/signing.md).
