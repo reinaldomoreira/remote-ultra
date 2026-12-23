@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -387,6 +388,15 @@ namespace nvhttp {
    * @return The client, or nothing when it is unknown.
    */
   std::optional<remote_ultra::access::device_t> find_client(std::string_view cert);
+
+  /**
+   * @brief Pair and unpair clients in one step, for the account.
+   *
+   * @param pair Clients to pair. One whose certificate is paired already stays as it is: its access, end date and switch.
+   * @param unpair Tells whether to unpair a client. Called once for each. The caller ends its streams.
+   * @return False when it could not be saved. Then nobody was paired, and who was unpaired stays so until the host restarts; call again to save it.
+   */
+  bool update_account_clients(const std::vector<remote_ultra::access::device_t> &pair, const std::function<bool(const remote_ultra::access::device_t &)> &unpair);
 
   /**
    * @brief Get cert by UUID.
