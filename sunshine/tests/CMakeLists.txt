@@ -129,7 +129,7 @@ if(SUNSHINE_ENABLE_TRAY AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux
             "${SUNSHINE_TRAY_TEST_ICON_DESTINATION_DIR}/logo-sunshine.svg"
             COPYONLY)
 
-    if(WIN32 OR APPLE)
+    if(APPLE)
         configure_file(
                 "${libvirtualhid_SOURCE_DIR}/libvirtualhid.svg"
                 "${SUNSHINE_TRAY_TEST_ICON_DESTINATION_DIR}/logo-libvirtualhid.svg"

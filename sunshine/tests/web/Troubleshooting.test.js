@@ -263,8 +263,8 @@ describe('virtual input troubleshooting', () => {
     wrapper.unmount()
   })
 
-  it.each(['macos', 'windows'])('shows only the license activation limit on %s', async platform => {
-    const wrapper = await mountTroubleshooting(platform, 'all', { activation_usage: 1, activation_limit: 5 })
+  it('shows only the license activation limit on macOS', async () => {
+    const wrapper = await mountTroubleshooting('macos', 'all', { activation_usage: 1, activation_limit: 5 })
 
     const activation = wrapper.findAll('.virtualhid-license-stat').find(stat =>
       stat.find('dt').text() === 'troubleshooting.virtualhid_license_activation_limit'
@@ -273,20 +273,30 @@ describe('virtual input troubleshooting', () => {
     wrapper.unmount()
   })
 
-  it('keeps both backend rows on Windows when all backends are enabled', async () => {
-    const wrapper = await mountTroubleshooting('windows', 'all')
+  it.each(['', 'all', 'virtualhid', 'vigembus'])('shows only ViGEmBus on Windows when the setting is "%s"', async configured => {
+    const wrapper = await mountTroubleshooting('windows', configured)
 
-    expect(wrapper.findAll('.driver-table-shell tbody tr')).toHaveLength(2)
-    const vigembusStatus = wrapper.get('#vigembus .driver-status-icon')
-    expect(vigembusStatus.classes()).toContain('status-icon-neutral')
-    expect(vigembusStatus.attributes('title')).toBe('troubleshooting.driver_status_not_installed')
-    expect(vigembusStatus.get('.visually-hidden').text()).toBe('troubleshooting.driver_status_not_installed')
+    expect(wrapper.findAll('.driver-table-shell tbody tr')).toHaveLength(1)
+    const status = wrapper.get('#vigembus .driver-status-icon')
+    expect(status.classes()).toContain('status-icon-neutral')
+    expect(status.attributes('title')).toBe('troubleshooting.driver_status_not_installed')
+    expect(status.get('.visually-hidden').text()).toBe('troubleshooting.driver_status_not_installed')
+    expect(wrapper.get('#vigembus a').attributes('href')).toContain('nefarius/ViGEmBus')
+    expect(wrapper.text()).toContain('troubleshooting.virtual_gamepad_windows_desc')
+    expect(wrapper.text()).not.toContain('troubleshooting.virtualhid')
+    expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/license')
+    wrapper.unmount()
+  })
+
+  it('marks an unsupported broker on macOS', async () => {
+    const wrapper = await mountTroubleshooting('macos', 'all')
+
     wrapper.vm.virtualhid.version_compatible = false
     await wrapper.vm.$nextTick()
-    const unsupportedStatus = wrapper.get('.driver-table-shell tbody tr:first-child .driver-status-icon')
-    expect(unsupportedStatus.classes()).toContain('status-icon-danger')
-    expect(unsupportedStatus.attributes('title')).toBe('troubleshooting.driver_status_unsupported')
-    expect(unsupportedStatus.get('.visually-hidden').text()).toBe('troubleshooting.driver_status_unsupported')
+    const status = wrapper.get('.driver-table-shell tbody tr:first-child .driver-status-icon')
+    expect(status.classes()).toContain('status-icon-danger')
+    expect(status.attributes('title')).toBe('troubleshooting.driver_status_unsupported')
+    expect(status.get('.visually-hidden').text()).toBe('troubleshooting.driver_status_unsupported')
     wrapper.unmount()
   })
 
@@ -314,12 +324,20 @@ describe('virtual input troubleshooting', () => {
 
 describe('contact with GitHub', () => {
   it('waits for the refresh button', async () => {
-    const wrapper = await mountTroubleshooting('windows', 'virtualhid')
+    const wrapper = await mountTroubleshooting('macos', 'virtualhid')
     expect(fetch.mock.calls.filter(([url]) => !url.startsWith('./'))).toEqual([])
     expect(wrapper.find('.driver-release-state').exists()).toBe(false)
 
     await wrapper.get('.driver-refresh-button').trigger('click')
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('github.com'), expect.anything())
+    wrapper.unmount()
+  })
+
+  it('never happens on Windows', async () => {
+    const wrapper = await mountTroubleshooting('windows', 'virtualhid')
+
+    await wrapper.get('.driver-refresh-button').trigger('click')
+    expect(fetch.mock.calls.filter(([url]) => !url.startsWith('./'))).toEqual([])
     wrapper.unmount()
   })
 })

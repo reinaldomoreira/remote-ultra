@@ -34,6 +34,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/platform/virtualhid_input.h"
+#include "src/remote_ultra/windows/gamepads.h"
 
 namespace platf {
   using namespace std::literals;
@@ -46,43 +47,6 @@ namespace platf {
    * @brief ViGEm target pointer released with `vigem_target_free`.
    */
   using target_t = util::safe_ptr<_VIGEM_TARGET_T, &vigem_target_free>;
-
-  /**
-   * @brief Handle Xbox 360 virtual gamepad notification events.
-   *
-   * @param client ViGEm client.
-   * @param target ViGEm target.
-   * @param largeMotor Large motor strength.
-   * @param smallMotor Small motor strength.
-   * @param userdata User data pointer.
-   */
-  void CALLBACK x360_notify(
-    client_t::pointer client,
-    target_t::pointer target,
-    std::uint8_t largeMotor,
-    std::uint8_t smallMotor,
-    std::uint8_t /* led_number */,
-    void *userdata
-  );
-
-  /**
-   * @brief Handle DualShock 4 virtual gamepad notification events.
-   *
-   * @param client ViGEm client.
-   * @param target ViGEm target.
-   * @param largeMotor Large motor strength.
-   * @param smallMotor Small motor strength.
-   * @param led_color Requested lightbar color.
-   * @param userdata User data pointer.
-   */
-  void CALLBACK ds4_notify(
-    client_t::pointer client,
-    target_t::pointer target,
-    std::uint8_t largeMotor,
-    std::uint8_t smallMotor,
-    DS4_LIGHTBAR_COLOR /* led_color */,
-    void *userdata
-  );
 
   /**
    * @brief Last touch coordinates reported by a virtual gamepad.
@@ -98,6 +62,7 @@ namespace platf {
    */
   struct gamepad_context_t {
     target_t gp;  ///< Gp.
+    std::jthread listener;  ///< Listener of the game's output.
     feedback_queue_t feedback_queue;  ///< Feedback queue.
 
     union {
@@ -246,20 +211,23 @@ namespace platf {
   /**
    * @brief ViGEm client connection and virtual gamepad collection.
    */
-  class vigem_t {
+  class vigem_t: public std::enable_shared_from_this<vigem_t> {
   public:
     /**
      * @brief Connect to ViGEm and prepare virtual gamepad slots.
      *
+     * @param search Search for the driver, told when it fails.
      * @return 0 on success; nonzero or negative platform status on failure.
      */
-    int init() {
+    int init(remote_ultra::gamepads::driver_search_t &search) {
       // Probe ViGEm during startup to see if we can successfully attach gamepads. This will allow us to
       // immediately display the error message in the web UI even before the user tries to stream.
       client_t probe_client {vigem_alloc()};
       VIGEM_ERROR status = vigem_connect(probe_client.get());
       if (!VIGEM_SUCCESS(status)) {
-        BOOST_LOG(warning) << "ViGEmBus is not installed or running, so its limited Xbox 360 and DualShock 4 gamepad support is unavailable"sv;
+        if (search.failed(std::chrono::steady_clock::now())) {
+          BOOST_LOG(warning) << "ViGEmBus is not installed or running, so its limited Xbox 360 and DualShock 4 gamepad support is unavailable. Get it from https://github.com/nefarius/ViGEmBus/releases/latest"sv;
+        }
         return -1;
       } else {
         vigem_disconnect(probe_client.get());
@@ -289,9 +257,7 @@ namespace platf {
         BOOST_LOG(debug) << "Connecting to ViGEmBus driver"sv;
         client.reset(vigem_alloc());
 
-        auto status = vigem_connect(client.get());
-        if (!VIGEM_SUCCESS(status)) {
-          BOOST_LOG(warning) << "Couldn't setup connection to ViGEm for gamepad support ["sv << util::hex(status).to_string_view() << ']';
+        if (!VIGEM_SUCCESS(vigem_connect(client.get()))) {
           client.reset();
           return -1;
         }
@@ -321,21 +287,24 @@ namespace platf {
       auto status = vigem_target_add(client.get(), gamepad.gp.get());
       if (!VIGEM_SUCCESS(status)) {
         BOOST_LOG(error) << "Couldn't add Gamepad to ViGEm connection ["sv << util::hex(status).to_string_view() << ']';
-
+        free_target(id.globalIndex);
         return -1;
       }
 
       gamepad.feedback_queue = std::move(feedback_queue);
 
-      if (gp_type == Xbox360Wired) {
-        status = vigem_target_x360_register_notification(client.get(), gamepad.gp.get(), x360_notify, this);
-      } else {
-        status = vigem_target_ds4_register_notification(client.get(), gamepad.gp.get(), ds4_notify, this);
-      }
-
-      if (!VIGEM_SUCCESS(status)) {
-        BOOST_LOG(warning) << "Couldn't register notifications for rumble support ["sv << util::hex(status).to_string_view() << ']';
-      }
+      gamepad.listener = remote_ultra::gamepads::listen(gamepad.gp.get(), [vigem = weak_from_this(), target = gamepad.gp.get(), ds4 = gp_type == DualShock4Wired](const remote_ultra::gamepads::output_t &output) {
+        task_pool.push([vigem, target, ds4, output] {
+          const auto alive = vigem.lock();
+          if (!alive) {
+            return;
+          }
+          alive->rumble(target, output.large_motor, output.small_motor);
+          if (ds4) {
+            alive->set_rgb_led(target, output.color.Red, output.color.Green, output.color.Blue);
+          }
+        });
+      });
 
       return 0;
     }
@@ -382,6 +351,8 @@ namespace platf {
         gamepad.repeat_task = nullptr;
       }
 
+      gamepad.listener = {};  // waits for its end
+
       if (gamepad.gp && vigem_target_is_attached(gamepad.gp.get())) {
         auto status = vigem_target_remove(client.get(), gamepad.gp.get());
         if (!VIGEM_SUCCESS(status)) {
@@ -389,7 +360,8 @@ namespace platf {
         }
       }
 
-      gamepad.gp.reset();
+      // Never freed: the connection may still use it for a moment, and it is small.
+      std::ignore = gamepad.gp.release();
 
       // Disconnect from ViGEm if we just removed the last gamepad
       bool disconnect = true;
@@ -482,46 +454,13 @@ namespace platf {
     client_t client;  ///< ViGEm client connection used to create virtual gamepads.
   };
 
-  void CALLBACK x360_notify(
-    client_t::pointer client,
-    target_t::pointer target,
-    std::uint8_t largeMotor,
-    std::uint8_t smallMotor,
-    std::uint8_t /* led_number */,
-    void *userdata  // NOSONAR(cpp:S5008): ViGEm notification callbacks require a void pointer for user data.
-  ) {
-    BOOST_LOG(debug)
-      << "largeMotor: "sv << (int) largeMotor << std::endl
-      << "smallMotor: "sv << (int) smallMotor;
-
-    task_pool.push(&vigem_t::rumble, (vigem_t *) userdata, target, largeMotor, smallMotor);
-  }
-
-  void CALLBACK ds4_notify(
-    client_t::pointer client,
-    target_t::pointer target,
-    std::uint8_t largeMotor,
-    std::uint8_t smallMotor,
-    DS4_LIGHTBAR_COLOR led_color,
-    void *userdata  // NOSONAR(cpp:S5008): ViGEm notification callbacks require a void pointer for user data.
-  ) {
-    BOOST_LOG(debug)
-      << "largeMotor: "sv << (int) largeMotor << std::endl
-      << "smallMotor: "sv << (int) smallMotor << std::endl
-      << "LED: "sv << util::hex(led_color.Red).to_string_view() << ' '
-      << util::hex(led_color.Green).to_string_view() << ' '
-      << util::hex(led_color.Blue).to_string_view() << std::endl;
-
-    task_pool.push(&vigem_t::rumble, (vigem_t *) userdata, target, largeMotor, smallMotor);
-    task_pool.push(&vigem_t::set_rgb_led, (vigem_t *) userdata, target, led_color.Red, led_color.Green, led_color.Blue);
-  }
-
   /**
    * @brief Global virtual input device handles shared by clients.
    */
   struct input_raw_t {
     virtualhid::input_context_t virtualhid;  ///< libvirtualhid input context.
-    std::unique_ptr<vigem_t> vigem;  ///< ViGEm fallback context.
+    std::shared_ptr<vigem_t> vigem;  ///< ViGEm fallback context.
+    remote_ultra::gamepads::driver_search_t vigem_search;  ///< Searches for a missing driver.
   };
 
   /**
@@ -567,8 +506,8 @@ namespace platf {
       } else if (raw.virtualhid.runtime && raw.virtualhid.runtime->capabilities().supports_gamepad) {
         BOOST_LOG(info) << "Virtual HID Driver license is not valid; using the ViGEmBus gamepad fallback"sv;
       }
-      auto vigem = std::make_unique<vigem_t>();
-      if (!vigem->init()) {
+      auto vigem = std::make_shared<vigem_t>();
+      if (!vigem->init(raw.vigem_search)) {
         raw.vigem = std::move(vigem);
       }
     }
@@ -583,12 +522,16 @@ namespace platf {
    * @return True when ViGEm fallback is available.
    */
   bool ensure_vigem(input_raw_t *raw) {
+    if (!raw->vigem_search.due(std::chrono::steady_clock::now())) {
+      return false;
+    }
+
     if (raw->vigem) {
       return true;
     }
 
-    auto vigem = std::make_unique<vigem_t>();
-    if (vigem->init()) {
+    auto vigem = std::make_shared<vigem_t>();
+    if (vigem->init(raw->vigem_search)) {
       return false;
     }
 
@@ -723,7 +666,19 @@ namespace platf {
       }
     }
 
-    return raw->vigem->alloc_gamepad_internal(id, feedback_queue, selectedGamepadType);
+    const auto result = raw->vigem->alloc_gamepad_internal(id, feedback_queue, selectedGamepadType);
+    if (result == 0) {
+      raw->vigem_search.found();
+      return 0;
+    }
+
+    if (raw->vigem_search.failed(std::chrono::steady_clock::now())) {
+      BOOST_LOG(warning) << "ViGEmBus could not create the gamepad. Trying again every few seconds."sv;
+    }
+    if (!raw->vigem->client) {
+      raw->vigem.reset();
+    }
+    return result;
   }
 
   int rebind_gamepad(input_t &input, const gamepad_id_t &id, feedback_queue_t feedback_queue) {

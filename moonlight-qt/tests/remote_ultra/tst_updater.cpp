@@ -1,5 +1,6 @@
 #include "runner.h"
 #include "remote_ultra/brand.h"
+#include "remote_ultra/macupdate.h"
 #include "remote_ultra/updater.h"
 #include "settings/streamingpreferences.h"
 
@@ -9,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -121,7 +123,7 @@ class TestUpdater : public QObject
         return {
             { "format", 1 },
             { "product", Brand::value("id") },
-            { "system", "windows-x64" },
+            { "system", UpdateFeed::SYSTEM },
             { "version", "2.0.0" },
             { "url", homepage + "/new.msi" },
             { "size", installer.size() },
@@ -233,7 +235,7 @@ private slots:
         QTest::addColumn<QJsonValue>("value");
         QTest::newRow("format") << "format" << QJsonValue(2);
         QTest::newRow("product") << "product" << QJsonValue("com.example.other");
-        QTest::newRow("system") << "system" << QJsonValue("macos");
+        QTest::newRow("system") << "system" << QJsonValue("other");
         QTest::newRow("short version") << "version" << QJsonValue("3.0");
         QTest::newRow("version with more") << "version" << QJsonValue("3.0.0\n");
         QTest::newRow("another site") << "url" << QJsonValue("https://example.org/ours/new.msi");
@@ -311,6 +313,20 @@ private slots:
         QVERIFY(update);
         QVERIFY(update->matches(installer));
         QCOMPARE(update->url.toString(), Brand::value("homepage") + "/releases/download/v" + update->version + "/new.msi");
+
+        // macOS has a feed of its own
+        QVERIFY(updates.open(QIODevice::ReadWrite));
+        const QByteArray values = updates.readAll().replace("feed.json", "feed-SYSTEM.json");
+        QVERIFY(updates.resize(0) && updates.seek(0) && updates.write(values) == values.size());
+        updates.close();
+        QVERIFY(QFile::copy(installer, m_Dir.filePath("new.dmg")));
+        script.start("bash", { PACKAGING_DIR "/sign-update.sh", m_Dir.filePath("new.dmg"), updates.fileName() });
+        QVERIFY(script.waitForFinished());
+        QFile macFeed(m_Dir.filePath("feed-macos.json"));
+        QVERIFY(macFeed.open(QIODevice::ReadOnly));
+        const QJsonObject mac = QJsonDocument::fromJson(macFeed.readAll()).object();
+        QCOMPARE(mac["system"].toString(), QString("macos"));
+        QVERIFY(mac["url"].toString().endsWith("/new.dmg"));
     }
 
     void updateIsFoundAndStarted()
@@ -520,6 +536,272 @@ private slots:
         QVERIFY(failed.isEmpty());
     }
 
+    void failedPreparationInstallsNothing()
+    {
+        Server server;
+        publish(server);
+        Updater::Config values = config(server);
+        QThread* thread = nullptr;
+        values.prepare = [&](const QString&, const Update&) {
+            thread = QThread::currentThread();
+            return false;
+        };
+        Updater updater(values);
+        QVERIFY(finds(updater, server));
+        QSignalSpy started(&updater, &Updater::started);
+        QSignalSpy failed(&updater, &Updater::failed);
+        updater.install();
+        QVERIFY(failed.wait());
+        QVERIFY(thread && thread != QThread::currentThread());
+        QVERIFY(started.isEmpty());
+        QVERIFY(leftovers().isEmpty());
+    }
+
+    void problemOfAnEarlierTryIsForgotten()
+    {
+        Server server;
+        publish(server);
+        Updater::Config values = config(server);
+        values.prepare = [](const QString&, const Update&) { return false; };
+        values.problem = [] { return QString("old"); };
+        Updater updater(values);
+        QVERIFY(finds(updater, server));
+        QSignalSpy failed(&updater, &Updater::failed);
+        updater.install();
+        QVERIFY(failed.wait());
+        QCOMPARE(updater.problem(), QString("old"));
+
+        server.files.remove("/new.msi");
+        updater.install();
+        QVERIFY(failed.wait());
+        QVERIFY(updater.problem().isEmpty());
+    }
+
+    void appThatIsOpenTwiceIsLeftAlone()
+    {
+        Server server;
+        publish(server);
+        Updater::Config values = config(server);
+        bool isOpen = true;
+        values.isOpenElsewhere = [&] { return isOpen; };
+        Updater updater(values);
+        updater.check();
+        QVERIFY(!isAsking(updater));
+        isOpen = false;
+        QVERIFY(finds(updater, server));
+    }
+
+    void updateEndsOnceNobodyStreamsAndTheHostIsReplaced()
+    {
+        Server server;
+        publish(server);
+        Updater::Config values = config(server);
+        int tries = 0;
+        bool works = false, answers = true;
+        values.updated = [&](bool hostAnswers) { tries++; answers = hostAnswers; return works; };
+        Updater updater(values);
+        QVERIFY(finds(updater, server));
+        QSignalSpy started(&updater, &Updater::started);
+        updater.install();
+        QVERIFY(started.wait());
+        QCOMPARE(tries, 0);
+
+        Updater next(values);
+        server.files["/serverinfo"] = "<state>SUNSHINE_SERVER_BUSY</state>";
+        next.check();
+        QTRY_VERIFY(!isAsking(next));
+        QCOMPARE(tries, 0);
+
+        server.files.remove("/serverinfo"); // it runs on another port, or another program has this one
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("not replaced yet"));
+        next.check();
+        QTRY_COMPARE(tries, 1);
+        QVERIFY(!answers);
+        QTRY_VERIFY(!isAsking(next));
+        QCOMPARE(leftovers().size(), 1); // to try again
+
+        works = true;
+        server.files["/serverinfo"] = "<state>SUNSHINE_SERVER_FREE</state>";
+        next.check();
+        QTRY_COMPARE(tries, 2);
+        QVERIFY(answers);
+        QVERIFY(leftovers().isEmpty());
+        QTRY_VERIFY(!isAsking(next));
+        next.check();
+        QTRY_VERIFY(!isAsking(next));
+        QCOMPARE(tries, 2);
+    }
+
+#ifdef Q_OS_DARWIN
+private:
+    // Made once: it takes seconds
+    QString apps()
+    {
+        const QString folder = m_Dir.filePath("apps");
+        if (!QFile::exists(folder)) {
+            QProcess::execute("bash", { TESTS_DIR "/updater-apps.sh", folder });
+        }
+        return folder;
+    }
+
+    QString installNew(const QString& name)
+    {
+        const QString folder = m_Dir.filePath(name);
+        QProcess::execute("/usr/bin/ditto", { apps() + "/installed", folder });
+        return folder + '/' + Brand::value("name") + ".app";
+    }
+
+    // The folders for new apps, which hold the mount too: it would keep them from being deleted
+    static QStringList stagingFolders()
+    {
+        return QDir(QDir::tempPath() + "/TemporaryItems").entryList({ "NSIRD_*" }, QDir::Dirs);
+    }
+
+    // What it answers itself, so that it also has to run
+    static QString versionOf(const QString& app)
+    {
+        QProcess process;
+        process.start(app + "/Contents/MacOS/app", { "--version" });
+        process.waitForFinished();
+        return QString::fromLatin1(process.readAll()).trimmed();
+    }
+
+    Update updateWith(const QString& image)
+    {
+        QFile file(image);
+        (void)file.open(QIODevice::ReadOnly);
+        const QByteArray data = file.readAll();
+        return { "2.0.0", QUrl(), data.size(), QCryptographicHash::hash(data, QCryptographicHash::Sha256) };
+    }
+
+private slots:
+    void macAppIsReplacedAndOpenedAgain()
+    {
+        const QString app = installNew("replaced");
+        const QStringList before = stagingFolders();
+        QFile image(apps() + "/new.dmg");
+        QVERIFY(image.open(QIODevice::ReadOnly));
+        const QByteArray data = image.readAll();
+        Server server;
+        publish(server);
+        const QByteArray values = QJsonDocument(feed(server.address(), data)).toJson();
+        server.files["/feed.json"] = values;
+        server.files["/feed.json.sig"] = m_Key.sign(values);
+        server.files["/new.msi"] = data;
+
+        QProcess old; // in place of this process, which can't end yet
+        old.start("/bin/sleep", { "600" });
+        QVERIFY(old.waitForStarted());
+        const auto update = std::make_shared<MacUpdate>(app);
+        QVERIFY(update->canReplace());
+        Updater::Config configuration = config(server);
+        configuration.prepare = [&](const QString& path, const Update& values) { return update->stage(path, values, true); };
+        configuration.start = [&](const QString&, const Update&) { return update->install(old.processId()); };
+        Updater updater(configuration);
+        QVERIFY(finds(updater, server));
+        QSignalSpy started(&updater, &Updater::started);
+        updater.install();
+        QVERIFY(started.wait(60000));
+        QCOMPARE(versionOf(app), QString("2.0.0"));
+
+        QFile note(app + ".started");
+        QVERIFY(!note.exists()); // while the old one still runs
+        old.kill();
+        old.waitForFinished();
+        QTRY_VERIFY_WITH_TIMEOUT(note.size() > 0, 60000);
+        QVERIFY(note.open(QIODevice::ReadOnly));
+        QCOMPARE(note.readAll(), QByteArray("2.0.0"));
+        QVERIFY(MacUpdate::isRunningElsewhere());
+        QVERIFY(note.remove()); // ends it
+        QTRY_COMPARE(stagingFolders(), before);
+    }
+
+    void wrongMacAppIsRefused_data()
+    {
+        QTest::addColumn<QString>("image");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("older version") << "old" << "product or version";
+        QTest::newRow("another product") << "other" << "product or version";
+        QTest::newRow("for a newer macOS") << "too-new" << "needs macOS";
+        QTest::newRow("does not start") << "does-not-start" << "MacOS/app.*failed";
+        QTest::newRow("hangs") << "hangs" << "MacOS/app.*failed";
+        QTest::newRow("host for a newer macOS") << "host-too-new" << "new host needs macOS";
+        QTest::newRow("damaged") << "damaged" << "signature";
+        QTest::newRow("no app") << "empty" << "unable to copy";
+    }
+
+    void wrongMacAppIsRefused()
+    {
+        QFETCH(QString, image);
+        QFETCH(QString, reason);
+        const QString app = installNew("refused");
+        const QString path = apps() + '/' + image + ".dmg";
+        QVERIFY(QFile::exists(path));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(reason));
+        const QStringList before = stagingFolders();
+        {
+            MacUpdate update(app, image == "hangs" ? 1000 : 60000);
+            QVERIFY(!update.stage(path, updateWith(path), true));
+            QVERIFY(stagingFolders().size() > before.size()); // or the check below would prove nothing
+            QCOMPARE(update.problem().isEmpty(), !image.contains("too-new"));
+        }
+        QCOMPARE(stagingFolders(), before);
+        QCOMPARE(versionOf(app), QString("1.0.0"));
+    }
+
+    void hostForANewerMacDoesNotMatterWhileItIsOff()
+    {
+        const QString image = apps() + "/host-too-new.dmg";
+        MacUpdate update(installNew("without-host"));
+        QVERIFY(update.stage(image, updateWith(image), false));
+    }
+
+    void certificateIsNoticed()
+    {
+        QVERIFY(!MacUpdate::hasCertificate(installNew("adhoc")));
+        QVERIFY(MacUpdate::hasCertificate("/System/Applications/Calculator.app"));
+    }
+
+    void otherImageThanThatOfTheFeedIsNotOpened()
+    {
+        MacUpdate update(installNew("changed"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("not the file of the feed"));
+        QVERIFY(!update.stage(apps() + "/new.dmg", updateWith(apps() + "/old.dmg"), true));
+    }
+
+    void macAppStaysWhenItCantBeReplaced()
+    {
+        const QString app = installNew("locked");
+        const QString image = apps() + "/new.dmg";
+        MacUpdate update(app);
+        QVERIFY(!update.install(0)); // nothing is ready
+        QVERIFY(update.stage(image, updateWith(image), true));
+
+        const QString folder = QFileInfo(app).path();
+        const auto permissions = QFile::permissions(folder);
+        QVERIFY(QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner));
+        const auto unlock = qScopeGuard([&] { QFile::setPermissions(folder, permissions); });
+        QVERIFY(!update.canReplace());
+        QVERIFY(!update.install(0));
+        QVERIFY(update.problem().contains("App Management"));
+        QCOMPARE(versionOf(app), QString("1.0.0"));
+    }
+#endif
+
+    void updateThatWasNotInstalledIsToldOnce()
+    {
+        Server server;
+        publish(server);
+        qputenv("REMOTE_ULTRA_UPDATE_FAILED", "1");
+        Updater updater(config(server));
+        QSignalSpy failed(&updater, &Updater::failed);
+        updater.check();
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(failed[0][0].toBool(), false);
+        QVERIFY(finds(updater, server));
+        QCOMPARE(failed.size(), 1);
+    }
+
 #ifdef Q_OS_WIN32
     void openStreamWindowIsLeftAlone()
     {
@@ -547,20 +829,37 @@ private slots:
             const QByteArray data = file.readAll();
             return Update { "2.0.0", QUrl(), data.size(), QCryptographicHash::hash(data, QCryptographicHash::Sha256) };
         };
+        // Instead of the client: writes down what it would know
+        const QString client = m_Dir.filePath("client.cmd");
+        const QString opened = m_Dir.filePath("opened.txt");
+        {
+            QFile file(client);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("@>\"%~dp0opened.tmp\" echo failed=%REMOTE_ULTRA_UPDATE_FAILED%\r\n@ren \"%~dp0opened.tmp\" opened.txt\r\n");
+        }
         wchar_t product[39];
         const auto isInstalled = [&] {
             return MsiEnumRelatedProductsW(reinterpret_cast<const wchar_t*>(QString('{' + code + '}').utf16()), 0, 0, product) == ERROR_SUCCESS;
         };
 
-        QVERIFY(!Updater::startInstaller(folder + "/missing.msi", update("new.msi"), code));
-        QVERIFY(!Updater::startInstaller(folder + "/new.msi", update("other.msi"), code)); // the hash of another file
-        QVERIFY(!Updater::startInstaller(folder + "/old.msi", update("old.msi"), code));
-        QVERIFY(!Updater::startInstaller(folder + "/other.msi", update("other.msi"), code));
-        QVERIFY(!Updater::startInstaller(folder + "/test.wxs", update("test.wxs"), code));
+        QVERIFY(!Updater::startInstaller(folder + "/missing.msi", update("new.msi"), code, client));
+        QVERIFY(!Updater::startInstaller(folder + "/new.msi", update("other.msi"), code, client)); // the hash of another file
+        QVERIFY(!Updater::startInstaller(folder + "/old.msi", update("old.msi"), code, client));
+        QVERIFY(!Updater::startInstaller(folder + "/other.msi", update("other.msi"), code, client));
+        QVERIFY(!Updater::startInstaller(folder + "/test.wxs", update("test.wxs"), code, client));
         QVERIFY(!isInstalled());
 
+        // Nothing is installed: the client opens again
+        QVERIFY(Updater::startInstaller(folder + "/fails.msi", update("fails.msi"), code, client));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(opened), 120000);
+        QVERIFY(!isInstalled());
+        QFile answer(opened);
+        QVERIFY(answer.open(QIODevice::ReadOnly));
+        QCOMPARE(answer.readAll().trimmed(), QByteArray("failed=1"));
+        QVERIFY(answer.remove());
+
         const QString path = folder + "/new.msi";
-        QVERIFY(Updater::startInstaller(path, update("new.msi"), code));
+        QVERIFY(Updater::startInstaller(path, update("new.msi"), code, client));
         QVERIFY(!QFile(path).open(QIODevice::ReadWrite)); // the installer holds it
         QVERIFY(!QFile::remove(path));
         QTRY_VERIFY_WITH_TIMEOUT(isInstalled(), 120000);

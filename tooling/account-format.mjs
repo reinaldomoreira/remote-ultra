@@ -8,7 +8,7 @@ import { BlockList, isIP } from 'node:net';
 export const WORDS = ['account-words.txt', 'account-words-pt.txt'].flatMap((file) => readFileSync(new URL(`../packaging/${file}`, import.meta.url), 'utf8').trim().split(/\r?\n/));
 export const MAX = {
   envelope: 196608, list: 131072, certificate: 2048, name: 64, devices: 32, removed: 64, links: 32, addresses: 16,
-  version: 2 ** 31 - 1, clockSeconds: 600, joinSeconds: 600, approvedSeconds: 120, seenPerSender: 64,
+  version: 2 ** 31 - 1, versionStep: 2 ** 20, clockSeconds: 600, joinSeconds: 600, approvedSeconds: 120, seenPerSender: 64,
 };
 
 // A refusal: its message is the code that the vectors and the wire use
@@ -258,7 +258,8 @@ export function mergeLists(mine, theirs, stays) {
   const left = all.filter((device) => !kept.has(device.key) && device.certificate).map((device) => ({ key: device.key, certificate: fingerprint(device.certificate) }));
   const removed = by([theirs.removed, mine.removed, left], (entry) => entry.key);
   const version = Math.max(mine.version, theirs.version) + 1;
-  if (version > MAX.version) refuse('version_limit');
+  // Otherwise a replaced key could use up the versions, and nobody could edit any more
+  if (theirs.version - mine.version > MAX.versionStep || version > MAX.version) refuse('version_limit');
   // Nobody who leaves may know the secrets of the key that signs. Our old key of a computer that joined again is no other device.
   const ours = keysOf(mine.devices);
   const safe = (list) => list.devices.every((device) => kept.has(device.key) || (ours.has(device.key) && certificates.includes(device.certificate)));

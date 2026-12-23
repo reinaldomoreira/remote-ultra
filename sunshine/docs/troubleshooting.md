@@ -333,6 +333,8 @@ and the broker or license is unavailable. Choose **None** under **Configuration 
 virtual gamepads and that notice without affecting keyboard or mouse input. Reconnect the Moonlight session after choosing
 a different emulated gamepad profile.
 
+When Virtual HID Broker is used, Sunshine requires libvirtualhid version `2026.914.1218.10` or newer.
+
 ### Dynamic session lookup failed
 If you get this error:
 
@@ -347,50 +349,14 @@ launchctl load -w /Library/LaunchAgents/org.freedesktop.dbus-session.plist
 ## Windows
 
 ### No gamepad detected
-Sunshine supports two virtual gamepad backends on Windows. You can install the
-[Virtual HID Broker](https://github.com/LizardByte/libvirtualhid/releases/latest) separately as an optional paid upgrade.
-Its Windows package includes a broker service and user-mode driver for a Raw Input keyboard and mouse plus full virtual
-gamepad support. ViGEmBus is a limited alternative for Xbox 360 and DualShock 4 support that has reached end of life. If you use the
-[ViGEmBus fallback](https://github.com/nefarius/ViGEmBus/releases/latest), you must use version 1.17 or newer.
+Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest), a free driver, version 1.17 or newer. The
+Troubleshooting page of the Web UI shows whether it is installed. Games see an Xbox 360 or a DualShock 4 gamepad; ViGEmBus
+has no others and gets no more updates. Confirm that **Enable Gamepad Input** is on under **Configuration > Input** and that
+**Gamepad Backend** is not **None**.
 
-When Virtual HID Broker is used, Sunshine requires libvirtualhid version `2026.914.1218.10` or newer.
-
-Virtual HID Broker adds Xbox One, Xbox Series, DualSense, Nintendo Switch Pro, and Generic gamepads, plus advanced
-controller features such as motion, touchpads, LEDs, and adaptive triggers when supported. Unlike the discontinued
-ViGEmBus project, Virtual HID Broker is actively developed and supported by the LizardByte team.
-
-An active paid Virtual HID Broker machine license is required before Sunshine can create driver-backed libvirtualhid
-devices, including gamepads and the Raw Input keyboard and mouse. Use the message on the Web UI home page, the startup
-tray notification, or **Get/Manage License** in the **Virtual HID Broker** tray submenu to open the license section on
-the Troubleshooting page. In **Configuration > Input**, select **All Available Drivers**, only **Virtual HID Broker**, or
-only **ViGEmBus**. Sunshine keeps prompting until this setting is saved, but automatically selects **All Available
-Drivers** when it detects an existing active Virtual HID Broker license. Whenever the Virtual HID Broker license is not
-valid, **All Available Drivers** falls back to a compatible ViGEmBus installation for Xbox 360 and DualShock 4 gamepads
-and to SendInput for keyboard and mouse. Selecting only **ViGEmBus** suppresses Virtual HID Broker startup notifications
-and hides its status and license details from the Troubleshooting page. Selecting **None** disables all virtual
-gamepads and suppresses broker and driver choice notices without affecting keyboard or mouse input.
-
-After installation, it is recommended to restart your computer.
-
-### Games do not detect keyboard input
-With a compatible Virtual HID Broker and active license, Sunshine sends normal key transitions through a real HID
-keyboard so games using Raw Input can receive them. Unicode text input and keys outside the supported HID keyboard
-page continue to use Windows input injection. When the driver-backed keyboard cannot be created because the driver,
-broker, or license is unavailable, libvirtualhid falls back to SendInput.
-
-Check the libvirtualhid driver version and Virtual HID Broker license on the Web UI Troubleshooting page. Sunshine recreates the
-shared keyboard and mouse after a successful license activation, validation, or deactivation, so you do not need to
-restart Sunshine merely to switch between the HID and SendInput paths.
-
-### Games do not detect mouse input
-With a compatible Virtual HID Broker and active license, Sunshine sends relative mouse movement, buttons, and scrolling
-through a real HID device so games using Raw Input can receive them. Absolute positioning still uses Windows input
-injection. When the driver-backed mouse cannot be created, libvirtualhid falls back to SendInput; the Windows cursor may
-still move even though a game that listens only for Raw Input receives nothing.
-
-Check the libvirtualhid driver version and Virtual HID Broker license on the Web UI Troubleshooting page even when controller input
-is disabled. The same live refresh used by the keyboard path also switches the mouse between HID and SendInput without
-requiring a Sunshine restart.
+### Games do not detect keyboard or mouse input
+Sunshine sends both through Windows input injection (SendInput). A game that accepts only the Raw Input of a physical
+device ignores them, even though the Windows cursor moves.
 
 ### Permission denied
 Since Sunshine runs as a service on Windows, it may not have the same level of access that your regular user account

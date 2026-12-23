@@ -29,9 +29,6 @@
 
 // lib includes
 #include <rs.h>
-#ifdef _WIN32
-  #include <libvirtualhid/license.hpp>
-#endif
 
 // local includes
 #include "confighttp.h"
@@ -46,6 +43,7 @@
 #include "process.h"
 #include "remote_ultra/tls_settings.h"
 #include "remote_ultra/virtual_display_manager.h"
+#include "remote_ultra/windows/gamepads.h"
 #include "remote_ultra/windows/stock.h"
 #include "system_tray.h"
 #include "updates.h"
@@ -309,7 +307,7 @@ int main(int argc, char *argv[]) {
     return exit_code;
   }
 
-  config::select_all_gamepad_drivers_if_licensed(lvh::get_license_status().license.licensed());
+  remote_ultra::gamepads::use_available_driver();
 #endif
 
 #ifdef __APPLE__
@@ -531,7 +529,7 @@ int main(int argc, char *argv[]) {
 
   if (tray_is_enabled && config::sunshine.system_tray) {
     BOOST_LOG(info) << "Starting system tray"sv;
-#if defined(_WIN32) || defined(__APPLE__)
+#ifdef __APPLE__
     system_tray::prepare_tray_virtualhid_license();
     system_tray::prepare_tray_virtualhid_driver();
 #endif
