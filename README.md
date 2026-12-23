@@ -141,8 +141,8 @@ Every pull request that touches a fork builds its installers, kept for 7 days as
 installs beside it. With our host, the monitors have their own section in the app list. The Back action or the small bar
 at the left edge opens a menu over the stream: change monitor, show the quality, open the keyboard or the bar of
 extra keys, reset the zoom, disconnect. With a
-keyboard it is Ctrl+Alt+Shift+O, also the way for a mouse that the stream has captured. Ctrl+Alt+Shift+Z releases the mouse
-and the hardware keyboard, while the on-screen keyboard and the extra keys still type on the host. Fingers have
+keyboard it is Ctrl+Alt+Shift+O, also the way for a mouse that the stream has captured. Ctrl+Alt+Shift+Z releases the mouse,
+touch and the hardware keyboard, while text from the on-screen keyboard and the extra keys still reach the host. Fingers have
 [gestures and zoom](docs/remote-access.md#gestures-on-a-phone). A lost stream opens again by itself, and so does one you
 left by switching app, if you come back within 10 minutes. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
 It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host

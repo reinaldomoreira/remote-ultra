@@ -55,9 +55,10 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 
 - **Client:** its settings, the list of your computers with their addresses, its key, box art, and its last logs in the
   system's temporary folder. On Windows, a crash also leaves a file there with part of the program's memory.
-- **Android app:** its settings, the list of your computers with their addresses, its key, box art, and for each computer
-  the time of the last copy it sent there. An image from the host stays in memory only. When you set up a new phone from the
-  old one, Android 12 and newer can copy the list, but not the key. Logs go to Android's own log.
+- **Android app:** its settings, the list of your computers with their addresses, its key, the names of their apps with
+  box art, and for each computer the time of the last copy it sent there. An image copied on the host is kept in memory, and
+  passes through a file that is deleted at once when an app pastes it. When you set up a new phone from the old one, Android
+  12 and newer can copy the list, but not the key. Logs go to Android's own log.
 - **Host:** its settings and key, a hash of the settings page's password, the devices you approved with the name you gave
   each, its log, and a record of who connected.
 
