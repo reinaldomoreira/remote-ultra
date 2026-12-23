@@ -1,0 +1,46 @@
+name: trial
+on: { push: { branches: [wt/msi-again] } }
+permissions: { contents: read, actions: read }
+concurrency: { group: msi-again, cancel-in-progress: true }
+jobs:
+  trial:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env: { FROM: 51429214136 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Artifacts of an earlier run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: 6f91d268b41ed5ca8066d9d7578dc403b8db190991ff48f00b1700465f8f7ebf
+        run: |
+          gh run download $FROM -n host-windows -D built/host-windows
+          gh run download $FROM -n client-windows -D built/client-windows
+          gh run download $FROM -n update-client -D update-client
+          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "MoonlightPortable-x64-$MOONLIGHT.zip" --output client.zip
+          printf '%s *%s\n' "$MOONLIGHT_SHA256" client.zip | sha256sum -c
+          7z x -ostock-client client.zip > /dev/null
+      - name: Build the common installer
+        shell: pwsh
+        run: |
+          $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
+          packaging/windows/build.ps1 @dirs -Out "installer/$((Get-Content packaging/brand.json | ConvertFrom-Json).slug).msi"
+          Copy-Item update-client/Moonlight.exe built/client-windows -Force
+          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
+      - name: Update from the installed client
+        id: update
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 12
+        run: packaging/windows/test-update.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -Feed update-client -StockClient stock-client/Moonlight.exe
+      - name: What a user would do then
+        shell: pwsh
+        timeout-minutes: 15
+        run: packaging/windows/trial.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: msi-again, path: "${{ runner.temp }}/msi-again", retention-days: 7 }
