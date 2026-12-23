@@ -131,9 +131,10 @@ const free = (port) => new Promise((done) => {
 });
 
 // A base port whose TCP ports nobody uses: HTTPS, HTTP, web interface and RTSP. Random, so parallel runs don't meet.
+// Below 32768, from where Linux takes ports for outgoing connections: one of those could come before the host starts.
 async function freePort() {
   for (;;) {
-    const port = 30000 + randomInt(15000);
+    const port = 20000 + randomInt(12000);
     const open = await Promise.all([-5, 0, 1, 21].map((offset) => free(port + offset)));
     if (open.every(Boolean)) return port;
   }
