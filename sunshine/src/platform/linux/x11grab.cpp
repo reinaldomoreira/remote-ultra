@@ -813,7 +813,8 @@ namespace platf {
       img->height = height;
       img->pixel_pitch = 4;
       img->row_pitch = img->pixel_pitch * width;
-      img->data = new std::uint8_t[height * img->row_pitch];
+      // Zeroed: a stream that starts before the first capture sends this image, and the memory may hold an older one
+      img->data = new std::uint8_t[height * img->row_pitch]();
 
       return img;
     }

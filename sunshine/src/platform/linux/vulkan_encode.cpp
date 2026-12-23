@@ -22,6 +22,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/hwcontext_vulkan.h>
+#include <libavutil/imgutils.h>
 #include <libavutil/version.h>
 }
 
@@ -647,7 +648,7 @@ namespace vk {
       // Import new DMA-BUF as VkImage when capture sequence changes
       if (descriptor.sequence == 0) {
         // Dummy frame — clear the target
-        return 0;
+        return clear_target() ? 0 : -1;
       }
 
       if (descriptor.sequence > sequence) {
@@ -726,6 +727,28 @@ namespace vk {
     }
 
   private:
+    // The new frame's memory may hold an older picture. The upload advances the semaphores that dispatch_compute() waits for.
+    bool clear_target() {
+      frame_t black {av_frame_alloc()};
+      if (!black) {
+        return false;
+      }
+      black->format = ((AVHWFramesContext *) hw_frames_ctx->data)->sw_format;
+      black->width = frame->width;
+      black->height = frame->height;
+
+      std::array<ptrdiff_t, 4> linesize {};
+      if (av_frame_get_buffer(black.get(), 0) < 0) {
+        return false;
+      }
+      std::copy_n(black->linesize, linesize.size(), linesize.begin());
+      if (av_image_fill_black(black->data, linesize.data(), (AVPixelFormat) black->format, frame->color_range, frame->width, frame->height) < 0 || av_hwframe_transfer_data(frame, black.get(), 0) < 0) {
+        BOOST_LOG(error) << "Failed to clear Vulkan frame"sv;
+        return false;
+      }
+      return true;
+    }
+
     bool create_compute_pipeline() {
       // Shader module
       VkShaderModuleCreateInfo shader_ci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
