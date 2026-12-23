@@ -78,7 +78,7 @@ private slots:
 
     void linuxHostNeedsOurPackage()
     {
-        const QString host = addFile("sunshine");
+        const QString host = addFile("sunshine.exe"); // the ending makes it a program on Windows too
         const QString installed = "/opt/" + Brand::value("slug") + "/usr/bin";
 
         const QString unit = "/usr/lib/systemd/user/host.service";

@@ -25,7 +25,7 @@ private slots:
         BrandTranslator translator;
         QVERIFY(translator.load(":/languages/qml_pt_BR"));
 
-        QCOMPARE(translator.translate("CliStartStream::Launcher",
+        QCOMPARE(translator.translate("QObject",
                                       "Computer %1 has not been paired. Please open Moonlight to pair before streaming."),
                  QString::fromUtf8("O computador %1 não foi emparelhado. Por favor, abra o ") + Brand::value("name") +
                  " para emparelhar antes de transmitir.");
@@ -108,7 +108,7 @@ private slots:
         int renamed = 0;
         QXmlStreamReader xml(&ts);
         while (!xml.atEnd()) {
-            if (!xml.readNextStartElement()) {
+            if (xml.readNext() != QXmlStreamReader::StartElement) {
                 continue;
             }
             if (xml.name() == QLatin1String("name")) {

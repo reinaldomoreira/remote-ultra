@@ -41,6 +41,7 @@ cat > /tmp/shoot.sh <<S
 "/opt/$slug/AppRun" > /tmp/shots/client.log 2>&1 &
 shot() { import -window root /tmp/shots/\$1.png; }
 sleep 12; shot 1-start
+xdotool mousemove 853 353 click 1; sleep 2
 W=\$(xdotool search --name . | tail -1); xdotool search --name . getwindowname %@ || true
 xdotool mousemove 1085 30; sleep 2; shot 2-hover
 xdotool click 1; sleep 45; shot 2b-no-host; xdotool key Escape; sleep 1
