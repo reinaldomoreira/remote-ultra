@@ -36,6 +36,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/clipboard.h"
+#include "remote_ultra/files.h"
 #include "remote_ultra/keys.h"
 #include "remote_ultra/monitors.h"
 #include "remote_ultra/pairing_source.h"
@@ -1907,6 +1908,7 @@ namespace nvhttp {
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
     const auto clipboard = remote_ultra::clipboard::mount(https_server);
+    const auto files = remote_ultra::files::mount(https_server);
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);

@@ -1,0 +1,99 @@
+/**
+ * @file tests/unit/remote_ultra/test_stream_access.cpp
+ * @brief Test src/remote_ultra/stream_access.cpp.
+ */
+// test includes
+#include "../../tests_common.h"
+
+// standard includes
+#include <mutex>
+#include <string>
+#include <vector>
+
+// local includes
+#include <src/remote_ultra/stream_access.h>
+
+namespace {
+  using namespace remote_ultra::stream_access;
+
+  const crypto::aes_t key(16, 7);  ///< Key of the stream under test.
+
+  /**
+   * @brief Authorize a request that carries a token.
+   * @param token Token to send.
+   * @return Certificate of the stream found, or "none".
+   */
+  std::string owner_of(const std::string &token) {
+    const std::scoped_lock lock {mutex()};
+    const auto *const stream = authorize({{"x-remote-ultra-session", token}});
+    return stream ? stream->cert : "none";
+  }
+
+  /**
+   * @brief Tell that a stream runs.
+   * @return True.
+   */
+  bool running() {
+    return true;
+  }
+}  // namespace
+
+TEST(StreamAccessTest, TokenMatchesTheContractVector) {
+  crypto::aes_t counting;
+  for (std::uint8_t byte = 0; byte < 16; ++byte) {
+    counting.push_back(byte);
+  }
+  EXPECT_EQ(session_token(counting), "afb541976b50dcdeef3dc361fc06629d485322f3f4fd417fbf63481a0725ad9f");
+}
+
+TEST(StreamAccessTest, TokenFindsItsOwnStream) {
+  const auto other = track(running, crypto::aes_t(16, 8), "other");
+  const auto stream = track(running, key, "cert");
+  EXPECT_EQ(owner_of(session_token(key)), "cert");
+}
+
+TEST(StreamAccessTest, WrongTokensAreRefused) {
+  const auto stream = track(running, key, "cert");
+  const auto token = session_token(key);
+  for (const auto &wrong : {std::string {}, token.substr(1), token + "0", session_token(crypto::aes_t(16, 8))}) {
+    EXPECT_EQ(owner_of(wrong), "none") << wrong;
+  }
+}
+
+TEST(StreamAccessTest, RequestWithoutATokenIsRefused) {
+  const auto stream = track(running, key, "cert");
+  const std::scoped_lock lock {mutex()};
+  EXPECT_EQ(authorize({}), nullptr);
+}
+
+TEST(StreamAccessTest, StreamThatIsNotRunningIsRefused) {
+  const auto stream = track([]() {
+    return false;
+  },
+                            key,
+                            "cert");
+  EXPECT_EQ(owner_of(session_token(key)), "none");
+}
+
+TEST(StreamAccessTest, EndedStreamIsRefused) {
+  track(running, key, "cert").reset();
+  EXPECT_EQ(owner_of(session_token(key)), "none");
+}
+
+TEST(StreamAccessTest, ObserverFollowsEveryStream) {
+  // Observers stay until the process ends, so what this one writes to must too.
+  static std::vector<std::string> events;
+  auto before = track(running, key, "before");
+  observe({
+    [](const stream_t &stream) {
+      events.push_back("+" + stream.cert);
+    },
+    [](const stream_t &stream) {
+      events.push_back("-" + stream.cert);
+    },
+  });
+  auto after = track(running, key, "after");
+  before.reset();
+  after.reset();
+  EXPECT_EQ(events, (std::vector<std::string> {"+before", "+after", "-before", "-after"}));
+}

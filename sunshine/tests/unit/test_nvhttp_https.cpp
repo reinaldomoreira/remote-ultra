@@ -33,6 +33,7 @@
 #include <src/nvhttp.h>
 #include <src/process.h>
 #include <src/remote_ultra/clipboard.h>
+#include <src/remote_ultra/stream_access.h>
 #include <src/utility.h>
 #include <src/uuid.h>
 
@@ -552,12 +553,12 @@ namespace {
    */
   TEST_F(ClientIdentityTest, UnpairedClientLosesTheClipboardOnItsOpenConnection) {
     const crypto::aes_t key(16, 1);
-    const auto stream = remote_ultra::clipboard::track([]() {
+    const auto stream = remote_ultra::stream_access::track([]() {
       return true;
     },
-                                                       key,
-                                                       guest.x509);
-    const auto headers = std::format("X-Remote-Ultra-Session: {}\r\n", remote_ultra::clipboard::session_token(key));
+                                                           key,
+                                                           guest.x509);
+    const auto headers = std::format("X-Remote-Ultra-Session: {}\r\n", remote_ultra::stream_access::session_token(key));
     connection_t guest_connection {port, guest};
     guest_connection.get("/remote-ultra/clipboard", headers);
     copy_on_host({remote_ultra::clipboard::text_type, "first"});

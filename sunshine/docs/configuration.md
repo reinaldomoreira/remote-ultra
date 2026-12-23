@@ -755,6 +755,33 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     </tr>
 </table>
 
+### file_transfer
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Let clients send files to the Downloads folder of the user signed in to this computer, and fetch the files
+            copied here, while they stream. Received files never replace others; files stay on the disk until you delete
+            them, and one whose transfer stopped is removed after 7 days, when the next transfer starts.
+            <br>
+            Not available when the `keyboard` option is disabled.
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            enabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            file_transfer = disabled
+            @endcode</td>
+    </tr>
+</table>
+
 ### keybindings
 
 <table>
