@@ -56,6 +56,7 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   - Linux: nothing to install; *Remote-Ultra-Microphone* exists while the microphone is on.
 
   The device can't be the one the host streams its own sound from, or you would hear yourself.
+  A host that [refuses the client's keyboard](sunshine/docs/configuration.md#keyboard) also refuses its microphone.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.
