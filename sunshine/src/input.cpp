@@ -353,6 +353,7 @@ namespace input {
     bool input_task_scheduled {};  ///< Whether one worker task owns packet dispatch for this stream; guarded by input_queue_lock.
 
     thread_pool_util::ThreadPool::task_id_t mouse_left_button_timeout {};  ///< Mouse left button timeout.
+    bool used_pen = false;  ///< Whether a pen may be on the screen.
 
     input::touch_port_t touch_port {{0, 0, 0, 0, 0, 0}, 0, 0, 0.0f, 0.0f, 1.0f, 1.0f, 0, 0};  ///< Touch coordinate bounds for the current stream.
 
@@ -1621,6 +1622,7 @@ namespace input {
       pointer_data->contact_area.second,
     };
 
+    input->used_pen = true;
     platf::pen_update(input->client_context.get(), pointer_data->touch_port, pen);
   }
 
@@ -2451,6 +2453,10 @@ namespace input {
   void reset_input_state(const std::shared_ptr<input_t> &input) {
     reset_mouse_buttons(input.get());
     reset_keyboard_keys(input.get());
+    platf::touch_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
+    if (std::exchange(input->used_pen, false)) {
+      platf::pen_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
+    }
     // Another session of this client may be playing with the shared gamepads.
     if (input->gamepad_set->feedback_queue == input->feedback_queue) {
       reset_gamepads(input);
@@ -2480,8 +2486,6 @@ namespace input {
     }
     dispatch_input_task([input]() {
       reset_input_state(input);
-      platf::touch_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
-      platf::pen_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
     });
   }
 

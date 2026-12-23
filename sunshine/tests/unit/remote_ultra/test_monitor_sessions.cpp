@@ -375,6 +375,16 @@ TEST_F(GuestSessionTest, LoweredAccessReleasesTheHeldKey) {
   EXPECT_TRUE(events.front().release);
 }
 
+TEST_F(MonitorInputTest, EndingASessionLiftsTheFinger) {
+  auto session = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  auto *client = input::testing::client_context(session);
+  platf::touch_update(client, {0, 0, 1920, 1080}, {.eventType = LI_TOUCH_EVENT_DOWN, .pointerId = 7, .x = 0.5f, .y = 0.5f, .pressureOrDistance = 1.0f});
+  const auto &touches = platf::virtualhid::get_client_context(client).active_touches;
+  ASSERT_TRUE(touches.contains(7));
+  end_stream(session);
+  EXPECT_TRUE(touches.empty());
+}
+
 TEST_F(GuestSessionTest, LoweredAccessLiftsTheFinger) {
   auto *client = input::testing::client_context(input_);
   platf::touch_update(client, {0, 0, 1920, 1080}, {.eventType = LI_TOUCH_EVENT_DOWN, .pointerId = 7, .x = 0.5f, .y = 0.5f, .pressureOrDistance = 1.0f});

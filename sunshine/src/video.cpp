@@ -2990,6 +2990,7 @@ namespace video {
       }
     }
 
+    const auto start_time = std::chrono::steady_clock::now();
     while (true) {
       bool requested_idr_frame = false;
 
@@ -3028,6 +3029,9 @@ namespace video {
       if (!requested_idr_frame || images->peek()) {
         if (auto img = images->pop(max_frametime)) {
           frame_timestamp = img->frame_timestamp;
+          if (frame_timestamp && *frame_timestamp < start_time) {
+            frame_timestamp.reset();  // The screen may have been still for long before this session joined.
+          }
           latest_img = std::move(img);
           convert_image = true;
         } else if (!images->running()) {
