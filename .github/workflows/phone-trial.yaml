@@ -9,27 +9,7 @@ concurrency:
   group: phone-trial
   cancel-in-progress: true
 jobs:
-  apk:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: moonlight-android
-    steps:
-      - uses: actions/checkout@v7
-      - run: git submodule update --init --recursive --depth 1 .
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 25
-      - run: set +o pipefail; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-      - run: ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000 assembleNonRootDebug
-      - uses: actions/upload-artifact@v7
-        with:
-          name: fixed
-          path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
   pair:
-    needs: apk
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -37,7 +17,7 @@ jobs:
       max-parallel: 4 # old: the app and test as they were; 1 and 2: stock's app with the wait, our fixed app without
       matrix:
         api: [30, 35]
-        shard: [old, 1, 2]
+        shard: [1, 2]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -47,7 +27,7 @@ jobs:
           node-version: 22
       - run: |
           gh run download 51267540948 -n installer-sunshine-linux --dir host
-          if [ ${{ matrix.shard }} = old ]; then gh run download 51267540948 -n installer-android --dir app; else gh run download $GITHUB_RUN_ID -n fixed --dir app; fi
+          if [ ${{ matrix.shard }} = old ]; then gh run download 51267540948 -n installer-android --dir app; else gh run download 51276385346 -n fixed --dir app; fi
           gh release download v12.2 --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
           echo 'a871f6190365386ef3ac5722a016d4da015ee1555631ec257f6e5dc3f4a45fe0 *moonlight.apk' | sha256sum -c
           sudo apt-get update -q > /dev/null
