@@ -2528,16 +2528,13 @@ namespace input {
   }
 
   void release(const std::shared_ptr<input_t> &input) {
-    {
-      // As switch_input_connection() does, for a connection that stays: what follows is processed after the reset.
-      std::lock_guard lock {input->input_queue_lock};
-      input->input_queue.clear();
-      input->input_task_scheduled = false;
-      ++input->pending_resets;
+    std::lock_guard lock {retained_input_state().mutex};
+    // The connection stays, but what it queued goes, and what follows is processed after the reset.
+    if (switch_input_connection(*input, input->active_mail)) {
+      dispatch_input_task([input]() {
+        reset_input_state(input);
+      });
     }
-    dispatch_input_task([input]() {
-      reset_input_state(input);
-    });
   }
 
   void terminate_gamepads() {

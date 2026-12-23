@@ -438,6 +438,29 @@ TEST_F(GuestSessionTest, LoweredAccessReleasesTheMouseButton) {
   EXPECT_FALSE(context_->mouse->last_submitted_event().pressed);
 }
 
+TEST_F(GuestSessionTest, GuestWhoseAccessIsRaisedAgainCanStillPlay) {
+  send_buttons(input_, A_FLAG);
+  set_access(level_e::view);
+  ASSERT_FALSE(holds_a(input_));
+  set_access(level_e::full);
+  send_buttons(input_, A_FLAG);
+  EXPECT_TRUE(holds_a(input_));
+}
+
+TEST_F(GuestSessionTest, GuestWhoseAccessEndedCanPlayAfterANewApproval) {
+  send_buttons(input_, A_FLAG);
+  input::testing::send_mouse_button_packet(input_, BUTTON_RIGHT, false);
+  set_access(level_e::none);
+  EXPECT_FALSE(context_->mouse->last_submitted_event().pressed);
+  EXPECT_FALSE(holds_a(input_));
+
+  set_access(level_e::full);
+  auto next = input::alloc(std::make_shared<safe::mail_raw_t>(), "guest", "monitor");
+  send_buttons(next, A_FLAG);
+  EXPECT_TRUE(holds_a(next));
+  end_stream(next);
+}
+
 TEST_F(GuestSessionTest, LoweredAccessForgetsTheHeldModifier) {
   std::vector<input::testing::keyboard_event_t> events;
   input::testing::set_keyboard_sink([&events](const auto &event) {
