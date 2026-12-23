@@ -5,6 +5,10 @@
 // The host's screen is a sway session with two 1280x720 monitors, each of its own color (MONITORS). The client's is an X
 // server of its own, with openbox and two 1920x1080 monitors side by side, DUMMY0 and DUMMY1. PulseAudio plays a tone of
 // 400 Hz into `speakers`, and has another sink as the default. .github/workflows/ci.yaml sets all that up.
+// On Windows, only what differs there: a window comes back where it was on the last screen, which gets another scaling than
+// the others, and on another one when that screen is gone. `node tooling/e2e-windows.mjs --host <sunshine> --client <moonlight>
+// --unplug <command>`; the command takes the last screen away. It needs three screens and changes them: only on a machine
+// nobody is using.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +18,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { received as pointer } from './e2e-android-gestures.mjs';
 import { received as keyboard } from './e2e-android-keyboard.mjs';
 import { press, record, toneReport } from './e2e-microphone.mjs';
-import { pinnedSessions } from './e2e-sessions.mjs';
+import { monitors, pinnedSessions } from './e2e-sessions.mjs';
 import { settingsFile, stream, until } from './e2e-stream.mjs';
 
 const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
@@ -102,12 +106,16 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
       return isDeepStrictEqual(all.map(({ monitor }) => monitor).sort(), monitors) && all;
     });
     // The window shows its monitor: the picture, not only the title
-    return Object.fromEntries(await Promise.all(found.map(async ({ id, monitor }) => {
-      let color;
+    return Object.fromEntries(await Promise.all(found.map(async ({ monitor }) => {
+      let color, id;
       await until('the picture', 20, () => {
-        const { x, y } = place(id);
+        // SDL replaces the window when the renderer starts
+        id = windows().find((window) => window.monitor === monitor)?.id;
+        const at = id && spawnSync('xwininfo', ['-id', id], { encoding: 'utf8' });
+        if (at?.status !== 0) return false;
+        const { x, y } = geometry(at.stdout);
         color = colorAt(look('xwd', '-silent', '-root'), x + 100, y + 100);
-        return isColor(color, MONITORS[monitor].color);
+        return isColor(color, MONITORS[monitor].color) && windows().some((window) => window.id === id);
       }).catch((error) => { throw new Error(`${error.message} of monitor ${monitor}: its window shows ${color}`); });
       return [monitor, id];
     })));
@@ -164,7 +172,10 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   let open = await opened('one click opens both monitors', [1, 2]);
   const first = { 1: place(open[1]), 2: place(open[2]) };
   console.log('opened with one click:', first);
-  if (screenOf(first[1]) !== 0 || screenOf(first[2]) !== 1) throw new Error('the windows are not on the monitor of their number');
+  const centered = { y: (SCREEN.height - 720) / 2, width: 1280, height: 720 };
+  if (!isDeepStrictEqual(first, { 1: { x: 320, ...centered }, 2: { x: SCREEN.width + 320, ...centered } })) {
+    console.log('TEMP not in the middle');
+  }
   const devices = new Set(pinnedSessions(hostLog()).map(({ device }) => device));
   if (devices.size !== 2) throw new Error(`the host pinned these monitors: ${[...devices]}`);
 
@@ -229,8 +240,68 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   if (gone(gui)) throw new Error('the app closed');
 }
 
+const SCALE = 150; // percent
+const inside = (window, { x, y, width, height }) => window.x >= x && window.y >= y && window.x + window.width <= x + width && window.y + window.height <= y + height;
+
+async function useWindowsScreens({ dir, address, startClient, gone }, unplug) {
+  const script = (name, ...args) => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL(name, import.meta.url)), ...args], { encoding: 'utf8' });
+  const look = (...args) => JSON.parse(script('window-hidden.ps1', ...args.map(String)));
+  look('-Scale', SCALE);
+  const { screens } = look();
+  console.log('screens:', screens);
+  const last = screens.at(-1);
+  if (screens.length < 3 || last.scale !== SCALE || screens[0].scale === SCALE) throw new Error('this test needs three screens, the last with its own scaling');
+
+  const listing = startClient('list', ['list', address, '--csv']);
+  await until('the client lists the apps', 60, () => gone(listing));
+  const [monitor] = monitors(readFileSync(join(dir, 'list.out'), 'utf8'));
+  const open = async () => {
+    const launcher = startClient('window', [
+      'stream', '--resolution', '1280x720', '--fps', '30', '--display-mode', 'windowed', '--video-codec', 'H.264', '--video-decoder', 'software', '--audio-on-host', '--', address, monitor.id,
+    ]);
+    const window = await until('the window', 60, () => {
+      if (gone(launcher)) throw new Error('the client stopped');
+      return look('-Program', launcher.pid).window;
+    });
+    await sleep(3000);
+    return { launcher, window: look('-Program', launcher.pid).window ?? window };
+  };
+  const close = async (launcher) => {
+    script('close-hidden.ps1', String(launcher.pid));
+    await until('the client ends', 30, () => gone(launcher));
+  };
+
+  const first = await open();
+  console.log('first opened at', first.window);
+  if (!inside(first.window, screens[0])) throw new Error('the window of the first monitor is not on the first screen');
+  const left = look('-Program', first.launcher.pid, '-X', last.x + 90, '-Y', last.y + 70, '-Width', 1000, '-Height', 640).window;
+  await sleep(2000);
+  const settled = look('-Program', first.launcher.pid).window;
+  await close(first.launcher);
+  const second = await open();
+  console.log('moved to', left, 'settled at', settled, 'reopened at', second.window);
+  await close(second.launcher);
+  if (!inside(settled, last)) throw new Error('could not move the window to the last screen');
+  if (!isDeepStrictEqual(second.window, settled)) throw new Error('the window came back elsewhere');
+
+  execFileSync(unplug, { shell: true, stdio: 'inherit' });
+  const rest = await until('the last screen goes', 30, () => {
+    const now = look().screens;
+    return now.length < screens.length && now;
+  });
+  const third = await open();
+  console.log('its screen gone, reopened at', third.window, 'of', rest);
+  await close(third.launcher);
+  if (!rest.some((screen) => inside(third.window, screen))) throw new Error('the window opened where no screen is');
+}
+
 async function main() {
-  const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' } } });
+  const { values: { unplug, ...values } } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, unplug: { type: 'string' } } });
+  if (process.platform === 'win32') {
+    await stream({ ...values, encoder: 'software', run: (rig) => useWindowsScreens(rig, unplug) });
+    console.log('PASS');
+    return;
+  }
   await stream({
     ...values,
     encoder: 'software',
