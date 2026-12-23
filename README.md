@@ -79,8 +79,8 @@ A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
 *Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
-On KDE Plasma, first set *Advanced > Force a Specific Capture Method* to *KWin Screencast* in the host's settings: without it,
-virtual monitors, privacy mode and hosts without a monitor don't work. Refresh rates other than 60 Hz need Plasma 6.7.
+On KDE Plasma, virtual monitors, privacy mode and hosts without a monitor need *Advanced > Force a Specific Capture Method* to be
+*Autodetect*, as it is at first, or *KWin Screencast*. Refresh rates other than 60 Hz need Plasma 6.7.
 
 During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, turn the microphone on,
 exchange files or quit. Use the arrow keys, Enter and Esc.
@@ -161,6 +161,7 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
   commands, which run with it). They can't start games or apps that run commands, use the clipboard or their
   microphone, send or fetch files, create virtual monitors, close a game or change your screens, but quitting closes the
   plain desktop once nobody streams it. A monitor nobody else is watching can stay black until something moves on it.
+  While the host has no monitor but a virtual one of yours, the desktop they open is that one.
 - You approve a guest once; until their time ends they can connect again without asking, even while you are away.
 - *Troubleshooting* in the web page `https://127.0.0.1:47990` changes, renews or removes the access of each device, at once
   even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.

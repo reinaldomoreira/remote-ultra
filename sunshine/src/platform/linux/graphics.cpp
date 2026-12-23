@@ -515,6 +515,12 @@ namespace egl {
         return nullptr;
     }
 
+    // platf::init() loads EGL, unless it found nothing to capture; a virtual monitor can come later
+    if (!eglGetError && !gladLoaderLoadEGL(nullptr)) {
+      BOOST_LOG(error) << "Failed to load EGL library symbols"sv;
+      return nullptr;
+    }
+
     // Initialize EGL with the selected platform and its native display handle.
     EGLDisplay raw_display = EGL_NO_DISPLAY;
 

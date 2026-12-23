@@ -64,7 +64,7 @@
     "account_kind_client": "Dispositivo que pode controlar os seus computadores",
     "account_kind_host": "Computador que você pode controlar",
     "account_kind_other": "Outro tipo de dispositivo",
-    "account_leave": "Sair da conta neste computador? Os dispositivos que a conta adicionou aqui não poderão mais controlar este computador, e o que estiverem usando agora termina. Os emparelhados com um PIN ainda poderão. Os seus outros dispositivos continuam mostrando este computador até você o remover lá.",
+    "account_leave": "Sair da conta neste computador? Os dispositivos que a conta adicionou aqui não poderão mais controlar este computador, e o que estiverem usando agora termina. Os que você limitou ficam na lista de dispositivos emparelhados, desativados, e mantêm os limites se este computador entrar de novo. Os emparelhados com um PIN ainda poderão controlá-lo. Os seus outros dispositivos continuam mostrando este computador até você o remover lá.",
     "account_leave_button": "Sair da conta",
     "account_looking": "Procurando o outro dispositivo…",
     "account_no_name": "Sem nome",

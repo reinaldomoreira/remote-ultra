@@ -31,6 +31,7 @@ namespace {
    */
   struct host_t {
     bool supported {true};
+    std::string blocker;
     bool physical {true};
     bool leftovers {false};
     bool can_create {true};
@@ -169,6 +170,9 @@ namespace {
         host.settled = true;
         return std::exchange(host.pending_revert, false);
       },
+      .blocker = [this]() {
+        return host.blocker;
+      },
     })};
   };
 }  // namespace
@@ -276,7 +280,18 @@ TEST_F(VirtualDisplayTest, UnsupportedHostRefusesTheVirtualEntry) {
   host.supported = false;
   auto asked = session("a");
 
-  EXPECT_TRUE(manager->attach(asked, false));
+  EXPECT_EQ(manager->attach(asked, false), "This host can't create virtual monitors.");
+}
+
+TEST_F(VirtualDisplayTest, SettingThatPreventsVirtualMonitorsIsNamedToTheClient) {
+  host.supported = false;
+  host.blocker = "Wrong setting.";
+  auto asked = session("a");
+  EXPECT_EQ(manager->attach(asked, false), "This host can't create virtual monitors. Wrong setting.");
+
+  settings.privacy_mode = true;
+  auto desktop = session("a", 1);
+  EXPECT_EQ(manager->attach(desktop, false), "Privacy mode is on, but this host can't create virtual monitors. Wrong setting.");
 }
 
 TEST_F(VirtualDisplayTest, SessionsOfOneClientGetDifferentIds) {
