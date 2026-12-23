@@ -1,4 +1,4 @@
-// The client's microphone through to an app on the host, unattended, on one Linux machine with PulseAudio and xdotool:
+// The client's microphone through to an app on the host, unattended, on one Linux machine with PulseAudio, xdotool and xwininfo:
 //   xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs --host /usr/bin/sunshine --client <AppRun>
 // The default input must play a steady tone of 400 Hz, and the default output be another device: the host streams its
 // sound, which must not hold the tone. .github/workflows/ci.yaml sets both up. Presses keys in the client's window, so
@@ -69,8 +69,10 @@ function isRecorded() {
 
 // The menu item above the last one, as a user would choose it
 async function toggle() {
-  const [window] = execFileSync('xdotool', ['search', '--onlyvisible', '--name', ' - Moonlight$'], { encoding: 'utf8' }).split('\n');
-  execFileSync('xdotool', ['windowfocus', window]);
+  const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
+  const window = / (0x[0-9a-f]+) "[^"]* - Moonlight"/.exec(windows);
+  if (!window) throw new Error(`the stream has no window:\n${windows}`);
+  execFileSync('xdotool', ['windowfocus', window[1]]);
   for (const key of ['ctrl+alt+shift+o', 'Up', 'Up', 'Return']) {
     await sleep(500);
     execFileSync('xdotool', ['key', key]);

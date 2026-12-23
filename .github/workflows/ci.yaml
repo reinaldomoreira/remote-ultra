@@ -728,7 +728,7 @@ jobs:
         if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
         timeout-minutes: 6
         run: |
-          sudo apt-get install -y --allow-downgrades ./built/*.deb pulseaudio pulseaudio-utils xdotool > /dev/null
+          sudo apt-get install -y --allow-downgrades ./built/*.deb pulseaudio pulseaudio-utils x11-utils xdotool > /dev/null
           # No hardware: apps play into `speakers`, which the host streams, and record a tone that never goes there
           pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix \
             --load='module-null-sink sink_name=speakers' --load='module-null-sink sink_name=tone' \
