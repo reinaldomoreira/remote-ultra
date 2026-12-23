@@ -28,12 +28,14 @@
 #define PART_DAYS 7
 
 #define REQUEST_TIMEOUT_MS 30000
+#define IDLE_CONNECTION_S 5 // longer than any pause between two chunks
 #define MAX_LIST_BYTES (4 * 1024 * 1024)
 #define MAX_LISTED_FILES 1000
 
 #define MIN_BITS_PER_SECOND (2 * 1000 * 1000)
 #define MAX_BITS_PER_SECOND (1000 * 1000 * 1000)
 #define MAX_RTT_GROWTH_MS 5
+#define CHUNKS_PER_SECOND 20
 
 std::optional<QString> FileRules::cleanName(const QString& name)
 {
@@ -56,6 +58,12 @@ std::optional<QString> FileRules::cleanName(const QString& name)
         return std::nullopt;
     }
     return clean;
+}
+
+QString FileRules::downloads(const QString& configured, const QString& home)
+{
+    // Linux answers with the home folder when there is no other, where a new file such as .profile would be run
+    return configured.isEmpty() || QDir(configured) == QDir(home) ? QDir(home).filePath("Downloads") : configured;
 }
 
 QByteArray FileRules::fileId(const QString& name, qint64 size, qint64 modifiedMs)
@@ -130,15 +138,17 @@ int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs)
     prepare(rttMs);
 
     if (rttMs > m_BaselineMs + MAX_RTT_GROWTH_MS) {
-        if (m_Rate == MIN_BITS_PER_SECOND) {
-            m_BaselineMs = rttMs; // not because of us: the network itself became slower
-        }
         m_Rate = qMax<qint64>(MIN_BITS_PER_SECOND, m_Rate / 2);
     }
-    else {
+    else if (rttMs != 0) {
         m_Rate = qMin<qint64>(MAX_BITS_PER_SECOND, m_Rate + m_Rate / 10);
     }
     return int(qMax<qint64>(0, bytes * 8 * 1000 / m_Rate - elapsedMs));
+}
+
+qint64 FilePacing::chunkBytes() const
+{
+    return qMin(FileRules::CHUNK_BYTES, m_Rate / 8 / CHUNKS_PER_SECOND);
 }
 
 static bool isId(const QByteArray& id)
@@ -227,8 +237,12 @@ void FileWorker::probe()
 void FileWorker::send(const QStringList& paths)
 {
     if (m_Stopped) {
+        if (!paths.isEmpty()) {
+            emit status("This host can't receive files", false);
+        }
         return;
     }
+    m_Forbidden.clear();
 
     for (const QString& path : paths) {
         const QFileInfo info(path);
@@ -257,7 +271,8 @@ void FileWorker::save()
 {
     if (!m_Stopped) {
         m_ListWanted = true;
-        m_ResumeIds.clear(); // all of them now
+        m_ListAll = true;
+        m_Forbidden.clear();
         next();
     }
 }
@@ -282,8 +297,8 @@ void FileWorker::cancel()
 
 QStringList FileWorker::pending() const
 {
-    QStringList pending;
-    if (m_ListWanted && m_ResumeIds.isEmpty()) {
+    QStringList pending = m_Forbidden;
+    if (m_ListAll) {
         pending.append("list");
     }
     for (const Job& job : m_Jobs) {
@@ -298,13 +313,14 @@ QStringList FileWorker::pending() const
 void FileWorker::resume(const QStringList& pending)
 {
     QStringList paths;
-    const bool all = pending.contains("list");
-    m_ListWanted = m_ListWanted || all;
     for (const QString& item : pending) {
         if (item.startsWith("send:")) {
             paths.append(item.mid(5));
         }
-        else if (!all && item.startsWith("save:") && !m_ResumeIds.contains(item.mid(5).toLatin1())) {
+        else if (item == "list") {
+            m_ListWanted = m_ListAll = true;
+        }
+        else if (item.startsWith("save:") && !m_ResumeIds.contains(item.mid(5).toLatin1())) {
             m_ResumeIds.append(item.mid(5).toLatin1());
             m_ListWanted = true;
         }
@@ -316,8 +332,12 @@ void FileWorker::list()
 {
     report();
     run(m_Nam->get(request()), MAX_LIST_BYTES, [this](int status, QNetworkReply* reply) {
-        if (status == 0 || status == 403) {
+        if (status == 0) {
             retry(&FileWorker::list);
+            return;
+        }
+        if (status == 403) {
+            forbidden();
             return;
         }
         m_Running = false;
@@ -329,6 +349,7 @@ void FileWorker::list()
             refuse(QString(), status == 501 ? "This host can't offer copied files" :
                               status == 413 ? "Too many files are copied on the host" : "The host can't read its copied files");
         }
+        m_ListAll = false;
         m_ResumeIds.clear();
         next();
     });
@@ -339,11 +360,10 @@ void FileWorker::listed(const QByteArray& body)
     const QJsonObject list = QJsonDocument::fromJson(body).object();
     const QString offer = list["offer"].toString();
     const QJsonArray files = list["files"].toArray();
-    const bool resuming = !m_ResumeIds.isEmpty();
     QDir().mkpath(m_Downloads);
     removeOldParts(m_Downloads);
 
-    int found = 0;
+    QList<QByteArray> missing = m_ResumeIds;
     if (files.size() > MAX_LISTED_FILES) {
         refuse(QString(), "Too many files are copied on the host");
         return;
@@ -359,10 +379,10 @@ void FileWorker::listed(const QByteArray& body)
         job.id = file["id"].toString().toLatin1();
         job.offer = offer;
         job.index = i;
-        if (resuming && !m_ResumeIds.contains(job.id)) {
+        if (!m_ListAll && !m_ResumeIds.contains(job.id)) {
             continue;
         }
-        found++;
+        missing.removeOne(job.id);
         if (!clean) {
             refuse(name, "this name is not allowed");
         }
@@ -375,13 +395,13 @@ void FileWorker::listed(const QByteArray& body)
         }
     }
 
-    if (resuming) {
-        if (found < m_ResumeIds.size()) {
-            refuse(QString(), "Some files are no longer copied on the host");
-        }
+    if (!missing.isEmpty()) {
+        refuse(QString(), "Some files are no longer copied on the host");
+    }
+    else if (!m_ListAll) {
         return;
     }
-    if (list["folders"].toInt() > 0) {
+    else if (list["folders"].toInt() > 0) {
         refuse(QString(), "Folders can't be saved, only files");
     }
     else if (files.isEmpty()) {
@@ -461,7 +481,7 @@ void FileWorker::upload()
 
     QByteArray chunk;
     if (m_Offset >= 0) {
-        const qint64 wanted = qMin(FileRules::CHUNK_BYTES, job.size - m_Offset);
+        const qint64 wanted = qMin(m_Pacing.chunkBytes(), job.size - m_Offset);
         chunk = m_File.seek(m_Offset) ? m_File.read(wanted) : QByteArray();
         if (chunk.size() != wanted) {
             fail("can't be read");
@@ -490,9 +510,11 @@ void FileWorker::uploaded(int status, QNetworkReply* reply, qint64 sent)
 
     switch (status) {
     case 0:
-    case 403:
         m_Offset = -1; // the host may have stored it all the same
         retry(&FileWorker::upload);
+        return;
+    case 403:
+        forbidden();
         return;
     case 201: {
         const QString name = QUrl::fromPercentEncoding(reply->rawHeader(NAME_HEADER));
@@ -578,17 +600,22 @@ void FileWorker::download()
         return;
     }
 
-    const QString query = QString("offer=%1&index=%2&offset=%3")
-            .arg(QString::fromLatin1(QUrl::toPercentEncoding(job.offer))).arg(job.index).arg(m_Offset);
-    run(m_Nam->get(request(query)), FileRules::CHUNK_BYTES, [this](int status, QNetworkReply* reply) {
+    const qint64 length = m_Pacing.chunkBytes();
+    const QString query = QString("offer=%1&index=%2&offset=%3&length=%4")
+            .arg(QString::fromLatin1(QUrl::toPercentEncoding(job.offer))).arg(job.index).arg(m_Offset).arg(length);
+    run(m_Nam->get(request(query)), length, [this](int status, QNetworkReply* reply) {
         downloaded(status, reply->readAll());
     });
 }
 
 void FileWorker::downloaded(int status, const QByteArray& body)
 {
-    if (status == 0 || status == 403) {
+    if (status == 0) {
         retry(&FileWorker::download);
+        return;
+    }
+    if (status == 403) {
+        forbidden();
         return;
     }
     if (status != 200) {
@@ -641,6 +668,15 @@ void FileWorker::refuse(const QString& name, const QString& reason)
 {
     m_Refused++;
     m_LastProblem = name.isEmpty() ? reason : FileRules::displayName(name) + ":\n" + reason;
+}
+
+// The user's access was lowered, or the stream is ending and the next one may go on
+void FileWorker::forbidden()
+{
+    const QStringList left = pending();
+    reset();
+    m_Forbidden = left;
+    emit status("The host no longer allows file transfer", false);
 }
 
 void FileWorker::retry(void (FileWorker::*step)())
@@ -698,7 +734,8 @@ void FileWorker::reset()
     closeJob();
     m_Jobs.clear();
     m_ResumeIds.clear();
-    m_ListWanted = false;
+    m_Forbidden.clear();
+    m_ListWanted = m_ListAll = false;
     m_Sent = m_Saved = m_Refused = 0;
     m_LastStatus.clear();
 }
@@ -711,9 +748,13 @@ void FileWorker::stop()
     m_Stopped = true;
     qInfo() << "Host does not exchange files";
     const bool busy = m_Running;
+    const bool refused = !m_Ready && !m_Jobs.isEmpty();
     reset();
     emit stopped();
-    if (busy) {
+    if (refused) {
+        emit status("This host can't receive files", false);
+    }
+    else if (busy) {
         emit status("The host stopped exchanging files", false);
     }
 }
@@ -723,7 +764,7 @@ QNetworkRequest FileWorker::request(const QString& query) const
     QUrl url(m_Url);
     url.setQuery(query);
 
-    return HostRequest::create(url, m_SslConfig, m_Token, REQUEST_TIMEOUT_MS);
+    return HostRequest::create(url, m_SslConfig, m_Token, REQUEST_TIMEOUT_MS, IDLE_CONNECTION_S);
 }
 
 // finished: gets the HTTP status, 0 if there was no complete answer, or 413 if it was too large. Not called after reset() or stop().
@@ -743,6 +784,13 @@ void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(i
             return;
         }
         m_Reply = nullptr;
+
+        // Every connection was checked before its first request. This also covers the replies of the later ones.
+        if (reply->url().scheme() == "https" && reply->sslConfiguration().peerCertificate() != m_ServerCert &&
+            reply->hasRawHeader(FILES_HEADER)) {
+            stop();
+            return;
+        }
 
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status != 0 && !reply->hasRawHeader(FILES_HEADER)) {

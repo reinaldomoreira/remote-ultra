@@ -19,12 +19,15 @@ public:
 
     std::function<QByteArray(const Request&)> onRequest;
     QList<Request> requests;
+    bool keepsConnections = false;
+    int connections = 0;
 
     FakeHost()
     {
         listen(QHostAddress::LocalHost);
         connect(this, &QTcpServer::newConnection, this, [this]() {
             QTcpSocket* socket = nextPendingConnection();
+            connections++;
             connect(socket, &QTcpSocket::readyRead, this, [this, socket]() { read(socket); });
         });
     }
@@ -62,8 +65,11 @@ private:
 
         const Request request { data.left(data.indexOf(" HTTP/")), data.left(end), data.mid(end + 4, length) };
         requests.append(request);
-        const QByteArray reply = onRequest(request);
-        if (!reply.isEmpty()) {
+        QByteArray reply = onRequest(request);
+        if (keepsConnections) {
+            socket->write(reply.replace("Connection: close\r\n", ""));
+        }
+        else if (!reply.isEmpty()) {
             socket->write(reply);
             socket->disconnectFromHost();
         }

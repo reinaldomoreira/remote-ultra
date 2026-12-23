@@ -15,6 +15,7 @@ namespace HostRequest
     // called before anything is sent to a server with another certificate.
     void pinCertificate(QNetworkAccessManager* nam, const QSslCertificate& serverCert, std::function<void()> onMismatch);
 
-    // timeoutMs: without any byte received.
-    QNetworkRequest create(const QUrl& url, const QSslConfiguration& sslConfig, const QByteArray& token, int timeoutMs);
+    // timeoutMs: without any byte received. idleSeconds: how long the connection stays open for the next request.
+    QNetworkRequest create(const QUrl& url, const QSslConfiguration& sslConfig, const QByteArray& token, int timeoutMs,
+                           int idleSeconds = 0);
 }

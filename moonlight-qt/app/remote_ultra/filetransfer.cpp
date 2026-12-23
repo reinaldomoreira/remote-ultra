@@ -4,6 +4,7 @@
 #include "backend/nvcomputer.h"
 
 #include <QClipboard>
+#include <QDir>
 #include <QGuiApplication>
 #include <QStandardPaths>
 
@@ -34,7 +35,8 @@ FileTransfer::FileTransfer(NvComputer* computer, const char* rikey)
     NvHTTP http(computer);
     m_Worker = new FileWorker(http.m_BaseUrlHttps, IdentityManager::get()->getSslConfig(), http.serverCert(),
                               ClipboardData::sessionToken(QByteArray(rikey, 16)),
-                              QStandardPaths::writableLocation(QStandardPaths::DownloadLocation), streamRttMs);
+                              FileRules::downloads(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation), QDir::homePath()),
+                              streamRttMs);
     m_Worker->moveToThread(&m_Thread);
     QObject::connect(&m_Thread, &QThread::started, m_Worker, &FileWorker::start);
     QObject::connect(&m_Thread, &QThread::finished, m_Worker, &QObject::deleteLater);
@@ -80,6 +82,9 @@ void FileTransfer::send(const QStringList& paths)
     if (m_Worker) {
         QMetaObject::invokeMethod(m_Worker, [worker = m_Worker, paths]() { worker->send(paths); }, Qt::QueuedConnection);
     }
+    else {
+        setText("This host can't receive files", false);
+    }
 }
 
 void FileTransfer::sendCopied()
@@ -118,11 +123,14 @@ void FileTransfer::resume(const QStringList& pending)
     }
 }
 
-QStringList FileTransfer::pending() const
+QStringList FileTransfer::finish()
 {
     QStringList pending;
     if (m_Worker) {
-        QMetaObject::invokeMethod(m_Worker, [worker = m_Worker, &pending]() { pending = worker->pending(); },
+        QMetaObject::invokeMethod(m_Worker, [this, &pending]() {
+            pending = m_Worker->pending();
+            m_Thread.quit(); // here, so that nothing else starts that would have to be waited for
+        },
                                   Qt::BlockingQueuedConnection);
     }
     return pending;

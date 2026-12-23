@@ -16,11 +16,14 @@
 
 namespace FileRules
 {
-    constexpr qint64 CHUNK_BYTES = 256 * 1024; // of one request
+    constexpr qint64 CHUNK_BYTES = 256 * 1024; // at most, of one request
     constexpr qint64 RESERVED_BYTES = 1024 * 1024 * 1024; // left free on the disk
 
     // The name to use for a file from the host, or nothing if it is refused.
     std::optional<QString> cleanName(const QString& name);
+
+    // Where files from the host go. configured: what the system calls the Downloads folder.
+    QString downloads(const QString& configured, const QString& home);
 
     // Names a file across connections, for resuming it.
     QByteArray fileId(const QString& name, qint64 size, qint64 modifiedMs);
@@ -44,6 +47,9 @@ public:
 
     // How long to wait before the next chunk. rttMs: 0 if unknown, here and above.
     int pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs);
+
+    // A chunk leaves as one burst, which must stay short next to the stream.
+    qint64 chunkBytes() const;
 
     qint64 bitsPerSecond() const { return m_Rate; }
 
@@ -106,6 +112,7 @@ private:
     void done(const QString& name);
     void fail(const QString& reason);
     void refuse(const QString& name, const QString& reason);
+    void forbidden();
     void retry(void (FileWorker::*step)());
     void later(int ms, void (FileWorker::*step)());
     void report(bool waiting = false);
@@ -135,7 +142,9 @@ private:
     QList<Job> m_Jobs; // the first one is running if m_Running
     bool m_Running = false;
     bool m_ListWanted = false;
+    bool m_ListAll = false; // save every file of the next list, not only those of m_ResumeIds
     QList<QByteArray> m_ResumeIds; // of downloads, looked up in the next list
+    QStringList m_Forbidden; // what was left when the host refused, in case only the stream was ending
     QFile m_File; // read by an upload, the part of a download
     std::unique_ptr<QLockFile> m_PartLock;
     qint64 m_Offset = -1; // -1: the host has not said where an upload goes on

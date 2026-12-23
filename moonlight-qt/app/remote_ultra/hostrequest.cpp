@@ -23,7 +23,8 @@ void HostRequest::pinCertificate(QNetworkAccessManager* nam, const QSslCertifica
     });
 }
 
-QNetworkRequest HostRequest::create(const QUrl& url, const QSslConfiguration& sslConfig, const QByteArray& token, int timeoutMs)
+QNetworkRequest HostRequest::create(const QUrl& url, const QSslConfiguration& sslConfig, const QByteArray& token, int timeoutMs,
+                                    int idleSeconds)
 {
     QNetworkRequest request(url);
     request.setSslConfiguration(sslConfig);
@@ -40,11 +41,13 @@ QNetworkRequest HostRequest::create(const QUrl& url, const QSslConfiguration& ss
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
 #endif
 
-    // No idle connections, as in NvHTTP: a POST could pick one that the host is closing
+    // By default no idle connections, as in NvHTTP: a POST could pick one that the host is closing
 #if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, -1);
+    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, idleSeconds > 0 ? idleSeconds : -1);
 #elif QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
+    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, idleSeconds);
+#else
+    Q_UNUSED(idleSeconds);
 #endif
     return request;
 }

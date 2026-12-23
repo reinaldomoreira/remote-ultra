@@ -17,6 +17,10 @@ namespace
 {
     const QByteArray HEADER = "X-Remote-Ultra-Files: 0\r\n";
     const QByteArray ID(64, 'a');
+    const qint64 CHUNK = FilePacing().chunkBytes(); // stays, because the round trip is unknown here
+
+    // The connection ends before the answer does
+    const QByteArray LOST = "HTTP/1.1 200 OK\r\n" + HEADER + "Content-Length: 9\r\n\r\n";
 
     QByteArray header(const FakeHost::Request& request, const QByteArray& name)
     {
@@ -50,7 +54,7 @@ namespace
     QByteArray content()
     {
         QByteArray bytes;
-        for (int i = 0; bytes.size() < 2 * FileRules::CHUNK_BYTES; i++) {
+        for (int i = 0; bytes.size() < 2 * CHUNK; i++) {
             bytes += QByteArray::number(i) + ' ';
         }
         return bytes + "end";
@@ -122,7 +126,7 @@ namespace
                 return FakeHost::answer("410 Gone", HEADER);
             }
             return FakeHost::answer("200 OK", HEADER, offered.values()[query.queryItemValue("index").toInt()]
-                                    .mid(query.queryItemValue("offset").toInt(), FileRules::CHUNK_BYTES));
+                                    .mid(query.queryItemValue("offset").toInt(), query.queryItemValue("length").toInt()));
         }
 
         static QByteArray id(const QString& name)
@@ -231,29 +235,71 @@ private slots:
         QCOMPARE(pacing.bitsPerSecond(), qint64(11000000));
     }
 
-    void pacingGrowsWithoutAMeasurement()
+    void pacingKeepsItsSpeedWithoutAMeasurement()
     {
         FilePacing pacing;
         pacing.pauseMs(0, 0, 0);
-        QCOMPARE(pacing.bitsPerSecond(), qint64(22000000));
+        QCOMPARE(pacing.bitsPerSecond(), qint64(20000000));
     }
 
     void pacingWaitsOnlyForWhatIsLeft()
     {
-        QCOMPARE(FilePacing().pauseMs(275000, 40, 0), 60); // 100 ms at 22 Mbit/s
-        QCOMPARE(FilePacing().pauseMs(275000, 5000, 0), 0);
+        QCOMPARE(FilePacing().pauseMs(250000, 40, 0), 60); // 100 ms at 20 Mbit/s
+        QCOMPARE(FilePacing().pauseMs(250000, 5000, 0), 0);
     }
 
-    void pacingAcceptsANetworkThatStaysSlower()
+    void chunksFollowTheSpeed()
+    {
+        FilePacing pacing;
+        QCOMPARE(pacing.chunkBytes(), qint64(125000)); // 50 ms at 20 Mbit/s
+        for (int i = 0; i < 20; i++) {
+            pacing.pauseMs(0, 0, 10);
+        }
+        QCOMPARE(pacing.chunkBytes(), FileRules::CHUNK_BYTES);
+    }
+
+    void downloads()
+    {
+        const QString home = QDir::tempPath();
+        QCOMPARE(FileRules::downloads(home + "/Other", home), home + "/Other");
+        QCOMPARE(FileRules::downloads(QString(), home), home + "/Downloads");
+        QCOMPARE(FileRules::downloads(home + "/", home), home + "/Downloads");
+    }
+
+    void pacingStaysSlowWhileTheNetworkDoes()
     {
         FilePacing pacing;
         pacing.prepare(10);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 20; i++) {
             pacing.pauseMs(0, 0, 50);
         }
-        const qint64 slowest = pacing.bitsPerSecond();
-        pacing.pauseMs(0, 0, 50);
-        QVERIFY(pacing.bitsPerSecond() > slowest);
+        QCOMPARE(pacing.bitsPerSecond(), qint64(2000000));
+    }
+
+    void stockHostRefusesFilesThatWereDropped_data()
+    {
+        QTest::addColumn<bool>("early");
+        QTest::newRow("before its first answer") << true;
+        QTest::newRow("later") << false;
+    }
+
+    void stockHostRefusesFilesThatWereDropped()
+    {
+        QFETCH(bool, early);
+        Transfer t;
+        t.before = [](const FakeHost::Request&) { return FakeHost::answer("404 Not Found", {}); };
+        QSignalSpy stopped(t.worker.get(), &FileWorker::stopped);
+        const QString path = t.source("a.txt", "a");
+        if (early) {
+            t.worker->send({ path });
+        }
+        t.worker->start();
+        QTRY_COMPARE(stopped.count(), 1);
+        if (!early) {
+            QVERIFY(t.statuses.isEmpty());
+            t.worker->send({ path });
+        }
+        QCOMPARE(t.outcome(), QString("This host can't receive files"));
     }
 
     void stockHostStopsQuietly()
@@ -261,7 +307,6 @@ private slots:
         Transfer t;
         t.before = [](const FakeHost::Request&) { return FakeHost::answer("404 Not Found", {}); };
         QSignalSpy stopped(t.worker.get(), &FileWorker::stopped);
-        t.worker->send({ t.source("a.txt", "a") });
         t.worker->start();
         QTRY_COMPARE(stopped.count(), 1);
         t.worker->save();
@@ -282,12 +327,15 @@ private slots:
     void sendsInChunks()
     {
         Transfer t;
-        t.worker->send({ t.source("a b.txt", content()) });
+        const QString path = t.source("a b.txt", content());
+        t.worker->send({ path });
         t.worker->start();
         QTRY_COMPARE(t.outcome(), QString("Sent to the host: a b.txt"));
         QCOMPARE(t.received, content());
         QCOMPARE(int(t.host.requests.size()), 1 + 1 + 3); // probe, where to resume, chunks
         QCOMPARE(header(t.host.requests.last(), "X-Remote-Ultra-File-Name"), QByteArray("a%20b.txt"));
+        QCOMPARE(header(t.host.requests.last(), "X-Remote-Ultra-File-Id"),
+                 FileRules::fileId("a b.txt", content().size(), QFileInfo(path).lastModified().toMSecsSinceEpoch()));
         QCOMPARE(t.measurements, 1 + 3); // before the file, and to pace each answer but the last
     }
 
@@ -349,7 +397,7 @@ private slots:
         t.before = [&](const FakeHost::Request& request) {
             if (request.line.startsWith("POST") && ++posts == lost) {
                 t.post(request); // stored, but the client never learns it
-                return resent ? t.post(request) : QByteArray("\r\n");
+                return resent ? t.post(request) : LOST;
             }
             return QByteArray();
         };
@@ -358,6 +406,7 @@ private slots:
         QTRY_COMPARE(t.outcome(), QString("Sent to the host: a.txt"));
         QCOMPARE(t.received, content());
         QCOMPARE(t.completed, 1);
+        QCOMPARE(t.statuses.contains({ "Sending a.txt\nWaiting for the host", true }), !resent);
     }
 
     void refusedSendTellsWhy_data()
@@ -396,7 +445,7 @@ private slots:
         Transfer t;
         const QString path = t.source("a.txt", content());
         t.before = [&](const FakeHost::Request&) {
-            if (t.part.size() == FileRules::CHUNK_BYTES) {
+            if (t.part.size() == CHUNK) {
                 write(path, "new");
             }
             return QByteArray();
@@ -418,7 +467,7 @@ private slots:
         QCOMPARE(t.measurements, 1 + 3); // before the file, and to pace each chunk
     }
 
-    void saveWaitsWhileTheHostForbidsIt_data()
+    void saveGoesOnAfterALostAnswer_data()
     {
         QTest::addColumn<int>("request");
         QTest::addColumn<QString>("waiting");
@@ -426,20 +475,43 @@ private slots:
         QTest::newRow("chunk") << 4 << "Saving a.txt\nWaiting for the host";
     }
 
-    void saveWaitsWhileTheHostForbidsIt()
+    void saveGoesOnAfterALostAnswer()
     {
         QFETCH(int, request);
         QFETCH(QString, waiting);
         Transfer t;
         t.offered = {{ "a.txt", content() }};
         t.before = [&](const FakeHost::Request&) {
-            return t.host.requests.size() == request ? FakeHost::answer("403 Forbidden", HEADER) : QByteArray();
+            return t.host.requests.size() == request ? LOST : QByteArray();
         };
         t.worker->save();
         t.worker->start();
         QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
         QCOMPARE(read(t.saved("a.txt")), content());
         QVERIFY(t.statuses.contains({ waiting, true }));
+    }
+
+    void chunksShareAConnection()
+    {
+        Transfer t;
+        t.host.keepsConnections = true;
+        t.offered = {{ "a.txt", content() }};
+        t.worker->save();
+        t.worker->start();
+        QTRY_VERIFY(t.ended());
+        QCOMPARE(read(t.saved("a.txt")), content());
+        QCOMPARE(t.host.connections, 1);
+    }
+
+    void savingTwiceAtOnceSavesOnce()
+    {
+        Transfer t;
+        t.offered = {{ "a.txt", "a" }};
+        t.worker->save();
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
+        QCOMPARE(t.files(), QStringList("a.txt"));
     }
 
     void onlyOneWindowSavesAFile()
@@ -509,7 +581,7 @@ private slots:
         t.worker->start();
         QTRY_VERIFY(t.ended());
         QCOMPARE(read(t.saved("a.txt")), content());
-        QVERIFY(t.host.requests[2].line.endsWith("offset=100"));
+        QVERIFY(t.host.requests[2].line.contains("offset=100&"));
     }
 
     void onlyOldPartsAreRemoved()
@@ -595,7 +667,7 @@ private slots:
         Transfer t;
         t.offered = {{ "a.txt", content() }};
         t.before = [&](const FakeHost::Request& request) {
-            if (request.line.endsWith("offset=262144")) {
+            if (request.line.contains("offset=" + QByteArray::number(CHUNK) + "&")) {
                 t.worker->cancel();
             }
             return QByteArray();
@@ -638,13 +710,12 @@ private slots:
         const QString pending = sending ? "send:" + t.source("sent.txt", content()) : "save:" + Transfer::id("saved.txt");
         bool ended = false;
         t.before = [&](const FakeHost::Request& request) {
-            ended = ended || t.part.size() == FileRules::CHUNK_BYTES || request.line.endsWith("offset=262144");
+            ended = ended || t.part.size() == CHUNK || request.line.contains("offset=" + QByteArray::number(CHUNK) + "&");
             return ended ? FakeHost::answer("403 Forbidden", HEADER) : QByteArray();
         };
-        t.worker->m_RetryMs = 60000; // no request on its way when this process ends
         t.worker->resume({ pending });
         t.worker->start();
-        QTRY_VERIFY(!t.statuses.isEmpty() && t.statuses.last().first.endsWith("Waiting for the host"));
+        QTRY_COMPARE(t.outcome(), QString("The host no longer allows file transfer"));
         QVERIFY(ended);
         QCOMPARE(t.worker->pending(), QStringList(pending));
 
@@ -670,6 +741,15 @@ private slots:
         t.worker->resume(pending);
         t.worker->start();
         QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
+    }
+
+    void nextProcessMissesAFileOfAnEarlierSave()
+    {
+        Transfer t;
+        t.offered = {{ "new.txt", "new" }};
+        t.worker->resume({ "list", "save:" + Transfer::id("old.txt") });
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: new.txt\nSome files are no longer copied on the host"));
     }
 
     void resumedFileThatIsNoLongerCopiedIsReported()

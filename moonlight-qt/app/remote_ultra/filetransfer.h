@@ -30,7 +30,9 @@ public:
     void save();
     void cancel();
     void resume(const QStringList& pending);
-    QStringList pending() const;
+
+    // Ends the thread. Returns what is left to do.
+    QStringList finish();
 
 private:
     void setText(const QString& text, bool busy);

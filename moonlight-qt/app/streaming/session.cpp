@@ -2462,8 +2462,8 @@ DispatchDeferredCleanup:
     // This must be called after the decoder is deleted, because
     // the renderer may want to interact with the window
     saveWindow();
-    stopFiles();
     SDL_DestroyWindow(m_Window);
+    stopFiles();
 
     if (iconSurface != nullptr) {
         SDL_FreeSurface(iconSurface);

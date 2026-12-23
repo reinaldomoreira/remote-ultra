@@ -54,13 +54,15 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 ## Files
 
 - **To the host:** drop files on the stream's window, or copy them and choose *Send copied files* in the stream's menu
-  (Ctrl+Alt+Shift+O).
+  (Ctrl+Alt+Shift+O). While the stream holds the mouse, Ctrl+Alt+Shift+Z frees it for dropping. On a Linux client, *Send
+  copied files* needs SDL3, as the clipboard does.
 - **From the host:** copy files there and choose *Save copied files*.
 
 They arrive in the Downloads folder of the other side, marked as coming from another computer on Windows and macOS. A file
-never replaces another: it becomes `name (1)`. Progress and the result show over the stream, and the menu can cancel. After
-a lost connection the transfer goes on by itself; if you closed the stream, send or save the same file again within
-7 days and it continues where it stopped.
+never replaces another: it becomes `name (1)`. Progress and the result show over the stream, and the menu can cancel; what
+the host received by then stays in a hidden file for up to 7 days. After a lost connection the transfer goes on by itself;
+if you closed the stream, send or save the same file again within 7 days and it continues where it stopped. Closing the
+stream can take a while if the file being sent is on a network drive that stopped answering.
 
 Refused: folders, names that Windows can't have, and saving more than 1000 files at once. The receiving disk always keeps
 1 GB free. Both sides need remote-ultra. A Linux host in a Wayland session receives files but can't offer them.
