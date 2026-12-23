@@ -40,7 +40,7 @@ public class Dialog implements Runnable {
         }
     }
 
-    /** Leaves those of a stream that already took over from this activity. */
+    /** Leaves those of the screen that already took over from this activity. */
     public static void closeDialogs(Activity activity)
     {
         synchronized (rundownDialogs) {
