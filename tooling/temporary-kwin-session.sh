@@ -70,8 +70,8 @@ cd /tmp/run
 pw-dump -m > /tmp/dump.json &
 sleep 1
 for i in 1 2 3; do
-  /lib64/ld-linux-x86-64.so.2 --library-path /usr/lib:/libs /tests/test_sunshine --gtest_filter=DesktopLayoutKwinSessionTest.FollowsARotatedAndScaledMonitor > out.log 2>&1
-  grep -a 'stream created\|object serial\|Size:\|OK\|FAILED\|Which is' out.log
+  /lib64/ld-linux-x86-64.so.2 --library-path /usr/lib:/libs /tests/test_sunshine --gtest_filter=DesktopLayoutKwinSessionTest.FollowsARotatedAndScaledMonitor > out.log 2>&1 || true
+  grep -a 'stream created\|object serial\|Size:\|OK\|FAILED\|Which is' out.log || true
   echo "-- $i"
 done
 sleep 1

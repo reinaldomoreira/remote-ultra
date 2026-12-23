@@ -1628,7 +1628,7 @@ namespace pipewire {
       for (const auto &monitor : wl::monitors()) {
         desktop.add(monitor->viewport);
         // The picture of a rotated and scaled monitor has neither its mode's size nor its logical one, only its name tells
-        if (monitor->name == output_name || (monitor->viewport.offset_x == offset_x && monitor->viewport.offset_y == offset_y && ((monitor->viewport.width == width && monitor->viewport.height == height) || (monitor->viewport.logical_width == width && monitor->viewport.logical_height == height)))) {
+        if ((!output_name.empty() && monitor->name == output_name) || (monitor->viewport.offset_x == offset_x && monitor->viewport.offset_y == offset_y && ((monitor->viewport.width == width && monitor->viewport.height == height) || (monitor->viewport.logical_width == width && monitor->viewport.logical_height == height)))) {
           if (logical_width <= 0 || logical_height <= 0) {
             logical_width = monitor->viewport.logical_width;
             logical_height = monitor->viewport.logical_height;
