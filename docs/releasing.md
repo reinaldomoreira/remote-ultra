@@ -28,9 +28,10 @@ accepts only the keys it was built with, and without any it never looks for upda
 one, release that signed with the old key, and change the secret afterwards; who skipped that release must install by hand. Whoever has this key can install programs on every
 user's computer. Windows and macOS each have a feed of their own in the release, `update-<system>.json` with its `.sig`, signed with this same key.
 
-Windows and macOS installers are not signed yet: the certificates are still to be chosen. Once the macOS app has one, macOS
-keeps the host's permissions through an update: take the warning out of `moonlight-qt/app/remote_ultra/UpdateDialog.qml` in the
-release after the first signed one.
+Windows and macOS installers are not signed yet: the certificates are still to be chosen. Without one, each update takes Screen
+Recording and Accessibility from the macOS host. Signed with the same certificate every time, it keeps them. For that, not for
+opening without a warning, one that we make ourselves is enough (tried with a small test app on macOS 26). In the release after
+the first signed one, take the warning out of `moonlight-qt/app/remote_ultra/UpdateDialog.qml`.
 
 ## Linux users
 
