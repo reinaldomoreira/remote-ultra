@@ -88,8 +88,7 @@ Nothing reaches us but what you publish on our issue page, so there is nothing e
 it, except where a time is given above or below:
 
 - **Android app:** *Delete PC*, after a long press on a computer, removes it from the list. *Clear storage* in Android's settings of the
-  app removes everything, and so does uninstalling it. If Android backed up the app's
-  settings, you delete that copy where Android keeps its backups.
+  app removes everything, and so does uninstalling it.
 - **Host:** removing a device on its settings page ends its access. The record of who connected goes back up to 90 days.
 - **Client and host on a computer:** uninstalling leaves their settings; delete their folders to remove the rest.
 
