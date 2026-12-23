@@ -352,7 +352,7 @@ launchctl load -w /Library/LaunchAgents/org.freedesktop.dbus-session.plist
 Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest), a free driver, version 1.17 or newer. The
 Troubleshooting page of the Web UI shows whether it is installed. Games see an Xbox 360 or a DualShock 4 gamepad; ViGEmBus
 has no others and gets no more updates. Confirm that **Enable Gamepad Input** is on under **Configuration > Input** and that
-**Gamepad Backend** is not **None**.
+**Gamepad Backend** is not **None**. If you installed ViGEmBus during a stream, connect the gamepad again.
 
 ### Games do not detect keyboard or mouse input
 Sunshine sends both through Windows input injection (SendInput). A game that accepts only the Raw Input of a physical

@@ -547,7 +547,7 @@
     "virtualhid_development_title": "Virtual HID Broker Development Build",
     "gamepad_driver_choice_desc": "Choose whether Sunshine may use all available drivers, only Virtual HID Broker, or only ViGEmBus. Virtual HID Broker is an optional paid upgrade. ViGEmBus has limited features and has reached end of life.",
     "gamepad_driver_choice_title": "Choose Gamepad Backend",
-    "vigembus_missing_desc": "Games on this computer see no gamepad until you install ViGEmBus, a free driver. The download link is in Troubleshooting.",
+    "vigembus_missing_desc": "Games on this computer see no gamepad until you install ViGEmBus, a free driver. The download link is in Troubleshooting. After installing it, connect the gamepad again.",
     "vigembus_not_installed_desc": "ViGEmBus is selected, but it is not installed or running. Install ViGEmBus or choose a different gamepad driver before using gamepad input.",
     "vigembus_outdated_desc": "ViGEmBus is selected, but the installed version (v{version}) is not supported. Supported versions: {supported_versions}.",
     "vigembus_required_title": "ViGEmBus Is Unavailable",
