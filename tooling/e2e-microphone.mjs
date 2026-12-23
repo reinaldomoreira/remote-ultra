@@ -78,7 +78,7 @@ function linux() {
       return rows('source-outputs').some(([, source]) => source === index);
     },
     record: (seconds) => record(SOURCE, seconds),
-    off: () => until('the microphone goes away', 10, () => !offered()),
+    off: (seconds = 10) => until('the microphone goes away', seconds, () => !offered()),
     checkEcho() {
       const { amplitude } = toneReport(record('@DEFAULT_MONITOR@', 2)[0]);
       if (amplitude > 0.001) throw new Error(`the host streams the microphone back: amplitude ${amplitude}`);
@@ -154,7 +154,7 @@ async function useMicrophone(system, client) {
 
   await sleep(2000); // a stream settles
   if (isOn()) throw new Error('the microphone was on before anyone turned it on');
-  await system.off();
+  await system.off(0.1); // it never was on, so there is nothing to wait for
 
   for (const turn of ['first', 'second']) {
     await toggle();
@@ -186,6 +186,7 @@ async function main() {
   const { hostLog, ...report } = await stream({ ...options, onStreaming: ({ launcherPid }) => useMicrophone(system, launcherPid) });
   console.log('stream, microphone on most of the time:', fps(report));
   if (/may hear its own microphone/.test(hostLog)) throw new Error('the host streams the microphone back');
+  if (/Unable to initialize audio capture/.test(hostLog)) throw new Error('the host streams no sound, so it could not stream the microphone back');
   console.log('PASS');
 }
 

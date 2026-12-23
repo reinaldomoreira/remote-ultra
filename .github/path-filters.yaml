@@ -45,6 +45,8 @@ microphone: # the client's microphone on the host, which only host and client to
   - 'sunshine/src/stream.cpp'
   - 'sunshine/src/remote_ultra/**/microphone*'
   - 'sunshine/src/remote_ultra/stream_access.*'
+  - 'sunshine/tests/unit/remote_ultra/test_microphone_windows.cpp'
+  - 'sunshine/tests/remote_ultra/sound-cards.ps1'
   - 'sunshine/src/remote_ultra/access.*'
   - 'moonlight-qt/app/remote_ultra/microphone*'
   - 'moonlight-qt/app/remote_ultra/menu.*'

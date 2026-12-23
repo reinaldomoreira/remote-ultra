@@ -1,6 +1,6 @@
 name: CI
 
-# PR checks, path-scoped: a PR builds only the fork it touches, and the Linux host for a change to the phone or router test. `.github/workflows/merge.yaml` verifies that
+# PR checks, path-scoped: a PR builds only the fork it touches, the Linux host for a change to the phone or router test, and both forks for one to the microphone. `.github/workflows/merge.yaml` verifies that
 # the `CI` workflow run succeeded on the PR head before merging.
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
@@ -147,21 +147,6 @@ jobs:
         env:
           SUNSHINE_CONFIGURE_TRAY_ICONS: '1' # otherwise the only other test that starts the real tray skips itself
         run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
-      # The drivers of the real virtual microphones are closed, so a free one stands in for them.
-      - name: Add sound cards for the virtual microphone's test
-        if: runner.environment == 'github-hosted'
-        shell: pwsh
-        timeout-minutes: 5
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tests/remote_ultra/sound-cards.ps1
-      - name: Test the virtual microphone
-        if: runner.environment == 'github-hosted'
-        timeout-minutes: 5
-        working-directory: sunshine/build/tests
-        env:
-          REMOTE_ULTRA_TEST_SOUND_CARDS: '1'
-        run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='MicrophoneWindowsTest.*'
       - name: Package for the stream test and the common installer
         run: cmake --install build --strip --prefix build/host
       - uses: actions/upload-artifact@v7
@@ -200,6 +185,22 @@ jobs:
         shell: powershell
         timeout-minutes: 5
         run: tests/remote_ultra/import-stock-config.test.ps1
+      # The drivers of the real virtual microphones are closed, so a free one stands in for them.
+      # It adds a driver and a certificate, so after everything that is published.
+      - name: Add sound cards for the virtual microphone's test
+        if: needs.changes.outputs.microphone == 'true' && runner.environment == 'github-hosted'
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tests/remote_ultra/sound-cards.ps1
+      - name: Test the virtual microphone
+        if: needs.changes.outputs.microphone == 'true' && runner.environment == 'github-hosted'
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_SOUND_CARDS: '1'
+        run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='MicrophoneWindowsTest.*'
       # Last: it installs both hosts.
       - name: Test our host beside stock Sunshine
         if: runner.environment == 'github-hosted'
@@ -906,7 +907,7 @@ jobs:
       # Installs drivers and changes the default input, so after everything that others compare or publish.
       - *allow-system-audio
       - name: Stream with the microphone
-        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted'
+        if: needs.changes.outputs.microphone == 'true' && runner.environment == 'github-hosted'
         timeout-minutes: 6
         env:
           VULKAN_IS_SLOW: '1' # as above
