@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -265,6 +266,29 @@ TEST_F(SoftwareEncoderTest, X264FollowsANewBitrateWithoutAnIdrFrame) {
   EXPECT_LT(after, before / 2);
   EXPECT_GT(restored, before * 3 / 4);
   EXPECT_EQ(idr_frames, 1);
+}
+
+TEST_F(SoftwareEncoderTest, QueuedPacketsKeepTheirReplacementsWithoutTheEncoder) {
+  video::software.h264[video::encoder_t::VUI_PARAMETERS] = false;  // Rewrites the SPS
+  cpu_display_t display;
+  auto session = software_session(display, client_config(0));
+  ASSERT_TRUE(session);
+
+  auto packets = std::make_shared<safe::mail_raw_t>()->queue<video::packet_t>("video");
+  cpu_img_t image;
+  ASSERT_EQ(session->convert(image), 0);
+  ASSERT_EQ(video::encode(1, *session, packets, nullptr, std::nullopt), 0);
+  const auto packet = packets->pop(0ms);
+  ASSERT_TRUE(packet);
+  session.reset();
+
+  ASSERT_TRUE(packet->replacements);
+  ASSERT_EQ(packet->replacements.use_count(), 1);
+  ASSERT_EQ(packet->replacements->size(), 1);
+  const std::string_view payload {reinterpret_cast<const char *>(packet->data()), packet->data_size()};
+  const auto &sps = packet->replacements->front();
+  EXPECT_FALSE(sps.old.empty());
+  EXPECT_NE(payload.find(sps.old), std::string_view::npos);
 }
 
 TEST_F(SoftwareEncoderTest, Mpeg2KeepsEncodingUntilTheNewEncoderIsReady) {
