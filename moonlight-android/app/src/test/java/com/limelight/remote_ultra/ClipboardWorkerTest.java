@@ -24,6 +24,7 @@ import mockwebserver3.Dispatcher;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.tls.HandshakeCertificates;
 import okhttp3.tls.HeldCertificate;
@@ -82,9 +83,12 @@ public class ClipboardWorkerTest {
         tls.init(null, new TrustManager[] {trust}, new SecureRandom());
         OkHttpClient client = new OkHttpClient.Builder()
                 .sslSocketFactory(tls.getSocketFactory(), trust)
+                .fastFallback(false)
                 .build();
+        // One address: localhost has two, and the failure reported would be that of the one nobody listens on
+        HttpUrl url = server.url("/").newBuilder().host("127.0.0.1").build();
         ClipboardWorker result = new ClipboardWorker(
-                () -> new ClipboardWorker.Host(client, server.url("/"), paired.certificate()), RI_KEY,
+                () -> new ClipboardWorker.Host(client, url, paired.certificate()), RI_KEY,
                 new ClipboardWorker.Listener() {
                     @Override
                     public void onReady() {
