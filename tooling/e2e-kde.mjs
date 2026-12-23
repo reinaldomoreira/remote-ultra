@@ -20,13 +20,15 @@ const OUR_COLOR = '2060c0';
 const POINTS = [[0.25, 0.25], [0.9, 0.2], [0.5, 0.75]];
 const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 
-// The monitors that are on, from `kscreen-doctor --json`: { [name]: { x, y, width, height, hz } }. It says so with
-// `enabled` for a real one and with a priority for a virtual one.
-export function monitorsOn(json) {
-  return Object.fromEntries(JSON.parse(json).outputs.filter(({ enabled, priority }) => enabled || priority > 0).map((output) => {
-    const mode = output.modes.find(({ id }) => id === output.currentModeId);
-    return [output.name, { x: output.pos.x, y: output.pos.y, ...mode?.size, hz: mode?.refreshRate }];
-  }));
+// The monitors that are on, from what KWin tells about itself: { [name]: { x, y, width, height, hz } }.
+// Not from kscreen-doctor, which still calls a dark one enabled.
+export function monitorsOn(support) {
+  const screens = support.replaceAll('\\n', '\n').split(/^Screen \d+:$/m).slice(1).map((text) => {
+    const field = (label) => new RegExp(`^${label}: (.*)$`, 'm').exec(text)?.[1];
+    const [x, y, width, height] = field('Geometry').split(/[,x]/).map(Number);
+    return [field('Name'), field('Enabled') === '1' && { x, y, width, height, hz: Number(field('Refresh Rate')) / 1000 }];
+  });
+  return Object.fromEntries(screens.filter(([, on]) => on));
 }
 
 export const isOurs = (name) => name.startsWith('Virtual-remote-ultra-');
@@ -35,7 +37,7 @@ export const isOurs = (name) => name.startsWith('Virtual-remote-ultra-');
 export function pixel(xwd, x, y) {
   const field = (index) => xwd.readUInt32BE(index * 4);
   const [header, bitsPerPixel, bytesPerLine, colors] = [0, 11, 12, 19].map(field);
-  if (bitsPerPixel !== 32 || field(7) !== 0) throw new Error('expected a screen of 24 bits, stored with the low byte first');
+  if (bitsPerPixel !== 32 || field(7) !== 0) throw new Error(`expected 32 bits per pixel, the low byte first: ${bitsPerPixel}, ${field(7)}`);
   return xwd.readUInt32LE(header + colors * 12 + y * bytesPerLine + x * 4).toString(16).padStart(8, '0').slice(2);
 }
 
@@ -61,7 +63,7 @@ function plasma(dir) {
     dir,
     tool,
     physical: basename(connector).replace(/^card\d+-/, ''),
-    on: () => monitorsOn(tool('kscreen-doctor', ['--json'])),
+    on: () => monitorsOn(script('/KWin', 'org.kde.KWin.supportInformation')),
     lit: () => readFileSync(join(connector, 'enabled'), 'utf8').trim() === 'enabled',
     plug: (status) => {
       run('sudo', ['tee', join(connector, 'status')], { input: status });
@@ -167,7 +169,6 @@ async function virtualTest(rig, session, checks) {
 
   const first = await open('virtual', app);
   const during = session.on();
-  console.log(JSON.stringify(JSON.parse(session.tool('kscreen-doctor', ['--json'])).outputs.map(({ modes, ...rest }) => ({ ...rest, modes: modes.length }))));
   const monitor = ours();
   console.log('monitors:', during);
   check(monitor?.width === MODE.width && monitor.height === MODE.height && Math.abs(monitor.hz - MODE.hz) < 0.5, `the virtual monitor has the mode asked for: ${JSON.stringify(monitor)}`);
@@ -221,6 +222,7 @@ async function privacyTest(rig, session, checks) {
 
   const first = await open('private', 'Desktop');
   console.log('monitors, privacy mode:', session.on());
+  for (const o of JSON.parse(session.tool('kscreen-doctor', ['--json'])).outputs) console.log('kscreen:', JSON.stringify({ ...o, modes: 0 }));
   check(!session.lit(), "the machine's monitor is dark");
   check(ours()?.hz > 70, 'the stream has a virtual monitor');
   await picture('in privacy mode');

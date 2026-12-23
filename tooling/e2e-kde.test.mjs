@@ -3,13 +3,10 @@ import { test } from 'node:test';
 import { alike, isOurs, monitorsOn, pixel } from './e2e-kde.mjs';
 
 test('monitorsOn gives the place and mode of what is on', () => {
-  const output = (name, on, x) => ({
-    name, ...on, pos: { x, y: 0 }, currentModeId: '2',
-    modes: [{ id: '1', size: { width: 1, height: 1 }, refreshRate: 1 }, { id: '2', size: { width: 1280, height: 720 }, refreshRate: 74.9 }],
-  });
+  const screen = (i, name, on, geometry, refresh) => `Screen ${i}:\\n---------\\nName: ${name}\\nEnabled: ${on}\\nGeometry: ${geometry}\\nPhysical size: 0x0mm\\nScale: 1\\nRefresh Rate: ${refresh}\\n`;
   assert.deepEqual(
-    monitorsOn(JSON.stringify({ outputs: [output('Virtual-1', { enabled: true, priority: 0 }, 0), output('off', { enabled: false, priority: 0 }, 0), output('Virtual-remote-ultra-00', { priority: 1 }, 1024)] })),
-    { 'Virtual-1': { x: 0, y: 0, width: 1280, height: 720, hz: 74.9 }, 'Virtual-remote-ultra-00': { x: 1024, y: 0, width: 1280, height: 720, hz: 74.9 } },
+    monitorsOn(`('KWin\\n\\nScreens\\n=======\\nNumber of Screens: 2\\n\\n${screen(0, 'Virtual-1', 0, '0,0,1024x768', 60000)}${screen(1, 'Virtual-remote-ultra-00', 1, '1024,0,1280x720', 74777)}\\nCompositing\\n',)`),
+    { 'Virtual-remote-ultra-00': { x: 1024, y: 0, width: 1280, height: 720, hz: 74.777 } },
   );
 });
 
