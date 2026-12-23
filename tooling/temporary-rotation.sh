@@ -12,7 +12,9 @@ for c in /sys/class/drm/card?; do
   echo "$c $(readlink -f "$c") $(cat "$c"/device/uevent 2> /dev/null | tr '\n' ' ')"
   case "$(readlink -f "$c")" in *vkms*) card=/dev/dri/${c##*/} ;; esac
 done
-echo "vkms card: $card"
+monitor=$(basename "$(echo "/sys/class/drm/${card##*/}"-Virtual-*)")
+monitor=${monitor#*-}
+echo "vkms card: $card $monitor"
 export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 sudo chmod 666 /dev/uinput
@@ -38,11 +40,11 @@ proof wlr HEADLESS-1 restart
 sudo pkill -x sway
 sleep 2
 if [ -n "$card" ]; then
-  { cat common.conf; echo 'output Virtual-1 mode --custom 1280x720@60Hz position 0 0'; } > kms.conf
-  WLR_BACKENDS=drm,headless,libinput WLR_DRM_DEVICES=$card sway -d -c kms.conf > sway.log 2>&1 &
+  { cat common.conf; echo 'output '"$monitor"' mode --custom 1280x720@60Hz position 0 0'; } > kms.conf
+  WLR_BACKENDS=drm,headless,libinput WLR_DRM_DEVICES=$card sway -c kms.conf > sway.log 2>&1 &
   sleep 4
-  SWAYSOCK=$(ls -t "$XDG_RUNTIME_DIR"/sway-ipc.* | head -1) swaymsg -t get_outputs || tail -n 60 sway.log
+  SWAYSOCK=$(ls -t "$XDG_RUNTIME_DIR"/sway-ipc.* | head -1) swaymsg -p -t get_outputs | grep -v @ || tail -n 60 sway.log
   export RESTART="pkill -x sway; sleep 1; cd $root; sudo -u $USER -E env WLR_BACKENDS=drm,headless,libinput WLR_DRM_DEVICES=$card sway -c kms.conf > sway.log 2>&1 & sleep 4"
-  proof kms Virtual-1 rotate
-  proof kms Virtual-1 restart
+  proof kms $monitor rotate
+  proof kms $monitor restart
 fi
