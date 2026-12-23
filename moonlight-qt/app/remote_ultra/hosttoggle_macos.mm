@@ -174,19 +174,23 @@ bool HostToggle::turnOn()
     }
 }
 
-// It ended the old host and couldn't start the new one: neither its state nor a running host tells that any more
-static bool s_ReplacementFailed = false;
+// Stored when it ended the old host and couldn't start the new one: neither its state nor a running host tells that any more
+static NSString* const REPLACEMENT_FAILED = @"hostreplacementfailed";
 
 bool HostToggle::replaceOld()
 {
-    s_ReplacementFailed = (s_ReplacementFailed || (isAnyRunning() && state() == State::On)) && !turnOn();
-    return !s_ReplacementFailed;
+    @autoreleasepool {
+        NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+        const bool failed = ([defaults boolForKey:REPLACEMENT_FAILED] || (isAnyRunning() && state() == State::On)) && !turnOn();
+        [defaults setBool:failed forKey:REPLACEMENT_FAILED];
+        return !failed;
+    }
 }
 
 bool HostToggle::turnOff()
 {
     @autoreleasepool {
-        s_ReplacementFailed = false;
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:REPLACEMENT_FAILED];
         if (state() == State::Unavailable) {
             return false;
         }
