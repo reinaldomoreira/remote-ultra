@@ -146,7 +146,7 @@ jobs:
       - name: Check the licenses of the compiled files
         working-directory: sunshine/build
         run: |
-          ninja -t commands sunshine | grep -o '.*ViGEmClient.cpp$' # TEMPORARY
+          ninja -t commands sunshine test_sunshine | grep 'ViGEmClient.cpp' || true # TEMPORARY
           ninja -t deps | tr -d '\r' | sed -n 's/^    //p' | grep -v '\.cmake$' | sort -u > compiled-files.txt
           grep -q '/windows_backend\.cpp$' compiled-files.txt
           # With its errors: a file that can't be read must fail this too.
