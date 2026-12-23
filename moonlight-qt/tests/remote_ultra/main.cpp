@@ -8,6 +8,7 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QSaveFile>
+#include <QSslSocket>
 #include <QStandardPaths>
 
 #include <openssl/evp.h>
@@ -71,7 +72,8 @@ static int useTls(const char* mode)
     if (!strcmp(mode, "builtin")) {
         TlsSettings::useBuiltin();
     }
-    return EVP_CIPHER_fetch(nullptr, "AES-128-GCM", nullptr) ? 0 : 1;
+    // Without a working OpenSSL, Qt takes the TLS of the system
+    return EVP_CIPHER_fetch(nullptr, "AES-128-GCM", nullptr) && QSslSocket::activeBackend() == "openssl" ? 0 : 1;
 }
 
 // The other app of TestClipboardSdl3: --copy or --copy-secret holds the text on the clipboard until it is killed,
