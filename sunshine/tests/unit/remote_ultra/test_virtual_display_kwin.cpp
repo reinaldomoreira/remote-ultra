@@ -267,25 +267,30 @@ TEST_F(VirtualDisplayKwinCaptureSessionTest, MissingVirtualMonitorIsNotReplacedB
   EXPECT_EQ(captured(ours), "nothing");
 }
 
-TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorStandsInForMissingOnes) {
+TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorIsListedOnlyWithoutPhysicalOnes) {
+  const auto monitor = backend->create(make_request(1280, 720, 60000));
+  ASSERT_TRUE(monitor) << monitor.error();
   EXPECT_EQ(platf::display_names(platf::mem_type_e::unknown), std::vector<std::string> {});
+  ASSERT_TRUE(backend->set_physical_dark(true));
+  EXPECT_EQ(platf::display_names(platf::mem_type_e::unknown), std::vector<std::string> {ours});
+  EXPECT_TRUE(backend->set_physical_dark(false));
+}
+
+TEST_F(VirtualDisplayKwinCaptureSessionTest, EncodersAreProbedWithTheVirtualMonitorWhenCaptureHasNoOther) {
   EXPECT_EQ(probe_output("DP-1"), "DP-1");
-  {
-    const auto monitor = backend->create(make_request(1280, 720, 60000));
-    ASSERT_TRUE(monitor) << monitor.error();
-    EXPECT_EQ(platf::display_names(platf::mem_type_e::unknown), std::vector<std::string> {ours});
-    EXPECT_EQ(probe_output("DP-1"), ours);
-  }
-  EXPECT_EQ(platf::display_names(platf::mem_type_e::unknown), std::vector<std::string> {});
+  const auto monitor = backend->create(make_request(1280, 720, 60000));
+  ASSERT_TRUE(monitor) << monitor.error();
+  EXPECT_EQ(probe_output("DP-1"), ours);
 }
 
 TEST_F(VirtualDisplayKwinCaptureSessionTest, VirtualMonitorThatKwinTurnedOffDoesNotExist) {
-  const auto monitor = backend->create(make_request(1280, 720, 60000));
+  const auto name = output_name(4);  // KWin may remember that it is off
+  const auto monitor = backend->create(make_request(1280, 720, 60000, 4));
   ASSERT_TRUE(monitor) << monitor.error();
-  EXPECT_EQ(existing(), std::vector<std::string> {ours});
-  output_of(std::format("kscreen-doctor output.{}.disable", ours).c_str());
+  EXPECT_EQ(existing(), std::vector<std::string> {name});
+  output_of(std::format("kscreen-doctor output.{}.disable", name).c_str());
   EXPECT_EQ(existing(), std::vector<std::string> {});
-  EXPECT_EQ(captured(ours), "nothing");
+  EXPECT_EQ(captured(name), "nothing");
 }
 
 TEST_F(VirtualDisplayKwinSessionTest, ForcedCaptureOfAnotherKindHasAReason) {

@@ -1456,8 +1456,11 @@ namespace platf {
    */
   static std::vector<std::string> cache_outputs(std::vector<std::string> names) {
 #ifdef SUNSHINE_BUILD_KWIN
-    if (names.empty()) {
-      names = remote_ultra::virtual_display::kwin::existing();
+    if (names.empty() && !remote_ultra::virtual_display::kwin::existing().empty()) {
+      // Not while a physical one is only blanked: KWin still has it, and its stream must not get another client's monitor
+      if (auto outputs = kwin_display_names(); std::ranges::all_of(outputs, remote_ultra::virtual_display::kwin::is_ours)) {
+        names = std::move(outputs);
+      }
     }
 #endif
     display_device::set_capture_outputs(names);
@@ -1553,10 +1556,9 @@ namespace platf {
   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
 #ifdef SUNSHINE_BUILD_KWIN
     if (!sources[source::KWIN] && remote_ultra::virtual_display::kwin::is_ours(display_name)) {
-      // No other method sees our virtual monitors, and KWin's captures another output when it doesn't know the name
+      // No other method sees our virtual monitors
       BOOST_LOG(info) << "Screencasting with KWin ScreenCast"sv;
-      auto monitor = kwin_display(hwdevice_type, display_name, config);
-      return monitor && monitor->output_name == display_name ? monitor : nullptr;
+      return kwin_display(hwdevice_type, display_name, config);
     }
 #endif
     if (!choose_kms_capture_if_none() && kms_retry_allowed()) {
