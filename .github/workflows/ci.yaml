@@ -566,6 +566,9 @@ jobs:
           if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
+      - name: Join a stream of a still screen
+        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        run: node tooling/e2e-sessions.mjs join --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Speed against stock
         env:
           BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}

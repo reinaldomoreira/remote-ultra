@@ -1,18 +1,22 @@
 // Several real streams on one machine, unattended, on top of e2e-stream.mjs and with its rules and limits:
-//   node tooling/e2e-sessions.mjs monitors|reconnect [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>]
+//   node tooling/e2e-sessions.mjs monitors|reconnect|join [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>]
 // monitors: two monitors of this machine at once, each in its own client, then the desktop beside one. Needs two monitors.
 // reconnect: a stream must survive a 15 s outage, and must stay closed once the host ends it.
+// join: a view-only guest who joins while the screen is still must get its picture, and the first client must not notice.
+//   Encodes and decodes in software. Needs a screen where nothing moves and that isn't a plain color.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { CLIENT, HOST, stream, until, videoStats } from './e2e-stream.mjs';
+import { CLIENT, HOST, problems as streamProblems, stream, until, videoStats } from './e2e-stream.mjs';
 
 const MIN_FPS = 50; // of 60
 const OUTAGE = { after: 15, seconds: 15 };
 const STAYS_CLOSED_SECONDS = 30;
+const STILL_FRAMES = 300; // 10 s: the host sends 30 a second of a still screen
+const PICTURE_SECONDS = 5; // half of the above, so that the guest's frame numbers stay below the first client's
 
 // The monitors in what `Moonlight list <host> --csv` prints: [{ number, name, id }].
 export function monitors(csv) {
@@ -62,16 +66,52 @@ export const captureErrors = (log) => log.match(/.*(?:DuplicateOutput1? Failed|D
 export const lostFrames = (log) => [...log.matchAll(/Network dropped (\d+) frames?\b|Unrecoverable frame/g)]
   .reduce((sum, [, count]) => sum + Number(count ?? 1), 0);
 
+// The frames in the host's log: [{ time, seq, shards, repeated }]. A large frame has several lines, one per block.
+export function sentFrames(log) {
+  return [...log.matchAll(/^\[(.+?)\].*Sent Frame seq \[(\d+)\] pts \[\d+\] shards \[(\d+)\/\d+%\](.*)/gm)]
+    .map(([, time, seq, shards, flags]) => ({ time: Date.parse(time.replace(' ', 'T')), seq: Number(seq), shards: Number(shards), repeated: flags.includes('Dupe') }));
+}
+
+// What happened when a guest joined, from the host's log before and after. The log doesn't name the session of a frame,
+// but each counts its own from 1. The host first sends a black picture, a few packets; the screen is as large as it was
+// for the first client.
+export function joinReport(before, after) {
+  const earlier = sentFrames(before);
+  const lead = earlier.at(-1).seq;
+  const frames = sentFrames(after);
+  const guest = frames.filter(({ seq }) => seq <= lead);
+  const screen = Math.max(...earlier.map(({ shards }) => shards));
+  const picture = guest.find(({ shards }) => shards >= screen / 2);
+  const first = [earlier.at(-1), ...frames.filter(({ seq }) => seq > lead)];
+  return {
+    screenPackets: screen,
+    guestPackets: Math.max(0, ...guest.map(({ shards }) => shards)),
+    pictureAfterSeconds: picture ? (picture.time - guest[0].time) / 1000 : null,
+    moved: first.filter(({ time, repeated }) => !repeated && !(time > picture?.time)).length,
+    longestBreakSeconds: Math.max(0, ...first.slice(1).map(({ time }, i) => (time - first[i].time) / 1000)),
+  };
+}
+
+export function joinProblems({ screenPackets, pictureAfterSeconds, moved, longestBreakSeconds }) {
+  const out = [];
+  if (screenPackets < 10) out.push(`the screen is too plain to tell from black: ${screenPackets} packets`);
+  if (moved) out.push(`the screen moved ${moved} times before the guest had a picture, so this proves nothing`);
+  if (pictureAfterSeconds === null) out.push('the guest never got the picture of the still screen');
+  else if (pictureAfterSeconds > PICTURE_SECONDS) out.push(`the guest waited ${pictureAfterSeconds} s for the picture`);
+  if (longestBreakSeconds > 1) out.push(`the first client had a break of ${longestBreakSeconds} s`);
+  return out;
+}
+
 export const count = (log, text) => log.split(text).length - 1;
 
-function tools({ dir, address, api, startClient, hostLog, gone }, codec) {
+function tools({ dir, address, api, startClient, hostLog, gone }, codec, decoder = 'hardware') {
   const output = (name) => readFileSync(join(dir, `${name}.out`), 'utf8');
   return {
     output,
     async open(name, app) {
       const launcher = startClient(name, [
         'stream', '--resolution', '1280x720', '--fps', '60', '--display-mode', 'windowed', '--video-codec', codec,
-        '--video-decoder', 'hardware', '--audio-on-host', '--no-vsync', '--no-frame-pacing', '--', address, app,
+        '--video-decoder', decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing', '--', address, app,
       ]);
       await until(`the first frame of ${name}`, 60, () => {
         if (gone(launcher)) throw new Error(`${name} stopped before the first frame`);
@@ -185,6 +225,36 @@ async function reconnectTest(rig, { codec }) {
   return problems;
 }
 
+async function joinTest(rig, { codec }) {
+  const { dir, hostLog, gone, pairClient } = rig;
+  // View only: for a client with full access the host moves the mouse a little, which makes a new picture
+  const guestRig = { ...rig, startClient: await pairClient('guest', join(dir, 'guest'), { access: 'view' }) };
+  const first = tools(rig, codec, 'software');
+  const second = tools(guestRig, codec, 'software');
+
+  const owner = await first.open('owner', 'Desktop');
+  await until('the screen stays still', 90, () => {
+    if (gone(owner.launcher)) throw new Error('the first client stopped');
+    const last = sentFrames(hostLog()).slice(-STILL_FRAMES);
+    return last.length === STILL_FRAMES && last.every(({ repeated }) => repeated);
+  }).catch((error) => {
+    const last = sentFrames(hostLog()).slice(-STILL_FRAMES);
+    throw new Error(`${error.message}; ${last.filter(({ repeated }) => !repeated).length} of the last ${last.length} frames were new`);
+  });
+  const before = hostLog();
+  const guest = await second.open('guest', 'Desktop');
+  await sleep(PICTURE_SECONDS * 1000);
+  const report = joinReport(before, hostLog().slice(before.length));
+  const stats = { guest: await second.close(guest) };
+  if (gone(owner.launcher)) throw new Error('closing the guest ended the first client');
+  stats.owner = await first.close(owner);
+  console.log('join:', { ...report, ...stats });
+  return [
+    ...joinProblems(report),
+    ...Object.entries(stats).flatMap(([name, found]) => streamProblems(found).map((problem) => `${name}: ${problem}`)),
+  ];
+}
+
 async function main() {
   const { values: opt, positionals: [test] } = parseArgs({
     allowPositionals: true,
@@ -195,11 +265,12 @@ async function main() {
       client: { type: 'string', default: CLIENT },
     },
   });
-  const run = { monitors: monitorsTest, reconnect: reconnectTest }[test];
-  if (!run) throw new Error('expected monitors or reconnect');
+  const run = { monitors: monitorsTest, reconnect: reconnectTest, join: joinTest }[test];
+  if (!run) throw new Error('expected monitors, reconnect or join');
   await stream({
     host: opt.host,
     client: opt.client,
+    ...(test === 'join' && { encoder: 'software' }),
     ...(test === 'reconnect' && { network: `--outage ${OUTAGE.after}:${OUTAGE.seconds}` }),
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {

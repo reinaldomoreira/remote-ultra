@@ -231,10 +231,6 @@ export async function stream({
       ...(encoder && { encoder }),
       ...hostSettings,
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
-    writeFileSync(join(dir, 'portable.dat'), '');
-    // Qt names the folder after the organization, on macOS after its domain
-    const settings = join(dir, process.platform === 'darwin' ? 'moonlight-stream.com' : 'Moonlight Game Streaming Project');
-    mkdirSync(settings);
 
     // Sunshine finds its assets relative to the working directory
     const inBuild = { cwd: dirname(hostExe) };
@@ -253,56 +249,67 @@ export async function stream({
       return result;
     }
 
-    const hidden = {
-      cwd: dir,
-      env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
+    const startIn = (home, name, args) => {
+      const hidden = {
+        cwd: home,
+        env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
+      };
+      // Only Windows has hidden desktops: elsewhere the client's window shows
+      return process.platform === 'win32'
+        ? start(name, 'powershell', [
+          '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), clientExe, ...args,
+        ], hidden)
+        : start(name, clientExe, args, hidden);
     };
-    // Only Windows has hidden desktops: elsewhere the client's window shows
-    const startClient = (name, args) => (process.platform === 'win32'
-      ? start(name, 'powershell', [
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), clientExe, ...args,
-      ], hidden)
-      : start(name, clientExe, args, hidden));
-    const pin = '4321';
-    let pairing;
-    for (;;) {
-      // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
-      // attempt: a client that already knows the host may miss it (see below).
-      writeFileSync(join(settings, 'Moonlight.ini'), '[General]\nrichpresence=false\nmdns=false\n');
-      pairing = startClient('pair', ['pair', address, '--pin', pin]);
-      const pending = await until('the client asks to pair', 60, async () => {
-        if (gone(pairing)) throw new Error('the client stopped before pairing');
-        return (await api('GET', 'pin')).pairings[0];
-      });
-      const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
-      if (answer.status) break;
-      if (!stockClient || !hitsKeyBug(hostLog(), pin)) throw new Error('the client and the host disagree on the PIN');
-      console.log('pairing: again, the key had a zero byte');
-      await stop(pairing);
-    }
-    await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.length);
-    // The client saves the pairing, then waits on a dialog. Before pairing it saves an empty
-    // certificate, and until the backup is gone the save is incomplete: the next start would restore the backup.
-    await until('the client saves the pairing', 30, () => {
-      let saved;
-      try {
-        saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
-      } catch (error) {
-        if (error.code !== 'EBUSY') throw error; // Windows: the client is writing it right now
-        return false;
+    // Pairs a client that keeps its identity and settings in the folder `home`; `access` goes into the answer to its PIN
+    const pairClient = async (name, home, access = {}) => {
+      // Qt names the folder after the organization, on macOS after its domain
+      const settings = join(home, process.platform === 'darwin' ? 'moonlight-stream.com' : 'Moonlight Game Streaming Project');
+      mkdirSync(settings, { recursive: true });
+      writeFileSync(join(home, 'portable.dat'), '');
+      const pin = '4321';
+      let pairing;
+      for (;;) {
+        // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
+        // attempt: a client that already knows the host may miss it (see below).
+        writeFileSync(join(settings, 'Moonlight.ini'), '[General]\nrichpresence=false\nmdns=false\n');
+        pairing = startIn(home, `pair-${name}`, ['pair', address, '--pin', pin]);
+        const pending = await until('the client asks to pair', 60, async () => {
+          if (gone(pairing)) throw new Error('the client stopped before pairing');
+          return (await api('GET', 'pin')).pairings[0];
+        });
+        const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name, ...access });
+        if (answer.status) break;
+        if (!stockClient || !hitsKeyBug(hostLog(), pin)) throw new Error('the client and the host disagree on the PIN');
+        console.log('pairing: again, the key had a zero byte');
+        await stop(pairing);
       }
-      return /srvcert=.*BEGIN CERTIFICATE-----\\n\w/.test(saved) && !saved.includes('hostsbackup');
-    });
-    await stop(pairing);
-    console.log('pairing: ok');
-    if (proxy) {
-      // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
-      const ini = join(settings, 'Moonlight.ini');
-      writeFileSync(ini, readFileSync(ini, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
-    }
+      await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.some((client) => client.name === name));
+      // The client saves the pairing, then waits on a dialog. Before pairing it saves an empty
+      // certificate, and until the backup is gone the save is incomplete: the next start would restore the backup.
+      await until('the client saves the pairing', 30, () => {
+        let saved;
+        try {
+          saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
+        } catch (error) {
+          if (error.code !== 'EBUSY') throw error; // Windows: the client is writing it right now
+          return false;
+        }
+        return /srvcert=.*BEGIN CERTIFICATE-----\\n\w/.test(saved) && !saved.includes('hostsbackup');
+      });
+      await stop(pairing);
+      console.log('pairing: ok');
+      if (proxy) {
+        // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
+        const ini = join(settings, 'Moonlight.ini');
+        writeFileSync(ini, readFileSync(ini, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
+      }
+      return (...args) => startIn(home, ...args);
+    };
+    const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await run({ dir, address, api, startClient, hostLog, gone });
+      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone });
       passed = true;
       return result;
     }
