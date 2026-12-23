@@ -1,6 +1,7 @@
 #include "startstream.h"
 #include "backend/computermanager.h"
 #include "backend/computerseeker.h"
+#include "remote_ultra/launcher.h"
 #include "remote_ultra/reconnect.h"
 #include "streaming/session.h"
 
@@ -148,7 +149,13 @@ public:
             }
             if (m_State == StateSeekApp) {
                 m_State = StateFailure;
-                emit q->failed(QObject::tr("Failed to find application %1").arg(m_AppName));
+                bool isId;
+                m_AppName.toInt(&isId);
+                if (isId && ::Launcher::isLaunchedProcess()) { // the client names its monitor windows by id
+                    emit q->failed(QObject::tr("This monitor is no longer available on %1.").arg(m_Computer->name));
+                } else {
+                    emit q->failed(QObject::tr("Failed to find application %1").arg(m_AppName));
+                }
             }
             break;
         }

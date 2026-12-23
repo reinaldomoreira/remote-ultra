@@ -27,6 +27,10 @@ They replace an installed stock Sunshine or Moonlight.
 A host with two or more monitors shows each one as a tile next to its apps. A tile opens that monitor in its own window;
 *Open All Monitors*, above the tiles or in a monitor's context menu, opens the rest. Each window remembers its place.
 
+A monitor window never moves to another monitor: if its own is unplugged, the picture freezes until it returns. A Desktop
+session showing that same monitor shares its capture, so it freezes too and can't switch monitors with
+Ctrl+Alt+Shift+F1 to F12 until it reconnects without the window open.
+
 During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality or quit. Use the arrow keys, Enter and Esc.
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.

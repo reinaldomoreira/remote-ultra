@@ -272,10 +272,9 @@ namespace {
      * @return Display the worker captures.
      */
     std::string run_worker(const std::string &output_name, std::vector<std::string> &names, int &index, std::optional<int> hotkey = {}) {
-      video::refresh_displays(platf::mem_type_e::system, names, index, output_name, source);
       std::uint64_t applied = 0;
       const video::display_switch_state_t::request_t request {hotkey ? 1u : 0u, hotkey};
-      claims.select(&encoder, output_name, request, names, index, applied);
+      stays_on = video::update_display(claims, &encoder, platf::mem_type_e::system, output_name, request, names, index, applied, source);
       return names[index];
     }
 
@@ -284,6 +283,7 @@ namespace {
     std::map<std::string, std::string> outputs {{"id-1", "D1"}, {"id-2", "D2"}};
     std::vector<std::string> available {"D1", "D2"};
     std::vector<std::string> opened;
+    std::string stays_on;  ///< Monitor the last worker that ran must stay on.
     video::display_source_t source {
       [this](const std::string &id) {
         const auto output = outputs.find(id);
@@ -314,16 +314,69 @@ TEST_F(CaptureDisplaysTest, UnpinnedSessionStartsOnTheConfiguredMonitorOrTheFirs
   EXPECT_EQ(run_worker("", names, index), "D2");
 }
 
-TEST_F(CaptureDisplaysTest, ConfiguredMonitorSharesTheUnpinnedWorker) {
+TEST_F(CaptureDisplaysTest, UnpinnedSessionSharesThePinnedWorkerOfTheConfiguredMonitor) {
   config::video.output_name = "id-2";
-  EXPECT_EQ(join("id-2"), "");
-  EXPECT_EQ(join("id-1"), "id-1");
+  EXPECT_EQ(join("id-2"), "id-2");
+  EXPECT_EQ(join(""), "id-2");
 }
 
-TEST_F(CaptureDisplaysTest, DefaultMonitorSharesTheUnpinnedWorker) {
-  EXPECT_EQ(join("id-1"), "");
-  EXPECT_EQ(join(""), "");
+TEST_F(CaptureDisplaysTest, UnpinnedSessionSharesThePinnedWorkerOfTheDefaultMonitor) {
+  EXPECT_EQ(join("id-1"), "id-1");
+  EXPECT_EQ(join(""), "id-1");
   EXPECT_EQ(join("id-2"), "id-2");
+}
+
+TEST_F(CaptureDisplaysTest, DefaultMonitorThatDisappearsIsWaitedFor) {
+  std::vector<std::string> names;
+  int index = -1;
+  const auto group = join("id-1");
+  ASSERT_EQ(run_worker(group, names, index), "D1");
+
+  outputs.erase("id-1");
+  available = {"D2"};
+  EXPECT_EQ(run_worker(group, names, index), "");
+  EXPECT_EQ(stays_on, "id-1");
+
+  outputs["id-1"] = "D7";
+  available = {"D2", "D7"};
+  EXPECT_EQ(run_worker(group, names, index), "D7");
+}
+
+TEST_F(CaptureDisplaysTest, MonitorSharedWithAnEarlierUnpinnedSessionIsWaitedFor) {
+  std::vector<std::string> names;
+  int index = -1;
+  ASSERT_EQ(join(""), "");
+  ASSERT_EQ(run_worker("", names, index), "D1");
+  ASSERT_EQ(join("id-1"), "");
+
+  outputs.erase("id-1");
+  available = {"D2"};
+  EXPECT_EQ(run_worker("", names, index), "");
+  EXPECT_EQ(stays_on, "id-1");
+  EXPECT_EQ(join("id-1"), "");
+
+  outputs["id-1"] = "D7";
+  available = {"D2", "D7"};
+  EXPECT_EQ(run_worker("", names, index), "D7");
+}
+
+TEST_F(CaptureDisplaysTest, MonitorSharedWithAnUnpinnedSessionIgnoresSwitches) {
+  std::vector<std::string> names;
+  int index = -1;
+  ASSERT_EQ(run_worker("", names, index), "D1");
+  ASSERT_EQ(join("id-1"), "");
+  EXPECT_EQ(run_worker("", names, index, 1), "D1");
+}
+
+TEST_F(CaptureDisplaysTest, SelectionIsRepeatedWhenASessionJoinsDuringTheRefresh) {
+  std::vector<std::string> names;
+  int index = -1;
+  ASSERT_EQ(run_worker("", names, index), "D1");
+  std::uint64_t applied = 0;
+  ASSERT_EQ(join("id-1"), "");
+  EXPECT_FALSE(claims.select(&encoder, "", "", {1, 1}, names, index, applied));
+  EXPECT_EQ(index, 0);
+  EXPECT_EQ(applied, 0);
 }
 
 TEST_F(CaptureDisplaysTest, DefaultMonitorGetsItsOwnWorkerWhileTheUnpinnedOneShowsAnother) {

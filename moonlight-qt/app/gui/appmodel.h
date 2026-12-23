@@ -76,6 +76,8 @@ private:
 
     bool isMonitorOpen(const NvApp& app);
 
+    QString startMonitor(const NvApp& app);
+
     bool isAppCurrentlyVisible(const NvApp& app);
 
     NvComputer* m_Computer;

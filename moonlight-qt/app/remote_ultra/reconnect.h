@@ -41,6 +41,10 @@ namespace Reconnect
         int bitrateKbps; // 0: unchanged
     };
 
+    // Whether a new process can take over the stream. Without a desktop environment one process owns the
+    // display, and a client started from its GUI goes back to it instead of ending.
+    bool canReopen(bool desktopEnvironment, bool startedFromGui);
+
     // Time since the latest sign of life. Ticks of 0 stand for a sign that never came; 0 if none did.
     quint32 silentMs(const QList<quint32>& signsOfLife, quint32 now);
 

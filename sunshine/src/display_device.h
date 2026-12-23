@@ -120,8 +120,10 @@ namespace display_device {
 
   /**
    * @brief Do a scheduled revert now, once, so that it can't undo later display changes.
+   *
+   * @return Whether one was still pending.
    */
-  void finish_pending_revert();
+  bool finish_pending_revert();
 
   /**
    * @brief Reset persisted display state and the captured initial state.

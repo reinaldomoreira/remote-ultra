@@ -8,25 +8,25 @@
 struct LocalClipboard
 {
     std::function<qint64()> changeCount;
-    std::function<const QMimeData*()> read; // null if there is nothing that may be read
-    std::function<void(QMimeData*)> write;  // takes ownership
+    std::function<std::optional<ClipboardItem>()> read; // once per change; empty if it must stay here
+    std::function<void(const ClipboardItem&)> write;
+
+    // Names the content behind the latest change count, the same in every process. Empty if that can't be done.
+    std::function<QByteArray()> identity;
 };
 
-// Which local content the host already has, as a change count: known to every window that streams from it, open
-// now or later. Change counts restart when the user logs in, hence loginSession. Used from any thread.
+// Which local content the host already has: known to every window that streams from it, open now or later.
+// Used from any thread.
 class SentRecord
 {
 public:
-    SentRecord(const QString& path, const QByteArray& loginSession);
+    explicit SentRecord(const QString& path);
 
-    bool contains(qint64 change) const;
-    void set(qint64 change) const;
+    bool contains(const QByteArray& identity) const;
+    void set(const QByteArray& identity) const;
 
 private:
-    QByteArray entry(qint64 change) const;
-
     QString m_Path;
-    QByteArray m_LoginSession;
 };
 
 // Decides what one stream window does with the clipboard. Every window hears of the host's items, and the one
@@ -35,7 +35,7 @@ class ClipboardWindow
 {
 public:
     ClipboardWindow(LocalClipboard clipboard, SentRecord sent,
-                    std::function<void(const ClipboardItem&, qint64 change)> send,
+                    std::function<void(const ClipboardItem&, const QByteArray& identity)> send,
                     std::function<void(quint64 seq)> fetch);
 
     // See the signals of ClipboardWorker
@@ -60,7 +60,7 @@ private:
 
     LocalClipboard m_Clipboard;
     SentRecord m_Sent;
-    std::function<void(const ClipboardItem&, qint64)> m_Send;
+    std::function<void(const ClipboardItem&, const QByteArray&)> m_Send;
     std::function<void(quint64)> m_Fetch;
 
     std::optional<Pending> m_Pending;

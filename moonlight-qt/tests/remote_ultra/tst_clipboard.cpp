@@ -87,10 +87,12 @@ struct Desktop
     QTemporaryDir directory;
     std::unique_ptr<QMimeData> mime = std::make_unique<QMimeData>();
     qint64 changes = 1;
+    bool identifiesContent = false; // as on Linux, instead of the change count
     int changesOnRead = 0; // how many of the next reads make an app render its content
 
     QString record() const { return directory.filePath("sent"); }
     QString text() const { return mime->text(); }
+    QByteArray identity() const { return identifiesContent ? mime->text().toUtf8() : QByteArray::number(changes); }
 
     void copy(const QString& text)
     {
@@ -110,22 +112,23 @@ struct Window
 
     explicit Window(Desktop& desktop) :
         window({ [&desktop]() { return desktop.changes; },
-                 [&desktop]() -> const QMimeData* {
+                 [&desktop]() -> std::optional<ClipboardItem> {
                      if (desktop.changesOnRead > 0) {
                          desktop.changesOnRead--;
                          desktop.changes++;
                      }
-                     return desktop.mime.get();
+                     return ClipboardData::fromMime(*desktop.mime);
                  },
-                 [&desktop](QMimeData* mime) {
-                     desktop.mime.reset(mime);
+                 [&desktop](const ClipboardItem& item) {
+                     desktop.mime.reset(ClipboardData::toMime(item));
                      desktop.changes++;
-                 } },
-               SentRecord(desktop.record(), "login"),
-               [this, &desktop](const ClipboardItem& item, qint64 change) {
+                 },
+                 [&desktop]() { return desktop.identity(); } },
+               SentRecord(desktop.record()),
+               [this, &desktop](const ClipboardItem& item, const QByteArray& identity) {
                    sent.append(item.text);
                    if (reachesHost) {
-                       SentRecord(desktop.record(), "login").set(change);
+                       SentRecord(desktop.record()).set(identity);
                    }
                },
                [this](quint64 seq) { fetched.append(seq); })
@@ -177,6 +180,56 @@ private slots:
         QVERIFY(item);
         QCOMPARE(item->text, QString("text"));
         QVERIFY(item->image.isNull());
+    }
+
+    void offeredFormatsFollowTheSameRules_data()
+    {
+        QTest::addColumn<QMap<QString, QByteArray>>("offer");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QByteArray>("png");
+        QTest::addColumn<QStringList>("fetched");
+
+        using Offer = QMap<QString, QByteArray>;
+        const QStringList none;
+        QTest::newRow("text wins over image")
+            << Offer {{ "UTF8_STRING", "h\xc3\xa9" }, { "image/png", "png" }} << QString::fromUtf8("h\xc3\xa9") << QByteArray() << QStringList { "UTF8_STRING" };
+        QTest::newRow("image") << Offer {{ "image/png", "png" }} << QString() << QByteArray("png") << QStringList { "image/png" };
+        QTest::newRow("ours") << Offer {{ ClipboardData::MARKER_FORMAT, "1" }, { "text/plain", "text" }} << QString() << QByteArray() << none;
+        QTest::newRow("password") << Offer {{ "x-kde-passwordManagerHint", "secret" }, { "text/plain", "text" }}
+                                  << QString() << QByteArray() << QStringList { "x-kde-passwordManagerHint" };
+        QTest::newRow("unreadable hint") << Offer {{ "x-kde-passwordManagerHint", "" }, { "text/plain", "text" }}
+                                         << QString() << QByteArray() << QStringList { "x-kde-passwordManagerHint" };
+        QTest::newRow("files") << Offer {{ "text/uri-list", "https://a.b\r\nfile:///tmp/a" }, { "text/plain", "/tmp/a" }}
+                               << QString() << QByteArray() << QStringList { "text/uri-list" };
+        QTest::newRow("html alone") << Offer {{ "text/html", "<b>text</b>" }} << QString() << QByteArray() << none;
+    }
+
+    void offeredFormatsFollowTheSameRules()
+    {
+        using Offer = QMap<QString, QByteArray>;
+        QFETCH(Offer, offer);
+        QStringList fetched;
+        const auto item = ClipboardData::fromFormats(offer.keys(), [&](const char* format) {
+            fetched.append(format);
+            return offer.value(format);
+        }).value_or(ClipboardItem());
+        QTEST(item.text, "text");
+        QTEST(item.png, "png");
+        QTEST(fetched, "fetched");
+    }
+
+    void rawPngIsSentAsIs()
+    {
+        ClipboardItem item;
+        item.png = png(3, 2);
+        QCOMPARE(ClipboardData::encode(item).value_or(QByteArray()), item.png);
+    }
+
+    void rawImageThatIsNoPngIsNotSent()
+    {
+        ClipboardItem item;
+        item.png = "not a PNG, but long enough for its header";
+        QVERIFY(!ClipboardData::encode(item));
     }
 
     void imageAloneIsShared()
@@ -381,11 +434,11 @@ private slots:
         };
         const std::unique_ptr<ClipboardWorker> client(worker(host));
         QSignalSpy sent(client.get(), &ClipboardWorker::sent);
-        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }, 5); });
+        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }, "id"); });
 
         client->start();
         QVERIFY(sent.wait());
-        QCOMPARE(sent[0][0].toLongLong(), 5);
+        QCOMPARE(sent[0][0].toByteArray(), QByteArray("id"));
         const auto post = std::find_if(host.requests.cbegin(), host.requests.cend(), [](const FakeHost::Request& request) {
             return request.line == "POST " + PATH;
         });
@@ -409,7 +462,7 @@ private slots:
         client->m_RetryMs = 0;
         QSignalSpy sent(client.get(), &ClipboardWorker::sent);
         QSignalSpy stopped(client.get(), &ClipboardWorker::stopped);
-        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }, 5); });
+        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }, "id"); });
 
         client->start();
         QVERIFY(stopped.wait());
@@ -480,7 +533,7 @@ private slots:
         client->moveToThread(&thread);
         connect(&thread, &QThread::started, client, &ClipboardWorker::start);
         connect(&thread, &QThread::finished, client, &QObject::deleteLater);
-        connect(client, &ClipboardWorker::ready, client, [client]() { client->send({ "image", {} }, 1); });
+        connect(client, &ClipboardWorker::ready, client, [client]() { client->send({ "image", {} }, "id"); });
 
         thread.start();
         QTRY_COMPARE(encoding.available(), 1);
@@ -577,14 +630,58 @@ private slots:
         QCOMPARE(second.sent, QStringList("mine"));
     }
 
-    void recordOfAnotherLoginIsIgnored()
+    void contentCopiedAgainAfterAHostItemIsSent()
     {
         Desktop desktop;
-        SentRecord(desktop.record(), "before").set(1);
-        QVERIFY(SentRecord(desktop.record(), "before").contains(1));
-        QVERIFY(!SentRecord(desktop.record(), "after").contains(1));
-        QVERIFY(!SentRecord(desktop.record(), "before").contains(2));
+        desktop.identifiesContent = true;
+        Window first(desktop), second(desktop);
+        desktop.copy("mine");
+        first.window.focused(true);
+        second.window.focused(true);
+        QVERIFY(second.sent.isEmpty());
+
+        first.receive(1, "host");
+        first.window.focused(true);
+        desktop.copy("mine");
+        second.window.focused(true);
+        QCOMPARE(second.sent, QStringList("mine"));
     }
+
+    void contentWithoutAnIdentityIsNeverRecorded()
+    {
+        Desktop desktop;
+        const SentRecord record(desktop.record());
+        record.set("one");
+        QVERIFY(record.contains("one"));
+        QVERIFY(!record.contains("two"));
+        record.set({});
+        QVERIFY(!record.contains({}));
+    }
+
+#if !defined(Q_OS_WIN32) && !defined(Q_OS_MACOS)
+    void receivedImageIsEncodedAgain()
+    {
+        FakeHost host;
+        const QByteArray body = png(3, 2) + "trailing bytes of the host";
+        host.onRequest = [&](const FakeHost::Request& request) {
+            if (request.line == "GET " + PATH) {
+                return FakeHost::answer("204 No Content", SEQ_7);
+            }
+            return request.line.endsWith("after=7")
+                       ? FakeHost::answer("200 OK", "X-Remote-Ultra-Clipboard: 9\r\nContent-Type: image/png\r\n", body)
+                       : QByteArray();
+        };
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        std::optional<ClipboardItem> item;
+        connect(client.get(), &ClipboardWorker::received, this, [&](quint64, const ClipboardItem& got) { item = got; });
+
+        client->start();
+        QTRY_VERIFY(item);
+        QCOMPARE(QImage::fromData(item->png, "PNG").size(), QSize(3, 2));
+        QVERIFY(!item->png.contains("trailing"));
+        QVERIFY(item->image.isNull());
+    }
+#endif
 
     void contentRenderedForTheReadIsSentOnce()
     {
