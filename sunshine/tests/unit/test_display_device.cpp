@@ -693,6 +693,7 @@ TEST(DisplayDeviceRevert, CompletedRevertStopsTheRetryLoop) {
   EXPECT_EQ(completed.revert_calls, 1);
   EXPECT_TRUE(completed.hdr_restored);
   EXPECT_TRUE(wait_until_revert_stops());
+  EXPECT_FALSE(display_device::finish_pending_revert());
 }
 
 TEST(DisplayDeviceRevert, FinishingAPendingRevertStopsItsRetries) {
@@ -705,11 +706,11 @@ TEST(DisplayDeviceRevert, FinishingAPendingRevertStopsItsRetries) {
   display_device::revert_configuration();
   ASSERT_TRUE(display_device::test_revert_retry_is_scheduled());
 
-  display_device::finish_pending_revert();
+  EXPECT_TRUE(display_device::finish_pending_revert());
   EXPECT_EQ(manager_ptr->progress().revert_calls, 2);
   EXPECT_TRUE(wait_until_revert_stops());
 
-  display_device::finish_pending_revert();
+  EXPECT_FALSE(display_device::finish_pending_revert());
   EXPECT_EQ(manager_ptr->progress().revert_calls, 2);
 }
 

@@ -40,6 +40,7 @@ namespace {
     bool recovery_relights {true};
     bool dark {false};
     bool settled {false};
+    bool pending_revert {false};
     std::vector<request_t> created;
     events_t events;
   };
@@ -166,6 +167,7 @@ namespace {
       },
       .settle_displays = [this]() {
         host.settled = true;
+        return std::exchange(host.pending_revert, false);
       },
     })};
   };
@@ -335,6 +337,56 @@ TEST_F(VirtualDisplayTest, ResumeWithinTheDelayReusesTheMonitor) {
 
   EXPECT_EQ(after.output_name, "v1");
   EXPECT_EQ(host.events, (events_t {"create v1"}));
+}
+
+TEST_F(VirtualDisplayTest, ReopenedPrimaryMonitorIsReusedBesideOtherSessions) {
+  auto before = session("a");
+  EXPECT_FALSE(manager->attach(before, false));
+  before.display_lease.reset();
+
+  auto after = session("a");
+  EXPECT_FALSE(manager->attach(after, true));
+  expire();
+
+  EXPECT_EQ(after.output_name, "v1");
+  EXPECT_EQ(host.events, (events_t {"create v1"}));
+}
+
+TEST_F(VirtualDisplayTest, ReusedMonitorBecomesPrimaryForTheOnlySession) {
+  auto before = session("a");
+  EXPECT_FALSE(manager->attach(before, true));
+  before.display_lease.reset();
+
+  auto after = session("a");
+  EXPECT_FALSE(manager->attach(after, false));
+  EXPECT_EQ(host.events, (events_t {"create v1", "primary v1"}));
+}
+
+TEST_F(VirtualDisplayTest, ReturningClientDoesNotCountAsPrimaryAfterAnotherTookOver) {
+  auto first = session("a");
+  EXPECT_FALSE(manager->attach(first, false));
+  first.display_lease.reset();
+  auto second = session("b");
+  EXPECT_FALSE(manager->attach(second, false));
+  auto returned = session("a");
+  EXPECT_FALSE(manager->attach(returned, true));
+  host.events.clear();
+
+  second.display_lease.reset();
+  expire();
+  EXPECT_EQ(host.events, (events_t {"remove v2", "primary v1"}));
+}
+
+TEST_F(VirtualDisplayTest, PendingRevertReplacesTheIdleMonitor) {
+  auto before = session("a");
+  EXPECT_FALSE(manager->attach(before, false));
+  before.display_lease.reset();
+  host.pending_revert = true;
+
+  auto after = session("a");
+  EXPECT_FALSE(manager->attach(after, false));
+  EXPECT_EQ(after.output_name, "v2");
+  EXPECT_EQ(host.events, (events_t {"create v1", "remove v1", "create v2"}));
 }
 
 TEST_F(VirtualDisplayTest, ResumeInAnotherModeRecreatesTheMonitor) {
