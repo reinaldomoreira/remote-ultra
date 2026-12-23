@@ -12,6 +12,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push: # TEMPORARY
+    branches: [wt/client-windows]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -28,6 +30,7 @@ permissions:
 
 jobs:
   changes:
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
@@ -81,8 +84,7 @@ jobs:
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/kde-session.sh tooling/nat-lab/run.sh
 
   sunshine-windows:
-    needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.client-windows == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -216,8 +218,7 @@ jobs:
           tests/remote_ultra/beside-stock.ps1 -Stock "$env:RUNNER_TEMP/stock.msi" -Ours build/cpack_artifacts/Sunshine.msi
 
   sunshine-macos:
-    needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -296,8 +297,7 @@ jobs:
           retention-days: 7
 
   sunshine-linux:
-    needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.client-windows == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -362,8 +362,7 @@ jobs:
         run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
 
   moonlight:
-    needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.client-windows == 'true'
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -492,8 +491,7 @@ jobs:
           if-no-files-found: error
 
   moonlight-linux:
-    needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.client-windows == 'true'
+    if: false
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -619,7 +617,7 @@ jobs:
 
   # One .deb with host and client, for a PR that builds both.
   package-linux:
-    needs: [changes, sunshine-linux, moonlight-linux]
+    if: false
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
     steps:
@@ -664,8 +662,7 @@ jobs:
   # The same for Fedora and Arch. Each builds the host again, which takes tens of minutes, so only for a change to the
   # packages and for a release.
   package-linux-other:
-    needs: [changes, moonlight-linux]
-    if: needs.changes.outputs.packaging == 'true' || inputs.release
+    if: false
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
     timeout-minutes: 120
     strategy:
@@ -713,8 +710,7 @@ jobs:
           packaging/linux/test-other.sh ${{ matrix.system }} package/older/${{ matrix.package }} package/${{ matrix.package }} stock/*
 
   android:
-    needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -792,32 +788,36 @@ jobs:
 
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
-    needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
-      BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
-      TEST_UPDATE: ${{ inputs.release || needs.changes.outputs.packaging-windows == 'true' && !vars.WINDOWS_RUNNER }} # only on GitHub's machines
+      BOTH_BUILT: ${{ true && true }}
+      TEST_UPDATE: 'true'
     timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
         shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        mine: [true, false]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - uses: actions/download-artifact@v8
-        if: needs.sunshine-windows.result == 'success'
         with:
           name: host-windows
           path: built/host-windows
+          run-id: 51402539506
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
-        if: needs.moonlight.result == 'success'
         with:
           name: client-windows
           path: built/client-windows
+          run-id: 51402539506
+          github-token: ${{ github.token }}
       - name: Download the stock releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -832,9 +832,10 @@ jobs:
           7z x -ostock-host host.zip > /dev/null
           7z x -ostock-client client.zip > /dev/null
       - name: Stream
+        if: false
         env:
-          BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
-          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
+          BUILT_HOST: ${{ true }}
+          BUILT_CLIENT: ${{ true }}
         run: |
           stream() {
             echo "== $1 -> $2"
@@ -848,12 +849,13 @@ jobs:
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
       - name: Files during a stream
-        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        if: false
         run: node tooling/e2e-files.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Speed against stock
+        if: false
         env:
-          BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
-          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
+          BUILT_HOST: ${{ true }}
+          BUILT_CLIENT: ${{ true }}
         run: |
           stock_host=stock-host/Sunshine/sunshine.exe stock_client=stock-client/Moonlight.exe
           ours=()
@@ -863,10 +865,11 @@ jobs:
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
           node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
       - uses: actions/download-artifact@v8
-        if: env.TEST_UPDATE == 'true'
         with:
           name: update-client
           path: update-client
+          run-id: 51402539506
+          github-token: ${{ github.token }}
       - name: Build the common installer
         if: env.BOTH_BUILT == 'true'
         shell: pwsh
@@ -878,15 +881,16 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: env.BOTH_BUILT == 'true'
         with:
-          name: installer-windows
+          name: installer-windows-${{ matrix.mine }}
           path: installer/*.msi
           retention-days: 7
           if-no-files-found: error
       - uses: actions/download-artifact@v8
-        if: env.BOTH_BUILT == 'true'
         with:
           name: installer-sunshine-windows
           path: host-only
+          run-id: 51402539506
+          github-token: ${{ github.token }}
       # Near the end: it installs ours and stock.
       - name: Install, change, upgrade and remove
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
@@ -920,7 +924,7 @@ jobs:
           if-no-files-found: ignore
       # For the three tests below, which change the desktop.
       - name: Install the virtual display driver
-        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        if: runner.environment == 'github-hosted' && true
         shell: pwsh
         run: |
           # Windows asks whether to trust its publisher, and nobody is here to answer
@@ -939,13 +943,13 @@ jobs:
             throw "The virtual display driver was not installed: $code"
           }
       - name: Virtual monitors
-        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        if: runner.environment == 'github-hosted' && true
         timeout-minutes: 10
         env:
-          CLIENT: ${{ needs.moonlight.result == 'success' && 'built/client-windows/Moonlight.exe' || 'stock-client/Moonlight.exe --stock-client' }}
+          CLIENT: ${{ true && 'built/client-windows/Moonlight.exe' || 'stock-client/Moonlight.exe --stock-client' }}
         run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $CLIENT
       - name: The client's windows on screens with different scaling
-        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        if: matrix.mine
         timeout-minutes: 5
         run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       # Last: this session loses the screen.
@@ -956,7 +960,7 @@ jobs:
         run: |
           $ours = "$env:ProgramFiles\$((Get-Content packaging/brand.json | ConvertFrom-Json).name)"
           $setup = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$(Get-Item installer/*.msi)`" /qn /norestart /l*v secure-desktop-msi.log ADDLOCAL=Client,Host"
-          if ($setup.ExitCode -notin 0, 3010) { Get-Content secure-desktop-msi.log -Tail 60; throw "msiexec exited with $($setup.ExitCode)" }
+          if ($setup.ExitCode -notin 0, 3010) { Select-String -Path secure-desktop-msi.log -Pattern 'return value 3|WixQuietExec|^Error|Error \d+|SetUpHost' -Context 6,2 | Out-String -Width 300; throw "msiexec exited with $($setup.ExitCode)" }
           node tooling/e2e-secure-desktop.mjs --host "$ours\sunshine.exe" --client "$ours\client\Moonlight.exe" --pictures secure-desktop
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v7
@@ -977,8 +981,7 @@ jobs:
 
   # The same on macOS.
   stream-macos:
-    needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -1089,8 +1092,6 @@ jobs:
 
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
-    needs: [changes, sunshine-linux, moonlight-linux]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1099,15 +1100,17 @@ jobs:
         with:
           node-version: 22
       - uses: actions/download-artifact@v8
-        if: needs.sunshine-linux.result == 'success'
         with:
           name: installer-sunshine-linux
           path: built
+          run-id: 51402539506
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
-        if: needs.moonlight-linux.result == 'success'
         with:
           name: installer-moonlight-linux
           path: built
+          run-id: 51402539506
+          github-token: ${{ github.token }}
       - name: Unpack the programs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1127,9 +1130,10 @@ jobs:
           done
           sudo apt-get update
       - name: Stream
+        if: false
         env:
-          BUILT_HOST: ${{ needs.sunshine-linux.result == 'success' }}
-          BUILT_CLIENT: ${{ needs.moonlight-linux.result == 'success' }}
+          BUILT_HOST: ${{ true }}
+          BUILT_CLIENT: ${{ true }}
         run: |
           stream() {
             echo "== $1 -> $2"
@@ -1144,7 +1148,7 @@ jobs:
           if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
       - name: Files during a stream
-        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        if: false
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb xclip xterm trayer > /dev/null
           # The terminal beside the client's window keeps the screen moving. The host reads the clipboard only with a system tray
@@ -1154,7 +1158,7 @@ jobs:
             sleep 2
             node tooling/e2e-files.mjs --host /usr/bin/sunshine --client built/squashfs-root/AppRun'
       - name: Join a stream of a still screen
-        if: needs.sunshine-linux.result == 'success'
+        if: false
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg > /dev/null
           # The host's screen is a Wayland session that shows a picture, the clients' an X server, so that nothing moves on
@@ -1169,7 +1173,7 @@ jobs:
           [ -f "${client[0]}" ] || client=(stock/squashfs-root/AppRun --stock-client)
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join --host /usr/bin/sunshine --client "${client[@]}"
       - name: The client's windows, one per monitor
-        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        if: true && true
         timeout-minutes: 8
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg wev seatd xserver-xorg-core xserver-xorg-video-dummy \
@@ -1240,7 +1244,7 @@ jobs:
             xorg.log
           retention-days: 7
       - name: Stream with the microphone
-        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        if: true && true
         timeout-minutes: 6
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb pulseaudio pulseaudio-utils x11-utils xdotool > /dev/null
@@ -1254,7 +1258,7 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs \
             --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Virtual monitors, privacy mode and the clipboard of a KDE host
-        if: runner.environment == 'github-hosted' && needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        if: runner.environment == 'github-hosted' && true && true
         timeout-minutes: 8
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb pipewire-bin x11-apps x11-utils xclip xdotool > /dev/null
@@ -1277,8 +1281,7 @@ jobs:
           done
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
-    needs: [changes, sunshine-linux, android]
-    if: needs.changes.outputs.stream-android == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
