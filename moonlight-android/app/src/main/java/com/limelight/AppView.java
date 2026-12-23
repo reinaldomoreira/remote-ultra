@@ -15,6 +15,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.remote_ultra.MonitorSections;
 import com.limelight.remote_ultra.Monitors;
+import com.limelight.remote_ultra.PairingRefusal;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
 import com.limelight.utils.CacheHelper;
@@ -222,10 +223,10 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                         public void run() {
                             // Disable shortcuts referencing this PC for now
                             shortcutHelper.disableComputerShortcut(details,
-                                    getResources().getString(R.string.scut_not_paired));
+                                    PairingRefusal.message(AppView.this, details));
 
                             // Display a toast to the user and quit the activity
-                            Toast.makeText(AppView.this, getResources().getText(R.string.scut_not_paired), Toast.LENGTH_SHORT).show();
+                            Toast.makeText(AppView.this, PairingRefusal.message(AppView.this, details), Toast.LENGTH_LONG).show();
                             finish();
                         }
                     });

@@ -112,6 +112,10 @@ async function main() {
     modes: () => rig({}, async (rigged) => {
       const { open, hostPid } = runs(rigged);
       let session = await open(ENTRY, '1600x900', 60);
+      const { id } = session;
+      session.end();
+      session = await open(ENTRY, '1600x900', 60);
+      if (session.id !== id || state().displays.length !== 2) problems.push('opening the virtual monitor again made another one');
       session.client.kill(); // it closes the stream first
       await goes('the client left');
       session.end();

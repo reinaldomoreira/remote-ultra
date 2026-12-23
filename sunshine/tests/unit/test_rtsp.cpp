@@ -431,3 +431,21 @@ TEST_F(RtspRevokedClientTest, EndingAClientsSessionsDropsOnlyItsPendingLaunch) {
   rtsp_stream::terminate_sessions_by_cert(guest.x509);
   EXPECT_TRUE(pending.expired());
 }
+
+TEST_F(RtspRevokedClientTest, OnlyAnotherClientFindsTheHostConnecting) {
+  EXPECT_FALSE(rtsp_stream::launch_pending_by_another("another client"));
+  rtsp_stream::launch_session_raise(launched);
+  EXPECT_TRUE(rtsp_stream::launch_pending_by_another("another client"));
+  EXPECT_FALSE(rtsp_stream::launch_pending_by_another(guest.x509));
+  rtsp_stream::terminate_sessions_by_cert(guest.x509);
+}
+
+TEST_F(RtspRevokedClientTest, EndingAppSessionsKeepsTheLaunchOfAMonitor) {
+  launched->is_monitor = true;
+  rtsp_stream::launch_session_raise(launched);
+  rtsp_stream::terminate_app_sessions(guest.x509);
+  EXPECT_TRUE(rtsp_stream::launch_pending());
+  launched->is_monitor = false;
+  rtsp_stream::terminate_app_sessions(guest.x509);
+  EXPECT_FALSE(rtsp_stream::launch_pending());
+}

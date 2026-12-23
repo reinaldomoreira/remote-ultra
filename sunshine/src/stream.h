@@ -99,7 +99,7 @@ namespace stream {
      */
     bool any_running();
     /**
-     * @brief Check whether changing the display configuration could drop a virtual monitor of a running session.
+     * @brief Check whether changing the display configuration could drop a virtual monitor of a session that runs or is about to.
      *
      * @return Whether it could. Never waits.
      */
@@ -126,6 +126,20 @@ namespace stream {
      * @return PEM certificate associated with the session's client.
      */
     const std::string &client_cert(session_t &session);
+    /**
+     * @brief Check whether a session shows a monitor instead of depending on the app.
+     *
+     * @param session Streaming session.
+     * @return Whether it does.
+     */
+    bool is_monitor(const session_t &session);
+    /**
+     * @brief Get the entry of the app list that a session was launched with.
+     *
+     * @param session Streaming session.
+     * @return Its application id.
+     */
+    int appid(const session_t &session);
     /**
      * @brief Count the started sessions that depend on the app, so not those that show a monitor.
      *
