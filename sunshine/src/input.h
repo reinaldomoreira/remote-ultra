@@ -79,6 +79,13 @@ namespace input {
   void refresh_virtual_input();
 
   /**
+   * @brief Fit the virtual mouse to the streamed display before the client's first input.
+   *
+   * @param touch_port Geometry of the streamed display.
+   */
+  void prepare_mouse(const touch_port_t &touch_port);
+
+  /**
    * @brief Initialize stream input and create enabled keyboard and mouse devices for the first stream.
    *
    * Pair every allocation, including a resumed stream, with reset() on disconnect.

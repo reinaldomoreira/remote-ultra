@@ -72,6 +72,13 @@ namespace platf::virtualhid {
      */
     void update_mouse_viewport(const touch_port_t &touch_port);
 
+    /**
+     * @brief Retarget the mouse ahead of the only stream's input, as a Linux compositor misses what a new device sends before it is opened.
+     *
+     * @param touch_port Desktop and viewport geometry for pointer input.
+     */
+    void prepare_mouse(const touch_port_t &touch_port);
+
     std::unique_ptr<lvh::Runtime> runtime;  ///< libvirtualhid runtime.
     std::unique_ptr<lvh::Keyboard> keyboard;  ///< Shared virtual keyboard.
     std::unique_ptr<lvh::Mouse> mouse;  ///< Shared virtual mouse.
