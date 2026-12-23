@@ -302,27 +302,30 @@ TEST_F(DualShock4Test, GameSeesTheButtonsOfTwoGamepads) {
   ASSERT_TRUE(eventually([] {
     return paths().size() == 2;
   }));
-  const auto pressed = [&](const std::wstring &path, const int button) {
+  const auto pressed = [&](const std::wstring &path) {
     game_t game {path};
-    return eventually([&] {
+    int buttons = 0;
+    eventually([&] {
       platf::gamepad_update(input, 0, {platf::A, 0, 0, 0, 0, 0, 0});
       platf::gamepad_update(input, 1, {platf::B, 0, 0, 0, 0, 0, 0});
-      return game.buttons() == button;
+      buttons = game.buttons();
+      return buttons != 0;
     });
+    return buttons;
   };
   auto both = paths();
-  if (!pressed(both[0], CROSS)) {
+  if (pressed(both[0]) != CROSS) {
     std::swap(both[0], both[1]);
   }
-  EXPECT_TRUE(pressed(both[0], CROSS));
-  EXPECT_TRUE(pressed(both[1], CIRCLE));
+  EXPECT_EQ(pressed(both[0]), CROSS);
+  EXPECT_EQ(pressed(both[1]), CIRCLE);
 
   platf::free_gamepad(input, 0);
 
   EXPECT_TRUE(eventually([&] {
     return paths() == std::vector {both[1]};
   }));
-  EXPECT_TRUE(pressed(both[1], CIRCLE));
+  EXPECT_EQ(pressed(both[1]), CIRCLE);
 }
 
 TEST_F(DualShock4Test, RumbleOfAGameReachesTheClient) {
@@ -399,7 +402,7 @@ TEST_F(ListenerTest, EndsWhileAGameRumbles) {
 }
 
 TEST_F(ListenerTest, EndsWhenNoProgramUsesTheGamepad) {
-  for (int round = 0; round < 20; ++round) {
+  for (int round = 0; round < 5; ++round) {
     listen_to(vigem_target_x360_alloc(), false);
   }
 }

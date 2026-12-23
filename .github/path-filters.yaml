@@ -17,7 +17,7 @@ moonlight: # TEMPORARY
 android: # TEMPORARY
   - 'none'
 stream: # TEMPORARY
-  - 'none'
+  - 'sunshine/**'
 microphone: # TEMPORARY
   - 'none'
 stream-android: # TEMPORARY
