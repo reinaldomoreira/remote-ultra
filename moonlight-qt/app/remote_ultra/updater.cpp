@@ -81,11 +81,6 @@ Updater::Updater(const Config& config, QObject* parent)
     : QObject(parent),
       m_Config(config)
 {
-#ifdef Q_OS_WIN32
-    if (Launcher::isLaunchedProcess()) {
-        CreateMutexW(nullptr, FALSE, STREAM_WINDOW_MUTEX); // for askForStreams(), until this process ends
-    }
-#endif
     m_File.setFileName(updatesFolder() + "/update.msi");
     if (available()) {
         m_File.remove(); // it brought this version
@@ -94,6 +89,11 @@ Updater::Updater(const Config& config, QObject* parent)
 
 void Updater::registerType()
 {
+#ifdef Q_OS_WIN32
+    if (Launcher::isLaunchedProcess()) {
+        CreateMutexW(nullptr, FALSE, STREAM_WINDOW_MUTEX); // for askForStreams(), until this process ends
+    }
+#endif
     qmlRegisterSingletonType<Updater>("Updater", 1, 0, "Updater",
                                       [](QQmlEngine*, QJSEngine*) -> QObject* {
                                           return new Updater();

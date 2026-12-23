@@ -21,7 +21,9 @@ mutate neighbour $F 's/.adjusted(QUrl::NormalizePathSegments)//'
 mutate any-hash $F 's/ \&\& hash.result() == sha256//'
 mutate every-time $U 's/(last <= now .*$/false) {/'
 mutate ignores-switch $U 's/!StreamingPreferences::get()->checkForUpdates || !Internet::allowed()/false/'
-mutate during-control $U 's/if (controlled || m_Canceled || !m_Config.start/if (m_Canceled || !m_Config.start/'
+mutate during-control $U 's/if (streaming || m_Canceled || !m_Config.start/if (m_Canceled || !m_Config.start/'
+mutate hanging-host $U 's/reply->error() == QNetworkReply::OperationCanceledError || reply->error() == QNetworkReply::TimeoutError ||/false ||/'
+mutate follows-redirect $U 's/QNetworkRequest::ManualRedirectPolicy/QNetworkRequest::NoLessSafeRedirectPolicy/'
 mutate after-cancel $U 's/^    m_Canceled = true;//'
 
 echo '== the real dialogs, with a throwaway key and a local site'
@@ -35,6 +37,7 @@ head -c 3000000 /dev/urandom > /tmp/site/new.msi
 packaging/sign-update.sh /tmp/site/new.msi && cat /tmp/site/*.json
 echo 0.0.1 > moonlight-qt/app/version.txt
 sed -i 's/^#if defined(Q_OS_WIN32) \&\& defined(Q_PROCESSOR_X86_64) \&\& defined(VERSION_STR)/#if 1/' $U
+sed -i 's/if (isInstalledByUs()) {/if (true) {/' $U
 sed -i 's/^    NavigableMessageDialog {\r\?$/&/; 0,/    Connections {/s//    Timer { running: offerDialog.visible; interval: 8000; onTriggered: offerDialog.accept() }\n\n    Connections {/' $R/UpdateDialog.qml
 cat > /tmp/serve.py <<'S'
 import http.server, os, time

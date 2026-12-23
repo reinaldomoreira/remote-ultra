@@ -380,6 +380,13 @@ private slots:
         updater.check();
         QVERIFY(!isAsking(updater));
         QCOMPARE(updater.available(), hasKey);
+        QVERIFY(server.requests.isEmpty());
+
+        // The refused check left nothing running: the next one is the first to ask
+        StreamingPreferences::get()->contactInternet = true;
+        StreamingPreferences::get()->checkForUpdates = true;
+        QCOMPARE(finds(updater, server), hasKey);
+        QCOMPARE(server.requests.count("/feed.json"), hasKey ? 1 : 0);
     }
 
     void hostThatHangsCountsAsControlled()
