@@ -1,5 +1,9 @@
 #include "keymap.h"
 
+#ifdef Q_OS_WIN32
+#include <windows.h>
+#endif
+
 KeyMap::Os KeyMap::clientOs()
 {
 #if defined(Q_OS_WIN)
@@ -142,6 +146,14 @@ bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, b
     // it as MODIFIER_ALT.
     if (physical.scancode == SDL_SCANCODE_RALT ||
             (m_Client == Os::MacOS && physical.scancode == SDL_SCANCODE_LALT)) {
+#ifdef Q_OS_WIN32
+        // SDL takes the captured keys away from Windows, which then makes characters without AltGr: 'q' instead of '/'
+        BYTE keys[256];
+        if ((systemKeysCaptured || !pressed) && GetKeyboardState(keys)) {
+            keys[VK_CONTROL] = keys[VK_MENU] = keys[VK_RMENU] = pressed ? 0x80 : 0;
+            SetKeyboardState(keys);
+        }
+#endif
         return false;
     }
     if (physical.mod & KMOD_MODE) {

@@ -332,7 +332,7 @@ export async function stream({
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy });
+      const result = await run({ dir, address, api, startClient, pairClient, hostLog, hostPid: host.pid, gone, proxy });
       passed = true;
       return result;
     }

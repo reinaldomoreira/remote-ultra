@@ -2,6 +2,10 @@
 
 #include "remote_ultra/keymap.h"
 
+#ifdef Q_OS_WIN32
+#include <windows.h>
+#endif
+
 using Os = KeyMap::Os;
 
 Q_DECLARE_METATYPE(KeyMap::Os)
@@ -297,6 +301,17 @@ private slots:
         QCOMPARE(press(map, SDL_SCANCODE_F4, KMOD_RALT), sent(SDL_SCANCODE_F4, KMOD_RALT));
         QCOMPARE(release(map, SDL_SCANCODE_RALT), swallowed);
     }
+
+#ifdef Q_OS_WIN32
+    void windowsMakesCharactersWithACapturedAltGr()
+    {
+        KeyMap map(Os::Windows, Os::Windows, true, true);
+        press(map, SDL_SCANCODE_RALT, KMOD_RALT);
+        QVERIFY(GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) < 0);
+        release(map, SDL_SCANCODE_RALT);
+        QVERIFY(GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0);
+    }
+#endif
 
     void linuxAltGrTravelsAsAlt()
     {
