@@ -58,8 +58,8 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 5: Product
 
-- **5.1** One installer and one app, with host and client together. *[Open]*
-- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Open]*
+- **5.1** One installer and one app, with host and client together. *[Partial: one Linux package for Ubuntu 24.04; Windows and macOS open]*
+- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: one version number and a [draft release by hand](docs/releasing.md), which makes a signed apt repository once it has a key; name, icon, certificates and updates on Windows and macOS open]*
 
 ## Phase 6: Own mobile app
 

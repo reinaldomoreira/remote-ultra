@@ -57,6 +57,10 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
 `.msi` and `.exe` for Windows, `.dmg` for macOS, `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
 
+A run that builds both also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client. It adds one entry,
+*Remote Ultra*, to the menu; its right-click menu starts the host. It replaces an installed Sunshine and keeps its
+settings and paired devices.
+
 `installer-android` holds a test build of the Android app, *Remote Ultra*. So far it does what stock Moonlight does and
 installs beside it. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
 It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host

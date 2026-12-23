@@ -116,21 +116,22 @@ as_tester xvfb-run -a "$slug" --version
 desktop-file-validate "/usr/share/applications/$id.desktop"
 
 step 'a repository somebody changed is refused'
-refused() {
+# Our repository alone, as a computer that never saw it: apt doesn't read again what it already has
+trusts() {
   latest "$1"
-  ! apt-get update -o APT::Update::Error-Mode=any > /tmp/apt.log 2>&1 || fail "accepted $2"
+  apt-get update -o APT::Update::Error-Mode=any -o Dir::State::lists="$(mktemp -d)" \
+    -o Dir::Etc::sourcelist="/etc/apt/sources.list.d/$slug.list" -o Dir::Etc::sourceparts=- > /tmp/apt.log 2>&1
 }
 good=$(readlink /latest)
+trusts "$good" || fail "refused the good repository: $(cat /tmp/apt.log)"
 cp -r "$good" /changed-list
 sed -i 's/^Size: ./&1/' /changed-list/Packages
-refused /changed-list 'a changed list of packages'
+! trusts /changed-list || fail 'accepted a changed list of packages'
 cp -r "$good" /other-key
 gpg --batch --quiet --passphrase '' --quick-gen-key 'Another <other@example.invalid>' rsa3072 sign never
 gpg --decrypt "$good/InRelease" 2> /dev/null > /tmp/release
 gpg --batch --yes -u other@example.invalid --clearsign -o /other-key/InRelease /tmp/release
-refused /other-key "another key's signature"
-latest "$good"
-apt update
+! trusts /other-key || fail "accepted another key's signature"
 
 step 'remove'
 apt remove "$slug"
