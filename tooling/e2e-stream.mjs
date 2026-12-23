@@ -1,5 +1,6 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
 //   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client]
+//   [--fps 60] [--json <file>: also writes the statistics there]
 // macOS needs --host and --client: the programs inside the .app folders.
 // Windows and macOS. Safe on a machine in use: own ports and settings, input off, and the client runs muted, on Windows
 // on a hidden desktop (on macOS its window shows). It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
@@ -29,6 +30,8 @@ export function videoStats(log) {
     networkDropPercent: number('Frames dropped by your network connection'),
     hostMs: host ? Number(host[1]) : NaN,
     decodeMs: number('Average decoding time'),
+    queueMs: number('Average frame queue delay'),
+    renderMs: number('Average rendering time \\(including monitor V-sync latency\\)'),
   };
 }
 
@@ -44,7 +47,7 @@ export function hitsKeyBug(hostLog, pin) {
 export function problems(stats) {
   if (!stats) return ['the client logged no video statistics: no frame was shown'];
   const out = [];
-  // Of 60 requested. Low on purpose: a CI machine without a GPU must pass, a stalled stream must not.
+  // Of 60 requested by default. Low on purpose: a CI machine without a GPU must pass, a stalled stream must not.
   if (!(stats.decodedFps >= 10)) out.push(`too few frames decoded per second: ${stats.decodedFps}`);
   if (!(stats.renderedFps >= 10)) out.push(`too few frames shown per second: ${stats.renderedFps}`);
   // Includes what the client discards while its decoder starts, a few percent of a short run.
@@ -113,6 +116,8 @@ async function main() {
       client: { type: 'string', default: join(root, 'moonlight-qt/build/deploy-x64-release/Moonlight.exe') },
       'stock-host': { type: 'boolean', default: false },
       'stock-client': { type: 'boolean', default: false },
+      fps: { type: 'string', default: '60' },
+      json: { type: 'string' },
     },
   });
   const hostExe = resolve(opt.host);
@@ -231,14 +236,20 @@ async function main() {
     // The client saves the pairing, then waits on a dialog. Before pairing it saves an empty
     // certificate, and until the backup is gone the save is incomplete: the next start would restore the backup.
     await until('the client saves the pairing', 30, () => {
-      const saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
+      let saved;
+      try {
+        saved = readFileSync(join(settings, 'Moonlight.ini'), 'utf8');
+      } catch (error) {
+        if (error.code !== 'EBUSY') throw error; // Windows: the client is writing it right now
+        return false;
+      }
       return /srvcert=.*BEGIN CERTIFICATE-----\\n\w/.test(saved) && !saved.includes('hostsbackup');
     });
     await stop(pairing);
     console.log('pairing: ok');
 
     const stream = startClient('stream', [
-      'stream', address, 'Desktop', '--720', '--fps', '60', '--display-mode', 'windowed',
+      'stream', address, 'Desktop', '--720', '--fps', opt.fps, '--display-mode', 'windowed',
       '--video-codec', opt.codec, '--video-decoder', opt.decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
     ]);
     // On macOS Moonlight 6.2.0 misses a host that is online before it listens, and gives up (fixed in our client):
@@ -270,6 +281,7 @@ async function main() {
       }),
     ];
     if (found.length) throw new Error(found.join('; '));
+    if (opt.json) writeFileSync(opt.json, JSON.stringify({ ...after, ...stats }));
     passed = true;
     console.log('PASS');
   } finally {
