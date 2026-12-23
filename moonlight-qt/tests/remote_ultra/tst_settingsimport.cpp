@@ -19,6 +19,7 @@ using Values = QSettings::SettingsMap;
 
 // Every state of the settings on disk, for the test that interrupts the copy
 static QList<Values> s_Written;
+static bool s_DiskFull = false;
 
 static bool readValues(QIODevice& device, Values& values)
 {
@@ -29,6 +30,9 @@ static bool readValues(QIODevice& device, Values& values)
 
 static bool writeValues(QIODevice& device, const Values& values)
 {
+    if (s_DiskFull) {
+        return false;
+    }
     s_Written.append(values);
     QDataStream stream(&device);
     stream << values;
@@ -41,6 +45,7 @@ class TestSettingsImport : public QObject
 
     QTemporaryDir m_Dir;
     QString m_Name;
+    QSettings::Format m_States = QSettings::InvalidFormat;
 
     static void fill(QSettings& settings)
     {
@@ -66,7 +71,7 @@ class TestSettingsImport : public QObject
         for (const QString& key : settings.allKeys()) {
             // Qt gives a number back as text or not, depending on whether it read the file again
             const QVariant value = settings.value(key);
-            values[key] = value.canConvert<QString>() ? value.toString() : value;
+            values[key] = value.typeId() != QMetaType::QByteArray && value.canConvert<QString>() ? value.toString() : value;
         }
         return values;
     }
@@ -93,6 +98,8 @@ private slots:
     void initTestCase()
     {
         QVERIFY(m_Dir.isValid());
+        m_States = QSettings::registerFormat("states", readValues, writeValues);
+        QVERIFY(m_States != QSettings::InvalidFormat);
         m_Name = QCoreApplication::applicationName();
         QStandardPaths::setTestModeEnabled(true); // for the lock file
         QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -173,8 +180,7 @@ private slots:
 
     void interruptedCopyStartsAgain()
     {
-        const QSettings::Format format = QSettings::registerFormat("states", readValues, writeValues);
-        QVERIFY(format != QSettings::InvalidFormat);
+        const QSettings::Format format = m_States;
         QSettings stock(m_Dir.filePath("stock.states"), format);
         fill(stock);
         stock.sync();
@@ -206,11 +212,33 @@ private slots:
         }
     }
 
+    // The app goes on with the copy in memory. Once the disk has room, all of it is saved with what the user added
+    void failedCopyDoesNotWipeWhatFollows()
+    {
+        QSettings stock(m_Dir.filePath("stock-full.states"), m_States);
+        fill(stock);
+        stock.sync();
+        QSettings ours(m_Dir.filePath("ours-full.states"), m_States);
+
+        s_DiskFull = true;
+        SettingsImport::copy(stock, ours);
+        s_DiskFull = false;
+        ours.setValue("later", "pairing");
+        ours.sync();
+        SettingsImport::copy(stock, ours);
+
+        Values expected = values(stock);
+        expected["later"] = "pairing";
+        QCOMPARE(values(ours), expected);
+        QCOMPARE(s_Written.last().size(), expected.size());
+    }
+
     // The registry and the preferences of macOS store the values in their own way
     void nativeSettingsAreCopiedUnchanged()
     {
-        QSettings stock(QSettings::NativeFormat, QSettings::UserScope, "remote-ultra-tests", "import-from");
-        QSettings ours(QSettings::NativeFormat, QSettings::UserScope, "remote-ultra-tests", "import-to");
+        const QString run = QString::number(QCoreApplication::applicationPid()); // another one may be testing too
+        QSettings stock(QSettings::NativeFormat, QSettings::UserScope, "remote-ultra-tests", "import-from-" + run);
+        QSettings ours(QSettings::NativeFormat, QSettings::UserScope, "remote-ultra-tests", "import-to-" + run);
         for (QSettings* settings : { &stock, &ours }) {
             settings->setFallbacksEnabled(false);
             settings->clear();

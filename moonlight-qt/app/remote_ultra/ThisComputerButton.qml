@@ -7,7 +7,6 @@ import SystemProperties 1.0
 // Opens the settings page of the host on this computer
 NavigableToolButton {
     visible: Product.hostInstalled && SystemProperties.hasBrowser && stackView.currentItem instanceof PcView
-    enabled: !Product.openingHost
 
     iconSource: "qrc:/res/desktop_windows-48px.svg"
 

@@ -12,7 +12,6 @@ class Product : public QObject
     Q_OBJECT
     Q_PROPERTY(QString homepage READ homepage CONSTANT)
     Q_PROPERTY(bool hostInstalled READ hostInstalled CONSTANT)
-    Q_PROPERTY(bool openingHost READ openingHost NOTIFY openingHostChanged)
 
 public:
     // How to start the host
@@ -27,24 +26,21 @@ public:
     static void registerType();
 
     // Where our installers put the host, which only an administrator can change (on macOS, inside this app).
-    // servicePath: the program that Windows runs for our service
+    // servicePath: the program that Windows runs for our service. unitPath: the file systemd uses for the host
     static std::optional<Host> findWindowsHost(const QString& servicePath, const QString& programFiles);
     static std::optional<Host> findMacHost(const QString& clientDir);
-    static std::optional<Host> findLinuxHost(const QString& clientDir, const QString& hostPath);
+    static std::optional<Host> findLinuxHost(const QString& clientDir, const QString& hostPath, const QString& unitPath);
 
     QString homepage() const;
     bool hostInstalled() const;
-    bool openingHost() const;
 
     // Starts the host unless it runs, and opens its page
     Q_INVOKABLE void openHost();
 
 signals:
-    void openingHostChanged();
     void hostFailed();
 
 private:
-    void setOpeningHost(bool opening);
     void openPage(QDeadlineTimer deadline);
 
     std::optional<Host> m_Host;

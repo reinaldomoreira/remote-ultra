@@ -350,6 +350,7 @@ export async function stream({
     await api('POST', 'apps/close', {});
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
     if (pairWith) {
+      await stop(streaming); // it may still be writing
       if (readFileSync(stockSettings, 'utf8') !== paired) throw new Error("the client changed stock Moonlight's settings");
       if (!identity(paired) || identity(readFileSync(ourSettings, 'utf8')) !== identity(paired)) {
         throw new Error("the client did not take over stock Moonlight's key");

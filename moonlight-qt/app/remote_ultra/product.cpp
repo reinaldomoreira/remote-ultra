@@ -19,6 +19,9 @@
 
 // shortcut: the page's default port, a host with another base port needs its tray menu; upgrade when the host can tell
 #define HOST_PAGE_PORT 47990
+// Not "localhost", which can also mean ::1, where the host does not listen by default and another program could
+#define HOST_PAGE_ADDRESS "127.0.0.1"
+#define HOST_UNIT "app-dev.lizardbyte.app.Sunshine.service"
 #define ATTEMPT_INTERVAL_MS 500
 #define PAGE_TIMEOUT_MS 30000
 
@@ -34,6 +37,16 @@ static QString programFiles()
 }
 #endif
 
+#if defined(Q_OS_UNIX) && !defined(Q_OS_DARWIN)
+static QString unitPath()
+{
+    QProcess process;
+    process.start("/usr/bin/systemctl", { "--user", "show", "--property=FragmentPath", "--value", HOST_UNIT });
+    process.waitForFinished(2000);
+    return QString::fromLocal8Bit(process.readAllStandardOutput()).trimmed();
+}
+#endif
+
 Product::Product(QObject* parent)
     : QObject(parent)
 {
@@ -44,7 +57,10 @@ Product::Product(QObject* parent)
 #elif defined(Q_OS_DARWIN)
     m_Host = findMacHost(QCoreApplication::applicationDirPath());
 #else
-    m_Host = findLinuxHost(QCoreApplication::applicationDirPath(), "/usr/bin/sunshine");
+    const QString dir = QCoreApplication::applicationDirPath();
+    if (dir.startsWith("/opt/")) { // spares everyone else the call
+        m_Host = findLinuxHost(dir, "/usr/bin/sunshine", unitPath());
+    }
 #endif
 }
 
@@ -58,6 +74,7 @@ void Product::registerType()
 
 std::optional<Product::Host> Product::findWindowsHost(const QString& servicePath, const QString& programFiles)
 {
+    // Elsewhere, ordinary users may be able to replace the program
     const QString service = QDir::cleanPath(QDir::fromNativeSeparators(QString(servicePath).remove('"')));
     const QString helper = "/tools/sunshinesvc.exe";
     if (programFiles.isEmpty() || !service.endsWith(helper, Qt::CaseInsensitive) ||
@@ -81,12 +98,14 @@ std::optional<Product::Host> Product::findMacHost(const QString& clientDir)
     return Host { "/usr/bin/open", { host } };
 }
 
-std::optional<Product::Host> Product::findLinuxHost(const QString& clientDir, const QString& hostPath)
+std::optional<Product::Host> Product::findLinuxHost(const QString& clientDir, const QString& hostPath, const QString& unitPath)
 {
-    if (!clientDir.startsWith("/opt/" + Brand::value("slug") + '/') || !QFileInfo(hostPath).isExecutable()) {
+    // A unit in the user's folder comes first for systemd, and Sunshine's AppImage puts one there
+    if (!unitPath.startsWith("/usr/lib/systemd/user/") ||
+            !clientDir.startsWith("/opt/" + Brand::value("slug") + '/') || !QFileInfo(hostPath).isExecutable()) {
         return std::nullopt;
     }
-    return Host { "/usr/bin/systemctl", { "--user", "start", "app-dev.lizardbyte.app.Sunshine" } };
+    return Host { "/usr/bin/systemctl", { "--user", "start", HOST_UNIT } };
 }
 
 QString Product::homepage() const
@@ -99,23 +118,12 @@ bool Product::hostInstalled() const
     return m_Host.has_value();
 }
 
-bool Product::openingHost() const
-{
-    return m_OpeningHost;
-}
-
-void Product::setOpeningHost(bool opening)
-{
-    m_OpeningHost = opening;
-    emit openingHostChanged();
-}
-
 void Product::openHost()
 {
     if (!m_Host || m_OpeningHost) {
         return;
     }
-    setOpeningHost(true);
+    m_OpeningHost = true;
 
     auto process = new QProcess(this);
     process->setProgram(m_Host->program);
@@ -125,7 +133,7 @@ void Product::openHost()
     connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
             process->deleteLater();
-            setOpeningHost(false);
+            m_OpeningHost = false;
             emit hostFailed();
         }
     });
@@ -149,16 +157,16 @@ void Product::openPage(QDeadlineTimer deadline)
         socket->deleteLater();
 
         if (state == QAbstractSocket::ConnectedState) {
-            setOpeningHost(false);
-            QDesktopServices::openUrl(QUrl(QString("https://localhost:%1").arg(HOST_PAGE_PORT)));
+            m_OpeningHost = false;
+            QDesktopServices::openUrl(QUrl(QString("https://" HOST_PAGE_ADDRESS ":%1").arg(HOST_PAGE_PORT)));
         }
         else if (!deadline.hasExpired()) {
             QTimer::singleShot(ATTEMPT_INTERVAL_MS, this, [this, deadline] { openPage(deadline); });
         }
         else {
-            setOpeningHost(false);
+            m_OpeningHost = false;
             emit hostFailed();
         }
     });
-    socket->connectToHost("localhost", HOST_PAGE_PORT);
+    socket->connectToHost(HOST_PAGE_ADDRESS, HOST_PAGE_PORT);
 }

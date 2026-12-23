@@ -81,9 +81,13 @@ private slots:
         const QString host = addFile("sunshine");
         const QString installed = "/opt/" + Brand::value("slug") + "/usr/bin";
 
-        QVERIFY(Product::findLinuxHost(installed, host).has_value());
-        QVERIFY(!Product::findLinuxHost(installed, m_Dir.filePath("missing")).has_value());
-        QVERIFY(!Product::findLinuxHost("/tmp/.mount_client/usr/bin", host).has_value());
+        const QString unit = "/usr/lib/systemd/user/host.service";
+
+        QVERIFY(Product::findLinuxHost(installed, host, unit).has_value());
+        QVERIFY(!Product::findLinuxHost(installed, m_Dir.filePath("missing"), unit).has_value());
+        QVERIFY(!Product::findLinuxHost("/tmp/.mount_client/usr/bin", host, unit).has_value());
+        QVERIFY(!Product::findLinuxHost(installed, host, "/home/me/.config/systemd/user/host.service").has_value());
+        QVERIFY(!Product::findLinuxHost(installed, host, QString()).has_value());
     }
 };
 

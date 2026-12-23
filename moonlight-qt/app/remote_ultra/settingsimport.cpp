@@ -28,13 +28,19 @@ void SettingsImport::copy(QSettings& stock, QSettings& ours)
     }
 
     const QStringList keys = stock.allKeys();
-    if (stock.status() != QSettings::NoError) {
+    if (stock.status() == QSettings::AccessError) { // Moonlight itself accepts a file with a malformed line
         qWarning() << "Unable to read the settings of Moonlight:" << stock.status();
         return;
     }
 
-    ours.clear();
+    // What an interrupted copy left. Its mark goes last: the registry deletes one value at a time
+    for (const QString& key : ours.allKeys()) {
+        if (key != UNFINISHED) {
+            ours.remove(key);
+        }
+    }
     if (keys.isEmpty()) {
+        ours.remove(UNFINISHED);
         return;
     }
 
@@ -46,12 +52,14 @@ void SettingsImport::copy(QSettings& stock, QSettings& ours)
     }
     ours.sync();
     if (ours.status() != QSettings::NoError) {
-        qWarning() << "Unable to copy the settings of Moonlight:" << ours.status();
-        return;
+        // Not saved, for example on a full disk, but in use: with the mark, a later save would be wiped at the next start
+        qWarning() << "Unable to save the settings copied from Moonlight:" << ours.status();
+    }
+    else {
+        qInfo() << "Copied the settings of Moonlight";
     }
     ours.remove(UNFINISHED);
     ours.sync();
-    qInfo() << "Copied the settings of Moonlight";
 }
 
 void SettingsImport::run()
@@ -66,6 +74,9 @@ void SettingsImport::run()
     HostLock lock("settings-import", HostLock::Purpose::Launch);
     lock.tryLock(-1);
     ours.sync();
+    if (ours.status() != QSettings::NoError) {
+        return; // unreadable is not empty
+    }
 
     // The default format: a portable copy finds only the stock settings in its own folder
     QSettings stock(QSettings::defaultFormat(), QSettings::UserScope, STOCK_ORGANIZATION, "Moonlight");
