@@ -536,14 +536,7 @@ async function main() {
         shell('wm density reset');
       }
       if (process.env.SPLIT) { // TEMPORARY
-        for (let i = 0; i < 5; i++) {
-          shell('cmd statusbar expand-notifications');
-          shell('cmd statusbar collapse');
-          await sleep(4000);
-          console.log('TEMPORARY collapse at once:', shell('dumpsys window | grep mCurrentFocus').trim());
-          shell('cmd statusbar collapse');
-          await sleep(3000);
-        }
+        shell('wm set-ignore-orientation-request true');
         try {
           shell(`am force-stop ${opt.package}`);
           await sleep(3000);
