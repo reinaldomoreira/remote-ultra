@@ -2501,6 +2501,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 // The activity state could have changed before our runnable was scheduled
                 if (isFinishing() || isDestroyed()) {
+                    // onStop() found nothing to stop, and the next stream waits for the end of this one
+                    stopConnection();
                     return;
                 }
 

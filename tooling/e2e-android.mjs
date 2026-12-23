@@ -178,8 +178,11 @@ async function main() {
     await find('the app list', 60, is('Desktop'));
     console.log('phone: disconnects with the keyboard');
 
-    await tap(opt.entry, 20, starts(opt.entry));
-    await until(`the picture of ${opt.entry}`, 60, () => isColor(color(), opt.color));
+    // As a shortcut does, still beside the running Desktop
+    const { text: name } = await find(opt.entry, 20, starts(opt.entry));
+    shell(`am start -n ${opt.package}/com.limelight.ShortcutTrampoline --es Name ${HOST_NAME} --es AppName '${name}'`);
+    await until(`the picture of ${opt.entry} from a shortcut`, 60, () => isColor(color(), opt.color));
+    console.log('phone: opens a monitor from a shortcut');
     await sleep(5000);
     const layer = () => /\{\S+ (\S)\S* .*remoteUltraLayer/.exec(shell('dumpsys activity top'))?.[1];
     if (layer() !== 'V') throw new Error(`the handle is not shown: ${layer()}`);
