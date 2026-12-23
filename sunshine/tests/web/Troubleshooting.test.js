@@ -299,7 +299,8 @@ describe('virtual input troubleshooting', () => {
 describe('contact with GitHub', () => {
   it('waits for the refresh button', async () => {
     const wrapper = await mountTroubleshooting('windows', 'virtualhid')
-    expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining('github.com'), expect.anything())
+    expect(fetch.mock.calls.filter(([url]) => !url.startsWith('./'))).toEqual([])
+    expect(wrapper.find('.driver-release-state').exists()).toBe(false)
 
     await wrapper.get('.driver-refresh-button').trigger('click')
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('github.com'), expect.anything())

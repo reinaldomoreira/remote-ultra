@@ -1867,7 +1867,7 @@ Flickable {
                     ToolTip.delay: 1000
                     ToolTip.timeout: 10000
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("When off, only your own computers are contacted. The app then can't look up the address for connecting to them from outside, test for blocked connections, download newer gamepad mappings or show what you stream in Discord.")
+                    ToolTip.text: qsTr("When off, only your own computers are contacted. The app then can't look up the address for connecting to them from outside, test for blocked connections, download newer gamepad mappings or show what you stream in Discord. Open stream windows keep the previous choice.")
                 }
 
                 CheckBox {

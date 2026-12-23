@@ -9,8 +9,8 @@ Any server sees your internet address and the time. This is what else each one g
 
 ### Desktop client
 
-*Settings > Advanced Settings > Contact servers on the internet* turns all of these off. It is on by default. The gamepad
-mappings are asked for as the app starts, so the first start contacts that server before you can choose.
+*Settings > Advanced Settings > Contact servers on the internet* turns all of these off, except in stream windows that are
+already open. It is on by default, so the first start asks for the gamepad list before you can choose.
 
 | Server | When | What it gets | Without it |
 |---|---|---|---|
@@ -18,6 +18,8 @@ mappings are asked for as the app starts, so the first start contacts that serve
 | `qt.conntest.moonlight-stream.org`, same project | Adding a computer or streaming fails, or you choose *Test Network* | Test packets on the ports a stream uses | The app can't say whether your network blocks streams |
 | `moonlight-stream.org`, same project | The app starts | The date of your copy of the gamepad list, and your system's language | New gamepad models may lack a button layout |
 | Discord, through its app on your computer | During a stream, if that app is running | The name of what you stream, and since when | Discord doesn't show it. It also has its own switch, *Discord Rich Presence integration* |
+
+The app keeps trying every address saved for a computer, including a public one that may have changed since.
 
 ### Host
 
@@ -27,7 +29,7 @@ always sends, such as its version and the address of the settings page.
 
 | Server | When | What it gets |
 |---|---|---|
-| `raw.githubusercontent.com` | You search for a cover | The first two characters of the app's name, then which games match it |
+| `raw.githubusercontent.com` | You search for a cover | The first two characters of the text you search, then which games match it |
 | `images.igdb.com` | The covers found are shown, and you pick one | Which covers |
 | `app.lizardbyte.dev`, and the sites that hold its pictures | You open *Featured* | Nothing else |
 | `api.github.com` | You click *Refresh Drivers* in *Troubleshooting* | Nothing else |
@@ -44,24 +46,27 @@ Google account, but not the key that opens them.
 ### Not covered here
 
 - The Windows client's `.exe` installer downloads Microsoft's Visual C++ runtime from Microsoft if it is missing.
-- Links open in your browser, only when you click them.
+- Links open only when you click them.
 - Programs you install yourself, such as a VPN or a gamepad driver, and the operating system have their own policies. The
-  paid Virtual HID Broker checks its licence with `api.polar.sh`, which gets the licence key and the computer's name.
+  paid Virtual HID Broker checks its licence with `api.polar.sh`, which gets the licence key, the computer's name and how
+  often it is used.
 
 ## What stays on your computers
 
 - **Client:** its settings, the list of your computers with their addresses, its key, box art, and its last logs in the
-  system's temporary folder.
-- **Host:** its settings, a hash of the settings page's password, the devices you approved with the name you gave each, its
-  log, and a record of who connected.
+  system's temporary folder. On Windows, a crash also leaves a file there with part of the program's memory.
+- **Host:** its settings and key, a hash of the settings page's password, the devices you approved with the name you gave
+  each, its log, and a record of who connected.
 
-Nobody else gets the logs unless you send them. Look through one before you publish it: it can contain names and addresses.
+Nobody else gets the logs unless you send them. Do not publish one: it holds names, addresses and data of your connections.
 
 On the local network the host announces the computer's name, so that clients can find it.
 
 ## What the host's owner sees about a guest
 
-- The name the owner gave the device, its network address, its access, and when each stream began and ended. The host shows
-  this for 90 days in *Troubleshooting* and erases it later, as it is used.
+- The name the owner gave the device, its network address, its access and when that changed, and when each stream began and
+  ended. *Troubleshooting* shows this for up to 90 days, also after the device is removed; the host erases older entries as
+  it adds new ones. It records the owner's own devices too.
 - What the guest does on the owner's computer, as anyone at its screen would, and what they type there.
-- With full control, text and images the guest copies during a stream, unless the guest turns *clipboard* sharing off.
+- With full control, the text or image on the guest's clipboard whenever they enter the stream window, even if copied
+  before the stream, unless they turn off *Share clipboard with the host PC*.

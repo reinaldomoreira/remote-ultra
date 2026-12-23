@@ -59,7 +59,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 ## Phase 5: Product
 
 - **5.1** One installer and one app, with host and client together. *[Partial: the client opens the page of the host on the same computer]*
-- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the desktop client has its own name and settings; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md) written, nothing signed]*
+- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the desktop client has its own name and settings; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md) written]*
 
 ## Phase 6: Own mobile app
 

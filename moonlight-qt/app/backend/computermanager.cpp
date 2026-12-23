@@ -480,7 +480,9 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
         m_LastSerializedHosts[computer->uuid] = *computer;
     }
 
-    // m_CompatFetcher is not started: its list only limits the versions of NVIDIA's host, which is discontinued
+    // m_CompatFetcher is not started: its list is about NVIDIA's discontinued host. An old copy, which would no longer
+    // be updated, could refuse other hosts
+    QSettings().remove("latestsupportedversion-v1");
 
     // Start the delayed flush thread to handle saveHosts() calls
     m_DelayedFlushThread = new DelayedFlushThread(this);

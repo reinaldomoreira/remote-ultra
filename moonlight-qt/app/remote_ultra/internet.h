@@ -1,7 +1,7 @@
 #pragma once
 
-// The setting that allows contact with servers other than the user's own computers. Every such contact asks here first.
-// PRIVACY.md lists them: update it when one is added.
+// Contact with servers other than the user's own computers needs the setting contactInternet.
+// PRIVACY.md lists every contact: update it when one is added.
 namespace Internet
 {
     bool allowed();

@@ -8,7 +8,6 @@
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QSettings>
-#include <QTcpServer>
 #include <QTemporaryDir>
 
 // In place of the real ones, which would use the network
@@ -31,7 +30,6 @@ class TestInternet : public QObject
     Q_OBJECT
 
     QTemporaryDir m_Dir;
-    QTcpServer m_Proxy; // takes the downloads, so that they never leave this computer
     QString m_Name;
 
     static void addStates()
@@ -52,8 +50,8 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_Dir.path());
         StreamingPreferences::get()->reload();
 
-        QVERIFY(m_Proxy.listen(QHostAddress::LocalHost));
-        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", m_Proxy.serverPort()));
+        // Downloads fail on this computer, before they reach the network
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, "127.0.0.1", 1));
     }
 
     void cleanupTestCase()

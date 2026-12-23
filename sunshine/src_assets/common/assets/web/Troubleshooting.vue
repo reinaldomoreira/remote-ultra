@@ -164,6 +164,7 @@
                   <th scope="row">{{ $t('troubleshooting.virtualhid_driver') }}</th>
                   <td>{{ driverVersion(virtualhid) }}</td>
                   <td>
+                    <template v-if="virtualhidRelease.loading || virtualhidRelease.error || virtualhidRelease.version">
                     <div class="driver-release-state"
                          :class="driverReleaseStateClass(virtualhid, virtualhidRelease)"
                          :title="driverReleaseStatusText(virtualhid, virtualhidRelease)"
@@ -179,6 +180,7 @@
                       <span>{{ driverLatestVersion(virtualhidRelease) }}</span>
                     </div>
                     <small class="driver-release-detail">{{ driverReleaseStatusText(virtualhid, virtualhidRelease) }}</small>
+                    </template>
                   </td>
                   <td>{{ virtualhid.supported_versions }}</td>
                   <td>
