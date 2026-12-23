@@ -161,6 +161,16 @@ jobs:
         timeout-minutes: 30 # AudioTest waits about 3 minutes per case on hosted runners, upstream's included (17 minutes in all)
         working-directory: sunshine/build/tests
         run: ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      # tar keeps the links and permissions an artifact drops
+      - name: Package for the stream test
+        run: |
+          cmake --install build --prefix "$PWD/dist"
+          tar -cf host.tar -C dist Sunshine.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-macos
+          path: sunshine/host.tar
+          retention-days: 7
 
   moonlight:
     needs: changes
@@ -214,7 +224,15 @@ jobs:
           retention-days: 7
       - name: Build (macOS)
         if: runner.os == 'macOS'
-        run: bash scripts/generate-dmg.sh Release
+        run: |
+          bash scripts/generate-dmg.sh Release
+          tar -cf client.tar -C build/build-Release/app Moonlight.app
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: client-macos
+          path: moonlight-qt/client.tar
+          retention-days: 7
 
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
@@ -261,18 +279,81 @@ jobs:
         run: |
           stream() {
             echo "== $1 -> $2"
-            node tooling/e2e-stream.mjs --encoder software --decoder software --host "$1" --client "$2"
+            node tooling/e2e-stream.mjs --encoder software --decoder software --host "$1" --client "$2" "${@:3}"
           }
           stock_host=stock-host/Sunshine/sunshine.exe stock_client=stock-client/Moonlight.exe
           host=built/host-windows/sunshine.exe client=built/client-windows/Moonlight.exe
-          if $BUILT_HOST; then stream "$host" "$stock_client"; fi
-          if $BUILT_CLIENT; then stream "$stock_host" "$client"; fi
+          if $BUILT_HOST; then stream "$host" "$stock_client" --stock-client; fi
+          if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
-          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client"; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
       - name: Logs
         if: failure()
         run: |
           for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
+
+  # The same on macOS.
+  stream-macos:
+    needs: [changes, sunshine-macos, moonlight]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        if: needs.sunshine-macos.result == 'success'
+        with:
+          name: host-macos
+          path: built
+      - uses: actions/download-artifact@v8
+        if: needs.moonlight.result == 'success'
+        with:
+          name: client-macos
+          path: built
+      - name: Unpack the programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 795f03a389c5726f9a7b15f501dc1ddf204b442cae565859ac83aae027a9e07c
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: 43617e5210d53968fcfb4a46526d1625a9056c6fe97e731673c31193dae776fc
+        run: |
+          for app in built/*.tar; do [ ! -f "$app" ] || tar -xf "$app" -C built; done
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern Sunshine-macOS-arm64.dmg --output host.dmg
+          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "Moonlight-$MOONLIGHT.dmg" --output client.dmg
+          printf '%s  %s\n' "$SUNSHINE_SHA256" host.dmg "$MOONLIGHT_SHA256" client.dmg | shasum -a 256 -c
+          mkdir stock
+          for image in host.dmg client.dmg; do
+            yes | hdiutil attach "$image" -nobrowse -mountpoint "$RUNNER_TEMP/image" > /dev/null
+            cp -R "$RUNNER_TEMP/image/"*.app stock/
+            hdiutil detach "$RUNNER_TEMP/image" > /dev/null
+          done
+      - name: Stream
+        env:
+          BUILT_HOST: ${{ needs.sunshine-macos.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
+          VULKAN_IS_SLOW: '1' # Moonlight then avoids Vulkan, which crashes on the runner's virtual GPU
+        run: |
+          stream() {
+            echo "== $1 -> $2"
+            node tooling/e2e-stream.mjs --encoder software --decoder software \
+              --host "$1/Sunshine.app/Contents/MacOS/Sunshine" --client "$2/Moonlight.app/Contents/MacOS/Moonlight" "${@:3}"
+          }
+          if $BUILT_HOST; then stream built stock --stock-client; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Logs
+        if: failure()
+        run: |
+          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,Moonlight-*.log}; do
+            [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done

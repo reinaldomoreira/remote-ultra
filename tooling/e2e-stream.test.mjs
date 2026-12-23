@@ -77,6 +77,10 @@ test('hostProblems rejects a host that never captured the screen', () => {
   assert.equal(hostProblems({ ...HOST, captured: 0 }, 60, ASKED).length, 1);
 });
 
+test('hostProblems accepts a host that cannot tell what it captured', () => {
+  assert.deepEqual(hostProblems({ ...HOST, captured: 0 }, 60, { ...ASKED, captureUnknown: true }), []);
+});
+
 test('hostProblems rejects a frozen stream', () => {
   assert.equal(hostProblems(HOST, 0, ASKED).length, 1);
 });
