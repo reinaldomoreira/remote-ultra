@@ -14,8 +14,9 @@ list(APPEND SUNSHINE_DEFINITIONS
         SUNSHINE_PUBLISHER_ISSUE_URL="${_brand_homepage}/issues")
 
 if(WIN32)
-    # For every target: the host and sunshinesvc must agree on it.
+    # The host and sunshinesvc must agree on it; sunshinesvc is defined before this file, so it needs a line of its own.
     add_compile_definitions(REMOTE_ULTRA_SERVICE_NAME="${_brand_windowsService}")
+    target_compile_definitions(sunshinesvc PRIVATE REMOTE_ULTRA_SERVICE_NAME="${_brand_windowsService}")
 
     get_target_property(_rc_definitions sunshine_rc_object COMPILE_DEFINITIONS)
     list(FILTER _rc_definitions EXCLUDE REGEX "^PROJECT_(NAME|VENDOR)=")
