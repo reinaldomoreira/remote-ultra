@@ -51,7 +51,7 @@ function saveEvidence() {
     'screen.png': ['exec-out', 'screencap', '-p'],
     'screen.xml': ['exec-out', 'uiautomator', 'dump', '--windows', '/dev/tty'],
     'windows.txt': ['shell', 'dumpsys window windows; dumpsys activity activities; dumpsys input'],
-    'logcat.txt': ['logcat', '-d'],
+    'logcat.txt': ['logcat', '-b', 'all', '-d'], // `events` has the life of each screen
   };
   for (const [file, command] of Object.entries(commands)) {
     try {
@@ -120,6 +120,8 @@ async function main() {
       // Leaving this screen earlier would drop the new host
       await until('the phone adds the host', 60, () => !/ResumedActivity.*AddComputerManually/.test(shell('dumpsys activity activities')));
       shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+      // That screen closes all dialogs of the app when it goes away, up to 10 s later: the PIN too
+      await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
       await tap('the host', 60, ({ text }) => text === HOST_NAME);
       const { text } = await find('the PIN', 60, (node) => /PIN on the target PC: \d{4}/.test(node.text));
       const pending = await until('the phone asks to pair', 20, async () => (await api('GET', 'pin')).pairings[0]);
