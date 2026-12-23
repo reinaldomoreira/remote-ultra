@@ -113,7 +113,7 @@ namespace
                 }
             });
             connect(socket, &QSslSocket::disconnected, this, [this]() { closed++; });
-            socket->startServerSideEncryption();
+            socket->startServerEncryption();
         }
     };
 

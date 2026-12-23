@@ -523,7 +523,8 @@ jobs:
         run: xvfb-run -a bash tests/remote_ultra/run.sh
       - name: Tests without the fix (TEMPORARY)
         run: |
-          sed -i '/config.setCaCertificates({ serverCert });/d; s/m_ServerCert.isNull() \&\& !m_PreferHttps/false/' app/backend/nvhttp.cpp
+          sed -i '/config.setCaCertificates({ serverCert });/d; s/m_ServerCert.isNull() \&\& !m_PreferHttps/false/; s/peerCert != serverCert \&\&/false \&\&/' app/backend/nvhttp.cpp
+          sed -i 's/Launcher::isLaunchedProcess()/false/' app/backend/computerseeker.cpp
           git diff --stat -- app
           bash tests/remote_ultra/run.sh > "$RUNNER_TEMP/without.txt" 2>&1 && echo "PASSED WITHOUT THE FIX" || true
           grep -E 'FAIL|Totals' "$RUNNER_TEMP/without.txt" || tail -40 "$RUNNER_TEMP/without.txt"
