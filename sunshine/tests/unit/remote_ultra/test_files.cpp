@@ -420,6 +420,27 @@ TEST_F(FilesTest, ClientsWithOneIdGetSeparateFiles) {
   EXPECT_EQ(content(folder / "a.txt"), "uvwxyz");
 }
 
+TEST_F(FilesTest, ClientThatLosesAccessCannotContinueAndLeavesNothing) {
+  copy_file("abc");
+  const std::string offer = list()["offer"];
+  post("abc", {});
+  ASSERT_EQ(received().size(), 1);
+  const auto restore = util::fail_guard([]() {
+    config::input.keyboard = true;
+  });
+  config::input.keyboard = false;
+  EXPECT_EQ(fetch(offer).status, "403");
+  EXPECT_EQ(post("def", {.offset = "3"}).status, "403");
+  EXPECT_TRUE(received().empty());
+}
+
+TEST_F(FilesTest, UnfinishedFileOutlivesItsStream) {
+  post("abc", {});
+  running = false;
+  EXPECT_EQ(post("def", {.offset = "3"}).status, "403");
+  EXPECT_EQ(received().size(), 1);
+}
+
 TEST_F(FilesTest, FileThatExistsIsKept) {
   std::ofstream {folder / "a.txt"} << "mine";
   fs::create_directory(folder / "a (1).txt");

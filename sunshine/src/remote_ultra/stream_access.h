@@ -68,6 +68,22 @@ namespace remote_ultra::stream_access {
   [[nodiscard]] std::shared_ptr<void> track(std::function<bool()> is_running, const crypto::aes_t &key, std::string cert);
 
   /**
+   * @brief Check whether a stream may use the features beside it. mutex() must be locked.
+   *
+   * @param stream Stream to check.
+   * @return True while it is running.
+   */
+  bool may_use(const stream_t &stream);
+
+  /**
+   * @brief Find the running stream a request belongs to, whatever it may use. mutex() must be locked.
+   *
+   * @param headers Headers of the request.
+   * @return The stream, valid while the mutex is locked, or null when there is none.
+   */
+  const stream_t *find(const SimpleWeb::CaseInsensitiveMultimap &headers);
+
+  /**
    * @brief Find the running stream a request belongs to. mutex() must be locked.
    *
    * @param headers Headers of the request.

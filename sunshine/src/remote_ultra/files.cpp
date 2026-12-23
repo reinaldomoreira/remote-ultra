@@ -96,6 +96,29 @@ namespace remote_ultra::files {
     }
 
     /**
+     * @brief Check whether a stream may send and fetch files. The streams must be locked.
+     *
+     * Every piece is a request of its own and asks again, so a transfer stops as soon as this says no.
+     *
+     * @param stream Running stream to check.
+     * @return True while its client has access, on a host that lets clients type: files are no less than that.
+     */
+    bool has_access(const stream_t &stream) {
+      return config::input.keyboard && stream_access::may_use(stream);
+    }
+
+    /**
+     * @brief Find the stream a request belongs to. The streams must be locked.
+     *
+     * @param request Request to authorize.
+     * @return The stream, or null when the request has no access.
+     */
+    const stream_t *authorize(const request_t &request) {
+      const auto *const stream = stream_access::find(request->header);
+      return stream && has_access(*stream) ? stream : nullptr;
+    }
+
+    /**
      * @brief Send an answer.
      *
      * @param response Response to fill.
@@ -265,11 +288,22 @@ namespace remote_ultra::files {
     }
 
     /**
+     * @brief Name the file that keeps what has arrived of another.
+     *
+     * @param cert Certificate of the sender, so that no client can touch the unfinished files of another.
+     * @param id Identity of the file.
+     * @return File name.
+     */
+    std::string part_name(const std::string &cert, const std::string &id) {
+      return std::format(".{}{}", sha256(cert + id), part_suffix);
+    }
+
+    /**
      * @brief Store a piece of a file. Runs as the signed-in user.
      *
      * @param user Access to the user.
      * @param piece Piece to store.
-     * @param cert Certificate of the sender, so that no client can touch the unfinished files of another.
+     * @param cert Certificate of the sender.
      * @return Answer to the client.
      */
     answer_t receive(const user_t &user, const piece_t &piece, const std::string &cert) {
@@ -281,7 +315,7 @@ namespace remote_ultra::files {
         remove_old_parts(folder);
       }
 
-      const auto part = folder / std::format(".{}{}", sha256(cert + piece.id), part_suffix);
+      const auto part = folder / part_name(cert, piece.id);
       const bool exists = fs::exists(part);
       if (is_link(part) || (exists && !fs::is_regular_file(part))) {
         throw std::system_error {std::make_error_code(std::errc::operation_not_permitted)};
@@ -390,7 +424,7 @@ namespace remote_ultra::files {
 
       // Asked again: the stream may have ended meanwhile, and its offers with it.
       const std::scoped_lock lock {stream_access::mutex()};
-      const auto *const stream = stream_access::authorize(request->header);
+      const auto *const stream = authorize(request);
       if (!stream) {
         return {status_e::client_error_forbidden};
       }
@@ -412,7 +446,7 @@ namespace remote_ultra::files {
      */
     std::variant<offered_t, status_e> find(const request_t &request, const std::string &id, std::uintmax_t index) {
       const std::scoped_lock lock {stream_access::mutex()};
-      const auto *const stream = stream_access::authorize(request->header);
+      const auto *const stream = authorize(request);
       if (!stream) {
         return status_e::client_error_forbidden;
       }
@@ -471,6 +505,21 @@ namespace remote_ultra::files {
     }
 
     /**
+     * @brief Remove the unfinished file of a client that lost its access.
+     *
+     * @param user Access to the user.
+     * @param name Name given by part_name().
+     */
+    void discard(const user_t &user, const std::string &name) {
+      user.run([&user, &name]() {
+        if (const auto folder = user.folder(); !folder.empty()) {
+          std::error_code ec;  // The next transfer tries again once it is old.
+          fs::remove(folder / name, ec);
+        }
+      });
+    }
+
+    /**
      * @brief Do what a request asks.
      *
      * @param user Access to the user.
@@ -479,14 +528,23 @@ namespace remote_ultra::files {
      */
     answer_t handle(const user_t &user, const request_t &request) {
       std::string cert;
+      bool allowed;
       {
         // Here and not when the request arrived: its stream may have ended while it waited.
         const std::scoped_lock lock {stream_access::mutex()};
-        const auto *const stream = stream_access::authorize(request->header);
+        const auto *const stream = stream_access::find(request->header);
         if (!stream) {
           return {status_e::client_error_forbidden};
         }
         cert = stream->cert;
+        allowed = has_access(*stream);
+      }
+      if (!allowed) {
+        // Not after a stream that ended, which another one may continue.
+        if (const auto id = field(request->header, "X-Remote-Ultra-File-Id"); request->method == "POST" && is_hash(id)) {
+          discard(user, part_name(cert, id));
+        }
+        return {status_e::client_error_forbidden};
       }
       if (request->content.size() > max_chunk) {
         return {status_e::client_error_payload_too_large};
