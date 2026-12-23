@@ -7,6 +7,7 @@
 
 #if defined SUNSHINE_BUILD_X11 && defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
   // standard includes
+  #include <chrono>
   #include <cstdio>
   #include <cstdlib>
   #include <future>
@@ -113,7 +114,9 @@ namespace {
     // As in the host, where the web server's thread starts it.
     std::thread {[]() {
       static std::promise<std::string> shared;
+      static const auto first_shared = shared.get_future().share();
       static bool is_first = true;
+      static int changes = 0;
       const bool started = desktop_start(
         [](content_t content) {
           if (std::exchange(is_first, false)) {
@@ -121,6 +124,10 @@ namespace {
           }
         },
         []() {
+          // Handling the second change slowly leaves a password read during the first one all the time to get out.
+          if (++changes == 2) {
+            first_shared.wait_for(500ms);
+          }
           return true;
         }
       );
@@ -129,7 +136,7 @@ namespace {
         std::_Exit(1);
       }
       copy_in_turn();
-      std::fprintf(stderr, "shared: %s\n", shared.get_future().get().c_str());
+      std::fprintf(stderr, "shared: %s\n", first_shared.get().c_str());
       std::_Exit(0);
     }}.detach();
     QGuiApplication::exec();
@@ -137,14 +144,28 @@ namespace {
   }
 }  // namespace
 
+/**
+ * @brief Runs its tests in a new process. Not a BaseTest: that one captures the output, which death tests do as well.
+ */
+class ClipboardX11Test: public testing::Test {
+protected:
+  void SetUp() override {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+  }
+
+  void TearDown() override {
+    GTEST_FLAG_SET(death_test_style, saved_style_);
+  }
+
+private:
+  std::string saved_style_ = GTEST_FLAG_GET(death_test_style);
+};
+
 // Replaces the clipboard of the X server it runs on, so it only runs on request: REMOTE_ULTRA_TEST_X11=1 inside xvfb-run.
-TEST(ClipboardX11Test, PasswordCopiedDuringAReadIsNotShared) {
+TEST_F(ClipboardX11Test, PasswordCopiedDuringAReadIsNotShared) {
   if (!std::getenv("REMOTE_ULTRA_TEST_X11")) {
     GTEST_SKIP() << "REMOTE_ULTRA_TEST_X11 is not set";
   }
-  const auto style = GTEST_FLAG_GET(death_test_style);
-  GTEST_FLAG_SET(death_test_style, "threadsafe");
   EXPECT_EXIT(share_and_exit(), testing::ExitedWithCode(0), "shared: last");
-  GTEST_FLAG_SET(death_test_style, style);
 }
 #endif
