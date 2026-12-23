@@ -11,7 +11,7 @@ files: &files # file transfer, which only both builds together can prove
   - 'tooling/e2e-sessions.mjs'
   - 'tooling/drop-hidden.ps1'
   - 'tooling/motion.ps1'
-off-sunshine:
+sunshine:
   - *shared
   - *files
   - 'packaging/brand.json'
@@ -21,7 +21,7 @@ off-sunshine:
   - 'sunshine/**'
   - &version 'moonlight-qt/app/version.txt'
   - &account 'tooling/account-vectors/**' # what host, client and mailbox must agree on
-off-moonlight:
+moonlight:
   - *shared
   - *files
   - 'packaging/brand.json'
@@ -33,12 +33,12 @@ off-moonlight:
   - 'mailbox/*.mjs' # the client's tests join through it
   - *account
   - 'packaging/account-words*.txt'
-off-android:
+android:
   - *shared
   - 'moonlight-android/**'
   - 'packaging/brand.json'
   - *version
-off-stream: # the unattended stream between host and client
+stream: # the unattended stream between host and client
   - *shared
   - *files
   - 'packaging/brand.json'
@@ -59,7 +59,7 @@ off-stream: # the unattended stream between host and client
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
-off-microphone: # the client's microphone on the host, which only host and client together can prove, on Linux and on macOS
+microphone: # the client's microphone on the host, which only host and client together can prove, on Linux and on macOS
   - 'sunshine/src/stream.cpp'
   - 'sunshine/src/remote_ultra/**/microphone*'
   - 'sunshine/src/remote_ultra/stream_access.*'
@@ -71,7 +71,7 @@ off-microphone: # the client's microphone on the host, which only host and clien
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/macos-sound.swift'
-off-keyboard: # what the client's keys type on the host, which only both sides together can prove
+keyboard: # what the client's keys type on the host, which only both sides together can prove
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/*/input*'
   - 'sunshine/src/platform/linux/input/**'
@@ -85,7 +85,7 @@ off-keyboard: # what the client's keys type on the host, which only both sides t
   - 'moonlight-qt/app/remote_ultra/keymap*'
   - 'tooling/e2e-keyboard.mjs'
   - 'tooling/keyboard/**'
-off-kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove
+kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/virtualhid_input.cpp'
   - 'sunshine/src/platform/linux/kmsgrab.cpp'
@@ -118,29 +118,29 @@ account: # the optional account, which only host, client and mailbox together ca
   - 'moonlight-qt/tests/account_client/**'
   - 'mailbox/*.mjs'
   - 'tooling/e2e-account.mjs'
-off-cross-os: # between Windows and Linux, which only the four builds together can prove
+cross-os: # between Windows and Linux, which only the four builds together can prove
   - 'tooling/e2e-cross-os.mjs'
   - 'tooling/cross-os.sh'
   - 'tooling/wsl.mjs'
-off-virtual-macos: # virtual monitors of a Mac, which only both macOS builds together can prove
+virtual-macos: # virtual monitors of a Mac, which only both macOS builds together can prove
   - 'sunshine/cmake/remote_ultra/macos.cmake' # pins the library behind them
   - 'sunshine/src/remote_ultra/macos/**'
   - 'sunshine/src/remote_ultra/virtual_display*'
   - 'tooling/e2e-virtual-macos.mjs'
   - 'tooling/macos-screens.m'
-off-stream-android: # the unattended stream to a phone
+stream-android: # the unattended stream to a phone
   - *shared
   - 'packaging/brand.json'
   - 'sunshine/**'
   - 'moonlight-android/**'
   - 'tooling/e2e-android*.mjs'
   - 'tooling/e2e-stream.mjs'
-off-nat-lab: # the host's ports on a real router, which only the Linux host tests
+nat-lab: # the host's ports on a real router, which only the Linux host tests
   - 'tooling/nat-lab/**'
-off-packaging: # the Linux package with host and client
+packaging: # the Linux package with host and client
   - 'packaging/linux/**'
   - 'packaging/brand.json'
-off-packaging-windows: # the Windows installer with host and client, and the update of an installed one
+packaging-windows: # the Windows installer with host and client, and the update of an installed one
   - 'packaging/windows/**'
   - 'packaging/*update*'
   - 'moonlight-qt/app/remote_ultra/[uU]pdate*'
