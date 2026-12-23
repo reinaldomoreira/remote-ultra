@@ -18,11 +18,11 @@ int main(int c, char **v) { @autoreleasepool {
 C
 openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 30 -subj "/CN=ru-test" -addext "extendedKeyUsage=critical,codeSigning" -addext "keyUsage=critical,digitalSignature" 2> /dev/null
 openssl pkcs12 -export -legacy -inkey k.pem -in c.pem -out c.p12 -passout pass:x
-security create-keychain -p x t.keychain; security unlock-keychain -p x t.keychain
-security import c.p12 -k t.keychain -P x -A; security set-key-partition-list -S apple-tool:,apple: -s -k x t.keychain > /dev/null
+kc="$PWD/t.keychain-db"; security create-keychain -p x "$kc"; security unlock-keychain -p x "$kc"
+security list-keychains -d user -s "$kc" login.keychain
+security import c.p12 -k "$kc" -P x -A; security set-key-partition-list -S apple-tool:,apple: -s -k x "$kc" > /dev/null
 sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain c.pem
 security find-identity -v -p codesigning
-security list-keychains -d user -s "$PWD/t.keychain" login.keychain
 perm() { # <version> <identity> <name>
   rm -rf "/Applications/$3.app"; mkdir -p "/Applications/$3.app/Contents/MacOS"
   clang -DRELEASE="\"$1\"" -framework Cocoa -framework ApplicationServices perm.m -o "/Applications/$3.app/Contents/MacOS/perm"
@@ -73,6 +73,7 @@ dmg=$site/remote-ultra-0.0.2-macos.dmg; cp v2.dmg "$dmg"
 mv "$site"/update-macos.json* "$feed/"; cat "$feed/update-macos.json"
 python3 -m http.server --bind 127.0.0.1 8098 > server.log 2>&1 &
 
+time curl -s --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8098/ | wc -l
 hdiutil attach v1.dmg -readonly -nobrowse -mountpoint "$out/mnt" > /dev/null; ditto "mnt/$name.app" "$app"; hdiutil detach mnt > /dev/null
 grant "$app/Contents/Library/LoginItems/$name Host.app" "$id.host"
 echo "host: $("$app/Contents/MacOS/toggle" on)"
@@ -82,18 +83,19 @@ oldhost=$(hostpid); echo "old host: $oldhost"
 curl -s --max-time 10 -w '\nserverinfo %{http_code} in %{time_total} s\n' http://127.0.0.1:47989/serverinfo | tail -c 300
 grep -i "permission\|screen" ~/.config/sunshine/sunshine.log | tail -5
 shot 0-host
+allow() { for i in 1 2 3 4 5 6; do osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' 2>&1 | tail -1; sleep 1; done; }
 key() { osascript -e "tell application \"$name\" to activate" -e 'delay 1' -e "tell application \"System Events\" to key code $1"; }
 
 echo "== a changed file is refused"
 cp "$dmg" good.dmg; printf 'X' | dd of="$dmg" bs=1 seek=1000000 conv=notrunc 2> /dev/null
-open "$app"; sleep 25; shot 1-offer; key 36; sleep 3; shot 2-progress; sleep 20; shot 3-refused
-echo "version: $(info "$app" CFBundleShortVersionString)"; cat server.log; defaults read "$id.$name" lastupdatecheck; date +%s; grep -hiE "warn|error|update|host" "$TMPDIR"/Moonlight-*.log | tail -40
+open --stderr "$out/app1.log" "$app"; sleep 15; allow; sleep 5; shot 1-offer; key 36; sleep 3; shot 2-progress; sleep 20; shot 3-refused
+echo "version: $(info "$app" CFBundleShortVersionString)"; cat server.log; defaults read "$id.$name" lastupdatecheck; date +%s; grep -hiE "warn|error|update|host" app1.log | tail -40
 osascript -e "tell application \"$name\" to quit"; sleep 5; pkill -f "MacOS/Moonlight" ; sleep 2
 cp good.dmg "$dmg"
 
 echo "== the right one"
 domain="$id.$name"; defaults delete "$domain" lastupdatecheck; killall cfprefsd; sleep 1
-open "$app"; sleep 25; oldclient=$(pgrep -f "$app/Contents/MacOS/Moonlight"); shot 4-offer; key 36
+open --stderr "$out/app2.log" "$app"; sleep 20; oldclient=$(pgrep -f "$app/Contents/MacOS/Moonlight"); shot 4-offer; key 36
 for i in $(seq 60); do sleep 0.5; [ $((i % 4)) = 0 ] && shot "5-$i"; done
 sleep 20; shot 6-after
 echo "version: $(info "$app" CFBundleShortVersionString)"
@@ -103,6 +105,6 @@ xattr -l "$app"; codesign --verify --deep --strict "$app" && echo valid; spctl -
 ls -la "$TMPDIR" "$TMPDIR/TemporaryItems" 2> /dev/null | head -40; mount | grep -i "remote\|image"
 ls -la "$HOME/Library/Application Support/$name/$name/updates"
 grep -i "permission\|screen" ~/.config/sunshine/sunshine.log | tail -8
-cat server.log; tail -n 60 "$TMPDIR"/Moonlight-*.log 2> /dev/null | grep -i update
+cat server.log; tail -n 60 app2.log | grep -i update
 log show --last 5m --predicate 'process == "tccd" AND eventMessage CONTAINS "AppBundles"' 2> /dev/null | tail -8
 [ "$(info "$app" CFBundleShortVersionString)" = 0.0.2 ]
