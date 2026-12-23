@@ -45,6 +45,7 @@
 #include "process.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "system_tray.h"
+#include "updates.h"
 #include "upnp.h"
 #include "video.h"
 

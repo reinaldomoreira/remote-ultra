@@ -898,6 +898,16 @@ TEST_F(FirstRunTest, ForwardedRequestIsRefusedWithInstructions) {
   EXPECT_TRUE(config::sunshine.username.empty());
 }
 
+TEST_F(FirstRunTest, RequestUnderTheProxyBasePathIsRefused) {
+  const auto restore = util::fail_guard([saved = config::sunshine.web_ui_base_path]() {
+    config::sunshine.web_ui_base_path = saved;
+  });
+  config::sunshine.web_ui_base_path = "/password-test";
+
+  EXPECT_EQ(create_credentials({})->status_code, "403 Forbidden");
+  EXPECT_TRUE(config::sunshine.username.empty());
+}
+
 TEST_F(ConfigHttpTest, PortalTokenResetHandlesSavedTokenForCurrentPlatform) {
   const auto token_path = test_web_dir / "portal_token";
   std::ofstream(token_path) << "saved-token";

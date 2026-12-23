@@ -192,7 +192,6 @@ namespace input {
   struct key_press_state_t {
     std::weak_ptr<input_t> owner;  ///< Client holding the key, empty when released.
     bool extended = false;  ///< Whether its press identified an extended key.
-    const input_t *owner = nullptr;  ///< Session that pressed it; only compared.
   };
 
   static std::unordered_map<key_press_id_t, key_press_state_t> key_press {};

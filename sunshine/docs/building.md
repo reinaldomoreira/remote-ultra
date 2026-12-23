@@ -33,6 +33,8 @@ AppImages use the same system libraries at runtime; they do not bundle libva.
 
 #### Update defaults for packages
 
+@note{remote-ultra never looks for updates, so these settings have no effect in its builds.}
+
 Publishers can pass the following CMake cache settings. These defaults apply when the user has no override.
 The same Web UI assets work with every package.
 

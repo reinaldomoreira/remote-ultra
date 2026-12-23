@@ -301,6 +301,7 @@ TEST_F(MonitorInputTest, EndingOneSessionKeepsTheKeysHeldInAnother) {
 TEST_F(MonitorInputTest, EndingOneSessionKeepsTheMouseButtonsHeldInAnother) {
   auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
   auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  const auto other = input::alloc(std::make_shared<safe::mail_raw_t>(), "other client");  // the mouse goes away with the last stream
   input::testing::send_mouse_button_packet(left, BUTTON_MIDDLE, false);
   const auto is_released = [this]() {
     const auto event = context_->mouse->last_submitted_event();

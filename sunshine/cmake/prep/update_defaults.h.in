@@ -8,5 +8,5 @@ namespace config::update_defaults {
   inline constexpr char source[] = "";  ///< Every feed holds upstream's program: empty hides the update settings in the Web UI.
   inline constexpr char cloudsmith_target[] = "@SUNSHINE_CLOUDSMITH_TARGET@";  ///< Distro, release and architecture.
   inline constexpr char check_command[] = "@SUNSHINE_DEFAULT_UPDATE_CHECK_COMMAND_ESCAPED@";  ///< Local version probe.
-  inline constexpr char command[] = "";  ///< Opt-in upgrade action.
+  inline constexpr char command[] = "@SUNSHINE_DEFAULT_UPDATE_COMMAND_ESCAPED@";  ///< Opt-in upgrade action.
 }  // namespace config::update_defaults

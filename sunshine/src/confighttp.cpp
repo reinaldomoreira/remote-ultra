@@ -1955,7 +1955,8 @@ namespace confighttp {
     if (!config::sunshine.username.empty() && !authenticate(response, request)) {
       return;
     }
-    if (config::sunshine.username.empty() && !remote_ultra::first_run::is_from_host(request->remote_endpoint().address(), request->local_endpoint().address(), request->header)) {
+    // Whatever arrives under the base path came through a proxy, which hides where it really came from.
+    if (config::sunshine.username.empty() && (!web_ui_base_path_of(request->path).empty() || !remote_ultra::first_run::is_from_host(request->remote_endpoint().address(), request->local_endpoint().address(), request->header))) {
       BOOST_LOG(warning) << "Web UI: ["sv << net::addr_to_normalized_string(request->remote_endpoint().address()) << "] -- refused to create the first credentials from another computer"sv;
       constexpr auto code = SimpleWeb::StatusCode::client_error_forbidden;
       nlohmann::json tree;
