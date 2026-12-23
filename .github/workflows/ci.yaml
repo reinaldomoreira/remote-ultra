@@ -497,6 +497,10 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 5
         run: ../tooling/check-dmg.sh build/installer-Release/Moonlight-*.dmg Moonlight
+      - name: TEMPORARY which QML modules are deployed
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: find build -name qmldir 2>/dev/null | grep -i "dialogs\|folderlist" || echo NONE
       - name: Test (macOS)
         if: runner.os == 'macOS'
         run: bash tests/remote_ultra/run.sh
@@ -648,6 +652,10 @@ jobs:
           path: moonlight-qt/build/installer-release/Moonlight-*.AppImage
           retention-days: 7
           if-no-files-found: error
+      - name: TEMPORARY which QML modules are deployed
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: find build -name qmldir 2>/dev/null | grep -i "dialogs\|folderlist" || echo NONE
       - name: Test
         timeout-minutes: 15
         env:
