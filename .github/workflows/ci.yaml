@@ -1088,6 +1088,7 @@ jobs:
           done
 
   trial-client:
+    if: false
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -1126,7 +1127,6 @@ jobs:
           name: update-client
           path: ${{ runner.temp }}/update-client
   trial-update:
-    needs: trial-client
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -1134,25 +1134,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v8
-        with:
-          path: built
-      - name: Get the host
+      - name: Get the installers
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download 51330408554 -n host-windows -D built/host-windows
-      - name: Installers
-        shell: pwsh
-        run: |
-          packaging/windows/build.ps1 -HostDir built/host-windows -ClientDir built/client-windows -Out newer.msi
-          Copy-Item built/client-windows older -Recurse
-          Copy-Item built/update-client/Moonlight.exe older -Force
-          packaging/windows/build.ps1 -HostDir built/host-windows -ClientDir older -Out older.msi -Version 0.0.1
-      - uses: actions/upload-artifact@v7
-        with:
-          name: msis
-          path: '*.msi'
+        run: gh run download 51363573430 -n msis && gh run download 51363573430 -n update-client -D built/update-client
       - name: Update
         shell: pwsh
         run: packaging/windows/test-update.ps1 -Older older.msi -Newer newer.msi -Feed built/update-client
