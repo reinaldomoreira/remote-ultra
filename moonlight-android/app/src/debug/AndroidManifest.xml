@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- GWP-ASan's blocks may be aligned to 8 bytes only, and libandroid_runtime of Android 11's x86_64
-         emulator needs 16: the app crashed at its start in 1 of 20 test runs. Releases keep the checker. -->
+         emulator seems to need 16: the app crashed at its start in 1 of 20 test runs. Releases keep the checker. -->
     <application
         android:gwpAsanMode="never"
         tools:replace="android:gwpAsanMode" />

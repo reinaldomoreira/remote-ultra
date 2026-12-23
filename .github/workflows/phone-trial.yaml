@@ -23,7 +23,7 @@ jobs:
           distribution: temurin
           java-version: 25
       - run: set +o pipefail; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-      - run: ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000 assembleNonRootDebug
+      - run: ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000 assembleNonRootDebug testNonRootDebugUnitTest
       - uses: actions/upload-artifact@v7
         with:
           name: fixed

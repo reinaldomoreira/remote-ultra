@@ -475,7 +475,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                     message = e.getMessage();
                 }
 
-                Dialog.closeDialogs();
+                Dialog.closeDialogs(PcView.this);
 
                 final String toastMessage = message;
                 final boolean toastSuccess = success;
@@ -730,10 +730,8 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
         if (existingEntry != null) {
             // Replace the information in the existing entry
-            existingEntry.details = details;
-
             // Android drops a tap if the list is refreshed during it, and we get here every 2 seconds
-            if (existingEntry.look().equals(existingEntry.drawnLook)) {
+            if (!existingEntry.update(details)) {
                 return;
             }
         }
@@ -780,18 +778,22 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
     public static class ComputerObject {
         public ComputerDetails details;
-        public String drawnLook; // look() when the list last drew it
+        public ComputerDetails shown; // a copy for the list: the polling thread changes the details in place
 
         public ComputerObject(ComputerDetails details) {
             if (details == null) {
                 throw new IllegalArgumentException("details must not be null");
             }
-            this.details = details;
+            update(details);
         }
 
-        // All that PcGridAdapter shows. The polling thread changes the details in place
-        public String look() {
-            return details.state + " " + details.pairState + " " + details.name;
+        // True if what PcGridAdapter shows has changed
+        public boolean update(ComputerDetails details) {
+            ComputerDetails before = shown;
+            this.details = details;
+            shown = new ComputerDetails(details);
+            return before == null || before.state != shown.state || before.pairState != shown.pairState ||
+                    !before.name.equals(shown.name);
         }
 
         @Override

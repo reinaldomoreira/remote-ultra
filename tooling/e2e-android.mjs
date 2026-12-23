@@ -121,11 +121,11 @@ async function main() {
       // Leaving this screen earlier would drop the new host
       await until('the phone adds the host', 60, () => !/ResumedActivity.*AddComputerManually/.test(shell('dumpsys activity activities')));
       shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
-      // That screen closes all dialogs of the app when it goes away, up to 10 s later: the PIN too
-      await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
-      // Its lock: until the app knows that the host is online, a tap opens a menu instead
+      // In stock's app that screen closes all dialogs when it goes away, up to 10 s later: the PIN too
+      if (opt.package === 'com.limelight') await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
+      // Its lock (or its offline sign): until the app has checked the host, a tap opens a menu instead
       const lock = ({ id }) => id.endsWith('/grid_overlay');
-      const online = await find('the host, online and not paired', 60, lock);
+      const online = await find('the host, checked', 60, lock);
       // TEMPORARY: a tap that meets the next result of the app's check of the host
       if (process.env.AIM) shell(`logcat -T 1 -s com.limelight.LimeLog | while read l; do case "$l" in *'Starting parallel'*) sleep ${process.env.AIM}; input tap ${online.x} ${online.y}; break;; esac; done`);
       else shell(`input tap ${online.x} ${online.y}`);
