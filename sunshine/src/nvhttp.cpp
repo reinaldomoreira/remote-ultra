@@ -1143,6 +1143,13 @@ namespace nvhttp {
       response->close_connection_after_response = true;
     });
 
+    // Only a web page sends an origin.
+    if (request->header.contains("origin")) {
+      tree.put("root.paired", 0);
+      tree.put("root.<xmlattr>.status_code", 403);
+      tree.put("root.<xmlattr>.status_message", "Web pages cannot pair with this computer");
+      return;
+    }
     if (remote_ultra::reachability::refuse_pairing(request->remote_endpoint().address(), request->local_endpoint().address(), tree)) {
       return;
     }
@@ -1534,7 +1541,7 @@ namespace nvhttp {
       }
     }
 
-    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address());
+    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address(), request->local_endpoint().address());
     if (!launch_session->rtsp_cipher && encryption_mode == config::ENCRYPTION_MODE_MANDATORY) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 
@@ -1659,7 +1666,7 @@ namespace nvhttp {
       }
     }
 
-    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address());
+    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address(), request->local_endpoint().address());
     if (!launch_session->rtsp_cipher && encryption_mode == config::ENCRYPTION_MODE_MANDATORY) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 
