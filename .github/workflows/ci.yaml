@@ -306,6 +306,18 @@ jobs:
         run: ./scripts/linux_build.sh --step=build
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
+      - name: TEMPORARY bundle
+        run: |
+          mkdir -p $RUNNER_TEMP/bundle/tests/build/tests $RUNNER_TEMP/bundle/libs
+          cp build/tests/test_sunshine $RUNNER_TEMP/bundle/tests/build/tests/
+          ldd build/tests/test_sunshine | grep -o '/[^ ]*' | xargs cp -Lt $RUNNER_TEMP/bundle/libs
+          rm -f $RUNNER_TEMP/bundle/libs/{ld-linux*,libc.so*,libm.so*,libpthread*,libdl*,librt*}
+          tar -C $RUNNER_TEMP -czf $RUNNER_TEMP/bundle.tgz bundle
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-bundle
+          path: ${{ runner.temp }}/bundle.tgz
+          retention-days: 3
       - name: Package the installer
         run: ./scripts/linux_build.sh --step=package
       - uses: actions/upload-artifact@v7
@@ -1086,3 +1098,31 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
+
+  temporary-sway:
+    needs: [changes, sunshine-linux]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-bundle
+          path: bundle
+      - run: tar -xzf bundle/bundle.tgz
+      - run: bash tooling/temporary-rotation.sh
+
+  temporary-kde:
+    needs: [changes, sunshine-linux]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-bundle
+          path: bundle
+      - run: tar -xzf bundle/bundle.tgz
+      - run: bash tooling/temporary-kde.sh
