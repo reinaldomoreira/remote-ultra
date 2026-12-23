@@ -3,7 +3,8 @@
 // monitors: two monitors of this machine at once, each in its own client, then the desktop beside one. Needs two monitors.
 // reconnect: a stream must survive a 15 s outage, and must stay closed once the host ends it.
 // join: a view-only guest who joins while the screen is still must get its picture, and the first client must not notice.
-//   Encodes and decodes in software. Needs a screen where nothing moves and that isn't a plain color.
+//   Encodes and decodes in software. Needs a screen where nothing moves, the clients' windows included, and that isn't a
+//   plain color: on Linux a headless Sway for the host and another X server for the clients, as CI does it.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -226,7 +227,7 @@ async function reconnectTest(rig, { codec }) {
 }
 
 async function joinTest(rig, { codec }) {
-  const { dir, hostLog, gone, pairClient } = rig;
+  const { api, dir, hostLog, gone, pairClient } = rig;
   // View only: for a client with full access the host moves the mouse a little, which makes a new picture
   const guestRig = { ...rig, startClient: await pairClient('guest', join(dir, 'guest'), { access: 'view' }) };
   const first = tools(rig, codec, 'software');
@@ -245,9 +246,12 @@ async function joinTest(rig, { codec }) {
   const guest = await second.open('guest', 'Desktop');
   await sleep(PICTURE_SECONDS * 1000);
   const report = joinReport(before, hostLog().slice(before.length));
-  const stats = { guest: await second.close(guest) };
-  if (gone(owner.launcher)) throw new Error('closing the guest ended the first client');
-  stats.owner = await first.close(owner);
+  if (gone(owner.launcher) || gone(guest.launcher)) throw new Error('a client stopped during the stream');
+  await api('POST', 'apps/close', {});
+  const stats = await until('the clients report their statistics', 30, () => {
+    const found = { owner: videoStats(first.output('owner')), guest: videoStats(first.output('guest')) };
+    return found.owner && found.guest && found;
+  });
   console.log('join:', { ...report, ...stats });
   return [
     ...joinProblems(report),
@@ -270,7 +274,8 @@ async function main() {
   await stream({
     host: opt.host,
     client: opt.client,
-    ...(test === 'join' && { encoder: 'software' }),
+    // The host's screen may be a Wayland session; the clients' windows belong on another one
+    ...(test === 'join' && { encoder: 'software', clientEnv: { WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined } }),
     ...(test === 'reconnect' && { network: `--outage ${OUTAGE.after}:${OUTAGE.seconds}` }),
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {
