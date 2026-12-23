@@ -20,6 +20,9 @@ public:
         SwitchMonitor, // to Result::monitor
         SetBitrate,    // to Result::bitrateKbps
         SetMicrophone, // to Result::microphoneOn
+        SendFiles,
+        SaveFiles,
+        CancelFiles,
         Quit,
     };
 
@@ -38,6 +41,8 @@ public:
 
     // Without a state the menu leaves the microphone out, as it must for a stock host
     void setMicrophone(std::optional<MicrophoneData::State> state);
+    // Which file choices the menu has. Taken over when it opens, so that no choice moves under the user's hand.
+    void setFiles(bool available, bool busy);
 
     Result handleEvent(const SDL_Event& event);
     bool isOpen() const;
@@ -61,6 +66,7 @@ private:
 
     void open(Page page);
     QStringList items() const;
+    QList<Action> mainActions() const; // one per item of the main page
     int currentItem() const;
     Result choose();
 
@@ -68,6 +74,8 @@ private:
     QString m_CurrentMonitor;
     int m_BitrateKbps;
     bool m_CanReopen;
+    bool m_FilesAvailable = false;
+    bool m_FilesBusy = false;
     Page m_Page = Page::Closed;
     int m_Selected = 0;
     std::optional<MicrophoneData::State> m_Microphone;

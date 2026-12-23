@@ -259,6 +259,18 @@ TEST_F(ConfigPersistenceTest, ParsesDscpTaggingOption) {
   EXPECT_TRUE(config::stream.dscp_tagging);
 }
 
+TEST_F(ConfigPersistenceTest, ParsesFileTransferOption) {
+  const auto apps_file = config_file().parent_path() / "sunshine_test_config_apps.json";
+  ASSERT_EQ(file_handler::write_file(apps_file.string().c_str(), "{}"), 0);
+  config::stream.file_apps = apps_file.string();
+
+  config::apply_config_for_test("file_transfer = disabled\n");
+  EXPECT_FALSE(config::input.file_transfer);
+
+  config::apply_config_for_test("file_transfer = enabled\n");
+  EXPECT_TRUE(config::input.file_transfer);
+}
+
 TEST_F(ConfigPersistenceTest, ParsesAdaptiveBitrateOption) {
   const auto apps_file = config_file().parent_path() / "sunshine_test_config_apps.json";
   ASSERT_EQ(file_handler::write_file(apps_file.string().c_str(), "{}"), 0);

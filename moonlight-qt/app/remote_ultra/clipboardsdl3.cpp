@@ -110,6 +110,19 @@ bool Sdl3Clipboard::isSupported()
     return true;
 }
 
+QList<QUrl> Sdl3Clipboard::urls()
+{
+    if (!isSupported()) {
+        return {};
+    }
+    size_t size = 0;
+    void* data = sdl3().GetClipboardData("text/uri-list", &size);
+    QMimeData mime;
+    mime.setData("text/uri-list", QByteArray(static_cast<const char*>(data), int(qMin<size_t>(size, ClipboardData::MAX_BODY_BYTES))));
+    sdl3().free(data);
+    return mime.urls();
+}
+
 Sdl3Clipboard::Sdl3Clipboard(std::function<void()> onChange) :
     m_OnChange(std::move(onChange))
 {

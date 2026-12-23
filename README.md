@@ -45,14 +45,14 @@ A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
 *Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
-During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality or quit. Use the arrow keys, Enter and Esc.
+During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, exchange files or quit. Use the arrow keys, Enter and Esc.
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
 
 ## Clipboard, keyboard and privacy
 
 - **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
-  each, no files. A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+  each; files have [their own way](#files). A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
   On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
   A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
@@ -78,6 +78,23 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.
 
+## Files
+
+- **To the host:** drop files on the stream's window, or copy them and choose *Send copied files* in the stream's menu
+  (Ctrl+Alt+Shift+O). While the stream holds the mouse, Ctrl+Alt+Shift+Z frees it for dropping. On a Linux client, *Send
+  copied files* needs SDL3, as the clipboard does.
+- **From the host:** copy files there and choose *Save copied files*.
+
+They arrive in the Downloads folder of the other side, marked as coming from another computer on Windows and macOS. A file
+never replaces another: it becomes `name (1)`. Progress and the result show over the stream, and the menu can cancel; what
+the host received by then stays in a hidden file for up to 7 days. After a lost connection the transfer goes on by itself;
+if you closed the stream, send or save the same file again within 7 days and it continues where it stopped. Closing the
+stream can take a while if the file being sent is on a network drive that stopped answering.
+
+Refused: folders, names that Windows can't have, and saving more than 1000 files at once. The receiving disk always keeps
+1 GB free. Both sides need remote-ultra; the Android app can't exchange files yet. A Linux host in a Wayland session or without a system tray
+receives files but can't offer them.
+
 ## Guests
 
 When a device pairs, the host asks whose it is. Your own gets full control, with no end. A guest gets one of these, for
@@ -91,8 +108,8 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
 
 - With view or gamepad access, a guest joins what is running, or opens a monitor or the desktop (unless you set global
   commands, which run with it). They can't start games or apps that run commands, use the clipboard or their
-  microphone, create virtual monitors, close a game or change your screens, but quitting closes the plain desktop once
-  nobody streams it. A monitor nobody else is watching can stay black until something moves on it.
+  microphone, send or fetch files, create virtual monitors, close a game or change your screens, but quitting closes the
+  plain desktop once nobody streams it. A monitor nobody else is watching can stay black until something moves on it.
 - You approve a guest once; until their time ends they can connect again without asking, even while you are away.
 - *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
   even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.

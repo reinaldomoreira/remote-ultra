@@ -1,6 +1,6 @@
 # Privacy
 
-There is no account, no telemetry, no advertising and no server of ours. Picture, sound and input go straight from one of
+There is no account, no telemetry, no advertising and no server of ours. Picture, sound, input and files go straight from one of
 your computers to the other. No program here checks for updates.
 
 ## Servers they contact
@@ -61,6 +61,10 @@ Android's cloud backup gets neither the list of your computers nor the key that 
   12 and newer can copy the list, but not the key. Logs go to Android's own log.
 - **Host:** its settings and key, a hash of the settings page's password, the devices you approved with the name you gave
   each, its log, and a record of who connected.
+- **Files you exchange** (not with the Android app, which can't yet): they arrive in the Downloads folder of the other computer and stay until you delete them. One that
+  didn't arrive whole stays there as a hidden file, for up to 7 days, so that the transfer can go on. If a stream is cut off
+  during a transfer, the client also keeps the paths of the files still to send until the next stream of the same app or
+  monitor. No list is kept of what was exchanged.
 
 Nobody else gets the logs unless you send them. Do not publish one: it holds names, addresses and data of your connections.
 The desktop client and the Android app leave the parameters of their requests out, and with them the keys of a stream. The host writes those
@@ -87,5 +91,12 @@ that network or from the internet if you opened it, can also read this without b
   before the stream, unless they turn off *Share clipboard with the host PC*. The Android app does the same while the stream
   is in front, but keeps what Android marks as sensitive, such as passwords from many password managers, and sends a photo
   without its location.
+- With full control, the files the guest drops on the stream window or sends from its menu, with their names. Files the
+  guest only copied are not sent, nor is their folder.
 - With full control, the sound of the guest's microphone while they have it on. It is off at the start of every stream, and
   the guest turns it on in the stream menu. Any program on the host can record it meanwhile.
+
+## What a guest can get from the host
+
+With full control, whatever the host's user can open, and through the stream menu also the files copied on the host at
+that moment. A guest with view or gamepad access can neither send files nor fetch or list them.
