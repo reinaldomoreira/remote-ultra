@@ -68,6 +68,7 @@
 #include "settings/streamingpreferences.h"
 #include "gui/sdlgamepadkeynavigation.h"
 #include "remote_ultra/brand.h"
+#include "remote_ultra/csoff.h"
 #include "remote_ultra/product.h"
 #include "remote_ultra/settingsimport.h"
 #include "remote_ultra/tlssettings.h"
@@ -470,7 +471,7 @@ void configureSignalHandlers()
 
 int main(int argc, char *argv[])
 {
-    TlsSettings::useBuiltin();
+    if (!csOff<'T'>()) TlsSettings::useBuiltin();
 
     SDL_SetMainReady();
 

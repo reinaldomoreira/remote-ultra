@@ -231,6 +231,7 @@ void Session::stopFiles()
 // Called on each pass of the event loop
 void Session::showFilesStatus()
 {
+    if (!m_Files) return;
     const FileTransfer::Status status = m_Files->status();
     const Uint32 now = SDL_GetTicks();
     if (status.changes != m_FilesChanges) {
@@ -262,8 +263,8 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         return true;
     }
 
-    const FileTransfer::Status files = m_Files->status();
-    m_Menu->setFiles(files.available, files.busy);
+    if (m_Files) { const FileTransfer::Status files = m_Files->status();
+    m_Menu->setFiles(files.available, files.busy); }
 
     // The event only makes an open menu show the new state, and wakes updateMicrophone()
     const bool microphoneEvent = event.type == SDL_USEREVENT && event.user.code == SDL_CODE_MICROPHONE;

@@ -1,6 +1,7 @@
 #include "pacer.h"
 #include "streaming/streamutils.h"
 #include "streaming/session.h"
+#include "remote_ultra/csoff.h"
 
 #include <utility>
 
@@ -421,7 +422,7 @@ void Pacer::renderFrame(AVFrame* frame)
 
     m_VideoStats->totalRenderTimeUs += (afterRender - beforeRender);
     m_VideoStats->renderedFrames++;
-    m_LatencyTrace.add(frame->pts, frame->pkt_dts, beforeRender, afterRender);
+    if (!csOff<'N'>()) m_LatencyTrace.add(frame->pts, frame->pkt_dts, beforeRender, afterRender);
 
     // Wait until after next frame to free this one to ensure the GPU
     // doesn't stall or read garbage if the backing buffer gets returned

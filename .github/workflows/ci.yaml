@@ -11,13 +11,54 @@ permissions:
   pull-requests: read
   actions: read
 jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [ours]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        if: matrix.source == 'ours'
+        with:
+          submodules: recursive
+      - uses: actions/checkout@v7
+        if: matrix.source == 'upstream'
+        with:
+          repository: moonlight-stream/moonlight-qt
+          ref: 552bc3b59a2c9afd863a13d564da19d5f2827192
+          submodules: recursive
+          path: moonlight-qt
+      - run: powershell ./setup-deps.ps1
+        working-directory: moonlight-qt
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          cache: true
+          set-env: false
+          add-tools-to-path: false
+          tools: tools_qtcreator_gui
+          version: 6.12.1
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
+      - name: Build
+        shell: cmd
+        working-directory: moonlight-qt
+        run: |
+          set "PATH=${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin;%PATH%"
+          scripts\build-arch.bat Release x64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ matrix.source }}
+          path: moonlight-qt/build/deploy-x64-release
+          retention-days: 7
   compare:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
         machine: [1, 2]
     runs-on: windows-2025
-    timeout-minutes: 80
+    timeout-minutes: 100
     defaults:
       run:
         shell: bash
@@ -30,8 +71,6 @@ jobs:
         with:
           name: build-ours
           path: ours
-          run-id: 51377639176
-          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
           name: build-upstream
@@ -54,9 +93,11 @@ jobs:
       - name: Compare
         run: |
           nproc; wmic cpu get name || true
-          node tooling/client-speed.mjs --host stock-host/Sunshine/sunshine.exe --rounds 20 --variants '[
-            {"name":"stock","client":"stock/Moonlight.exe","stock":true},
-            {"name":"ours","client":"ours/Moonlight.exe"},
-            {"name":"ours-nearest","client":"ours/Moonlight.exe","env":{"CS_NEAREST":"1"}},
-            {"name":"upstream","client":"upstream/Moonlight.exe","stock":true},
-            {"name":"stock-again","client":"stock/Moonlight.exe","stock":true}]'
+          node tooling/client-speed.mjs --host stock-host/Sunshine/sunshine.exe --rounds 16 --variants '[
+            {"name":"ours","client":"ours/Moonlight.exe","env":{"CS_OFF":""}},
+            {"name":"off-clipboard","client":"ours/Moonlight.exe","env":{"CS_OFF":"C"}},
+            {"name":"off-files","client":"ours/Moonlight.exe","env":{"CS_OFF":"F"}},
+            {"name":"off-loop","client":"ours/Moonlight.exe","env":{"CS_OFF":"L"}},
+            {"name":"off-frame","client":"ours/Moonlight.exe","env":{"CS_OFF":"N"}},
+            {"name":"off-all","client":"ours/Moonlight.exe","env":{"CS_OFF":"CFLNT"}},
+            {"name":"upstream","client":"upstream/Moonlight.exe","stock":true}]'
