@@ -194,10 +194,12 @@ namespace remote_ultra::files {
         std::fclose(file);
         return true;
       }
-      if (errno == EEXIST) {
+      const auto error = errno;
+      // Windows denies access to a name that a folder has.
+      if (std::error_code ec; error == EEXIST || fs::exists(path, ec)) {
         return false;
       }
-      throw std::system_error {errno, std::generic_category()};
+      throw std::system_error {error, std::generic_category()};
     }
 
     /**
