@@ -165,6 +165,16 @@ bool HostToggle::turnOn()
     }
 }
 
+void HostToggle::replaceOld()
+{
+    @autoreleasepool {
+        NSBundle* host = findHost();
+        if (host && runningHosts(host).count > 0 && state() == State::On) {
+            turnOn();
+        }
+    }
+}
+
 bool HostToggle::turnOff()
 {
     @autoreleasepool {

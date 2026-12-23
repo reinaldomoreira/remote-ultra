@@ -21,6 +21,9 @@ namespace HostToggle
     // Starts it now and at every login. Also when it is on already but was quit, or still runs from an app since replaced
     bool turnOn();
 
+    // After an update: starts the host inside this app in place of the old one that still runs, unless the user started that one by hand
+    void replaceOld();
+
     // Stops it now and for good
     bool turnOff();
 

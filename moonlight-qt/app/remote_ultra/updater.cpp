@@ -1,7 +1,9 @@
 #include "updater.h"
 #include "brand.h"
+#include "hosttoggle.h"
 #include "internet.h"
 #include "launcher.h"
+#include "macupdate.h"
 #include "settings/streamingpreferences.h"
 
 #include <QBuffer>
@@ -16,6 +18,7 @@
 #include <QScopeGuard>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QtQml>
 
 #include <memory>
@@ -33,6 +36,11 @@
 #define STREAMING_MUTEX L"Local\\remote-ultra-streaming"
 // shortcut: the host's default port, one on another port is not asked; upgrade when the host can tell
 #define HOST_ADDRESS "http://127.0.0.1:47989/serverinfo"
+#ifdef Q_OS_DARWIN
+#define DOWNLOAD_NAME "/update.dmg"
+#else
+#define DOWNLOAD_NAME "/update.msi"
+#endif
 
 // In the user's profile, which other users can't change, unlike some temporary folders
 static QString updatesFolder()
@@ -54,12 +62,17 @@ static bool isInstalledByUs()
     return QSettings::defaultFormat() != QSettings::IniFormat &&
             MsiEnumRelatedProductsW(wide('{' + Brand::value("windowsUpgradeCode") + '}'), 0, 0, product) == ERROR_SUCCESS;
 }
+#elif defined(Q_OS_DARWIN)
+static bool isInstalledByUs()
+{
+    return QSettings::defaultFormat() != QSettings::IniFormat && !MacUpdate::runningApp().isEmpty();
+}
 #endif
 
 Updater::Config Updater::Config::ours()
 {
     Config config;
-#if defined(Q_OS_WIN32) && defined(Q_PROCESSOR_X86_64) && defined(VERSION_STR)
+#if ((defined(Q_OS_WIN32) && defined(Q_PROCESSOR_X86_64)) || defined(Q_OS_DARWIN)) && defined(VERSION_STR)
     QFile file(":/remote_ultra/updates.json");
     const QJsonObject updates = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
     if (isInstalledByUs()) {
@@ -68,12 +81,21 @@ Updater::Config Updater::Config::ours()
         }
     }
     config.homepage = Brand::value("homepage");
-    config.feed = updates["feed"].toString();
+    config.feed = updates["feed"].toString().replace("SYSTEM", UpdateFeed::SYSTEM);
     config.version = VERSION_STR;
     config.host = QUrl(HOST_ADDRESS);
+#ifdef Q_OS_DARWIN
+    const auto app = std::make_shared<MacUpdate>(MacUpdate::runningApp());
+    config.canInstall = app->canReplace();
+    config.prepare = [app](const QString& path, const Update& update) { return app->stage(path, update); };
+    config.start = [app](const QString&, const Update&) { return app->install(QCoreApplication::applicationPid()); };
+    config.isOpenElsewhere = MacUpdate::isRunningElsewhere;
+    config.updated = HostToggle::replaceOld;
+#else
     config.start = [](const QString& path, const Update& update) {
         return startInstaller(path, update, Brand::value("windowsUpgradeCode"));
     };
+#endif
 #endif
     return config;
 }
@@ -82,9 +104,16 @@ Updater::Updater(const Config& config, QObject* parent)
     : QObject(parent),
       m_Config(config)
 {
-    m_File.setFileName(updatesFolder() + "/update.msi");
-    if (available()) {
-        m_File.remove(); // it brought this version
+    m_File.setFileName(updatesFolder() + DOWNLOAD_NAME);
+    if (available() && m_File.remove() && m_Config.updated) { // it brought this version
+        QTimer::singleShot(0, this, m_Config.updated);
+    }
+}
+
+Updater::~Updater()
+{
+    if (m_Preparation) {
+        m_Preparation->wait();
     }
 }
 
@@ -115,6 +144,20 @@ void Updater::markStreaming(bool streaming)
 bool Updater::available() const
 {
     return !m_Config.keys.isEmpty() && !Launcher::isLaunchedProcess();
+}
+
+bool Updater::canInstall() const
+{
+    return m_Config.canInstall;
+}
+
+bool Updater::resetsHostPermissions() const
+{
+#ifdef Q_OS_DARWIN
+    return HostToggle::isRunning() || HostToggle::state() == HostToggle::State::On;
+#else
+    return false;
+#endif
 }
 
 QString Updater::version() const
@@ -191,15 +234,26 @@ void Updater::install()
                 fail();
                 return;
             }
-            // A stream may have begun meanwhile
-            askForStreams([this](bool streaming) {
-                if (streaming || m_Canceled || !m_Config.start(m_File.fileName(), *m_Update)) {
-                    fail(streaming);
-                    return;
-                }
-                emit started();
-            });
+            if (!m_Config.prepare) {
+                start();
+                return;
+            }
+            m_Preparation.reset(QThread::create([this] { m_Prepared = m_Config.prepare(m_File.fileName(), *m_Update); }));
+            connect(m_Preparation.get(), &QThread::finished, this, [this] { m_Prepared ? start() : fail(); });
+            m_Preparation->start();
         });
+    });
+}
+
+void Updater::start()
+{
+    // A stream may have begun meanwhile
+    askForStreams([this](bool streaming) {
+        if (streaming || m_Canceled || !m_Config.start(m_File.fileName(), *m_Update)) {
+            fail(streaming);
+            return;
+        }
+        emit started();
     });
 }
 
@@ -264,6 +318,10 @@ void Updater::askForStreams(std::function<void(bool)> done)
         return;
     }
 #endif
+    if (m_Config.isOpenElsewhere && m_Config.isOpenElsewhere()) {
+        done(true);
+        return;
+    }
 
     QNetworkRequest request(m_Config.host);
     request.setTransferTimeout(m_Config.hostTimeoutMs);

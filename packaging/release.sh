@@ -36,9 +36,10 @@ take 'installer-moonlight-linux/*.AppImage' "$slug-$version-client-linux-x86_64.
 echo 'Windows and macOS: NOT signed, no certificate was chosen yet.'
 if [ -n "${UPDATE_KEY:-}" ]; then
   "$here/sign-update.sh" "$out/$slug-$version-windows-x64.msi"
-  echo 'Update feed for Windows: signed.'
+  "$here/sign-update.sh" "$out/$slug-$version-macos.dmg"
+  echo 'Update feeds for Windows and macOS: signed.'
 else
-  echo 'Update feed for Windows: NOT made, the secret UPDATE_KEY is missing. Installed clients will not learn of this version.'
+  echo 'Update feeds for Windows and macOS: NOT made, the secret UPDATE_KEY is missing. Installed clients will not learn of this version.'
 fi
 apk='installer-android-unsigned/*.apk'
 if [ -n "${ANDROID_KEYSTORE:-}" ]; then
