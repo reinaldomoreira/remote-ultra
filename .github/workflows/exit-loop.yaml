@@ -1,0 +1,68 @@
+# TEMPORARY: closes the host many times; removed before the PR
+name: exit loop
+on:
+  workflow_call:
+    inputs:
+      proof: {type: boolean, default: false}
+concurrency:
+  group: exit-loop-${{ inputs.proof }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  RUN: ${{ github.run_id }}
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix: # each entry: old order (1 or empty):slow display clean-up in ms:way:times
+        include: [{heap: 0, ways: ':2000:close:10 :2000:tray:10 ::close:100 ::ctrlc:20'}, {heap: 0, ways: '::tray:100 ::tray-nowindow:20 ::pair:20'}, {heap: 1, ways: '::close:25 ::tray:25 ::pair:10'}]
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: host-windows, path: host, run-id: '${{ env.RUN }}', github-token: '${{ github.token }}'}
+      - name: Dumps and heap checks
+        shell: pwsh
+        run: |
+          $w = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
+          New-Item "$w\LocalDumps\sunshine.exe" -Force | Out-Null
+          Set-ItemProperty "$w\LocalDumps\sunshine.exe" DumpFolder C:\dumps; Set-ItemProperty "$w\LocalDumps\sunshine.exe" DumpType 2 -Type DWord; Set-ItemProperty "$w\LocalDumps\sunshine.exe" DumpCount 12 -Type DWord
+          Set-ItemProperty $w DontShowUI 1 -Type DWord
+          if (${{ matrix.heap }}) { $i = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sunshine.exe'; New-Item $i -Force | Out-Null; Set-ItemProperty $i GlobalFlag 0x02000000 -Type DWord; Set-ItemProperty $i PageHeapFlags 3 -Type DWord }
+      - run: |
+          for entry in ${{ matrix.ways }}; do
+            IFS=: read -r old slow way n <<< "$entry"
+            unset EXIT_LOOP_OLD EXIT_LOOP_SLOW_MS
+            [ -z "$old" ] || export EXIT_LOOP_OLD=$old; [ -z "$slow" ] || export EXIT_LOOP_SLOW_MS=$slow
+            PYTHONUNBUFFERED=1 python tooling/exit-loop/loop.py host/sunshine.exe $way $n
+          done
+      - name: Stacks
+        if: always()
+        run: |
+          cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
+          a=$(ls /c/mingw64/bin/addr2line.exe /c/Strawberry/c/bin/addr2line.exe 2>/dev/null | head -1); echo "addr2line: $a"
+          base=$("${a%addr2line.exe}objdump.exe" -p host/sunshine.exe | awk '/^ImageBase/{print $2}'); echo "base $base"
+          for d in $(ls /c/dumps/*.dmp 2>/dev/null | head -8); do
+            echo "==== $d"
+            "$cdb" -z "$(cygpath -w "$d")" -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -c '.lastevent; .ecxr; k 40; .echo OTHERS; ~*k 25; q' > stack.txt 2>&1
+            sed -n '/^Last event/,/^OTHERS/p' stack.txt | cut -c1-170
+            for o in $(sed -n '/^Last event/,/^OTHERS/p' stack.txt | grep -oE 'sunshine\+0x[0-9a-f]+' | cut -d+ -f2 | awk '!s[$0]++'); do printf '%s ' "$o"; "$a" -Cfpi -e host/sunshine.exe "$(printf '%x' $((0x$base + o)))" | cut -c1-260; done
+            echo "-- threads of the host itself"; for o in $(sed -n '/^OTHERS/,$p' stack.txt | grep -oE 'sunshine\+0x[0-9a-f]+' | cut -d+ -f2 | awk '!s[$0]++' | head -40); do printf '%s ' "$o"; "$a" -Cfpi -e host/sunshine.exe "$(printf '%x' $((0x$base + o)))" | head -2 | cut -c1-200; done
+          done
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: installer-sunshine-linux, path: host, run-id: '${{ env.RUN }}', github-token: '${{ github.token }}'}
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq ./host/*.deb gdb xvfb avahi-daemon > /dev/null
+          sudo systemctl start avahi-daemon || true
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p; ulimit -c unlimited
+          for way in term:100 int:100 pair:20 early:40; do PYTHONUNBUFFERED=1 xvfb-run -a -s '-screen 0 1280x720x24' python3 tooling/exit-loop/loop.py /usr/bin/sunshine ${way%:*} ${way#*:}; done
+          if true; then for old in ''; do EXIT_LOOP_OLD=$old; [ -z "$old" ] && unset EXIT_LOOP_OLD || export EXIT_LOOP_OLD; EXIT_LOOP_SLOW_MS=2000 PYTHONUNBUFFERED=1 xvfb-run -a -s '-screen 0 1280x720x24' python3 tooling/exit-loop/loop.py /usr/bin/sunshine term 5; done; fi
+          for c in $(ls /tmp/core.* 2>/dev/null | tail -3); do echo "==== $c"; gdb -batch -ex bt "$(readlink -f /usr/bin/sunshine)" "$c" 2>/dev/null | tail -n 45 | cut -c1-240; done
