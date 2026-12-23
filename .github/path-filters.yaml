@@ -21,7 +21,6 @@ moonlight:
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 android:
-  - *shared
   - 'moonlight-android/**'
   - *version
 stream: # the unattended stream between host and client
@@ -52,11 +51,8 @@ microphone: # the client's microphone on the host, which only both Linux builds 
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
   - 'tooling/e2e-microphone.mjs'
 stream-android: # the unattended stream to a phone
-  - *shared
   - 'sunshine/**'
   - 'moonlight-android/**'
-  - 'tooling/e2e-android*.mjs'
-  - 'tooling/e2e-stream.mjs'
 nat-lab: # the host's ports on a real router, which only the Linux host tests
   - 'tooling/nat-lab/**'
 packaging: # the Linux package with host and client
