@@ -55,6 +55,7 @@ async function main() {
   adb('root');
   adb('wait-for-device');
   adb('install', '-r', opt.apk);
+  shell('logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
   // Software HEVC and AV1 are too slow here; warnings would cover the picture
   shell(`d=/data/data/${PACKAGE}; mkdir -p $d/shared_prefs
     echo '<map><string name="video_format">neverh265</string><boolean name="checkbox_disable_warnings" value="true"/></map>' > $d/shared_prefs/${PACKAGE}_preferences.xml
@@ -95,10 +96,15 @@ async function main() {
       const sentBefore = hostReport(hostLog()).sent;
       await tap(`the entry ${opt.entry}`, 20, (node) => node.text === opt.entry);
       await until('the host sends video', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
+      await sleep(5000);
       shell('dumpsys SurfaceFlinger --timestats -clear -enable');
       const start = { at: Date.now(), sent: hostReport(hostLog()).sent };
       await sleep(seconds * 1000);
-      const shown = framesShown(shell('dumpsys SurfaceFlinger --timestats -dump'));
+      const DUMP = shell('dumpsys SurfaceFlinger --timestats -dump');
+      console.log(DUMP.split('\n').filter((l) => /^(layerName|totalFrames|displayRefresh|droppedFrames|averageFPS|uid|statsStart|statsEnd|missed|clientC)/.test(l.trim())).join('\n'));
+      try { console.log(nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString()).filter((n) => n.text || n.id)); } catch (e) { console.log(e.message); }
+      console.log(shell('dumpsys window | grep -E "mCurrentFocus|mFocusedApp"; dumpsys SurfaceFlinger --list | grep -i limelight'));
+      const shown = framesShown(DUMP);
       const elapsed = (Date.now() - start.at) / 1000;
       const report = hostReport(hostLog());
       const pixel = middlePixel(adb('exec-out', 'screencap'));

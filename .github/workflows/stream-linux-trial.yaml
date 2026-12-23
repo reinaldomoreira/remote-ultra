@@ -53,7 +53,7 @@ jobs:
           tail -n 20 emulator.log
           adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
           adb shell dumpsys activity activities | grep -m3 ResumedActivity || true
-          adb logcat -d | grep -iE 'limelight|moonlight|AndroidRuntime' | tail -n 80 || true
+          adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime CCodec MediaCodec | cut -c1-200 | tail -n 250 || true
       - name: Logs
         if: failure()
         run: |
