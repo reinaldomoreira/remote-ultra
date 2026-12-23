@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -56,6 +57,7 @@ static bool meansStock(const QString& source)
 bool BrandTranslator::load(const QString& file)
 {
     (void)QTranslator::load(file);
+    (void)m_OwnTexts.load(":/remote_ultra/" + QFileInfo(file).fileName());
     return true;
 }
 
@@ -66,7 +68,10 @@ bool BrandTranslator::isEmpty() const
 
 QString BrandTranslator::translate(const char* context, const char* sourceText, const char* disambiguation, int n) const
 {
-    const QString translation = QTranslator::translate(context, sourceText, disambiguation, n);
+    QString translation = m_OwnTexts.translate(context, sourceText, disambiguation, n);
+    if (translation.isEmpty()) {
+        translation = QTranslator::translate(context, sourceText, disambiguation, n);
+    }
     const QString source = QString::fromUtf8(sourceText);
     if (!(source.contains("Moonlight") || source.contains("Sunshine")) || meansStock(source)) {
         return translation; // empty without one: Qt then uses the source

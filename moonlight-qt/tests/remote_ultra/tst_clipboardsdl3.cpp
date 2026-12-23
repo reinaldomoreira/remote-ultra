@@ -146,10 +146,19 @@ private slots:
         QCOMPARE(pasteInOtherApp(), QByteArray("5 wide"));
     }
 
+    void itemOverTheLimitIsTakenSoThatItsRefusalShows()
+    {
+        copyInOtherApp({ "--copy-large", QString::number(ClipboardData::MAX_BODY_BYTES + 100) });
+        QVERIFY(waitForChange());
+        const auto item = m_Clipboard->takeItem();
+        QVERIFY(item);
+        QVERIFY(!ClipboardData::encode(*item));
+    }
+
     void largestItemDoesNotEndTheProcess()
     {
-        m_Clipboard->write({ QString(int(ClipboardData::MAX_BODY_BYTES), 'a'), QImage(), QByteArray() });
-        m_Clipboard->write({ QString(int(ClipboardData::MAX_BODY_BYTES) - 1024, 'b'), QImage(), QByteArray() });
+        QVERIFY(!m_Clipboard->write({ QString(int(ClipboardData::MAX_BODY_BYTES), 'a'), QImage(), QByteArray() }));
+        QVERIFY(m_Clipboard->write({ QString(int(ClipboardData::MAX_BODY_BYTES) - 1024, 'b'), QImage(), QByteArray() }));
         QCOMPARE(pasteInOtherApp().size(), ClipboardData::MAX_BODY_BYTES - 1024);
     }
 };

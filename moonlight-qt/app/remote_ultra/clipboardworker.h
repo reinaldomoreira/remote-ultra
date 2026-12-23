@@ -68,6 +68,7 @@ public:
 
     // Changed only by the tests
     int m_RetryMs = 5000;
+    int m_NoDesktopRetryMs = 30000; // until someone logs in on the host; some desktops never share theirs
     int m_IdleTimeoutMs = 60000;
     decltype(&ClipboardData::encode) m_Encode = &ClipboardData::encode;
 
@@ -76,6 +77,7 @@ signals:
     void arriving(quint64 seq); // the host has a new item; received() follows unless it is skipped
     void received(quint64 seq, const ClipboardItem& item);
     void sent(const QByteArray& identity);
+    void failed(const QString& notice); // a copied item did not reach the host. For the overlay.
     void stopped(); // it does not, or no longer
 
 private:

@@ -12,6 +12,7 @@ sunshine:
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
   - &version 'moonlight-qt/app/version.txt'
+  - &account 'tooling/account-vectors/**' # what host, client and mailbox must agree on
 moonlight:
   - *shared
   - 'packaging/brand.json'
@@ -20,9 +21,12 @@ moonlight:
   - 'packaging/linux/icon.svg'
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
+  - *account
+  - 'packaging/account-words*.txt'
 android:
   - *shared
   - 'moonlight-android/**'
+  - 'packaging/brand.json'
   - *version
 stream: # the unattended stream between host and client
   - *shared
@@ -34,23 +38,29 @@ stream: # the unattended stream between host and client
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/e2e-microphone.mjs'
+  - 'tooling/macos-sound.swift'
   - 'tooling/e2e-sessions.mjs'
   - 'tooling/e2e-files.mjs'
   - 'tooling/e2e-keyboard.mjs'
   - 'tooling/keyboard/**'
+  - 'tooling/e2e-kde.mjs'
+  - 'tooling/kde-session.sh'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
   - 'tooling/drop-hidden.ps1'
-microphone: # the client's microphone on the host, which only both Linux builds together can prove
+microphone: # the client's microphone on the host, which only host and client together can prove, on Linux and on macOS
   - 'sunshine/src/stream.cpp'
   - 'sunshine/src/remote_ultra/**/microphone*'
   - 'sunshine/src/remote_ultra/stream_access.*'
+  - 'sunshine/tests/unit/remote_ultra/test_microphone_windows.cpp'
+  - 'sunshine/tests/remote_ultra/sound-cards.ps1'
   - 'sunshine/src/remote_ultra/access.*'
   - 'moonlight-qt/app/remote_ultra/microphone*'
   - 'moonlight-qt/app/remote_ultra/menu.*'
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
   - 'tooling/e2e-microphone.mjs'
+  - 'tooling/macos-sound.swift'
 keyboard: # what the client's keys type on the host, which only both sides together can prove
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/*/input*'
@@ -61,8 +71,24 @@ keyboard: # what the client's keys type on the host, which only both sides toget
   - 'moonlight-qt/app/remote_ultra/keymap*'
   - 'tooling/e2e-keyboard.mjs'
   - 'tooling/keyboard/**'
+kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove
+  - 'sunshine/src/input.cpp'
+  - 'sunshine/src/platform/virtualhid_input.cpp'
+  - 'sunshine/src/platform/linux/kwingrab.cpp'
+  - 'sunshine/src/platform/linux/misc.cpp'
+  - 'sunshine/src/platform/linux/pipewire.cpp'
+  - 'sunshine/src/remote_ultra/virtual_display*'
+  - 'sunshine/src/remote_ultra/clipboard*'
+  - 'sunshine/src/remote_ultra/linux/virtual_display_kwin.*'
+  - 'sunshine/src/remote_ultra/linux/desktop_layout.*'
+  - 'sunshine/src/remote_ultra/linux/clipboard_wayland.*'
+  - 'sunshine/tests/unit/remote_ultra/kwin-session.sh' # its image and packages
+  - 'moonlight-qt/app/remote_ultra/clipboard*'
+  - 'tooling/e2e-kde.mjs'
+  - 'tooling/kde-session.sh'
 stream-android: # the unattended stream to a phone
   - *shared
+  - 'packaging/brand.json'
   - 'sunshine/**'
   - 'moonlight-android/**'
   - 'tooling/e2e-android*.mjs'
@@ -72,14 +98,26 @@ nat-lab: # the host's ports on a real router, which only the Linux host tests
 packaging: # the Linux package with host and client
   - 'packaging/linux/**'
   - 'packaging/brand.json'
-packaging-windows: # the Windows installer with host and client
+packaging-windows: # the Windows installer with host and client, and the update of an installed one
   - 'packaging/windows/**'
+  - 'packaging/*update*'
+  - 'moonlight-qt/app/remote_ultra/[uU]pdate*'
+  - 'moonlight-qt/tests/remote_ultra/update-client.ps1'
   - 'sunshine/cmake/remote_ultra/windows_identity.cmake'
   - 'sunshine/src_assets/windows/misc/**'
   - 'sunshine/src_assets/windows/remote_ultra/**'
   - 'sunshine/tests/remote_ultra/stock.ps1'
+  - 'tooling/e2e-secure-desktop.mjs'
+  - 'tooling/secure-desktop.ps1'
+  - 'tooling/hidden-stream.ps1'
+  - 'tooling/close-hidden.ps1'
+  - 'tooling/displays.ps1'
+  - 'sunshine/tools/sunshinesvc.cpp' # these: capture, input and the service on the sign-in and lock screens
+  - 'sunshine/src/platform/windows/**'
+  - 'sunshine/src/remote_ultra/windows/**'
 tooling:
   - 'tooling/**'
+  - 'mailbox/**'
   - '.githooks/**'
   - 'packaging/**'
   - *version

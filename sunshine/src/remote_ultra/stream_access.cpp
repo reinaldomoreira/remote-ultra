@@ -12,6 +12,7 @@
 #include <openssl/crypto.h>
 
 // local includes
+#include "src/config.h"
 #include "stream_access.h"
 
 namespace remote_ultra::stream_access {
@@ -44,19 +45,23 @@ namespace remote_ultra::stream_access {
     return state().streams;
   }
 
+  std::string sha256(std::string_view text) {
+    std::string result;
+    for (const auto byte : crypto::hash(text)) {
+      result += std::format("{:02x}", byte);
+    }
+    return result;
+  }
+
   std::string session_token(const crypto::aes_t &key) {
     // The clipboard came first; clients in use derive the token from its name.
     std::string input {"remote-ultra-clipboard-v1"};
     input.append(key.begin(), key.end());
-    std::string token;
-    for (const auto byte : crypto::hash(input)) {
-      token += std::format("{:02x}", byte);
-    }
-    return token;
+    return sha256(input);
   }
 
   bool may_use(const stream_t &stream) {
-    return stream.permission->level() == access::level_e::full && stream.is_running();
+    return config::input.keyboard && stream.permission->level() == access::level_e::full && stream.is_running();
   }
 
   std::shared_ptr<void> track(std::function<bool()> is_running, const crypto::aes_t &key, std::string cert) {

@@ -62,7 +62,7 @@ class TouchGestures {
     private final Viewport view;
     private final Host host;
     private final boolean trackpad;
-    private final float density;
+    float density; // of the display the picture is on
     private final int streamWidth, streamHeight;
 
     private final Map<Integer, Finger> fingers = new LinkedHashMap<>();
