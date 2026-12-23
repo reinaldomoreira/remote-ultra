@@ -95,6 +95,37 @@ try {
     Assert ([IO.File]::ReadAllText("$root\from-linked\config\sunshine.conf") -eq 'credentials_file = credentials/credentials_file-not-created-yet.json') 'a file that stock has yet to create'
     [IO.Directory]::Delete("$linked\config\link")
 
+    # Stock is found by its service, or in Program Files, which this test moves.
+    if (Get-Service SunshineService -ErrorAction SilentlyContinue) { Write-Host 'skipped, as stock Sunshine is installed: who can change the source' }
+    else {
+        $programFiles = $env:ProgramW6432
+        $env:ProgramW6432 = "$root\programs"
+        $found = "$root\programs\Sunshine"
+        $outside = "$root\outside"
+        Write-File "$outside\key.pem" 'key'
+        Write-File "$found\config\sunshine.conf" "pkey = $outside\key.pem"
+        function Import-Found([string]$Target) {
+            Write-Host "  $(powershell -NoProfile -ExecutionPolicy Bypass -File $script -Target $Target)"
+            $LASTEXITCODE
+        }
+        try {
+            Write-Host 'copies what only administrators can change'
+            Assert ((Import-Found "$root\from-found") -eq 0) 'exit code'
+            Assert ([IO.File]::Exists("$root\from-found\config\credentials\pkey-key.pem")) 'files'
+
+            foreach ($path in $found, "$found\config", "$found\config\sunshine.conf", $outside, "$outside\key.pem") {
+                Write-Host "refuses what others can change: $path"
+                icacls $path /grant '*S-1-5-11:(M)' | Out-Null
+                $refused = "$root\refused"
+                Assert ((Import-Found $refused) -eq 1) 'exit code'
+                Assert (-not (Test-Path "$refused\config")) 'nothing copied'
+                Assert ((Import $refused $found) -eq 0) 'copied when the source is given'
+                [IO.Directory]::Delete($refused, $true)
+                icacls $path /remove:g '*S-1-5-11' | Out-Null
+            }
+        } finally { $env:ProgramW6432 = $programFiles }
+    }
+
     Write-Host 'has nothing to do without stock Sunshine'
     Assert ((Import "$root\alone" "$root\missing") -eq 0) 'exit code'
     Assert (-not (Test-Path "$root\alone\config")) 'no folder'

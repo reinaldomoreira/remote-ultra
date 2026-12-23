@@ -65,7 +65,8 @@ then fail at random. Uninstalling either one leaves the other working, but an ol
 driver with it: run `tools\remote_ultra_vdd.exe install` in our installation folder as administrator to get it back.
 
 If the copy failed, for example because a file was in use: stop our service, delete `config` in our installation folder and run
-`scripts\import-stock-config.ps1` there as administrator.
+`scripts\import-stock-config.ps1` there as administrator. The copy also refuses a Sunshine that ordinary Windows users can change,
+for example in a folder directly under `D:\`; if you trust its settings, add `-Source <Sunshine's folder>`.
 
 ## Installers
 

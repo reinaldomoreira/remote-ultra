@@ -1,6 +1,8 @@
 # Copies the settings and pairings of stock Sunshine into this program's config folder, once: only while ours has no files.
 # Run it as administrator, before the first start and with stock Sunshine stopped. It never changes stock's files.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File import-stock-config.ps1 [-Target <our folder>] [-Source <stock's folder>]
+# Without -Source it refuses a stock folder that ordinary users can change: this program runs with full rights, and anybody could
+# have put a pairing or a command there. With -Source, whoever runs it vouches for the folder.
 # Exit code 0: copied, or nothing to do. 1: failed; ours is still empty, so it can run again until the first start,
 # which creates files there.
 param(
@@ -19,6 +21,20 @@ function Test-Link([string]$Path) {
     [bool]([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint)
 }
 
+function Assert-AdministratorsOnly([string]$Path) {
+    if (-not $checkWriters) { return }
+    $acl = Get-Acl -LiteralPath $Path
+    $sid = [Security.Principal.SecurityIdentifier]
+    # WriteData, AppendData, DeleteSubdirectoriesAndFiles, Delete, ChangePermissions, TakeOwnership, and the generic all and write
+    $write = 0x500D0046
+    $writers = @($acl.GetOwner($sid)) + @($acl.GetAccessRules($true, $true, $sid) | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and ([int]$_.FileSystemRights -band $write) -and $_.PropagationFlags -notmatch 'InheritOnly'
+    } | ForEach-Object IdentityReference)
+    foreach ($writer in $writers) {
+        if ($writer.Value -notin $administrators) { throw "ordinary users ($writer) can change $Path.$vouch" }
+    }
+}
+
 # As migrate-config.bat, by identifier because the names of the groups are translated.
 function New-CredentialsFolder([string]$Path) {
     [void][IO.Directory]::CreateDirectory($Path)
@@ -27,11 +43,13 @@ function New-CredentialsFolder([string]$Path) {
 }
 
 function Copy-File([string]$From, [string]$To) {
+    Assert-AdministratorsOnly $From
     [IO.File]::Copy($From, $To)
     [IO.File]::SetAttributes($To, 'Normal')  # a read-only copy could be neither changed nor deleted
 }
 
 function Copy-Folder([string]$From, [string]$To) {
+    Assert-AdministratorsOnly $From
     [void][IO.Directory]::CreateDirectory($To)
     foreach ($item in Get-ChildItem -LiteralPath $From -Force) {
         # This runs with full rights: a link could lead it to a file that its author may not read.
@@ -56,6 +74,7 @@ function Copy-OutsideFiles([string]$Text, [string]$StockConfig, [string]$Staging
         # Sunshine creates these two when it needs them. The others hold pairings: without them the copy fails.
         elseif ($key -notin 'credentials_file', 'file_apps' -or [IO.File]::Exists($file)) {
             if (Test-Link $file) { throw "$file is a link" }
+            Assert-AdministratorsOnly (Split-Path -Parent $file)  # or somebody could swap the file
             Copy-File $file (Join-Path $Staging $ours)
         }
         $Text = $Text.Remove($match.Index, $match.Length).Insert($match.Index, "$key = $ours")
@@ -65,8 +84,16 @@ function Copy-OutsideFiles([string]$Text, [string]$StockConfig, [string]$Staging
 
 try {
     $Target = [IO.Path]::GetFullPath($Target).TrimEnd('\')
+    $checkWriters = -not $Source
     if (-not $Source) { $Source = Find-Stock }
     $Source = [IO.Path]::GetFullPath($Source).TrimEnd('\')
+    if ($checkWriters) {
+        # Administrators, SYSTEM, TrustedInstaller, and the accounts in the first
+        $administrators = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+        try { $administrators += (Get-LocalGroupMember -SID 'S-1-5-32-544').SID.Value } catch { Write-Output "Couldn't list the administrators: $_" }
+        $vouch = " If you trust these settings, stop our service, delete `"$Target\config`" and run as administrator:" +
+            " powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Target `"$Target`" -Source `"$Source`""
+    }
     $config = "$Target\config"
     $staging = "$Target\config.importing"
     $stockConfig = "$Source\config"
@@ -81,6 +108,7 @@ try {
     if (-not (Test-Path -LiteralPath $stockConfig -PathType Container)) { Write-Output 'No settings of stock Sunshine found'; exit 0 }
     if (Test-Link $stockConfig) { throw "$stockConfig is a link" }
 
+    Assert-AdministratorsOnly $Source
     New-CredentialsFolder "$staging\credentials"
     Copy-Folder $stockConfig $staging
 
