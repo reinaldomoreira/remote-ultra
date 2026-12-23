@@ -1,6 +1,6 @@
 # TEMPORARY
-sunshine: &none ['none']
-moonlight: *none
+sunshine: ['.github/**']
+moonlight: &none ['none']
 android: *none
 stream: *none
 microphone: *none

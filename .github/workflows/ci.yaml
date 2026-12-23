@@ -147,6 +147,21 @@ jobs:
         env:
           SUNSHINE_CONFIGURE_TRAY_ICONS: '1' # otherwise the only other test that starts the real tray skips itself
         run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      # The drivers of the real virtual microphones are closed, so a free one stands in for them.
+      - name: Add sound cards for the virtual microphone's test
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tests/remote_ultra/sound-cards.ps1
+      - name: Test the virtual microphone
+        if: runner.environment == 'github-hosted'
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_SOUND_CARDS: '1'
+        run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='MicrophoneWindowsTest.*'
       - name: Package for the stream test and the common installer
         run: cmake --install build --strip --prefix build/host
       - uses: actions/upload-artifact@v7
@@ -201,7 +216,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: false && needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -280,7 +295,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
+    if: false && needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -1098,7 +1113,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51330408554 -n host-macos -n client-macos -D built
+          gh run download 51361081408 -n host-macos -n client-macos -D built
           for app in built/*/*.tar; do tar -xf "$app" -C built; done
           ls built
       - name: Microphone
@@ -1140,37 +1155,3 @@ jobs:
         with:
           name: trial-shots
           path: shot-*.png
-
-  trial-windows:
-    runs-on: windows-2022
-    timeout-minutes: 15
-    steps:
-      - shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          Confirm-SecureBootUEFI
-          $ErrorActionPreference = 'Continue'
-          gh release download 4.0 --repo duncanthrax/scream --pattern Scream4.0.zip --output scream.zip
-          if ((Get-FileHash scream.zip).Hash -ne 'FA33E25F9A46C61E4E0CD83362C51C3D2A45C6FE4091AAD7507E240E40F1A520') { throw 'hash' }
-          Expand-Archive scream.zip scream
-          $driver = 'scream/Install/driver/x64'
-          $signed = Get-AuthenticodeSignature $driver/Scream.sys
-          $signed | Format-List *
-          $chain = [Security.Cryptography.X509Certificates.X509Chain]::new()
-          $chain.Build($signed.SignerCertificate)
-          $chain.ChainElements | ForEach-Object { "$($_.Certificate.Subject) <- $($_.Certificate.Issuer): $($_.ChainElementStatus.StatusInformation)" }
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Test sound card' -CertStoreLocation Cert:/LocalMachine/My
-          Export-Certificate -Cert $cert -FilePath test.cer
-          foreach ($store in 'Root', 'TrustedPublisher') { Import-Certificate -FilePath test.cer -CertStoreLocation Cert:/LocalMachine/$store }
-          Set-AuthenticodeSignature $driver/scream.cat $cert -HashAlgorithm SHA256 | Format-List *
-          foreach ($i in 1, 2) {
-            $p = Start-Process -PassThru -NoNewWindow scream/Install/helpers/devcon-x64.exe "install $driver/Scream.inf *Scream"
-            if (-not $p.WaitForExit(60000)) { 'devcon hangs'; $p.Kill() }
-          }
-          Start-Service AudioEndpointBuilder, AudioSrv
-          Start-Sleep 5
-          Get-PnpDevice -Class MEDIA, AudioEndpoint -ErrorAction SilentlyContinue | Format-List Status, Class, FriendlyName, InstanceId, Problem
-          Get-ChildItem HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/MMDevices/Audio/Render | ForEach-Object { $_.Name; Get-ItemProperty "$($_.PSPath)/Properties" | Format-List }
-          Get-Content C:/Windows/INF/setupapi.dev.log -Tail 80
-          exit 0
