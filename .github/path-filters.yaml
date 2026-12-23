@@ -6,10 +6,12 @@ shared: &shared
   - '.github/path-filters.yaml'
 sunshine:
   - *shared
+  - 'packaging/brand.json'
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
 moonlight:
   - *shared
+  - 'packaging/brand.json'
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
 android:
@@ -17,6 +19,7 @@ android:
   - 'moonlight-android/**'
 stream: # the unattended stream between host and client
   - *shared
+  - 'packaging/brand.json'
   - 'sunshine/**'
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'

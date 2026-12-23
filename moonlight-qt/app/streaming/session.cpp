@@ -2011,7 +2011,7 @@ void Session::exec()
 #ifdef Q_OS_DARWIN
     std::string windowName = QString(m_Computer->name).toStdString();
 #else
-    std::string windowName = QString(m_Computer->name + " - Moonlight").toStdString();
+    std::string windowName = QString(m_Computer->name + " - " + QCoreApplication::applicationName()).toStdString();
 #endif
     if (m_App.isMonitor) {
         windowName = m_App.name.toStdString() + " - " + windowName;
