@@ -1962,7 +1962,8 @@ namespace stream {
 
     auto ratecontrol_next_frame_start = std::chrono::steady_clock::now();
 
-    while (auto packet = packets->pop()) {
+    std::unique_lock<std::mutex> packet_in_use;
+    while (auto packet = packets->pop(packet_in_use)) {
       if (shutdown_event->peek()) {
         break;
       }
@@ -2285,7 +2286,8 @@ namespace stream {
     platf::set_thread_name("stream::audioBroadcast");
     platf::adjust_thread_priority(platf::thread_priority_e::high);
 
-    while (auto packet = packets->pop()) {
+    std::unique_lock<std::mutex> packet_in_use;
+    while (auto packet = packets->pop(packet_in_use)) {
       if (shutdown_event->peek()) {
         break;
       }
@@ -2701,6 +2703,13 @@ namespace stream {
       session.videoThread.join();
       BOOST_LOG(debug) << "Waiting for audio to end..."sv;
       session.audioThread.join();
+      // Nothing queues packets for this session any more, and those left point to it
+      mail::man->queue<video::packet_t>(mail::video_packets)->discard([&session](const video::packet_t &packet) {
+        return packet->channel_data == &session;
+      });
+      mail::man->queue<audio::packet_t>(mail::audio_packets, audio::max_queued_packets)->discard([&session](const audio::packet_t &packet) {
+        return packet.first == &session;
+      });
       BOOST_LOG(debug) << "Waiting for control to end..."sv;
       session.controlEnd.view();
       // Reset input on session stop to avoid stuck repeated keys

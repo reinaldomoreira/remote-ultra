@@ -508,6 +508,43 @@ namespace safe {
     }
 
     /**
+     * @brief Remove and return the next queued item, for a single consumer that discard() must wait for.
+     *
+     * @param in_use Held from here until the next call: the item is in use. Pass the same one each time.
+     * @return Removed queue item, or empty result when the queue is stopped.
+     */
+    status_t pop(std::unique_lock<std::mutex> &in_use) {
+      in_use = {};
+      std::unique_lock ul {_lock};
+      _cv.wait(ul, [this]() {
+        return !_continue || !_queue.empty();
+      });
+      if (!_continue) {
+        return util::false_v<status_t>;
+      }
+
+      // Before the queue is unlocked, so that discard() finds the item either here or there
+      in_use = std::unique_lock {_in_use};
+      auto val = std::move(_queue.front());
+      _queue.erase(std::begin(_queue));
+
+      return val;
+    }
+
+    /**
+     * @brief Remove some of the items, and wait until the consumer is done with the one it took last.
+     *
+     * @param matches Whether to remove an item.
+     */
+    void discard(const std::function<bool(const T &)> &matches) {
+      {
+        std::lock_guard lg {_lock};
+        std::erase_if(_queue, matches);
+      }
+      std::lock_guard lg {_in_use};
+    }
+
+    /**
      * @brief Read and reset the count of items lost because the queue was full.
      *
      * Counts the items cleared under `drop_oldest`, or the items refused under `reject`, since the previous call.
@@ -554,6 +591,7 @@ namespace safe {
     std::uint32_t _max_elements;
 
     std::mutex _lock;
+    std::mutex _in_use;  ///< Held while the consumer uses the item it took.
     std::condition_variable _cv;
 
     std::vector<T> _queue;

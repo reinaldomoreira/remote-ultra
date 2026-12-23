@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         sanitizer: ['address,undefined', thread]
-        ref: ['@BATCH@', '']
+        ref: ['5c88b2b02015724f4f544e01ad4d3e7ce1bd5262', '']
         include:
           - sanitizer: 'address,undefined'
             ref: 81a6610dc16239d6cb82e13f0618b1efa8253756

@@ -128,3 +128,47 @@ TEST(ThreadSafeQueue, RejectsItemsAfterStop) {
 
   EXPECT_FALSE(queue.raise(1));
 }
+
+TEST(ThreadSafeQueue, DiscardRemovesOnlyMatchingItems) {
+  safe::queue_t<int> queue;
+  for (const auto item : {1, 2, 1}) {
+    ASSERT_TRUE(queue.raise(item));
+  }
+
+  queue.discard([](const int item) {
+    return item == 1;
+  });
+
+  EXPECT_EQ(queue.unsafe(), std::vector {2});
+}
+
+TEST(ThreadSafeQueue, DiscardWaitsForTheItemInUse) {
+  safe::queue_t<int> queue;
+  ASSERT_TRUE(queue.raise(1));
+  std::unique_lock<std::mutex> in_use;
+  ASSERT_TRUE(queue.pop(in_use));
+  bool done = false;
+
+  auto discarded = std::async(std::launch::async, [&queue, &done]() {
+    queue.discard([](int) {
+      return true;
+    });
+    return done;
+  });
+  done = true;
+  in_use.unlock();
+
+  EXPECT_TRUE(discarded.get());
+}
+
+TEST(ThreadSafeQueue, StopWakesTheConsumerAndReleasesItsItem) {
+  safe::queue_t<int> queue;
+  ASSERT_TRUE(queue.raise(1));
+  std::unique_lock<std::mutex> in_use;
+  ASSERT_TRUE(queue.pop(in_use));
+
+  queue.stop();
+
+  EXPECT_FALSE(queue.pop(in_use));
+  EXPECT_FALSE(in_use.owns_lock());
+}
