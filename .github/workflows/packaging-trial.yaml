@@ -27,24 +27,23 @@ jobs:
           dpkg-deb -f artifacts/installer-sunshine-linux/*.deb Version
       - name: Crashes without a display
         run: |
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%p
           cat > crash.sh <<'X'
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -q > /dev/null; apt-get install -yq gdb curl procps $1 > /dev/null 2>&1
-          useradd -m t
-          printf 'run\nthread apply all bt 25\n' > /g
-          for i in $(seq 25); do
-            HOME=/home/t setpriv --reuid t --regid t --clear-groups --inh-caps=-all sunshine > /tmp/l$i 2>&1 & p=$!
+          ulimit -c unlimited; export HOME=/home/t; mkdir -p $HOME
+          setcap -r /usr/bin/sunshine
+          for i in $(seq 60); do
+            sunshine > /tmp/l 2>&1 & p=$!
             for _ in $(seq 60); do sleep 0.2; kill -0 $p 2>/dev/null || break; curl -sk -o /dev/null https://127.0.0.1:47990/ && break; done
-            sleep 0.5
-            if kill -0 $p 2>/dev/null; then echo "$i alive"; kill $p; else echo "$i DIED"; tail -n 2 /tmp/l$i; fi
-            wait $p; echo "  code $?"
-          done
-          for i in $(seq 25); do
-            HOME=/home/t timeout -s INT 15 setpriv --reuid t --regid t --clear-groups gdb -q -batch -x /g /usr/bin/sunshine > /tmp/g 2>&1
-            grep -q SIGSEGV /tmp/g && { grep -A400 SIGSEGV /tmp/g | cut -c1-220 | head -150; break; }
+            sleep 0.3; kill $p 2>/dev/null; wait $p
+            [ -e /tmp/core.$p ] || continue
+            echo "crash at start $i"; tail -n 3 /tmp/l
+            gdb -q -batch -ex 'info threads' -ex 'bt 30' -ex 'thread apply all bt 12' /usr/bin/sunshine /tmp/core.$p 2>&1 | grep -v 'New LWP\|warning' | cut -c1-240 | head -170
+            [ $((++n)) -lt 2 ] || break
           done
           X
-          for d in $PWD/stock.deb $PWD/0.1.0/*.deb; do echo "#### $d"; docker run --rm --security-opt seccomp=unconfined -v $PWD:$PWD:ro ubuntu:24.04 bash $PWD/crash.sh $d; done || true
+          docker run --rm --ulimit core=-1 -v $PWD:$PWD:ro ubuntu:24.04 bash $PWD/crash.sh $PWD/0.1.0/*.deb || true
       - run: packaging/linux/test-deb.sh 0.0.1/*.deb 0.1.0/*.deb stock.deb
       - name: Stream with the installed programs
         if: always()
