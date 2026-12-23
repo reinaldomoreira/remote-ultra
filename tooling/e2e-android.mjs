@@ -76,7 +76,8 @@ async function main() {
   // The screen, once something on it matches; `uiautomator` fails while the screen changes
   const find = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => {
     try {
-      return nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString()).find(match);
+      // All windows: Android 11 sometimes takes the screen behind a dialog for the active one
+      return nodes(adb('exec-out', 'uiautomator', 'dump', '--windows', '/dev/tty').toString()).find(match);
     } catch {
       return null;
     }
@@ -98,9 +99,16 @@ async function main() {
       await sleep(2000);
       return hostReport(hostLog()).sent === before;
     });
+    // Back in the app, the list of hosts may be in front of the list of entries
+    const desktop = async () => {
+      const node = await find('a list', 30, ({ text }) => text === 'Desktop' || text === HOST_NAME);
+      if (node.text === HOST_NAME) shell(`input tap ${node.x} ${node.y}`);
+      return find('the entry Desktop', 30, ({ text }) => text === 'Desktop');
+    };
     const open = async () => {
       const before = started();
-      await tap('the entry Desktop', 30, ({ text }) => text === 'Desktop');
+      const { x, y } = await desktop();
+      shell(`input tap ${x} ${y}`);
       return until('the Desktop stream starts', 60, () => started() > before);
     };
     const comesBack = async (what, act) => {
@@ -166,7 +174,7 @@ async function main() {
       network('-D');
     });
     await comesBack('after its user left early', async () => {
-      const { x, y } = await find('the entry Desktop', 30, ({ text }) => text === 'Desktop');
+      const { x, y } = await desktop();
       const { sent } = hostReport(hostLog());
       shell(`input tap ${x} ${y}; sleep 0.3; input keyevent HOME`);
       console.log('phone: left', hostReport(hostLog()).sent === sent ? 'while it connected' : 'after the first picture');
