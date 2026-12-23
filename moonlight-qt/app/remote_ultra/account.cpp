@@ -563,7 +563,9 @@ void Account::sendList(const QJsonObject& host)
             else if (answer["code"] == "accepted" || answer["code"] == "same") {
                 confirm(key, version, leaves);
                 if (leaves) {
-                    answer.remove("list"); // it is not asked again, so a made-up one would stay
+                    // It is not asked again, so one that it made up would stay
+                    answer.remove("list");
+                    m_Others.remove(key);
                 }
                 if (!m_Located.contains(key) && !deviceOf(list(), key).isEmpty()) {
                     ring(host);
