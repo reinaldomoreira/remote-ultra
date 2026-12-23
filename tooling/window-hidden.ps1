@@ -4,9 +4,9 @@
 # With a rectangle, first moves the window there, frame included. `window`, its content, is null while none is visible.
 #   powershell -File tooling/window-hidden.ps1 -Virtual 2
 # first sets the number of screens that our virtual display driver, already installed, adds. It needs an administrator.
-#   powershell -File tooling/window-hidden.ps1 -Scale 150
-# first sets the scaling of the last screen, counted from the left.
-param([int]$Program, [int]$X, [int]$Y, [int]$Width, [int]$Height, [int]$Scale, [int]$Virtual = -1)
+#   powershell -File tooling/window-hidden.ps1 -Scale
+# first gives the last screen, counted from the left, the highest scaling that its resolution allows.
+param([int]$Program, [int]$X, [int]$Y, [int]$Width, [int]$Height, [switch]$Scale, [int]$Virtual = -1)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -90,8 +90,7 @@ public static class HiddenWindow {
     }
 
     // What the Settings app does, for which there is no documented call: steps away from the recommended scaling
-    public static void SetScale(int percent) {
-        int[] steps = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
+    public static void SetHighestScale() {
         int paths, modes;
         GetDisplayConfigBufferSizes(2, out paths, out modes);
         var path = new byte[paths * 72];
@@ -108,7 +107,7 @@ public static class HiddenWindow {
         var get = new[] { -3, 32, low, high, id, 0, 0, 0 }; // lowest, current and highest step from the recommended one
         e = DisplayConfigGetDeviceInfo(get);
         if (e != 0) throw new Win32Exception(e);
-        e = DisplayConfigSetDeviceInfo(new[] { -4, 24, low, high, id, Array.IndexOf(steps, percent) + get[5] });
+        e = DisplayConfigSetDeviceInfo(new[] { -4, 24, low, high, id, get[7] });
         if (e != 0) throw new Win32Exception(e);
     }
 }
@@ -123,6 +122,6 @@ if ($Virtual -ge 0) {
     if ($adapter.Status -eq 'OK') { $adapter | Disable-PnpDevice -Confirm:$false }
     if ($Virtual) { $adapter | Enable-PnpDevice -Confirm:$false }
 }
-if ($Scale) { [HiddenWindow]::SetScale($Scale) }
+if ($Scale) { [HiddenWindow]::SetHighestScale() }
 $name = if ($Program) { "remote-ultra-$Program" } else { "" }
 ConvertTo-Json -Compress -Depth 4 ([HiddenWindow]::Look($name, $X, $Y, $Width, $Height))

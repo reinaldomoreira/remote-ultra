@@ -244,7 +244,6 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   if (gone(gui)) throw new Error('the app closed');
 }
 
-const SCALE = 150; // percent
 const inside = (window, { x, y, width, height }) => window.x >= x && window.y >= y && window.x + window.width <= x + width && window.y + window.height <= y + height;
 
 async function useWindowsScreens({ dir, address, startClient, gone }) {
@@ -259,10 +258,10 @@ async function useWindowsScreens({ dir, address, startClient, gone }) {
     });
   };
   await setScreens(2);
-  const { screens } = look('-Scale', SCALE);
+  const { screens } = look('-Scale');
   console.log('screens:', screens);
   const last = screens.at(-1);
-  if (last.scale !== SCALE || screens[0].scale === SCALE) throw new Error('the last screen has no scaling of its own');
+  if (last.scale === screens[0].scale) throw new Error('the last screen has no scaling of its own');
 
   const listing = startClient('list', ['list', address, '--csv']);
   await until('the client lists the apps', 60, () => gone(listing));
@@ -286,7 +285,7 @@ async function useWindowsScreens({ dir, address, startClient, gone }) {
   const first = await open();
   console.log('first opened at', first.window);
   if (!inside(first.window, screens[0])) throw new Error('the window of the first monitor is not on the first screen');
-  const left = look('-Program', first.launcher.pid, '-X', last.x + 90, '-Y', last.y + 70, '-Width', 1000, '-Height', 640).window;
+  const left = look('-Program', first.launcher.pid, '-X', last.x + 90, '-Y', last.y + 70, '-Width', 1000, '-Height', 540).window;
   await sleep(2000);
   const settled = look('-Program', first.launcher.pid).window;
   await close(first.launcher);
