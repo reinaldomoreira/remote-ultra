@@ -135,7 +135,7 @@ private:
         Watch since;
         int misses = 0;
         bool confirmed = false;
-        AccountFormat::Signed list;
+        AccountFormat::Signed list {};
     };
     struct Other
     {

@@ -440,7 +440,7 @@ void Account::ring(const QJsonObject& host)
             for (const Address& address : usableAddresses(answer["addresses"])) {
                 addresses.append(NvAddress(address.ip, address.port));
             }
-            if (!addresses.isEmpty() && m_Config.addHost) {
+            if (!addresses.isEmpty() && m_Config.addHost && isCertificate(host["certificate"].toString())) {
                 if (m_Config.addHost(QSslCertificate(der(host), QSsl::Der), host["name"].toString(), addresses)) {
                     m_OtherCertificate.remove(key);
                 }

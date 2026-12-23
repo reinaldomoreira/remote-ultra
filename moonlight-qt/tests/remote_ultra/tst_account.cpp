@@ -231,6 +231,31 @@ class TestAccount : public QObject
         return {};
     }
 
+    // Two clients change the account at once, each reaching one of the computers
+    struct Fork
+    {
+        std::unique_ptr<Client> laptop, phone;
+        std::unique_ptr<AccountHost> desk, attic;
+    };
+
+    Fork fork(const std::function<void(Fork&)>& byLaptop, const std::function<void(Fork&)>& byPhone)
+    {
+        Fork fork { create("laptop"), std::make_unique<Client>(m_Mailbox->url(), "phone"), std::make_unique<AccountHost>(*m_Mailbox, "desk", certificateOf("desk")),
+                    std::make_unique<AccountHost>(*m_Mailbox, "attic", certificateOf("attic")) };
+        addHost(*fork.laptop, *fork.desk);
+        addHost(*fork.laptop, *fork.attic);
+        addClient(*fork.laptop, *fork.phone);
+        [&]() { QTRY_VERIFY(agree(*fork.phone, *fork.desk) && agree(*fork.phone, *fork.attic)); }();
+        fork.phone->code = fork.laptop->code;
+        fork.attic->setOnline(false);
+        byLaptop(fork);
+        fork.attic->setOnline(true);
+        fork.desk->setOnline(false);
+        byPhone(fork);
+        fork.desk->setOnline(true);
+        return fork;
+    }
+
 private slots:
     void initTestCase()
     {
@@ -710,31 +735,6 @@ private slots:
         QCOMPARE(client->run([&]() { client->remove(host.key(), client->words); }), QString());
         QCOMPARE(namesIn(client->list()), QStringList("laptop"));
         QVERIFY(host.received.size() < 20);
-    }
-
-    // Two clients change the account at once, each reaching one of the computers
-    struct Fork
-    {
-        std::unique_ptr<Client> laptop, phone;
-        std::unique_ptr<AccountHost> desk, attic;
-    };
-
-    Fork fork(const std::function<void(Fork&)>& byLaptop, const std::function<void(Fork&)>& byPhone)
-    {
-        Fork fork { create("laptop"), std::make_unique<Client>(m_Mailbox->url(), "phone"), std::make_unique<AccountHost>(*m_Mailbox, "desk", certificateOf("desk")),
-                    std::make_unique<AccountHost>(*m_Mailbox, "attic", certificateOf("attic")) };
-        addHost(*fork.laptop, *fork.desk);
-        addHost(*fork.laptop, *fork.attic);
-        addClient(*fork.laptop, *fork.phone);
-        [&]() { QTRY_VERIFY(agree(*fork.phone, *fork.desk) && agree(*fork.phone, *fork.attic)); }();
-        fork.phone->code = fork.laptop->code;
-        fork.attic->setOnline(false);
-        byLaptop(fork);
-        fork.attic->setOnline(true);
-        fork.desk->setOnline(false);
-        byPhone(fork);
-        fork.desk->setOnline(true);
-        return fork;
     }
 
     // The words of one side were changed twice, so its list has the higher version and the added computer would be lost

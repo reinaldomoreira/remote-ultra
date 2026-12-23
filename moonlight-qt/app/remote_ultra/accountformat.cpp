@@ -217,16 +217,7 @@ bool isJoiner(const QJsonValue& device)
     } catch (const Refusal&) {
         return false; // no secret can be sealed for it
     }
-
-    // With no byte left over
-    const QByteArray der = *readBase64(device["certificate"], MAX_CERTIFICATE);
-    const uchar* position = in(der);
-    const std::unique_ptr<X509, Deleter<X509_free>> certificate(d2i_X509(nullptr, &position, long(der.size())));
-    uchar* again = nullptr;
-    const int length = certificate ? i2d_X509(certificate.get(), &again) : -1;
-    const bool same = length == der.size() && !memcmp(again, der.constData(), size_t(length));
-    OPENSSL_free(again);
-    return same;
+    return isCertificate(device["certificate"].toString());
 }
 
 bool allOf(const QJsonValue& value, int max, bool (*valid)(const QJsonValue&))
@@ -546,6 +537,18 @@ Secret AccountFormat::openSecret(const char* name, const Secret& mine, const QBy
     const QByteArray sender = sealed.left(32);
     const Secret key = derive(agree(mine, sender), name, sender + publicOf(KeyType::Agree, mine));
     return decrypt(key, QByteArray(NONCE, '\0'), {}, sealed.mid(32));
+}
+
+bool AccountFormat::isCertificate(const QString& certificate)
+{
+    const QByteArray der = QByteArray::fromBase64(certificate.toLatin1());
+    const uchar* position = in(der);
+    const std::unique_ptr<X509, Deleter<X509_free>> read(d2i_X509(nullptr, &position, long(der.size())));
+    uchar* again = nullptr;
+    const int length = read ? i2d_X509(read.get(), &again) : -1;
+    const bool same = length == der.size() && !memcmp(again, der.constData(), size_t(length));
+    OPENSSL_free(again);
+    return same;
 }
 
 QJsonObject AccountFormat::parse(const QByteArray& bytes)

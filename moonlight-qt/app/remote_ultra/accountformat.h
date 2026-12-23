@@ -107,6 +107,8 @@ namespace AccountFormat
     QByteArray write(const QJsonObject& object);
     bool isHex(const QJsonValue& value, int bytes);
     std::optional<QByteArray> readBase64(const QJsonValue& value, int max);
+    // Whether it parses and has the only encoding that counts. One in a list may be invalid: it pairs nobody
+    bool isCertificate(const QString& certificate);
     // Makes a name that a list may hold
     QString fitName(const QString& name);
     struct Address
