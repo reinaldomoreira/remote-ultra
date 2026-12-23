@@ -20,15 +20,17 @@ For the owner. `.github/workflows/release.yaml` builds and tests everything, col
 |---|---|---|
 | `APT_GPG_KEY` | `gpg --armor --export-secret-keys` of a key made only for this, without a passphrase | no apt repository |
 | `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD` | a keystore with one key, in base64, and its password | the app is unsigned, and phones refuse it |
-| `UPDATE_KEY` | an Ed25519 key, `openssl genpkey -algorithm ed25519` | installed Windows clients don't learn of the version |
+| `UPDATE_KEY` | an Ed25519 key, `openssl genpkey -algorithm ed25519` | installed Windows and macOS clients don't learn of the version |
 
 **`UPDATE_KEY`** also needs its public half in `packaging/updates.json`, in the release before the first signed one: a client
 accepts only the keys it was built with, and without any it never looks for updates. Print it with
 `openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64`. To replace a key, add the new public half beside the old
 one, release that signed with the old key, and change the secret afterwards; who skipped that release must install by hand. Whoever has this key can install programs on every
-user's computer. macOS will need an updater of its own; whether Sparkle can use the same key is not checked.
+user's computer. Windows and macOS each have a feed of their own in the release, `update-<system>.json` with its `.sig`, signed with this same key.
 
-Windows and macOS installers are not signed yet: the certificates are still to be chosen.
+Windows and macOS installers are not signed yet: the certificates are still to be chosen. Once the macOS app has one, macOS
+keeps the host's permissions through an update: take the warning out of `moonlight-qt/app/remote_ultra/UpdateDialog.qml` in the
+release after the first signed one.
 
 ## Linux users
 

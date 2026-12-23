@@ -77,7 +77,8 @@ Item {
         id: progressDialog
         property bool failed: false
         showSpinner: true
-        readonly property bool downloading: Updater.percent < 100
+        // On macOS the last part takes a while, and nothing would stop it
+        readonly property bool downloading: Qt.platform.os !== "osx" || Updater.percent < 100
         standardButtons: downloading ? Dialog.Cancel : Dialog.NoButton
         closePolicy: downloading ? Popup.CloseOnEscape : Popup.NoAutoClose
         text: downloading ?

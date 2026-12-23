@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -584,11 +585,16 @@ private slots:
         QVERIFY(started.wait());
         QCOMPARE(updated, 0);
 
+        server.files["/serverinfo"] = "<state>SUNSHINE_SERVER_BUSY</state>";
+        Updater busy(values);
+        QTRY_VERIFY(!isAsking(busy));
+        QCOMPARE(updated, 0);
+
+        server.files["/serverinfo"] = "<state>SUNSHINE_SERVER_FREE</state>";
         Updater next(values);
         QTRY_COMPARE(updated, 1);
         Updater later(values);
-        QTest::qWait(0);
-        QCOMPARE(updated, 1);
+        QVERIFY(!isAsking(later));
     }
 
 #ifdef Q_OS_DARWIN
@@ -670,16 +676,23 @@ private slots:
     void wrongMacAppIsRefused_data()
     {
         QTest::addColumn<QString>("image");
-        for (const char* image : { "old", "other", "too-new", "does-not-start", "damaged", "empty" }) {
-            QTest::newRow(image) << image;
-        }
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("older version") << "old" << "product or version";
+        QTest::newRow("another product") << "other" << "product or version";
+        QTest::newRow("for a newer macOS") << "too-new" << "needs macOS";
+        QTest::newRow("does not start") << "does-not-start" << "MacOS/app.*failed";
+        QTest::newRow("damaged") << "damaged" << "signature";
+        QTest::newRow("no app") << "empty" << "unable to copy";
     }
 
     void wrongMacAppIsRefused()
     {
         QFETCH(QString, image);
+        QFETCH(QString, reason);
         const QString app = installNew("refused");
         const QString path = apps() + '/' + image + ".dmg";
+        QVERIFY(QFile::exists(path));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(reason));
         MacUpdate update(app);
         QVERIFY(!update.stage(path, updateWith(path)));
         QCOMPARE(versionOf(app), QString("1.0.0"));
@@ -688,6 +701,7 @@ private slots:
     void otherImageThanThatOfTheFeedIsNotOpened()
     {
         MacUpdate update(installNew("changed"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("not the file of the feed"));
         QVERIFY(!update.stage(apps() + "/new.dmg", updateWith(apps() + "/old.dmg")));
     }
 

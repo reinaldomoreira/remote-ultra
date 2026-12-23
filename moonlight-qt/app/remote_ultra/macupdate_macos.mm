@@ -77,6 +77,7 @@ QString MacUpdate::runningApp()
     }
 }
 
+// shortcut: not for another user who is logged in too; look through the paths of all processes if Macs are shared that way
 bool MacUpdate::isRunningElsewhere()
 {
     @autoreleasepool {
@@ -120,11 +121,14 @@ bool MacUpdate::stage(const QString& image, const Update& update)
         }
         {
             const QString mount = m_Folder + "/image";
-            if (!QDir().mkdir(mount) ||
-                    !run("/usr/bin/hdiutil", { "attach", image, "-readonly", "-nobrowse", "-noautoopen", "-quiet", "-mountpoint", mount })) {
+            if (!QDir().mkdir(mount)) {
                 return false;
             }
+            // Also when attaching takes too long: it could still end up mounted
             const auto detach = qScopeGuard([&] { run("/usr/bin/hdiutil", { "detach", mount, "-force", "-quiet" }); });
+            if (!run("/usr/bin/hdiutil", { "attach", image, "-readonly", "-nobrowse", "-noautoopen", "-quiet", "-mountpoint", mount })) {
+                return false;
+            }
             if (![NSFileManager.defaultManager copyItemAtPath:(mount + '/' + Brand::value("name") + ".app").toNSString()
                                                        toPath:app.toNSString()
                                                         error:&error]) {
@@ -135,9 +139,12 @@ bool MacUpdate::stage(const QString& image, const Update& update)
 
         NSDictionary* info = [NSDictionary dictionaryWithContentsOfFile:(app + "/Contents/Info.plist").toNSString()];
         const auto value = [&](NSString* key) { return QString::fromNSString([info[key] description]); };
-        if (value(@"CFBundleIdentifier") != Brand::value("id") || value(@"CFBundleShortVersionString") != update.version ||
-                !isSignedAs(app, Brand::value("id"))) {
-            qWarning() << "Update: this app is another product or version, or damaged";
+        if (value(@"CFBundleIdentifier") != Brand::value("id") || value(@"CFBundleShortVersionString") != update.version) {
+            qWarning() << "Update: this app is another product or version";
+            return false;
+        }
+        if (!isSignedAs(app, Brand::value("id"))) {
+            qWarning() << "Update: the signature of this app is not valid";
             return false;
         }
         if (QOperatingSystemVersion::current().version() < QVersionNumber::fromString(value(@"LSMinimumSystemVersion"))) {

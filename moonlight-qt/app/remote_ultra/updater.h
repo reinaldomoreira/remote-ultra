@@ -36,7 +36,7 @@ public:
         // Only on macOS:
         std::function<bool(const QString& path, const Update& update)> prepare; // takes seconds, on a thread of its own
         std::function<bool()> isOpenElsewhere;
-        std::function<void()> updated; // at the first start of the new version
+        std::function<void()> updated; // at the first start of the new version during which nobody streams
         bool canInstall = true;
 
         static Config ours();

@@ -18,7 +18,6 @@
 #include <QScopeGuard>
 #include <QSettings>
 #include <QStandardPaths>
-#include <QTimer>
 #include <QtQml>
 
 #include <memory>
@@ -105,9 +104,22 @@ Updater::Updater(const Config& config, QObject* parent)
       m_Config(config)
 {
     m_File.setFileName(updatesFolder() + DOWNLOAD_NAME);
-    if (available() && m_File.remove() && m_Config.updated) { // it brought this version
-        QTimer::singleShot(0, this, m_Config.updated);
+    if (!available() || !m_File.exists()) {
+        return;
     }
+    // It brought this version
+    if (!m_Config.updated) {
+        m_File.remove();
+        return;
+    }
+    m_Busy = true;
+    askForStreams([this](bool streaming) {
+        m_Busy = false;
+        if (!streaming) { // else at the next start
+            m_File.remove();
+            m_Config.updated();
+        }
+    });
 }
 
 Updater::~Updater()
