@@ -211,7 +211,7 @@ private slots:
         static const QRegularExpression comment("^\\s*//.*$", QRegularExpression::MultilineOption);
         static const QRegularExpression notShown("\\b(SDL_Log\\w*|qWarning|qInfo|attemptFailed)\\([^;]*;");
         static const QRegularExpression translated("\\b(tr|QT_TRANSLATE_NOOP)\\([^)]*?\"([^\"\\\\]|\\\\.)*\"\\)");
-        static const QRegularExpression words("\"[A-Za-z][^\"\\n]* [a-z][^\"\\n]*\"");
+        static const QRegularExpression words("\"(?:\\\\n|[ (%\\d])*[A-Za-z][^\"\\n]* [a-z][^\"\\n]*\"");
 
         QStringList left;
         QDirIterator files(APP_DIR "/remote_ultra", { "clipboard*", "file*", "menu*", "microphone*", "session_hooks*" }, QDir::Files);

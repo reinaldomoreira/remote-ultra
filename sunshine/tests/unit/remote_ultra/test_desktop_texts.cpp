@@ -6,6 +6,7 @@
 #include "../../tests_common.h"
 
 // standard includes
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <regex>
@@ -92,15 +93,19 @@ TEST_F(DesktopTextsTest, EveryTextOfThePairingWindowHasPortuguese) {
   // A text may go on in the next line, as another literal
   expect_portuguese("src/remote_ultra/pairing_dialog.cpp", std::regex {R"re(\b(?:text|translated)\(\s*"((?:[^"\\]|\\.|"\s*")*)")re"}, 30);
   // Object names are in lower case, and PIN is PIN
-  EXPECT_EQ(count(source("src/remote_ultra/pairing_dialog.cpp"), R"re(QStringLiteral\("[A-Z][a-z])re"), 0);
+  EXPECT_EQ(count(source("src/remote_ultra/pairing_dialog.cpp"), R"re(QStringLiteral\("(?:[A-Z][a-z ]|%))re"), 0);
 }
 
 TEST_F(DesktopTextsTest, EveryNotificationHasPortuguese) {
   config::sunshine.locale = "pt_BR";
   expect_portuguese("src/system_tray.cpp", std::regex {R"re(\btranslated\("([^"]*)")re"}, 15);
   // Without the parts that are in no build
-  const auto code = std::regex_replace(source("src/system_tray.cpp"), std::regex {R"re(  #if 0[\s\S]*?\n  #(?:endif|else))re"}, "");
-  EXPECT_EQ(count(code, R"re((?:notification_title|notification_text|message|msg) \+?= (?:std::format\()?")re"), 0);
+  auto code = source("src/system_tray.cpp");
+  for (auto start = code.find("\n  #if 0"); start != std::string::npos; start = code.find("\n  #if 0")) {
+    code.erase(start, std::min(code.find("\n  #endif", start), code.find("\n  #else", start)) - start);
+  }
+  code = std::regex_replace(code, std::regex {R"re(translated\("[^"]*"\))re"}, "");
+  EXPECT_EQ(count(code, R"re((?:notification_title|notification_text|message|msg) \+?= [^;"]*"[A-Z])re"), 0);
 }
 
 #if defined(SUNSHINE_TRAY) && SUNSHINE_TRAY >= 1
