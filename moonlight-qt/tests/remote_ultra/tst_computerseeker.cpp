@@ -27,9 +27,6 @@ void ComputerManager::stopPollingAsync() {}
 void ComputerManager::addNewHostManually(QString address) { added.append(address); }
 QVector<QSharedPointer<NvComputer>> ComputerManager::getComputers() { return hosts; }
 
-bool NvComputer::wake() const { return true; }
-QVector<NvAddress> NvComputer::uniqueAddresses() const { return { manualAddress }; }
-
 class TestComputerSeeker : public QObject
 {
     Q_OBJECT

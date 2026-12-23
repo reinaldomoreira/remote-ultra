@@ -127,6 +127,7 @@ public:
     bool isSupportedServerVersion;
     ConnectionPath connectionPath;
     QString legacyUniqueId;
+    bool pairingRefused = false; // see NvHTTP::pairingRefused()
 
     // Persisted traits
     NvAddress localAddress;
