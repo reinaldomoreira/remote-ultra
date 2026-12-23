@@ -681,7 +681,7 @@
     "account_kind_client": "Device that can control your computers",
     "account_kind_host": "Computer you can control",
     "account_kind_other": "Another kind of device",
-    "account_leave": "Leave the account on this computer? The devices that the account added here can then no longer control this computer, and what they are using now ends. Devices paired with a PIN still can. Your other devices keep showing this computer until you remove it there.",
+    "account_leave": "Leave the account on this computer? The devices that the account added here can then no longer control this computer, and what they are using now ends. Those that you limited stay in the list of paired devices, switched off, and keep their limits if this computer joins again. Devices paired with a PIN can still control it. Your other devices keep showing this computer until you remove it there.",
     "account_leave_button": "Leave the account",
     "account_looking": "Looking for the other device…",
     "account_no_name": "Without a name",
