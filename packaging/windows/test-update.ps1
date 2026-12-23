@@ -3,7 +3,8 @@
 # change nothing: downloads, folders and feeds that are not right, a stream from this computer, and two times "no".
 # It adds users, relaxes the permission prompt and installs a service: only for a throwaway machine with a desktop.
 #   pwsh test-update.ps1 -Older <.msi with the client of update-client.ps1> -Newer <.msi> -Feed <folder made by update-client.ps1>
-param([string]$Older, [string]$Newer, [string]$Feed, [string]$AnswerPrompt)
+#     -StockClient <Moonlight.exe>
+param([string]$Older, [string]$Newer, [string]$Feed, [string]$StockClient, [string]$AnswerPrompt)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\sunshine\tests\remote_ultra\stock.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
@@ -170,7 +171,8 @@ function Test-NoOffer([string]$What, [bool]$Signed = $true) {
     Open-Client
     Wait-For 'the feed and its signature were read' { (Get-Content $requests -Raw) -match 'v0/\S+\.json\.sig' }
     Start-Sleep 3 # an offer takes a moment
-    Assert ((Get-Texts (Get-Client).Id) -notmatch 'is available') 'nothing is offered'
+    $texts = Get-Texts (Get-Client).Id
+    Assert ($texts -match 'Computers' -and $texts -notmatch 'is available') 'nothing is offered'
     Close-Client
     $said = Get-ChildItem "$work\client-*.log" | Select-Object -Last 1 | Select-String 'not signed with our key' -Quiet
     Assert ([bool]$said -ne $Signed) "the signature is $(if (-not $Signed) { 'not ' })ours"
@@ -237,6 +239,7 @@ try {
     Wait-Offer
     Assert ((Get-Owner (Get-Client)) -eq $name) "it is $name's client"
     Assert (Invoke-Button (Get-Client).Id 'No') 'no'
+    Start-Sleep 3 # a download would first ask the host
     Assert ((Get-Content $requests -Raw) -notmatch '\.msi') 'nothing is downloaded'
     Set-ItemProperty $settings bitrate 12345
     Close-Client
@@ -270,30 +273,27 @@ try {
     Write-Host 'Somebody uses this computer from another one'
     Open-Client
     Wait-Offer
-    Stop-Service $ourService # the test's own host takes its place, with the installed programs
+    Stop-Service $ourService # the test's own host takes its place, with the installed program
     $flag = "$work\streaming"
+    # A stock client: ours would also leave a mark on this computer, and then the host's answer would not be needed
     @"
 import { existsSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stream } from '$(([uri](Convert-Path "$PSScriptRoot\..\..\tooling\e2e-stream.mjs")).AbsoluteUri)';
 const [,, flag, host, client] = process.argv;
-await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'software', host, client, port: 47989, onStreaming: async () => {
+await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'software', host, client, stockClient: true, port: 47989, onStreaming: async () => {
   writeFileSync(flag, '');
   while (existsSync(flag)) await sleep(250);
 } });
 "@ | Set-Content "$work\stream.mjs"
-    $stream = Start-Process node -PassThru -NoNewWindow -ArgumentList "`"$work\stream.mjs`" `"$flag`" `"$ourDir\sunshine.exe`" `"$client`""
+    $stream = Start-Process node -PassThru -NoNewWindow -ArgumentList "`"$work\stream.mjs`" `"$flag`" `"$ourDir\sunshine.exe`" `"$StockClient`""
     Wait-For 'the stream runs' { if ($stream.HasExited) { throw 'It ended' }; Test-Path $flag }
-    $mine = Get-Client | Where-Object { (Get-Owner $_) -eq $name }
-    Assert (Invoke-Button $mine.Id 'Yes') 'the user says yes'
-    Wait-For 'the client says that it has to wait' { (Get-Texts $mine.Id) -match 'has to wait until nobody uses this computer' }
+    Assert (Invoke-Button (Get-Client).Id 'Yes') 'the user says yes'
+    Wait-For 'the client says that it has to wait' { (Get-Texts (Get-Client).Id) -match 'has to wait until nobody uses this computer' }
     Assert ((Get-Content $requests -Raw) -notmatch '\.msi') 'nothing is downloaded'
-    $mine | Stop-Process -Force
+    Close-Client
     Open-Client
-    Wait-For 'a second client shows its window' {
-        $mine = Get-Client | Where-Object { (Get-Owner $_) -eq $name }
-        (Get-Texts $mine.Id) -match 'Computers'
-    }
+    Wait-For 'a client that is opened now shows its window' { (Get-Texts (Get-Client).Id) -match 'Computers' }
     Start-Sleep 3 # as long as an offer may take
     Assert ((Get-Content $requests -Raw).Trim() -eq '') 'it does not even look'
     Remove-Item $flag
