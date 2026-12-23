@@ -64,7 +64,6 @@ namespace remote_ultra::adaptive_bitrate {
   constexpr double REPLACEMENT_STEP = 0.10;
   constexpr auto REPLACEMENT_INTERVAL_DOWN = 500ms;
   constexpr auto REPLACEMENT_INTERVAL_UP = 1s;
-  constexpr auto REPLACEMENT_RETRY = 5s;
 
   controller_t::controller_t(int ceiling, clock::time_point now):
       ceiling {ceiling},
@@ -254,14 +253,14 @@ namespace remote_ultra::adaptive_bitrate {
     if ((!down && !up) || (last && now - *last < (down ? REPLACEMENT_INTERVAL_DOWN : REPLACEMENT_INTERVAL_UP))) {
       return false;
     }
-    if (last_failure && now - *last_failure < REPLACEMENT_RETRY) {
+    if (retry_at && now < *retry_at) {
       return false;
     }
     last = now;
     return true;
   }
 
-  void replacements_t::failed(clock::time_point now) {
-    last_failure = now;
+  void replacements_t::failed(clock::time_point now, clock::duration wait) {
+    retry_at = now + wait;
   }
 }  // namespace remote_ultra::adaptive_bitrate

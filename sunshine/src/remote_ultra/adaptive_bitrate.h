@@ -179,12 +179,13 @@ namespace remote_ultra::adaptive_bitrate {
      * @brief Wait before the next try, because the last replacement failed.
      *
      * @param now Current time.
+     * @param wait How long to wait.
      */
-    void failed(clock::time_point now);
+    void failed(clock::time_point now, clock::duration wait = std::chrono::seconds {5});
 
   private:
     int ceiling;
     std::optional<clock::time_point> last;
-    std::optional<clock::time_point> last_failure;
+    std::optional<clock::time_point> retry_at;
   };
 }  // namespace remote_ultra::adaptive_bitrate

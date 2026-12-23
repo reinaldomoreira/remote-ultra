@@ -37,6 +37,7 @@ extern "C" {
 #include "nvenc/nvenc_encoder.h"
 #include "platform/common.h"
 #include "remote_ultra/adaptive_bitrate.h"
+#include "remote_ultra/packet_data.h"
 #include "remote_ultra/share_handle_lock.h"
 #include "stream.h"
 #include "sync.h"
@@ -2284,6 +2285,11 @@ namespace video {
         return ret;
       }
 
+      // FFmpeg's Vulkan encoders give out a buffer of their own, which can't be read or freed once they are closed
+      if (ctx->pix_fmt == AV_PIX_FMT_VULKAN && (ret = remote_ultra::own_packet_data(*av_packet)) < 0) {
+        return ret;
+      }
+
       if (av_packet->flags & AV_PKT_FLAG_KEY) {
         BOOST_LOG(debug) << "Frame "sv << frame_nr << ": IDR Keyframe (AV_FRAME_FLAG_KEY)"sv;
       }
@@ -3084,7 +3090,8 @@ namespace video {
             encoder_bitrate = config.bitrate;
             BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
           } else {
-            replacements.failed(std::chrono::steady_clock::now());
+            // Long, because here a failure too costs a hitch and an IDR frame
+            replacements.failed(std::chrono::steady_clock::now(), 1min);
             auto previous_config = config;
             previous_config.bitrate = encoder_bitrate;
             session = make_session(previous_config);

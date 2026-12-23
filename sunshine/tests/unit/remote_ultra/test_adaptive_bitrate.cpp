@@ -733,6 +733,13 @@ TEST(AdaptiveBitrateReplacementTests, WaitsFiveSecondsAfterAFailure) {
   EXPECT_TRUE(replacements.allow(clock::time_point {5100ms}, 20'000, 15'000));
 }
 
+TEST(AdaptiveBitrateReplacementTests, WaitsAsLongAsToldAfterAFailure) {
+  replacements_t replacements {20'000};
+  replacements.failed({}, 1min);
+  EXPECT_FALSE(replacements.allow(clock::time_point {59'999ms}, 20'000, 15'000));
+  EXPECT_TRUE(replacements.allow(clock::time_point {60'000ms}, 20'000, 15'000));
+}
+
 TEST(AdaptiveBitrateReplacementTests, IgnoresASmallStepDownFromTheCeiling) {
   replacements_t replacements {20'000};
   EXPECT_FALSE(replacements.allow({}, 20'000, 19'000));

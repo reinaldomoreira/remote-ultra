@@ -24,6 +24,7 @@
 #include <src/config.h>
 #include <src/globals.h>
 #include <src/remote_ultra/adaptive_bitrate.h>
+#include <src/remote_ultra/packet_data.h>
 #include <src/video.h>
 
 namespace video {
@@ -389,6 +390,23 @@ TEST_F(SoftwareEncoderTest, QueuedPacketsKeepTheirReplacementsWithoutTheEncoder)
   const auto &sps = packet->replacements->front();
   EXPECT_FALSE(sps.old.empty());
   EXPECT_NE(payload.find(sps.old), std::string_view::npos);
+}
+
+TEST(PacketDataTest, LeavesTheEncodersBuffer) {
+  std::string encoder_buffer = "frame";
+  bool freed = false;
+  video::packet_raw_avcodec owner;
+  auto *packet = owner.av_packet;
+  packet->buf = av_buffer_create(reinterpret_cast<std::uint8_t *>(encoder_buffer.data()), encoder_buffer.size(), [](void *opaque, std::uint8_t *) {
+    *static_cast<bool *>(opaque) = true;
+  }, &freed, 0);
+  packet->data = packet->buf->data;
+  packet->size = static_cast<int>(encoder_buffer.size());
+
+  ASSERT_EQ(remote_ultra::own_packet_data(*packet), 0);
+  EXPECT_TRUE(freed);
+  encoder_buffer.assign(encoder_buffer.size(), 'x');
+  EXPECT_EQ(std::string_view(reinterpret_cast<const char *>(packet->data), packet->size), "frame");
 }
 
 TEST_F(SoftwareEncoderTest, Mpeg2KeepsEncodingUntilTheNewEncoderIsReady) {
