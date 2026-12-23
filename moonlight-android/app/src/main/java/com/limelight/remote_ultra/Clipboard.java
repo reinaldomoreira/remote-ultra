@@ -87,7 +87,7 @@ public class Clipboard implements ClipboardManager.OnPrimaryClipChangedListener,
                             intent.getIntExtra(Game.EXTRA_PORT, NvHTTP.DEFAULT_HTTP_PORT)),
                     intent.getIntExtra(Game.EXTRA_HTTPS_PORT, 0), intent.getStringExtra(Game.EXTRA_UNIQUEID),
                     hostCert, PlatformBinding.getCryptoProvider(context));
-            return new ClipboardWorker.Host(http.getPinnedClient(), http.getHttpsUrl(true), hostCert);
+            return new ClipboardWorker.Host(http::getPinnedClient, http.getHttpsUrl(true), hostCert);
         }, hooks.conn.getRiKey().getEncoded(), this);
         worker.start();
     }

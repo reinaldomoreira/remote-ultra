@@ -88,7 +88,7 @@ public class ClipboardWorkerTest {
         // One address: localhost has two, and the failure reported would be that of the one nobody listens on
         HttpUrl url = server.url("/").newBuilder().host("127.0.0.1").build();
         ClipboardWorker result = new ClipboardWorker(
-                () -> new ClipboardWorker.Host(client, url, paired.certificate()), RI_KEY,
+                () -> new ClipboardWorker.Host(() -> client, url, paired.certificate()), RI_KEY,
                 new ClipboardWorker.Listener() {
                     @Override
                     public void onReady() {

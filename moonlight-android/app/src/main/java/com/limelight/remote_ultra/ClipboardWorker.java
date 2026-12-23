@@ -16,6 +16,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import javax.net.ssl.SSLPeerUnverifiedException;
 
@@ -50,8 +51,8 @@ final class ClipboardWorker {
         }
     }
 
-    /** cert: the one the host was paired with; no other is accepted. */
-    record Host(OkHttpClient client, HttpUrl url, X509Certificate cert) {}
+    /** client: gives a new one each time. cert: the one the host was paired with; no other is accepted. */
+    record Host(Supplier<OkHttpClient> client, HttpUrl url, X509Certificate cert) {}
 
     /** All of these run on the worker's threads. */
     interface Listener {
@@ -80,8 +81,7 @@ final class ClipboardWorker {
             new LinkedBlockingQueue<>(), new ThreadPoolExecutor.DiscardPolicy());
     private final AtomicInteger sends = new AtomicInteger();
     private volatile Call post;
-    private volatile OkHttpClient client;
-    private volatile HttpUrl url;
+    private volatile Host host;
 
     ClipboardWorker(Callable<Host> connect, byte[] riKey, Listener listener) {
         this.connect = connect;
@@ -144,7 +144,7 @@ final class ClipboardWorker {
                     LimeLog.warning("Clipboard item is empty or over the size limit, not sent");
                     return;
                 }
-                Call call = client.newCall(request(null)
+                Call call = call(request(null)
                         .post(RequestBody.create(item.body, MediaType.get(item.type))).build());
                 post = call;
                 if (number != sends.get() || isStopped()) {
@@ -170,8 +170,8 @@ final class ClipboardWorker {
         try {
             do {
                 try {
-                    if (client == null) {
-                        open(connect.call());
+                    if (host == null) {
+                        host = connect.call();
                     }
                     // Straight on to the next poll after an answer or a minute without news; anything else waits
                     long next;
@@ -194,9 +194,9 @@ final class ClipboardWorker {
         return stopped.getCount() == 0;
     }
 
-    private void open(Host host) {
-        url = host.url.newBuilder().encodedPath("/remote-ultra/clipboard").build();
-        client = host.client.newBuilder()
+    // For one request each: the host refuses to resume a TLS session, which a second connection of one client would try
+    private Call call(Request request) {
+        return host.client.get().newBuilder()
                 .dispatcher(dispatcher)
                 .readTimeout(idleTimeoutMs, TimeUnit.MILLISECONDS)
                 .followRedirects(false)
@@ -210,18 +210,19 @@ final class ClipboardWorker {
                         return false;
                     }
                 })
-                .build();
+                .build()
+                .newCall(request);
     }
 
     private Request.Builder request(String query) {
         return new Request.Builder()
-                .url(url.newBuilder().query(query).build())
+                .url(host.url.newBuilder().encodedPath("/remote-ultra/clipboard").query(query).build())
                 .header("X-Remote-Ultra-Session", token);
     }
 
     /** The number to ask with next, or -1 to wait first. */
     private long poll(long seq) throws IOException {
-        try (Response response = client.newCall(request(seq < 0 ? null : "after=" + seq).build()).execute()) {
+        try (Response response = call(request(seq < 0 ? null : "after=" + seq).build()).execute()) {
             long arrivedAt = System.currentTimeMillis();
             long hostSeq = parseSeq(response.header(SEQ_HEADER));
             // Stock hosts lack the header, 501 is a host without a desktop clipboard, 403 a guest who may not use it
