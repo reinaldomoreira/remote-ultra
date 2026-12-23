@@ -107,14 +107,17 @@ namespace remote_ultra::clipboard::wayland {
         }
         wake_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
         wl_registry_add_listener(wl_display_get_registry(display_), &registry_listener, this);
-        if (wake_ < 0 || !roundtrip() || !manager_ || !seat_) {
+        if (wake_ < 0 || !roundtrip()) {
+          return session_e::unresponsive;
+        }
+        if (!manager_ || !seat_) {
           return session_e::unsupported;
         }
         device_ = zwlr_data_control_manager_v1_get_data_device(manager_, seat_);
         zwlr_data_control_device_v1_add_listener(device_, &device_listener, this);
         // The compositor starts with what is already in the clipboard, which is not a change.
         if (!roundtrip() || finished_) {
-          return session_e::unsupported;
+          return session_e::unresponsive;
         }
         changed_ = false;
         return session_e::shared;
@@ -237,65 +240,18 @@ namespace remote_ultra::clipboard::wayland {
         wl_display_flush(display_);
         close(ends[1]);
 
-        std::optional<std::string> data {std::in_place};
-        const auto deadline = clock_t::now() + TRANSFER_TIMEOUT;
-        std::array<char, 65536> buffer;
-        while (true) {
-          if (!wait_for(ends[0], POLLIN, deadline)) {
-            data.reset();
-            break;
-          }
-          const auto size = read(ends[0], buffer.data(), buffer.size());
-          if (size == 0) {
-            break;
-          }
-          if (size < 0 && (errno == EAGAIN || errno == EINTR)) {
-            continue;
-          }
-          if (size < 0 || data->size() + size > limit) {
-            data.reset();
-            break;
-          }
-          data->append(buffer.data(), size);
-        }
-        close(ends[0]);
-        return data;
-      }
-
-      static void send(const std::string_view data, const int fd) {
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-        for (auto rest = data; !rest.empty() && wait_for(fd, POLLOUT, clock_t::now() + TRANSFER_TIMEOUT);) {
-          if (const auto size = ::write(fd, rest.data(), rest.size()); size >= 0) {
-            rest.remove_prefix(size);
-          } else if (errno != EAGAIN && errno != EINTR) {
-            break;
-          }
-        }
-        close(fd);
+        return read_pipe(ends[0], limit);
       }
 
       void set_selection(content_t content) {
-        const bool is_text = content.type == text_type;
-        if (!is_text) {
-          // Encoded again, so that no other app ever decodes remote data.
-          const auto mime = compose(content);
-          QBuffer png;
-          if (!mime || !qvariant_cast<QImage>(mime->imageData()).save(&png, "PNG")) {
-            return;
-          }
-          content.body = png.data().toStdString();
+        if (!reencode(content)) {
+          return;
         }
-
         auto source = std::make_unique<source_t>(zwlr_data_control_manager_v1_create_data_source(manager_), std::move(content.body));
         zwlr_data_control_source_v1_add_listener(source->handle, &source_listener, this);
-        if (is_text) {
-          for (const auto *const format : TEXT_FORMATS) {
-            zwlr_data_control_source_v1_offer(source->handle, format);
-          }
-        } else {
-          zwlr_data_control_source_v1_offer(source->handle, png_type);
+        for (const auto *const format : formats_of(content.type)) {
+          zwlr_data_control_source_v1_offer(source->handle, format);
         }
-        zwlr_data_control_source_v1_offer(source->handle, marker);
         zwlr_data_control_device_v1_set_selection(device_, source->handle);
         source_ = std::move(source);
         changed_ = false;  // what was there before is gone
@@ -381,9 +337,9 @@ namespace remote_ultra::clipboard::wayland {
         const auto &source = static_cast<connection_t *>(data)->source_;
         const bool is_current = source && source->handle == handle;
         if (format == std::string_view {marker}) {
-          send("1", fd);
+          write_pipe("1", fd);
         } else {
-          send(is_current ? std::string_view {source->body} : ""sv, fd);
+          write_pipe(is_current ? std::string_view {source->body} : ""sv, fd);
         }
       },
       .cancelled = [](void *data, zwlr_data_control_source_v1 *handle) {
@@ -396,6 +352,76 @@ namespace remote_ultra::clipboard::wayland {
     std::mutex active_mutex;
     std::shared_ptr<connection_t> active;  ///< The connection in use.
   }  // namespace
+
+  std::optional<std::string> read_pipe(const int fd, const std::size_t limit) {
+    std::optional<std::string> data {std::in_place};
+    const auto deadline = clock_t::now() + TRANSFER_TIMEOUT;
+    std::array<char, 65536> buffer;
+    while (true) {
+      if (!wait_for(fd, POLLIN, deadline)) {
+        data.reset();
+        break;
+      }
+      const auto size = read(fd, buffer.data(), buffer.size());
+      if (size == 0) {
+        break;
+      }
+      if (size < 0 && (errno == EAGAIN || errno == EINTR)) {
+        continue;
+      }
+      if (size < 0 || data->size() + size > limit) {
+        data.reset();
+        break;
+      }
+      data->append(buffer.data(), size);
+    }
+    close(fd);
+    return data;
+  }
+
+  bool write_pipe(const std::string_view data, const int fd) {
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+    auto rest = data;
+    while (!rest.empty() && wait_for(fd, POLLOUT, clock_t::now() + TRANSFER_TIMEOUT)) {
+      if (const auto size = ::write(fd, rest.data(), rest.size()); size >= 0) {
+        rest.remove_prefix(size);
+      } else if (errno != EAGAIN && errno != EINTR) {
+        break;
+      }
+    }
+    close(fd);
+    return rest.empty();
+  }
+
+  void block_sigpipe() {
+    sigset_t blocked;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &blocked, nullptr);
+  }
+
+  bool reencode(content_t &content) {
+    if (content.type == text_type) {
+      return true;
+    }
+    const auto mime = compose(content);
+    QBuffer png;
+    if (!mime || !qvariant_cast<QImage>(mime->imageData()).save(&png, "PNG")) {
+      return false;
+    }
+    content.body = png.data().toStdString();
+    return true;
+  }
+
+  std::vector<const char *> formats_of(const std::string_view type) {
+    std::vector<const char *> formats {marker};
+    if (type == text_type) {
+      formats.insert(formats.end(), TEXT_FORMATS.begin(), TEXT_FORMATS.end());
+    } else {
+      formats.push_back(png_type);
+    }
+    return formats;
+  }
 
   std::optional<content_t> read_offer(const std::vector<std::string> &formats, const fetch_t &fetch) {
     const auto offers = [&formats](const std::string_view format) {
@@ -437,9 +463,25 @@ namespace remote_ultra::clipboard::wayland {
     return std::nullopt;
   }
 
+  bool lacks_data_control() {
+    return connection_t {}.connect() == session_e::unsupported;
+  }
+
   session_e start(std::function<void(content_t)> on_change, std::function<bool()> is_active) {
+    {
+      const std::scoped_lock lock {active_mutex};
+      if (active) {
+        return session_e::shared;
+      }
+    }
+    // A session does not gain the protocol, and each client's request gets here.
+    static bool is_unsupported = false;
+    if (is_unsupported) {
+      return session_e::unsupported;
+    }
     auto connection = std::make_shared<connection_t>();
     if (const auto session = connection->connect(); session != session_e::shared) {
+      is_unsupported = session == session_e::unsupported;
       return session;
     }
     {
@@ -447,19 +489,13 @@ namespace remote_ultra::clipboard::wayland {
       active = connection;
     }
     std::thread {[connection, on_change = std::move(on_change), is_active = std::move(is_active)]() {
-      // Writing to an app that stopped reading must not end the process.
-      sigset_t blocked;
-      sigemptyset(&blocked);
-      sigaddset(&blocked, SIGPIPE);
-      pthread_sigmask(SIG_BLOCK, &blocked, nullptr);
-
+      block_sigpipe();
       connection->run(on_change, is_active);
       {
         const std::scoped_lock lock {active_mutex};
         active.reset();
       }
-      // shortcut: not reconnected, add it if a compositor turns out to restart under a running host
-      BOOST_LOG(warning) << "Lost the Wayland session: the clipboard is no longer shared"sv;
+      BOOST_LOG(warning) << "Lost the Wayland session: the clipboard is not shared until a client asks again"sv;
     }}.detach();
     return session_e::shared;
   }

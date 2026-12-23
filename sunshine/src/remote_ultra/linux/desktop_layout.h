@@ -10,6 +10,7 @@
 // standard includes
 #include <map>
 #include <string>
+#include <string_view>
 
 // local includes
 #include "src/input.h"
@@ -43,4 +44,13 @@ namespace remote_ultra::desktop_layout {
    * @param port Touch port of a stream; left alone while the layout is unknown.
    */
   void follow(input::touch_port_t &port);
+
+  /**
+   * @brief Check whether a monitor was turned since its capture started, for a capture whose picture does not show it.
+   *
+   * @param output_name Name of the monitor.
+   * @param transform Wayland output transform when the capture started.
+   * @return `false` while the layout or the monitor is unknown.
+   */
+  bool turned(std::string_view output_name, int transform);
 }  // namespace remote_ultra::desktop_layout
