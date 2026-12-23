@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push:
-    branches: [wt/linux-packages]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -82,7 +80,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -201,7 +199,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -341,7 +339,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: false
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -677,7 +675,7 @@ jobs:
 
   android:
     needs: changes
-    if: false
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -950,7 +948,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
