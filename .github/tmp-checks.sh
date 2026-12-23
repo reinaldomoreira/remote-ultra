@@ -24,6 +24,7 @@ mutate ignores-switch $U 's/!StreamingPreferences::get()->checkForUpdates || !In
 mutate during-control $U 's/if (streaming || m_Canceled || !m_Config.start/if (m_Canceled || !m_Config.start/'
 mutate hanging-host $U 's/reply->error() == QNetworkReply::OperationCanceledError || reply->error() == QNetworkReply::TimeoutError ||/false ||/'
 mutate follows-redirect $U 's/QNetworkRequest::ManualRedirectPolicy/QNetworkRequest::NoLessSafeRedirectPolicy/'
+mutate monitors-alone $U 's/ || answer.contains("<RuStreaming>1")//'
 mutate after-cancel $U 's/^    m_Canceled = true;//'
 
 echo '== the real dialogs, with a throwaway key and a local site'
