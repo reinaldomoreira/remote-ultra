@@ -9,33 +9,22 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  stock: # what the package test saw most often, and our installer of a green run
+  exact:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: {n: [1, 2], which: [stock, ours]}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: {name: installer-sunshine-linux, path: ours, run-id: 51260414996, github-token: '${{ github.token }}'}
-      - env: {GH_TOKEN: '${{ github.token }}'}
+      - if: matrix.which == 'ours'
+        uses: actions/download-artifact@v8
+        with: {name: host-linux-symbols, path: ours, run-id: 51274857195, github-token: '${{ github.token }}'}
+      - if: matrix.which == 'stock'
+        env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           gh release download v2026.914.233613 --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --dir stock
           echo "c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21 *$(ls stock/*.deb)" | sha256sum -c
-          sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p fs.suid_dumpable=2
-          for which in stock ours; do docker run --rm --ulimit core=-1 -v "$PWD:/w:ro" ubuntu:24.04 bash /w/tooling/exit-loop/container.sh "/w/$which" 200; done
-  symbols:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v7
-        with: {submodules: recursive}
-      - name: Build with symbols
-        working-directory: sunshine
-        run: |
-          sed -i 's/-DCMAKE_BUILD_TYPE=Release"/-DCMAKE_BUILD_TYPE=RelWithDebInfo"/' scripts/linux_build.sh; git diff --stat
-          for step in deps cmake validation build package; do ./scripts/linux_build.sh --step=$step; done > build.log 2>&1 || { tail -80 build.log; exit 1; }
-          mkdir ../ours; cp build/cpack_artifacts/*.deb ../ours/; cp "$(readlink -f build/sunshine)" ../ours/unstripped
-      - uses: actions/upload-artifact@v7
-        with: {name: host-linux-symbols, path: ours, retention-days: 3}
       - run: |
-          sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p fs.suid_dumpable=2
-          docker run --rm --ulimit core=-1 -v "$PWD:/w:ro" ubuntu:24.04 bash /w/tooling/exit-loop/container.sh /w/ours 400
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p fs.suid_dumpable=2; nproc
+          docker run --rm --ulimit core=-1 --security-opt seccomp=unconfined -v "$PWD:/w:ro" ubuntu:24.04 bash /w/tooling/exit-loop/exact.sh /w/${{ matrix.which }} 300
