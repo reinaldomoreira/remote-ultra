@@ -210,8 +210,9 @@ TEST_F(MonitorInputTest, KeepsTheMouseInUseWhenAnotherMonitorStarts) {
 }
 
 TEST_F(MonitorInputTest, CreatesNoMouseWithoutAStream) {
-  input::prepare_mouse(monitor_port(0));
+  input::prepare_mouse(monitor_port(1920));
   EXPECT_EQ(context_->mouse, nullptr);
+  EXPECT_EQ(context_->mouse_viewport.offset_x, 0);
 }
 
 TEST_F(MonitorInputTest, ReusesTheStateOfAMonitorOnReconnect) {

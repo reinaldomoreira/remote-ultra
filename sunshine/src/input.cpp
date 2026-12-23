@@ -2628,7 +2628,7 @@ namespace input {
 
   void prepare_mouse(const touch_port_t &touch_port) {
     dispatch_input_task([touch_port]() {
-      if (platf_input) {
+      if (platf_input && touch_port) {
         platf::virtualhid::get_input_context(platf_input).prepare_mouse(platform_touch_port(touch_port));
       }
     });

@@ -19,6 +19,7 @@
 
 namespace input {
   struct input_t;
+  struct touch_port_t;
 
   /**
    * @brief Write a debug log representation of the input packet.
