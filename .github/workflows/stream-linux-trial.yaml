@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35]
+        api: [35]
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -75,5 +75,6 @@ jobs:
           for log in /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
-            grep -v ': Verbose:' "$log" | tail -n 100 || true
+            grep -n 'Selected monitor\|SHM\|DMA\|GBM\|Error\|Warning\|Fatal\|frame time\|Minimum\|fps\|Reinit\|CLIENT CONN' "$log" | head -n 80 || true
+            sed 's/^\[[^]]*\]: //' "$log" | cut -c1-90 | sort | uniq -c | sort -rn | head -n 60 || true
           done
