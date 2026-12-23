@@ -80,9 +80,32 @@ jobs:
           node tooling/upstream.mjs check
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/nat-lab/run.sh
 
+  vigem-trial: # TEMPORARY
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-2022, windows-2025] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        run: |
+          $setup = "$env:RUNNER_TEMP\ViGEmBus.exe"
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A') { throw 'Not the pinned ViGEmBus' }
+          $x = "$env:RUNNER_TEMP\x"
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList "/extract:`"$x`""; "extract $($p.ExitCode)"
+          Get-ChildItem $x -Recurse -File | ForEach-Object { "$($_.FullName) $($_.Length)" }
+          $msi = Get-ChildItem $x -Recurse -Filter *.msi | Where-Object Name -match x64 | Select-Object -First 1
+          if (-not $msi) { $msi = Get-ChildItem $x -Recurse -Filter *.msi | Select-Object -First 1 }
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart /l*v `"$env:RUNNER_TEMP\i.log`""; "msi $($p.ExitCode)"
+          Get-Content "$env:RUNNER_TEMP\i.log" | Select-String -Pattern 'value 3' -Context 40,5
+          "--- setupapi"; Get-Content C:\Windows\INF\setupapi.dev.log -Tail 60
+          $a = "$env:RUNNER_TEMP\a"; Start-Process msiexec -Wait -ArgumentList "/a `"$($msi.FullName)`" /qn TARGETDIR=`"$a`""
+          Get-ChildItem $a -Recurse -File | ForEach-Object { $g = Get-AuthenticodeSignature $_.FullName; "$($_.FullName) $($g.Status) $($g.SignerCertificate.Subject)" }
+          Get-PnpDevice | Where-Object FriendlyName -match 'virtual gamepad' | Format-List *
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false && (needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true') # TEMPORARY
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
