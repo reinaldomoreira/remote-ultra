@@ -26,7 +26,7 @@ jobs:
           echo 'c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21 *host.deb
           787b0dcbd42ae90620e76fb8d77d7c441ba6473a91c2d7fc3a0fc2466f992437 *client.AppImage' | sha256sum -c
           sudo apt-get update -q
-          sudo apt-get install -yq ./host.deb x11-xserver-utils libopengl0 libegl1 xvfb
+          sudo apt-get install -yq ./host.deb x11-apps x11-utils x11-xserver-utils libopengl0 libegl1 xvfb
           chmod +x client.AppImage
           ./client.AppImage --appimage-extract > /dev/null
           getcap "$(readlink -f /usr/bin/sunshine)"; ls /dev/dri || true

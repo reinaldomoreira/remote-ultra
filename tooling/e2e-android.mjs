@@ -115,7 +115,12 @@ async function main() {
       const shown = framesShown(DUMP);
       const elapsed = (Date.now() - start.at) / 1000;
       const report = hostReport(hostLog());
-      const pixel = middlePixel(adb('exec-out', 'screencap'));
+      const RAW = adb('exec-out', 'screencap'); const [W, H] = [RAW.readUInt32LE(0), RAW.readUInt32LE(4)];
+      for (const fy of [0.05, 0.3, 0.5, 0.7, 0.95]) console.log('phone', W, H, fy, [0.05, 0.3, 0.5, 0.7, 0.95].map((fx) => [...RAW.subarray(16 + 4 * (W * Math.floor(H * fy) + Math.floor(W * fx))).subarray(0, 3)].join(',')).join(' '));
+      const X = execFileSync('xwd', ['-root', '-silent'], { maxBuffer: 64 << 20 }).subarray(-1280 * 720 * 4);
+      for (const fy of [0.05, 0.3, 0.5, 0.7, 0.95]) console.log('host', fy, [0.05, 0.3, 0.5, 0.7, 0.95].map((fx) => [...X.subarray(4 * (1280 * Math.floor(720 * fy) + Math.floor(1280 * fx))).subarray(0, 3)].join(',')).join(' '));
+      try { console.log(execFileSync('xwininfo', ['-root', '-tree']).toString()); } catch (e) { console.log(e.message); }
+      const pixel = middlePixel(RAW);
       const measured = { encoder: report.encoder, sentFps: (report.sent - start.sent) / elapsed, shownFps: shown / elapsed, pixel };
       console.log('phone:', measured);
       const wanted = [...Buffer.from(opt.color, 'hex')];
