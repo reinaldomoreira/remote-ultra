@@ -303,14 +303,15 @@ export async function stream({
     if (service) serviceCommand('Restart-Service', service);
     else startHost();
     await hostAnswers();
-    // Kills the host as a crash would, and starts it again. Its service does that by itself.
-    const crashHost = async () => {
+    // Kills the host as a crash would, and starts it again, after `whileGone()`. Its service does that by itself.
+    const crashHost = async (whileGone) => {
       if (service) {
         serviceCommand('Stop-Process -Force -Name', 'sunshine');
       } else {
         killHost();
         await until('the host is gone', 12, () => gone(host));
         host = undefined;
+        whileGone?.();
         startHost();
       }
       await hostAnswers();
@@ -381,7 +382,7 @@ export async function stream({
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await Promise.race([hostStopped, run({ dir, address, api, killHost, crashHost, startClient, pairClient, hostLog, hostPid: host?.pid, gone, proxy })]);
+      const result = await Promise.race([hostStopped, run({ dir, address, api, killHost, crashHost, startIn, startClient, pairClient, hostLog, hostPid: host?.pid, gone, proxy })]);
       passed = true;
       return result;
     }
