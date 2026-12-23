@@ -146,7 +146,7 @@ export function joinProblems({ screenPackets, pictureAfterSeconds, moved, longes
 
 export const count = (log, text) => log.split(text).length - 1;
 
-function tools({ dir, address, api, startClient, hostLog, gone }, codec, decoder = 'hardware', displayMode = 'windowed') {
+export function tools({ dir, address, api, startClient, hostLog, gone }, codec, decoder = 'hardware', displayMode = 'windowed') {
   const output = (name) => readFileSync(join(dir, `${name}.out`), 'utf8');
   return {
     output,
