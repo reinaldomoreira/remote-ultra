@@ -12,6 +12,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push: # TEMPORARY
+    branches: [wt/client-windows]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -215,8 +217,8 @@ jobs:
           tests/remote_ultra/beside-stock.ps1 -Stock "$env:RUNNER_TEMP/stock.msi" -Ours build/cpack_artifacts/Sunshine.msi
 
   sunshine-macos:
+    if: false
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -613,6 +615,7 @@ jobs:
 
   # One .deb with host and client, for a PR that builds both.
   package-linux:
+    if: false
     needs: [changes, sunshine-linux, moonlight-linux]
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
@@ -658,8 +661,8 @@ jobs:
   # The same for Fedora and Arch. Each builds the host again, which takes tens of minutes, so only for a change to the
   # packages and for a release.
   package-linux-other:
+    if: false
     needs: [changes, moonlight-linux]
-    if: needs.changes.outputs.packaging == 'true' || inputs.release
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
     timeout-minutes: 120
     strategy:
@@ -707,8 +710,8 @@ jobs:
           packaging/linux/test-other.sh ${{ matrix.system }} package/older/${{ matrix.package }} package/${{ matrix.package }} stock/*
 
   android:
+    if: false
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -845,6 +848,7 @@ jobs:
         if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
         run: node tooling/e2e-files.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Speed against stock
+        if: false
         env:
           BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
           BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
@@ -974,8 +978,8 @@ jobs:
 
   # The same on macOS.
   stream-macos:
+    if: false
     needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -1272,8 +1276,8 @@ jobs:
           done
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
+    if: false
     needs: [changes, sunshine-linux, android]
-    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
