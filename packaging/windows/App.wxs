@@ -197,7 +197,7 @@
         <Control Id="ClientChanges" Type="Text" X="37" Y="131" Width="308" Height="12" NoPrefix="yes" Text="- A firewall rule for the app." />
         <Control Id="HostChanges" Type="Text" X="37" Y="144" Width="308" Height="48" Hidden="yes" NoPrefix="yes" ShowCondition="HOST=&quot;1&quot;" HideCondition="NOT HOST=&quot;1&quot;"
                  Text="- To let this computer be controlled: a service that starts with Windows, a firewall rule, and a driver for virtual monitors, about which Windows asks you first. If Steam is installed, the host also sets up its sound drivers." />
-        <Control Id="Stays" Type="Text" X="25" Y="194" Width="320" Height="38" NoPrefix="yes" Text="Uninstalling leaves settings, pairings, logs, files you received, the sound drivers of Steam, and the trust in the publisher of the driver if you gave it. The rest goes." />
+        <Control Id="Stays" Type="Text" X="25" Y="194" Width="320" Height="38" NoPrefix="yes" Text="Uninstalling leaves settings, pairings, logs, files you received, the sound drivers of Steam, and the trust in the publisher of the driver if you gave it." />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />

@@ -183,7 +183,7 @@ Every pull request that touches a fork builds its installers, kept for 7 days as
 A run that builds both also has `installer-windows`, one `.msi` (x64) with host and client. To add or remove the host later,
 open *Apps*, *Remote Ultra*, *Modify*. Silent: `msiexec /i <file> /qn HOST=1`, or `ADDLOCAL=Host` instead of `HOST=1` if the same version is installed without it.
 It also asks whether the client may [contact servers on the internet](PRIVACY.md#desktop-client); silent: `CONTACT_INTERNET=0`,
-or with the same version already installed `ADDLOCAL=Offline` for no and `REMOVE=Offline` for yes.
+or with the same version already installed `ADDLOCAL=Offline` for no and `REMOVE=Offline` for yes. `ADDLOCAL=ALL` also means no.
 
 Besides the program it adds a firewall rule and, with the host, a service, another firewall rule and the virtual display
 driver. If Steam is installed, the host also sets up Steam's drivers for streaming sound. Microsoft's Visual C++ files are only
