@@ -1,6 +1,6 @@
 # Sourced by kwin-session.sh and gnome-session.sh: runs them inside a throwaway Arch Linux container (Docker needed).
 # Their desktops are newer than what the supported Ubuntu releases ship, so the test binary built there runs in Arch
-# with its own loader and libraries. Image and packages are of one fixed day.
+# with its own loader and libraries. Image and packages are of one fixed day; tooling/kde-session.sh reads both here.
 # shellcheck shell=bash
 
 # Goes on only as an ordinary user inside the container, in a session bus of its own.
@@ -70,9 +70,10 @@ start_pipewire() {
 }
 
 # Each filter in a process of its own; a filter without tests and a skipped test are failures.
+loader=(/libs/ld-linux-x86-64.so.2 --library-path /libs)
 run_tests() {
   for filter in "$@"; do
-    /libs/ld-linux-x86-64.so.2 --library-path /libs /tests/test_sunshine --gtest_color=yes --gtest_filter="$filter" | tee -a out.log || {
+    "${loader[@]}" /tests/test_sunshine --gtest_color=yes --gtest_filter="$filter" | tee -a out.log || {
       tail -n 30 /tmp/desktop.log
       exit 1
     }

@@ -17,8 +17,16 @@ kwin_renders() {
     grep 'Compositing is active' | grep 'OpenGL version'
 }
 start_pipewire
-kwin_wayland --virtual --width 1280 --height 800 --socket "$WAYLAND_DISPLAY" > /tmp/desktop.log 2>&1 &
+# Started again when it ends, as Plasma does: a test ends it
+while :; do
+  kwin_wayland --virtual --width 1280 --height 800 --socket "$WAYLAND_DISPLAY" || sleep 1
+done > /tmp/desktop.log 2>&1 &
 wait_for kwin_renders
 
+# Arch's libraries first, because PipeWire loads its plugins from there
+loader=(/lib64/ld-linux-x86-64.so.2 --library-path /usr/lib:/libs)
 # The layout's thread never ends, so it stays out of the tests that fork
-run_tests 'DesktopLayoutKwinSessionTest.*' 'VirtualDisplayKwinSessionTest.*:ClipboardWaylandSessionTest.*'
+for filter in 'DesktopLayoutKwinSessionTest.*' 'VirtualDisplayKwinSessionTest.*:ClipboardWaylandSessionTest.*'; do
+  wait_for kwin_renders
+  run_tests "$filter"
+done
