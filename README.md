@@ -89,6 +89,7 @@ stops you from starting Sunshine while ours runs: connections then fail at rando
 If the copy failed, for example because a file was in use: stop our service, delete `config` in our installation folder and run
 `scripts\import-stock-config.ps1` there as administrator. The copy also refuses a Sunshine that ordinary Windows users can change,
 for example in a folder directly under `D:\`; if you trust its settings, add `-Source <Sunshine's folder>`.
+If the whole installation failed, delete `config` too before the next one, or the first copy stays.
 
 ## Installers
 
