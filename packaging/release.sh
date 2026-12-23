@@ -14,8 +14,8 @@ trap 'rm -rf "${private:?}"' EXIT
 
 one() {
   local files
-  files=("$in"/$1)
-  if [ ${#files[@]} != 1 ] || [ ! -f "${files[0]}" ]; then
+  mapfile -t files < <(compgen -G "$in/$1")
+  if [ ${#files[@]} != 1 ]; then
     echo "Expected one file at $1, found: ${files[*]}" >&2
     return 1
   fi

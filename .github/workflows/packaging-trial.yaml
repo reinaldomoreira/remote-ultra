@@ -13,7 +13,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck -S warning packaging/*.sh packaging/linux/*.sh && node --test "tooling/*.test.mjs" | tail -n 8
+      - if: always()
+        run: shellcheck -S warning packaging/*.sh packaging/linux/*.sh && node --test "tooling/*.test.mjs" | tail -n 8
       - name: Stock programs in the place of ours
         env:
           GH_TOKEN: ${{ github.token }}
