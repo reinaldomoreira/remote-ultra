@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push: # TEMPORARY
-    branches: [wt/client-rename]
   # Host and client together: a PR may build only one of them. It also fills main's caches, the only ones a new PR can
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
@@ -91,7 +89,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }} # ViGEmBus refuses Windows Server 2022
     timeout-minutes: 90
     defaults:
@@ -251,7 +249,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -332,7 +330,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -407,6 +405,8 @@ jobs:
         include:
           - os: windows
             qt_version: 6.12.1
+          - os: macos
+            qt_version: 6.11.3
     runs-on: ${{ matrix.os == 'windows' && (!inputs.release && vars.WINDOWS_RUNNER || 'windows-2025') || (!inputs.release && vars.MACOS_RUNNER || 'macos-26') }}
     timeout-minutes: 90
     defaults:
@@ -530,7 +530,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -702,7 +702,7 @@ jobs:
   # packages and for a release.
   package-linux-other:
     needs: [changes, moonlight-linux]
-    if: false
+    if: needs.changes.outputs.packaging == 'true' || inputs.release
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
     timeout-minutes: 120
     strategy:
@@ -751,7 +751,7 @@ jobs:
 
   android:
     needs: changes
-    if: false
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -832,7 +832,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -1027,7 +1027,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -1152,7 +1152,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1287,7 +1287,7 @@ jobs:
   stream-cross-os: # our host on Linux and our client on Windows, then the other way round
     needs: [changes, sunshine-windows, moonlight, sunshine-linux, moonlight-linux]
     # The builds of a fork the PR doesn't touch are skipped, and then this is too
-    if: false
+    if: ${{ !cancelled() && needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' && needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success' }}
     runs-on: windows-2025 # not WINDOWS_RUNNER: it changes the machine
     timeout-minutes: 20
     defaults:
@@ -1316,7 +1316,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: false
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
