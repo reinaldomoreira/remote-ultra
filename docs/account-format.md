@@ -19,7 +19,9 @@ nothing.
   keys are the raw 32 bytes. An X25519 result of only zeros is refused (OpenSSL's `EVP_PKEY_derive` fails by itself).
 - Messages are JSON objects in strict UTF-8 without a byte order mark. Fixed-size bytes are lowercase hex of the exact
   length. Certificates (DER) and lists are standard base64 with padding, and encoding them again must give the same text.
-  Numbers are written as plain integers and no field twice; a reader need not check these two.
+  Numbers are written as plain integers and no field twice; a reader need not check these two. Half a surrogate pair
+  (`"\ud800"`) or a number that overflows (`1e999`) makes the whole text `malformed`, also in an unknown field: some JSON
+  libraries refuse it, and an editor that kept it would lock out every host.
 - Every random value comes from the system's generator. Vectors use fixed ones.
 
 ## 2. Keys and codes
@@ -75,12 +77,13 @@ checked exactly as received**, never written again from the parsed form.
   "key": hex 32 }                   the account's public key that signs this list
 ```
 
-- `name`: 1 to 64 bytes, without U+0000–1F, 7F–9F, 200B–200F, 2028–202E, 2060–206F, FEFF and lone surrogates. A device
-  makes its own name fit before it joins. Show it as plain text.
+- `name`: 1 to 64 bytes, without U+0000–1F, 7F–9F, 200B–200F, 2028–202E, 2060–206F, FEFF. A device makes its own name
+  fit before it joins. Show it as plain text.
 - `certificate`: at most 2,048 bytes. Clients pin a host's, so a host with a new one joins again, and a host whose
-  certificate has another issuer than subject doesn't start a join: authorities change them often. One that doesn't parse
-  pairs nobody, but doesn't make the list wrong. `key`, `certificate` and `topic` are unique among the devices, those that
-  `removed` takes away included.
+  certificate has another issuer than subject doesn't start a join: authorities change them often. One is valid only
+  if it parses and encoding it again gives the same bytes; otherwise its `H` in `removed` could miss the paired one. An
+  invalid one pairs nobody, but doesn't make the list wrong. `key`, `certificate` and `topic` are unique among the
+  devices, those that `removed` takes away included.
 - `seed` of a client and `recovery` of a host: the seed, and `R`, sealed for that device only: `E ‖ AES-GCM(D(X25519(e,
   key), name, E ‖ key), nonce of zeros, no extra data, secret)`, with name `"seed"` or `"host-recovery"` and a new X25519
   pair `e`, `E` for each one. So a removed host that gets the list learns nothing of the new `R`. The device compares what
@@ -201,7 +204,8 @@ ASCII characters: `D(code, "join-listen")` is the address secret (section 7), `"
 
 1. T shows the code and listens for 600 s, by a clock that can't be set.
 2. N sends `{"type": "join", "id": hex 16, "commit": H(L("join-commit") ‖ r), "device": {kind, name, certificate, key,
-   topic}}`, with `r` 32 random bytes and `topic` only for a host. The certificate must parse with no byte left over.
+   topic}}`, with `r` 32 random bytes and `topic` only for a host. The certificate must be valid
+   (section 3).
 3. T answers `{"reply_to", "code": "waiting", "nonce": hex 32, "account": the account's public key}`, always the same
    bytes. **N keeps the first one with its id. Any other bytes later end the join:** whoever knows `r` could choose them
    so that they give the digits they want.
