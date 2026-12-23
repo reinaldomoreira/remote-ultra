@@ -17,9 +17,10 @@ for (const i of [0, 1]) {
   wev.stdout.on('data', (part) => { logs[i] += part; });
   await sleep(2000);
 }
-const host = spawn(process.argv[2], ['--gtest_filter=TemporaryDesktopSize.*'], { env: { ...process.env, DESKTOP_SIZE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+const host = spawn(process.argv[2], ['--gtest_filter=TemporaryDesktopSize.*'], { env: { ...process.env, DESKTOP_SIZE: '1' }, stdio: ['pipe', 'pipe', 'inherit', 'pipe'] });
 let output = '';
 host.stdout.on('data', (part) => { output += part; });
+host.stdio[3].on('data', (part) => { output += part; });
 let closed = null;
 host.on('close', (...how) => { closed = how; });
 const hostLog = () => { try { console.log(readFileSync('test_sunshine.log', 'utf8').slice(-12000)); } catch (error) { console.log(error.message); } };
