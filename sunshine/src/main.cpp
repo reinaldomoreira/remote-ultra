@@ -15,6 +15,7 @@
 #ifdef __APPLE__
   #include "platform/macos/misc.h"
   #include "remote_ultra/macos/host_hooks.h"
+  #include "remote_ultra/macos/stock.h"
 
   #include <mach-o/dyld.h>
 #endif
@@ -301,6 +302,12 @@ int main(int argc, char *argv[]) {
   }
 
   config::select_all_gamepad_drivers_if_licensed(lvh::get_license_status().license.licensed());
+#endif
+
+#ifdef __APPLE__
+  if (remote_ultra::stock::blocks_start()) {
+    return 0;  // not a failure, or launchd would start us again and again
+  }
 #endif
 
   // Adding guard here first as it also performs recovery after crash,

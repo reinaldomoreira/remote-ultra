@@ -1,5 +1,6 @@
 #include "product.h"
 #include "brand.h"
+#include "hosttoggle.h"
 
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -54,9 +55,7 @@ Product::Product(QObject* parent)
     const QSettings service("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\" + Brand::value("windowsService"),
                             QSettings::NativeFormat);
     m_Host = findWindowsHost(service.value("ImagePath").toString(), programFiles());
-#elif defined(Q_OS_DARWIN)
-    m_Host = findMacHost(QCoreApplication::applicationDirPath());
-#else
+#elif !defined(Q_OS_DARWIN)
     const QString dir = QCoreApplication::applicationDirPath();
     if (dir.startsWith("/opt/")) { // spares everyone else the call
         m_Host = findLinuxHost(dir, "/usr/bin/sunshine", unitPath());
@@ -89,15 +88,6 @@ std::optional<Product::Host> Product::findWindowsHost(const QString& servicePath
     return Host { host, { "--shortcut" } };
 }
 
-std::optional<Product::Host> Product::findMacHost(const QString& clientDir)
-{
-    const QString host = QDir::cleanPath(clientDir + "/../Library/LoginItems/" + Brand::value("name") + " Host.app");
-    if (!QFileInfo(host).isDir()) {
-        return std::nullopt;
-    }
-    return Host { "/usr/bin/open", { host } };
-}
-
 std::optional<Product::Host> Product::findLinuxHost(const QString& clientDir, const QString& hostPath, const QString& unitPath)
 {
     // A unit in the user's folder comes first for systemd, and Sunshine's AppImage puts one there
@@ -115,8 +105,64 @@ QString Product::homepage() const
 
 bool Product::hostInstalled() const
 {
+#ifdef Q_OS_DARWIN
+    return HostToggle::state() != HostToggle::State::Unavailable;
+#else
     return m_Host.has_value();
+#endif
 }
+
+#ifdef Q_OS_DARWIN
+void Product::openHost()
+{
+    switch (HostToggle::state()) {
+    case HostToggle::State::Off:
+        emit hostIsOff();
+        break;
+    case HostToggle::State::On:
+        emit hostIsOn();
+        break;
+    case HostToggle::State::NeedsApproval:
+        emit hostNeedsApproval();
+        break;
+    case HostToggle::State::Unavailable:
+        emit hostNotChanged();
+        break;
+    }
+}
+
+void Product::turnHostOn()
+{
+    if (m_OpeningHost) {
+        return;
+    }
+    if (HostToggle::turnOn()) {
+        m_OpeningHost = true;
+        openPage(QDeadlineTimer(PAGE_TIMEOUT_MS));
+    }
+    else if (HostToggle::state() == HostToggle::State::NeedsApproval) {
+        emit hostNeedsApproval();
+    }
+    else {
+        emit hostNotChanged();
+    }
+}
+
+void Product::turnHostOff()
+{
+    if (!HostToggle::turnOff()) {
+        emit hostNotChanged();
+    }
+}
+
+void Product::openHostApproval()
+{
+    HostToggle::openSettings();
+}
+#else
+void Product::turnHostOn() {}
+void Product::turnHostOff() {}
+void Product::openHostApproval() {}
 
 void Product::openHost()
 {
@@ -144,6 +190,7 @@ void Product::openHost()
     });
     process->start();
 }
+#endif
 
 // The browser would show an error while the host still starts
 void Product::openPage(QDeadlineTimer deadline)

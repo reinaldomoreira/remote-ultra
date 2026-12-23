@@ -726,6 +726,24 @@ jobs:
         run: |
           client=Moonlight.app/Contents/MacOS/Moonlight
           node tooling/perf.mjs --stock-host stock/Sunshine.app/Contents/MacOS/Sunshine --stock-client "stock/$client" --client "built/$client"
+      # Here because this job already has both programs.
+      - name: Join them in one app
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        timeout-minutes: 10
+        run: |
+          packaging/macos/build-dmg.sh built/Moonlight.app built/Sunshine.app app.dmg
+          tooling/check-dmg.sh app.dmg
+      - name: Turn the host inside it on and off
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted'
+        timeout-minutes: 10
+        run: packaging/macos/test-host-toggle.sh app.dmg
+      - uses: actions/upload-artifact@v7
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        with:
+          name: installer-macos
+          path: app.dmg
+          retention-days: 7
+          if-no-files-found: error
       - name: Logs
         if: failure()
         run: |

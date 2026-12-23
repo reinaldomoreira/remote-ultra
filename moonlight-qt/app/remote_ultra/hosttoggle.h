@@ -1,0 +1,26 @@
+#pragma once
+
+// macOS only: lets this computer be controlled, by registering the host inside this app as a login item.
+// No Qt here: packaging/macos/test-host-toggle.sh builds it alone.
+namespace HostToggle
+{
+    enum class State
+    {
+        Unavailable, // no host inside, one this Mac can't run, or the app still runs from the .dmg
+        Off,
+        On,
+        NeedsApproval, // turned off in System Settings, where only the user can turn it on again
+    };
+
+    // Asks a system service each time
+    State state();
+
+    // Starts it now and at every login. Also when it is on already but was quit, or still runs from an app since replaced
+    bool turnOn();
+
+    // Stops it now and for good
+    bool turnOff();
+
+    // System Settings, for NeedsApproval
+    void openSettings();
+}
