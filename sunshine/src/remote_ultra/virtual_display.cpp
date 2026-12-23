@@ -93,7 +93,7 @@ namespace remote_ultra::virtual_display {
   }
 
   backend_t *manager_t::backend() {
-    if (!backend_) {
+    if (!backend_ && !stopped_) {
       backend_ = env_.make_backend();
       if (backend_ && backend_->recover([this]() {
             used_ = true;
@@ -179,7 +179,7 @@ namespace remote_ultra::virtual_display {
   }
 
   void manager_t::lock_if_used() {
-    if (std::exchange(used_, false) && env_.settings().lock_on_disconnect && !backend_->lock_host() && !backend_->lock_host()) {
+    if (used_.exchange(false) && env_.settings().lock_on_disconnect && !backend_->lock_host() && !backend_->lock_host()) {
       // The screens still turn on: a host left dark would be unusable for its owner.
       BOOST_LOG(error) << "Couldn't lock the host; its desktop stays open"sv;
     }
@@ -320,7 +320,6 @@ namespace remote_ultra::virtual_display {
       watch_screens();
     }
 
-    used_ = true;
     session.output_name = (*slot)->monitor->selector();
     session.display_lease = lease((*slot)->lease, true);
     return std::nullopt;
@@ -338,6 +337,35 @@ namespace remote_ultra::virtual_display {
       return nullptr;
     }
     return lease((*slot)->lease, false);
+  }
+
+  std::optional<std::string> manager_t::admit_limited(const int appid) const {
+    const auto settings = env_.settings();
+    if (settings.privacy_mode && !settings.privacy_blocker.empty()) {
+      return settings.privacy_blocker;
+    }
+    if (is_entry(appid)) {
+      return "The owner of this computer gave you limited access, which cannot create virtual monitors.";
+    }
+    if (privacy_lost()) {
+      return "Privacy mode is on: with limited access you can only connect while a device with full control is connected.";
+    }
+    return std::nullopt;
+  }
+
+  bool manager_t::privacy_lost() const {
+    return !in_use_ && env_.settings().privacy_mode;
+  }
+
+  bool manager_t::is_lease(const std::shared_ptr<void> &lease) const {
+    // Those of physical monitors point elsewhere
+    return lease.get() == this;
+  }
+
+  void manager_t::started(const std::shared_ptr<void> &lease) {
+    if (is_lease(lease)) {
+      used_ = true;
+    }
   }
 
   bool manager_t::available() {
@@ -365,6 +393,7 @@ namespace remote_ultra::virtual_display {
 
   void manager_t::shutdown() {
     std::scoped_lock lock {mutex_};
+    stopped_ = true;
     while (!slots_.empty()) {
       remove(std::prev(slots_.end()));
     }
@@ -377,7 +406,7 @@ namespace remote_ultra::virtual_display {
   std::optional<std::string> attach(rtsp_stream::launch_session_t &session) {
     if (access::handle(session.client_cert)->level() != access::level_e::full) {
       // A new monitor or dark screens would change what the owner is doing.
-      return is_entry(session.appid) ? std::optional {"The owner of this computer gave you limited access, which cannot create virtual monitors."s} : std::nullopt;
+      return manager().admit_limited(session.appid);
     }
     // Counted first: it ends finished sessions, whose leases need the manager.
     const bool others_streaming = rtsp_stream::session_count() > 0;
@@ -422,13 +451,27 @@ namespace remote_ultra::virtual_display {
     return manager().leased();
   }
 
+  bool privacy_lost() {
+    return manager().privacy_lost();
+  }
+
+  bool is_lease(const std::shared_ptr<void> &lease) {
+    return manager().is_lease(lease);
+  }
+
+  void started(const std::shared_ptr<void> &lease) {
+    manager().started(lease);
+  }
+
   std::vector<std::string> selectors() {
     return manager().selectors();
   }
 
   void shutdown() {
-    worker().stop();
-    worker().join();
+    if (worker().running()) {
+      worker().stop();
+      worker().join();
+    }
     manager().shutdown();
   }
 }  // namespace remote_ultra::virtual_display
