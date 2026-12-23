@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/client-identity]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -525,6 +527,18 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a bash tests/remote_ultra/run.sh
+      - name: TEMPORARY checks
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        working-directory: .
+        env:
+          REMOTE_ULTRA_TEST_X11: '1'
+        run: bash .github/tmp-checks.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: tmp-shots
+          path: /tmp/shots
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
@@ -773,6 +787,10 @@ jobs:
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
           if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
+          # TEMPORARY: without stock's settings the pairing must be gone
+          sed -i "s|const streaming = startClient|if (pairWith) rmSync(stockSettings); const streaming = startClient|" tooling/e2e-stream.mjs
+          if stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; then echo 'NOT CAUGHT'; exit 1; fi
+          git checkout tooling
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
       - name: Logs
         if: failure()
