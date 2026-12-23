@@ -460,6 +460,10 @@ jobs:
           $folder = "$env:RUNNER_TEMP\updater-installers"
           tests/remote_ultra/updater-installers.ps1 $folder
           "REMOTE_ULTRA_TEST_INSTALLERS=$folder" >> $env:GITHUB_ENV
+      - name: TEMPORARY which QML modules are deployed
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: find build -name qmldir 2>/dev/null | grep -i "dialogs\|folderlist" || echo NONE
       - name: Test (Windows x64)
         if: runner.os == 'Windows'
         shell: cmd
