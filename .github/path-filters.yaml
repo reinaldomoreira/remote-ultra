@@ -32,9 +32,11 @@ stream: # the unattended stream between host and client
   - 'tooling/e2e-stream.mjs'
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/e2e-sessions.mjs'
+  - 'tooling/e2e-files.mjs'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
+  - 'tooling/drop-hidden.ps1'
 microphone: # the client's microphone on the host, which only both Linux builds together can prove
   - 'sunshine/src/stream.cpp'
   - 'sunshine/src/remote_ultra/**/microphone*'

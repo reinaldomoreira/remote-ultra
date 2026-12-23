@@ -79,6 +79,14 @@ namespace remote_ultra::stream_access {
   bool may_use(const stream_t &stream);
 
   /**
+   * @brief Find the running stream a request belongs to, whatever it may use. mutex() must be locked.
+   *
+   * @param headers Headers of the request.
+   * @return The stream, valid while the mutex is locked, or null when there is none.
+   */
+  const stream_t *find(const SimpleWeb::CaseInsensitiveMultimap &headers);
+
+  /**
    * @brief Find the running stream a request belongs to. mutex() must be locked.
    *
    * @param headers Headers of the request.

@@ -348,6 +348,15 @@ watch(
               v-model="config.native_pen_touch"
               default="true"
     ></Checkbox>
+
+    <!-- File transfer -->
+    <Checkbox v-if="config.keyboard === 'enabled'"
+              class="mb-3"
+              id="file_transfer"
+              locale-prefix="config"
+              v-model="config.file_transfer"
+              default="true"
+    ></Checkbox>
   </div>
 </template>
 

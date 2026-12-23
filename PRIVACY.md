@@ -1,6 +1,6 @@
 # Privacy
 
-There is no account, no telemetry, no advertising and no server of ours. Picture, sound and input go straight from one of
+There is no account, no telemetry, no advertising and no server of ours. Picture, sound, input and files go straight from one of
 your computers to the other. No program here checks for updates.
 
 ## Servers they contact
@@ -59,6 +59,10 @@ Google account, but not the key that opens them.
   each, its log, and a record of who connected.
 - **The single app for macOS:** both of these, and once you let the Mac be controlled, a login item that starts the host.
   [Removing the app](README.md#one-app-on-macos) leaves the settings.
+- **Files you exchange:** they arrive in the Downloads folder of the other computer and stay until you delete them. One that
+  didn't arrive whole stays there as a hidden file, for up to 7 days, so that the transfer can go on. If a stream is cut off
+  during a transfer, the client also keeps the paths of the files still to send until the next stream of the same app or
+  monitor. No list is kept of what was exchanged.
 
 Nobody else gets the logs unless you send them. Do not publish one: it holds names, addresses and data of your connections.
 The desktop client leaves the parameters of its requests out, and with them the keys of a stream. The host writes those
@@ -83,5 +87,12 @@ that network or from the internet if you opened it, can also read this without b
 - What the guest does on the owner's computer, as anyone at its screen would, and what they type there.
 - With full control, the text or image on the guest's clipboard whenever they enter the stream window, even if copied
   before the stream, unless they turn off *Share clipboard with the host PC*.
+- With full control, the files the guest drops on the stream window or sends from its menu, with their names. Files the
+  guest only copied are not sent, nor is their folder.
 - With full control, the sound of the guest's microphone while they have it on. It is off at the start of every stream, and
   the guest turns it on in the stream menu. Any program on the host can record it meanwhile.
+
+## What a guest can get from the host
+
+With full control, whatever the host's user can open, and through the stream menu also the files copied on the host at
+that moment. A guest with view or gamepad access can neither send files nor fetch or list them.

@@ -69,13 +69,13 @@ function isRecorded() {
   return rows('source-outputs').some(([, source]) => source === index);
 }
 
-// The menu item above the last one, as a user would choose it
+// The menu item above the two for files and *Quit*, as a user would choose it
 async function toggle() {
   const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
   const window = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}"`).exec(windows);
   if (!window) throw new Error(`the stream has no window:\n${windows}`);
   execFileSync('xdotool', ['windowfocus', window[1]]);
-  for (const key of ['ctrl+alt+shift+o', 'Up', 'Up', 'Return']) {
+  for (const key of ['ctrl+alt+shift+o', 'Up', 'Up', 'Up', 'Up', 'Return']) {
     await sleep(500);
     execFileSync('xdotool', ['key', key]);
   }

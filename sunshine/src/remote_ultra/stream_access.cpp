@@ -75,15 +75,20 @@ namespace remote_ultra::stream_access {
             }};
   }
 
-  const stream_t *authorize(const SimpleWeb::CaseInsensitiveMultimap &headers) {
+  const stream_t *find(const SimpleWeb::CaseInsensitiveMultimap &headers) {
     const auto header = headers.find("X-Remote-Ultra-Session");
     if (header == headers.end()) {
       return nullptr;
     }
     const auto stream = std::ranges::find_if(state().streams, [&token = header->second](const stream_t &candidate) {
-      return candidate.token.size() == token.size() && CRYPTO_memcmp(candidate.token.data(), token.data(), token.size()) == 0 && may_use(candidate);
+      return candidate.token.size() == token.size() && CRYPTO_memcmp(candidate.token.data(), token.data(), token.size()) == 0 && candidate.is_running();
     });
     return stream == state().streams.end() ? nullptr : &*stream;
+  }
+
+  const stream_t *authorize(const SimpleWeb::CaseInsensitiveMultimap &headers) {
+    const auto *const stream = find(headers);
+    return stream && may_use(*stream) ? stream : nullptr;
   }
 
   void observe(observer_t observer) {
