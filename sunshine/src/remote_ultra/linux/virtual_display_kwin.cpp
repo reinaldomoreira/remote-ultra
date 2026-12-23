@@ -94,11 +94,13 @@ namespace remote_ultra::virtual_display {
     std::string monitor_to_capture(const std::string &display_name, const std::function<std::vector<std::string>()> &list) {
       std::vector<std::string> ours;
       add_live(ours);
-      if (ours.empty() || std::ranges::contains(ours, display_name)) {
-        return ours.empty() ? "" : display_name;
+      if (ours.empty()) {
+        return {};
       }
-      const auto all = list();
-      return std::ranges::all_of(all, is_ours) ? ours.front() : "";
+      if (std::ranges::contains(ours, display_name)) {
+        return display_name;
+      }
+      return std::ranges::all_of(list(), is_ours) ? ours.front() : "";
     }
 
     std::vector<output_t> parse_outputs(const std::string &json) {
@@ -763,7 +765,7 @@ done)";
       static std::once_flag logged;
       std::call_once(logged, []() {
         if (const auto blocker = kwin::capture_blocker(); !blocker.empty()) {
-          BOOST_LOG(warning) << "This host can't create virtual monitors. "sv << blocker;
+          BOOST_LOG(info) << "This host can't create virtual monitors. "sv << blocker;
         }
       });
       return nullptr;

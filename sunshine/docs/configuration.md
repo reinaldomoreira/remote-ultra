@@ -1828,6 +1828,7 @@ settings below have no effect.}
             control is connected, and their stream ends when the last virtual monitor goes.
             A screen that is plugged in during a session stays on for up to a few seconds.
             @note{Not available on Windows yet, where connections are refused while it is enabled.}
+            @note{On KDE Plasma it needs [capture](#capture) to be automatic or `kwin`.}
             @warning{The keyboard and mouse of the host keep working.}
         </td>
     </tr>

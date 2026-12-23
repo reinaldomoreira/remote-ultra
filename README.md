@@ -63,8 +63,8 @@ A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
 *Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
-On KDE Plasma, first set *Advanced > Force a Specific Capture Method* to *KWin Screencast* in the host's settings: without it,
-virtual monitors, privacy mode and hosts without a monitor don't work. Refresh rates other than 60 Hz need Plasma 6.7.
+On KDE Plasma, virtual monitors, privacy mode and hosts without a monitor need *Advanced > Force a Specific Capture Method* to be
+*Autodetect*, as it is at first, or *KWin Screencast*. Refresh rates other than 60 Hz need Plasma 6.7.
 
 During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, exchange files or quit. Use the arrow keys, Enter and Esc.
 
