@@ -1,5 +1,5 @@
 # TEMPORARY
-sunshine: ['.github/**']
+sunshine: ['none']
 moonlight: &none ['none']
 android: *none
 stream: *none
