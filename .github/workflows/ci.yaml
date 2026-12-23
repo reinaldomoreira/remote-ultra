@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: [wt/windows-app]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -31,12 +33,12 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
-      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
-      stream: ${{ inputs.release || steps.filter.outputs.stream }}
-      stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
-      packaging: ${{ steps.filter.outputs.packaging }}
+      sunshine: 'false' # TEMPORARY
+      moonlight: 'false' # TEMPORARY
+      android: 'false' # TEMPORARY
+      stream: 'false' # TEMPORARY
+      stream-android: 'false' # TEMPORARY
+      packaging: 'false' # TEMPORARY
       packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
     steps:
       - uses: actions/checkout@v7
@@ -331,8 +333,7 @@ jobs:
         include:
           - os: windows
             qt_version: 6.12.1
-          - os: macos
-            qt_version: 6.11.3
+          # TEMPORARY: no macOS
     runs-on: ${{ matrix.os == 'windows' && (!inputs.release && vars.WINDOWS_RUNNER || 'windows-2025') || (!inputs.release && vars.MACOS_RUNNER || 'macos-26') }}
     timeout-minutes: 90
     defaults:

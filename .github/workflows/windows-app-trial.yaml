@@ -68,6 +68,7 @@ jobs:
           if ((Get-FileHash stock-host.msi).Hash -ne $env:SUNSHINE_SHA256) { throw 'hash' }
           Start-Process msiexec -Wait -ArgumentList "/i stock-host.msi /qn"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+          Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
           mkdir shots | Out-Null
           $script:n = 0
           function Shot($name) {
@@ -97,7 +98,7 @@ jobs:
             Write-Host "$name : $($e.Current.ControlType.ProgrammaticName)"
             $p = $null
             if ($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle() }
-            else { $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+            else { [W.U]::PostMessage($e.Current.NativeWindowHandle, 0xF5, 0, 0) | Out-Null }
           }
           function State($when) {
             Write-Host "== $when"
