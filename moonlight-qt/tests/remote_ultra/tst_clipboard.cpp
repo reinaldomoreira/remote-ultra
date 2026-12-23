@@ -1,13 +1,17 @@
 #include "runner.h"
 
-#include "remote_ultra/clipboardworker.h"
+#include "remote_ultra/clipboardwindow.h"
 
 #include <QBuffer>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QThread>
 #include <QtEndian>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 
@@ -77,6 +81,64 @@ private:
     }
 };
 
+// The clipboard and the record that every window of one user shares
+struct Desktop
+{
+    QTemporaryDir directory;
+    std::unique_ptr<QMimeData> mime = std::make_unique<QMimeData>();
+    qint64 changes = 1;
+    int changesOnRead = 0; // how many of the next reads make an app render its content
+
+    QString record() const { return directory.filePath("sent"); }
+    QString text() const { return mime->text(); }
+
+    void copy(const QString& text)
+    {
+        mime = std::make_unique<QMimeData>();
+        mime->setText(text);
+        changes++;
+    }
+};
+
+// One stream window, as if in a process of its own
+struct Window
+{
+    QStringList sent;
+    QList<quint64> fetched;
+    bool reachesHost = true;
+    ClipboardWindow window;
+
+    explicit Window(Desktop& desktop) :
+        window({ [&desktop]() { return desktop.changes; },
+                 [&desktop]() -> const QMimeData* {
+                     if (desktop.changesOnRead > 0) {
+                         desktop.changesOnRead--;
+                         desktop.changes++;
+                     }
+                     return desktop.mime.get();
+                 },
+                 [&desktop](QMimeData* mime) {
+                     desktop.mime.reset(mime);
+                     desktop.changes++;
+                 } },
+               SentRecord(desktop.record(), "login"),
+               [this, &desktop](const ClipboardItem& item, qint64 change) {
+                   sent.append(item.text);
+                   if (reachesHost) {
+                       SentRecord(desktop.record(), "login").set(change);
+                   }
+               },
+               [this](quint64 seq) { fetched.append(seq); })
+    {
+    }
+
+    void receive(quint64 seq, const QString& text)
+    {
+        window.arriving(seq);
+        window.received(seq, { text, {} });
+    }
+};
+
 class TestClipboard : public QObject
 {
     Q_OBJECT
@@ -91,9 +153,9 @@ class TestClipboard : public QObject
         return bytes;
     }
 
-    static ClipboardWorker* worker(const FakeHost& host, bool receive = true)
+    static ClipboardWorker* worker(const FakeHost& host)
     {
-        return new ClipboardWorker(host.url(), QSslConfiguration(), QSslCertificate(), "token", [receive]() { return receive; });
+        return new ClipboardWorker(host.url(), QSslConfiguration(), QSslCertificate(), "token");
     }
 
     static inline const QByteArray PATH = "/remote-ultra/clipboard";
@@ -248,13 +310,13 @@ private slots:
             return host.requests.size() == 1 ? FakeHost::answer("403 Forbidden", SEQ_7)
                                              : FakeHost::answer("204 No Content", SEQ_7);
         };
-        const std::unique_ptr<ClipboardWorker> client(worker(host, false));
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
         client->m_RetryMs = 0;
         QSignalSpy ready(client.get(), &ClipboardWorker::ready);
 
         client->start();
         QVERIFY(ready.wait());
-        QCOMPARE(host.requests.size(), 2);
+        QCOMPARE(host.requests[1].line, QByteArray("GET " + PATH));
     }
 
     void receivesItemsNewerThanTheProbe()
@@ -272,7 +334,7 @@ private slots:
         };
         const std::unique_ptr<ClipboardWorker> client(worker(host));
         QString text;
-        connect(client.get(), &ClipboardWorker::received, this, [&](const ClipboardItem& item) { text = item.text; });
+        connect(client.get(), &ClipboardWorker::received, this, [&](quint64, const ClipboardItem& item) { text = item.text; });
 
         client->start();
         QTRY_COMPARE(host.requests.size(), 3);
@@ -311,18 +373,241 @@ private slots:
         QVERIFY(stopped.wait());
     }
 
-    void sendsWithoutReceivingWhenAnotherProcessReceives()
+    void sendReportsTheChangeOnceTheHostHasIt()
     {
         FakeHost host;
-        host.onRequest = [](const FakeHost::Request&) { return FakeHost::answer("204 No Content", SEQ_7); };
-        const std::unique_ptr<ClipboardWorker> client(worker(host, false));
-        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }); });
+        host.onRequest = [](const FakeHost::Request& request) {
+            return request.line.contains("after") ? QByteArray() : FakeHost::answer("204 No Content", SEQ_7);
+        };
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        QSignalSpy sent(client.get(), &ClipboardWorker::sent);
+        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }, 5); });
 
         client->start();
-        QTRY_COMPARE(host.requests.size(), 2);
-        QCOMPARE(host.requests[1].line, QByteArray("POST " + PATH));
-        QCOMPARE(host.requests[1].body, QByteArray("text"));
-        QVERIFY(host.requests[1].head.toLower().contains("content-type: text/plain; charset=utf-8"));
+        QVERIFY(sent.wait());
+        QCOMPARE(sent[0][0].toLongLong(), 5);
+        const auto post = std::find_if(host.requests.cbegin(), host.requests.cend(), [](const FakeHost::Request& request) {
+            return request.line == "POST " + PATH;
+        });
+        QVERIFY(post != host.requests.cend());
+        QCOMPARE(post->body, QByteArray("text"));
+        QVERIFY(post->head.toLower().contains("content-type: text/plain; charset=utf-8"));
+    }
+
+    void refusedSendIsNotReportedAsSent()
+    {
+        FakeHost host;
+        bool refused = false;
+        host.onRequest = [&](const FakeHost::Request& request) {
+            if (request.line.startsWith("POST")) {
+                refused = true;
+                return FakeHost::answer("403 Forbidden", SEQ_7);
+            }
+            return refused ? FakeHost::answer("501 Not Implemented", SEQ_7) : FakeHost::answer("204 No Content", SEQ_7);
+        };
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        client->m_RetryMs = 0;
+        QSignalSpy sent(client.get(), &ClipboardWorker::sent);
+        QSignalSpy stopped(client.get(), &ClipboardWorker::stopped);
+        connect(client.get(), &ClipboardWorker::ready, this, [&]() { client->send({ "text", {} }, 5); });
+
+        client->start();
+        QVERIFY(stopped.wait());
+        QCOMPARE(sent.count(), 0);
+    }
+
+    // The host has item 9, larger than what a window in the background downloads
+    static QByteArray largeItem(const FakeHost::Request& request)
+    {
+        if (request.line == "GET " + PATH) {
+            return FakeHost::answer("204 No Content", SEQ_7);
+        }
+        if (request.line.endsWith("after=7") || request.line.endsWith("after=8")) {
+            return FakeHost::answer("200 OK", "X-Remote-Ultra-Clipboard: 9\r\nContent-Type: text/plain\r\n",
+                                    QByteArray(int(ClipboardData::MAX_BACKGROUND_BYTES) + 1, 'a'));
+        }
+        return QByteArray();
+    }
+
+    void largeItemWaitsForTheFocus()
+    {
+        FakeHost host;
+        host.onRequest = largeItem;
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        QSignalSpy arriving(client.get(), &ClipboardWorker::arriving);
+        QSignalSpy received(client.get(), &ClipboardWorker::received);
+
+        client->start();
+        QTRY_COMPARE(host.requests.size(), 3);
+        QCOMPARE(host.requests[2].line, QByteArray("GET " + PATH + "?after=9"));
+        QCOMPARE(arriving.count(), 1);
+        QCOMPARE(received.count(), 0);
+
+        client->setFocused(true);
+        client->fetch(9);
+        QVERIFY(received.wait());
+        QCOMPARE(received[0][0].toULongLong(), 9);
+        QCOMPARE(host.requests[3].line, QByteArray("GET " + PATH + "?after=8"));
+    }
+
+    void focusedWindowReceivesALargeItemAtOnce()
+    {
+        FakeHost host;
+        host.onRequest = largeItem;
+        const std::unique_ptr<ClipboardWorker> client(worker(host));
+        QSignalSpy received(client.get(), &ClipboardWorker::received);
+
+        client->setFocused(true);
+        client->start();
+        QVERIFY(received.wait());
+        QCOMPARE(host.requests[1].line, QByteArray("GET " + PATH + "?after=7"));
+    }
+
+    void endOfTheStreamDoesNotWaitForAnImageBeingEncoded()
+    {
+        static QSemaphore encoding, release;
+        FakeHost host;
+        host.onRequest = [](const FakeHost::Request& request) {
+            return request.line.contains("after") ? QByteArray() : FakeHost::answer("204 No Content", SEQ_7);
+        };
+        ClipboardWorker* client = worker(host);
+        client->m_Encode = [](const ClipboardItem&) -> std::optional<QByteArray> {
+            encoding.release();
+            release.acquire();
+            return std::nullopt;
+        };
+        QThread thread;
+        client->moveToThread(&thread);
+        connect(&thread, &QThread::started, client, &ClipboardWorker::start);
+        connect(&thread, &QThread::finished, client, &QObject::deleteLater);
+        connect(client, &ClipboardWorker::ready, client, [client]() { client->send({ "image", {} }, 1); });
+
+        thread.start();
+        QTRY_COMPARE(encoding.available(), 1);
+        thread.quit();
+        const bool ended = thread.wait(5000); // only a failure takes this long
+        release.release();
+        thread.wait();
+        QVERIFY(ended);
+    }
+
+    void focusedWindowWritesAndTheOthersDropTheItem()
+    {
+        Desktop desktop;
+        Window first(desktop), second(desktop);
+        first.receive(1, "host");
+        second.receive(1, "host");
+
+        second.window.focused(true);
+        QCOMPARE(desktop.text(), QString("host"));
+        desktop.copy("mine");
+        first.window.focused(true);
+        QCOMPARE(desktop.text(), QString("mine"));
+        QCOMPARE(first.sent, QStringList("mine"));
+    }
+
+    void itemStillDownloadingNeverReplacesALaterLocalCopy()
+    {
+        Desktop desktop;
+        Window window(desktop);
+        window.window.arriving(1);
+        desktop.copy("mine");
+        window.receive(1, "host");
+        window.window.focused(true);
+        QCOMPARE(desktop.text(), QString("mine"));
+        QCOMPARE(window.sent, QStringList("mine"));
+    }
+
+    void droppedItemStaysDroppedWhenAnnouncedAgain()
+    {
+        Desktop desktop;
+        Window window(desktop);
+        window.window.arriving(1);
+        window.window.focused(true);
+        QCOMPARE(window.fetched, QList<quint64>({ 1 }));
+        desktop.copy("mine");
+        window.window.focused(true);
+        window.receive(1, "host");
+        window.window.focused(true);
+        QCOMPARE(desktop.text(), QString("mine"));
+    }
+
+    void skippedItemIsFetchedAndWrittenWithFocus()
+    {
+        Desktop desktop;
+        Window window(desktop);
+        desktop.copy("older");
+        window.window.arriving(1);
+        window.window.focused(true);
+        QCOMPARE(window.fetched, QList<quint64>({ 1 }));
+        QVERIFY(window.sent.isEmpty());
+
+        window.receive(1, "host");
+        window.window.focused(true);
+        QCOMPARE(desktop.text(), QString("host"));
+    }
+
+    void contentTheHostHasIsNotSentByOtherWindowsOrLaterOnes()
+    {
+        Desktop desktop;
+        Window first(desktop), second(desktop);
+        desktop.copy("mine");
+        first.window.focused(true);
+        QCOMPARE(first.sent, QStringList("mine"));
+
+        second.window.focused(true);
+        Window relaunched(desktop);
+        relaunched.window.focused(true);
+        QVERIFY(second.sent.isEmpty());
+        QVERIFY(relaunched.sent.isEmpty());
+
+        desktop.copy("mine"); // on purpose: the host may have something else by now
+        second.window.focused(true);
+        QCOMPARE(second.sent, QStringList("mine"));
+    }
+
+    void contentThatDidNotReachTheHostIsSentByTheNextWindow()
+    {
+        Desktop desktop;
+        Window first(desktop), second(desktop);
+        first.reachesHost = false;
+        desktop.copy("mine");
+        first.window.focused(true);
+        second.window.focused(true);
+        QCOMPARE(second.sent, QStringList("mine"));
+    }
+
+    void recordOfAnotherLoginIsIgnored()
+    {
+        Desktop desktop;
+        SentRecord(desktop.record(), "before").set(1);
+        QVERIFY(SentRecord(desktop.record(), "before").contains(1));
+        QVERIFY(!SentRecord(desktop.record(), "after").contains(1));
+        QVERIFY(!SentRecord(desktop.record(), "before").contains(2));
+    }
+
+    void contentRenderedForTheReadIsSentOnce()
+    {
+        Desktop desktop;
+        Window first(desktop), second(desktop);
+        desktop.copy("mine");
+        desktop.changesOnRead = 1;
+        first.window.focused(true);
+        second.window.focused(true);
+        first.window.focused(true);
+        QCOMPARE(first.sent, QStringList("mine"));
+        QVERIFY(second.sent.isEmpty());
+    }
+
+    void nothingIsSentBeforeTheHostIsReady()
+    {
+        Desktop desktop;
+        Window window(desktop);
+        desktop.copy("mine");
+        window.window.focused(false);
+        QVERIFY(window.sent.isEmpty());
+        window.window.focused(true);
+        QCOMPARE(window.sent, QStringList("mine"));
     }
 };
 

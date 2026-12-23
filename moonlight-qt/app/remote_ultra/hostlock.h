@@ -3,6 +3,9 @@
 #include <QLockFile>
 #include <QString>
 
+// File shared by the client processes of one user that stream from the same host.
+QString hostFilePath(const QString& hostUuid, const QString& name);
+
 // A lock shared by the client processes of one user that stream from the same host.
 // Released when unlocked, destroyed, or when its process dies.
 class HostLock
@@ -12,7 +15,6 @@ public:
         Launch, // one launch at a time: the host drops a second pending one
         Audio,  // the holder plays the sound
         Window, // one window per monitor
-        Clipboard, // the holder receives the host's clipboard
     };
 
     // appId tells Window locks apart; the other purposes leave it at 0.

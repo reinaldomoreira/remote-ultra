@@ -1,11 +1,13 @@
 #pragma once
 
-#include "clipboardworker.h"
+#include "clipboardwindow.h"
 
 #include <QMutex>
 #include <QThread>
 
 #include <atomic>
+#include <memory>
+#include <vector>
 
 class NvComputer;
 
@@ -23,6 +25,7 @@ public:
     Q_DISABLE_COPY(ClipboardSync)
 
     void onFocusGained();
+    void onFocusLost();
     void handleEvent();
 
 private:
@@ -30,13 +33,9 @@ private:
     ClipboardWorker* m_Worker = nullptr;
     std::atomic<bool> m_Ready { false };
 
-    QMutex m_ReceivedLock;
-    std::optional<ClipboardItem> m_Received;
+    // What the worker brought and handleEvent() has not seen yet
+    QMutex m_EventsLock;
+    std::vector<std::function<void(ClipboardWindow&)>> m_Events;
 
-    // Held until the stream has focus: the host must not replace what is pasted into other apps. Dropped if
-    // something is copied here meanwhile.
-    std::optional<ClipboardItem> m_Pending;
-    qint64 m_PendingChange = 0;
-
-    qint64 m_SeenChange = -1; // what was copied before the stream started counts as new
+    std::unique_ptr<ClipboardWindow> m_Window; // null where it does nothing
 };

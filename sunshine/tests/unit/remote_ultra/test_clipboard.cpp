@@ -342,6 +342,26 @@ TEST_F(ClipboardTest, PostReachesOtherClientsOnly) {
   EXPECT_EQ(own->body, other_text.body);
 }
 
+TEST_F(ClipboardTest, EveryWindowOfAClientReceivesTheHostItem) {
+  const auto first = start_stream(1, "a");
+  const auto second = start_stream(2, "a");
+  const auto first_poll = hold(*first);
+  const auto second_poll = hold(*second);
+  on_change(text);
+  finish(first_poll);
+  finish(second_poll);
+  EXPECT_EQ(first_poll->body, text.body);
+  EXPECT_EQ(second_poll->body, text.body);
+}
+
+TEST_F(ClipboardTest, ItemSkippedByAWindowCanBeAskedForAgain) {
+  const auto stream = start_stream(1, "a");
+  const auto seq = ask("GET", stream->token).seq;
+  on_change(text);
+  ask("GET", stream->token, "?after=" + seq);
+  EXPECT_EQ(ask("GET", stream->token, "?after=" + seq).body, text.body);
+}
+
 TEST_F(ClipboardTest, RepeatedPostIsWrittenAgain) {
   // The host's clipboard may have changed to something it does not share.
   const auto stream = start_stream(1, "a");

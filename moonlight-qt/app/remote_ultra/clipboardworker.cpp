@@ -4,10 +4,13 @@
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QNetworkProxy>
+#include <QThread>
 #include <QTimer>
 #include <QtEndian>
 
 #include <cstring>
+#include <functional>
+#include <memory>
 
 #define MARKER_FORMAT "application/x-remote-ultra"
 #define SEQ_HEADER "X-Remote-Ultra-Clipboard"
@@ -127,13 +130,11 @@ std::optional<QByteArray> ClipboardData::encode(const ClipboardItem& item)
 }
 
 ClipboardWorker::ClipboardWorker(const QUrl& hostUrl, const QSslConfiguration& sslConfig,
-                                 const QSslCertificate& serverCert, const QByteArray& token,
-                                 std::function<bool()> tryReceive) :
+                                 const QSslCertificate& serverCert, const QByteArray& token) :
     m_Url(hostUrl),
     m_SslConfig(sslConfig),
     m_ServerCert(serverCert),
-    m_Token(token),
-    m_TryReceive(std::move(tryReceive))
+    m_Token(token)
 {
     m_Url.setPath("/remote-ultra/clipboard");
 }
@@ -163,39 +164,81 @@ void ClipboardWorker::start()
     probe();
 }
 
-void ClipboardWorker::send(const ClipboardItem& item)
+// Runs work on a thread of its own, then done on the receiver's, if it still exists: a large image takes seconds,
+// and the end of the stream must not wait for it.
+static void runApart(QObject* receiver, std::function<void()> work, std::function<void()> done)
+{
+    QThread* thread = QThread::create(std::move(work));
+    QObject::connect(thread, &QThread::finished, receiver, std::move(done));
+    QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start(QThread::LowPriority);
+}
+
+void ClipboardWorker::send(const ClipboardItem& item, qint64 change)
 {
     if (!m_Ready || m_Stopped) {
         return;
     }
 
-    const std::optional<QByteArray> body = ClipboardData::encode(item);
-    if (!body) {
-        qWarning() << "Clipboard item is over the size limit, not sent";
-        return;
+    // Only the latest item matters
+    const int number = ++m_Sends;
+    if (m_Post) {
+        m_Post->abort();
     }
 
-    if (m_Post) {
-        m_Post->abort(); // only the latest item matters
-    }
-    QNetworkReply* reply = request(QString(), *body, item.image.isNull() ? TEXT_TYPE : PNG_TYPE);
+    const auto body = std::make_shared<std::optional<QByteArray>>();
+    const char* contentType = item.image.isNull() ? TEXT_TYPE : PNG_TYPE;
+    runApart(this, [body, item, encode = m_Encode]() { *body = encode(item); },
+             [this, body, contentType, change, number]() {
+        if (number != m_Sends || m_Stopped) {
+            return;
+        }
+        if (!*body) {
+            qWarning() << "Clipboard item is over the size limit, not sent";
+            return;
+        }
+        post(**body, contentType, change);
+    });
+}
+
+void ClipboardWorker::post(const QByteArray& body, const char* contentType, qint64 change)
+{
+    QNetworkReply* reply = request(QString(), body, contentType);
     m_Post = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, change]() {
         const int status = finish(reply);
-        if (status != 0 && status != 204) {
+        if (status == 204) {
+            emit sent(change);
+        }
+        else if (status != 0) {
             qWarning() << "Host refused the clipboard item:" << status;
         }
     });
 }
 
+void ClipboardWorker::setFocused(bool focused)
+{
+    m_Focused = focused;
+}
+
+void ClipboardWorker::fetch(quint64 seq)
+{
+    if (seq == 0 || seq != m_SkippedSeq) {
+        return; // on its way, or replaced by a newer one
+    }
+    m_SkippedSeq = 0;
+    m_Seq = seq - 1;
+    if (m_Get) {
+        m_Get->abort(); // polls again
+    }
+}
+
 // Learns the current sequence number, so that content older than this stream is never delivered
 void ClipboardWorker::probe()
 {
-    const bool receive = m_TryReceive();
-
     QNetworkReply* reply = request(QString());
     m_Get = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, receive]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         const int status = finish(reply);
         if (m_Stopped) {
             return;
@@ -210,27 +253,7 @@ void ClipboardWorker::probe()
             m_Ready = true;
             emit ready();
         }
-        if (receive) {
-            poll();
-        }
-        else {
-            waitForTurn();
-        }
-    });
-}
-
-void ClipboardWorker::waitForTurn()
-{
-    QTimer::singleShot(m_RetryMs, this, [this]() {
-        if (m_Stopped) {
-            return;
-        }
-        if (m_TryReceive()) {
-            probe();
-        }
-        else {
-            waitForTurn();
-        }
+        poll();
     });
 }
 
@@ -242,6 +265,18 @@ void ClipboardWorker::poll()
 
     QNetworkReply* reply = request("after=" + QString::number(m_Seq));
     m_Get = reply;
+    connect(reply, &QNetworkReply::metaDataChanged, this, [this, reply]() {
+        const quint64 seq = reply->rawHeader(SEQ_HEADER).toULongLong();
+        if (m_Stopped || seq == 0 || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+            return;
+        }
+        emit arriving(seq);
+        if (!m_Focused &&
+            reply->header(QNetworkRequest::ContentLengthHeader).toLongLong() > ClipboardData::MAX_BACKGROUND_BYTES) {
+            m_SkippedSeq = m_Seq = seq;
+            reply->abort(); // polls again
+        }
+    });
     connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
         if (qMax(received, total) > ClipboardData::MAX_BODY_BYTES) {
             stop();
@@ -255,12 +290,15 @@ void ClipboardWorker::poll()
 
         if (status == 200 && reply->error() == QNetworkReply::NoError) {
             m_Seq = reply->rawHeader(SEQ_HEADER).toULongLong();
-            const auto item = ClipboardData::decode(reply->header(QNetworkRequest::ContentTypeHeader).toByteArray(),
-                                                    reply->readAll());
-            if (item) {
-                emit received(*item);
-            }
-            poll();
+            const auto item = std::make_shared<std::optional<ClipboardItem>>();
+            runApart(this, [item, type = reply->header(QNetworkRequest::ContentTypeHeader).toByteArray(),
+                            body = reply->readAll()]() { *item = ClipboardData::decode(type, body); },
+                     [this, item, seq = m_Seq]() {
+                if (*item && !m_Stopped) {
+                    emit received(seq, **item);
+                }
+                poll();
+            });
         }
         else if (reply->error() == QNetworkReply::TimeoutError || // since Qt 6
                  reply->error() == QNetworkReply::OperationCanceledError) {
