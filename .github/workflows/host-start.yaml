@@ -32,7 +32,7 @@ jobs:
         working-directory: sunshine/build
         run: |
           t() { (cd tests && ./test_sunshine --gtest_filter='ProcessEnvironmentSecurity.*' 2>&1 | grep -E '^\[|Failure|Which|prepared|count' | tail -20); }
-          t; sed -i '/setenv("QT_QPA_PLATFORM", "", 0);/d' ../src/platform/linux/misc.cpp; git diff --stat
+          t; sed -i '/setenv(name, "", 0);/d' ../src/platform/linux/misc.cpp; git diff --stat
           cmake --build . --target test_sunshine -j"$(nproc)" > ../again.log 2>&1 || tail -30 ../again.log
           echo "== without the fix"; t
   exact:

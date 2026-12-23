@@ -25,9 +25,6 @@
 
   #include <sys/auxv.h>
 #endif
-#ifdef __FreeBSD__
-  #include "platform/linux/misc.h"
-#endif
 
 // lib includes
 #include <rs.h>
@@ -198,6 +195,7 @@ int main(int argc, char *argv[]) {
     std::cerr << "Failed to sanitize the environment for privileged execution: " << std::strerror(errno) << '\n';
     return 1;
   }
+  platf::reserve_environment_variables();
 #endif
 
 #ifdef __APPLE__
@@ -263,10 +261,6 @@ int main(int argc, char *argv[]) {
   if (config::parse(argc, argv)) {
     return 0;
   }
-
-#if defined(__linux__) || defined(__FreeBSD__)
-  platf::prepare_process_environment();
-#endif
 
   auto log_deinit_guard = logging::init(config::sunshine.min_log_level, config::sunshine.log_file);
   if (!log_deinit_guard) {

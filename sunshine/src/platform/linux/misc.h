@@ -135,12 +135,12 @@ namespace platf {
   bool sanitize_process_environment();
 
   /**
-   * @brief Add every environment variable that Sunshine and its libraries set at runtime.
+   * @brief Add the environment variables that `init()` and the tray set later, empty unless the user set them.
    *
-   * Call it after the configuration is read and before the log starts: on glibc before 2.41, adding a variable can
-   * crash any thread that reads the environment at that moment.
+   * Must run before the first thread starts. Before glibc 2.41, adding a variable frees the environment array while
+   * other threads may be inside `getenv()`; replacing a value leaves the array in place.
    */
-  void prepare_process_environment();
+  void reserve_environment_variables();
 
   /**
    * @brief Log a hint when no graphical session is visible to Sunshine.

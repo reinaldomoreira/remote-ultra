@@ -163,18 +163,20 @@ TEST_F(ProcessEnvironmentSecurity, LaterChangesAddNoVariable) {
     return entries;
   };
 
-  platf::prepare_process_environment();
-  const auto prepared = count();
-  ASSERT_EQ(setenv("QT_QPA_PLATFORM", "minimal", 1), 0);  // As the tray does once the other threads run
+  platf::reserve_environment_variables();
+  const auto reserved = count();
+  for (const auto *variable : variables) {
+    ASSERT_EQ(setenv(variable, "value", 1), 0);
+  }
 
-  EXPECT_EQ(count(), prepared);
+  EXPECT_EQ(count(), reserved);
 }
 
-TEST_F(ProcessEnvironmentSecurity, KeepsTheUsersQtPlatform) {
+TEST_F(ProcessEnvironmentSecurity, ReservingKeepsTheUsersValue) {
   environment_guard_t guard {"QT_QPA_PLATFORM"};
   ASSERT_EQ(setenv("QT_QPA_PLATFORM", "xcb", 1), 0);
 
-  platf::prepare_process_environment();
+  platf::reserve_environment_variables();
 
   EXPECT_STREQ(std::getenv("QT_QPA_PLATFORM"), "xcb");
 }
