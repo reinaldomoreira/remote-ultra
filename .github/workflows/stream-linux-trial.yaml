@@ -10,13 +10,12 @@ permissions:
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
-  linux:
+  android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - &programs
-        name: Programs
+      - name: Programs
         run: |
           gh release download v2026.914.233613 --repo LizardByte/Sunshine --pattern '*ubuntu24.04_amd64.deb' --output host.deb
           gh release download v6.2.0 --repo moonlight-stream/moonlight-qt --pattern '*x86_64.AppImage' --output client.AppImage
@@ -27,37 +26,13 @@ jobs:
           chmod +x client.AppImage
           ./client.AppImage --appimage-extract > /dev/null
           getcap "$(readlink -f /usr/bin/sunshine)"; ls /dev/dri || true
-      - name: Stream
-        env:
-          VULKAN_IS_SLOW: '1'
-        run: |
-          for i in 1 2 3; do
-            xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
-              --host /usr/bin/sunshine --client squashfs-root/AppRun --stock-host --stock-client || failed=1
-          done
-          [ -z "${failed:-}" ]
-      - &logs
-        name: Logs
-        if: failure()
-        run: |
-          for log in /tmp/remote-ultra-e2e-*/*.out; do
-            echo "== $log"
-            grep -v ': Verbose:' "$log" | head -n 120 || true
-            echo ...
-            grep -v ': Verbose:' "$log" | tail -n 60 || true
-          done
-  android:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - *programs
       - name: Emulator
         run: |
           ls "$ANDROID_HOME" "$ANDROID_HOME/licenses"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           printf '%s\n' "$ANDROID_HOME/cmdline-tools/latest/bin" "$ANDROID_HOME/emulator" "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir "$ANDROID_AVD_HOME"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager --install emulator platform-tools "$image" < /dev/null | tail -n 5
           echo no | avdmanager create avd --name phone --package "$image" --device pixel_6
@@ -79,4 +54,12 @@ jobs:
           adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
           adb shell dumpsys activity activities | grep -m3 ResumedActivity || true
           adb logcat -d | grep -iE 'limelight|moonlight|AndroidRuntime' | tail -n 80 || true
-      - *logs
+      - name: Logs
+        if: failure()
+        run: |
+          for log in /tmp/remote-ultra-e2e-*/*.out; do
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | head -n 120 || true
+            echo ...
+            grep -v ': Verbose:' "$log" | tail -n 60 || true
+          done
