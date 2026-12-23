@@ -81,16 +81,18 @@ namespace {
     }
 
     /**
-     * @brief Press buttons on the first controller of a session.
+     * @brief Press buttons on a controller of a session.
      *
      * @param session Session that sends the packet.
      * @param buttons Pressed buttons.
+     * @param controller Number of the controller.
      */
-    static void send_buttons(std::shared_ptr<input::input_t> &session, short buttons) {
+    static void send_buttons(std::shared_ptr<input::input_t> &session, short buttons, short controller = 0) {
       NV_MULTI_CONTROLLER_PACKET packet {};
       packet.header.size = util::endian::big<std::uint32_t>(sizeof(packet) - sizeof(packet.header.size));
       packet.header.magic = util::endian::little<std::uint32_t>(MULTI_CONTROLLER_MAGIC_GEN5);
-      packet.activeGamepadMask = 1;
+      packet.controllerNumber = controller;
+      packet.activeGamepadMask = 1 << controller;
       packet.buttonFlags = buttons;
       std::vector<std::uint8_t> bytes(sizeof(packet));
       std::memcpy(bytes.data(), &packet, sizeof(packet));
@@ -253,6 +255,18 @@ TEST_F(MonitorInputTest, PlacesThePointerOnTheMonitorItsWindowShows) {
   EXPECT_NEAR(event.absolute_x, 1920 + 960, 1);
   EXPECT_NEAR(event.absolute_y, 540, 1);
   end_stream(right);
+}
+
+TEST_F(MonitorInputTest, KeepsThePointerInsideTheMonitorAtItsEdge) {
+  auto mail = std::make_shared<safe::mail_raw_t>();
+  auto left = input::alloc(mail, "client", "left");
+  mail->event<input::touch_port_t>(mail::touch_port)->raise(monitor_port(0));
+  input::testing::send_absolute_mouse_packet(left, 1920, 1080, 1920, 1080);
+  ASSERT_NE(context_->mouse, nullptr);
+  const auto event = context_->mouse->last_submitted_event();
+  EXPECT_NEAR(event.absolute_x, 1919.5F, 0.01F);
+  EXPECT_LT(event.absolute_x, 1920);
+  end_stream(left);
 }
 #endif
 
@@ -573,6 +587,29 @@ TEST_F(MonitorInputTest, ReleasesHeldGamepadButtonsAfterAnotherSessionTookTheFee
 
   end_stream(left);
   EXPECT_FALSE(holds_a(right));
+  end_stream(right);
+}
+
+TEST_F(MonitorInputTest, ReleasesTheFirstGamepadWhileAnotherSessionUsesTheSecond) {
+  auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  send_buttons(left, A_FLAG);
+  send_buttons(right, B_FLAG, 1);
+  ASSERT_TRUE(holds_a(left));
+
+  end_stream(left);
+  EXPECT_FALSE(holds_a(right));
+  end_stream(right);
+}
+
+TEST_F(MonitorInputTest, KeepsTheGamepadButtonHeldInAnotherSessionAfterAnnouncingTheGamepad) {
+  auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  send_buttons(right, A_FLAG);
+  input::testing::alloc_gamepad(left, 0, xbox_arrival);
+
+  end_stream(left);
+  EXPECT_TRUE(holds_a(right));
   end_stream(right);
 }
 
