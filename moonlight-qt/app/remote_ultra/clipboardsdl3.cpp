@@ -203,7 +203,7 @@ QByteArray Sdl3Clipboard::identity() const
                : QMessageAuthenticationCode::hash(m_Hash, secret, QCryptographicHash::Sha256).toHex();
 }
 
-void Sdl3Clipboard::write(const ClipboardItem& item)
+bool Sdl3Clipboard::write(const ClipboardItem& item)
 {
     static const char* const textFormats[] = { ClipboardData::MARKER_FORMAT, "text/plain;charset=utf-8", "text/plain",
                                                "UTF8_STRING", "TEXT", "STRING" };
@@ -213,14 +213,16 @@ void Sdl3Clipboard::write(const ClipboardItem& item)
     auto data = std::make_unique<QByteArray>(isText ? item.text.toUtf8() : item.png);
     if (data->size() > MAX_X11_BYTES) {
         qWarning() << "Clipboard item from the host is over the size limit of X11";
-        return;
+        return false;
     }
 
     // SDL owns the data from here on, even if it fails
     if (!sdl3().SetClipboardData(provide, discard, data.release(), isText ? textFormats : imageFormats,
                                  isText ? std::size(textFormats) : std::size(imageFormats))) {
         qWarning() << "Failed to write the clipboard:" << SDL_GetError();
+        return false;
     }
+    return true;
 }
 
 #endif

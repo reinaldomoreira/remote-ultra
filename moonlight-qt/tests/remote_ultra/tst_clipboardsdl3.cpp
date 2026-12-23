@@ -148,8 +148,8 @@ private slots:
 
     void largestItemDoesNotEndTheProcess()
     {
-        m_Clipboard->write({ QString(int(ClipboardData::MAX_BODY_BYTES), 'a'), QImage(), QByteArray() });
-        m_Clipboard->write({ QString(int(ClipboardData::MAX_BODY_BYTES) - 1024, 'b'), QImage(), QByteArray() });
+        QVERIFY(!m_Clipboard->write({ QString(int(ClipboardData::MAX_BODY_BYTES), 'a'), QImage(), QByteArray() }));
+        QVERIFY(m_Clipboard->write({ QString(int(ClipboardData::MAX_BODY_BYTES) - 1024, 'b'), QImage(), QByteArray() }));
         QCOMPARE(pasteInOtherApp().size(), ClipboardData::MAX_BODY_BYTES - 1024);
     }
 };
