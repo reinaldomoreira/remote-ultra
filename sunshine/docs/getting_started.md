@@ -526,7 +526,7 @@ You can run it offline.
 
 > [!TIP]
 > Installer logs can be found in the following directory:
-> `%%TEMP%/Sunshine/logs/install/`
+> `%%SystemRoot%/Logs/Sunshine/logs/install/`
 
 > [!CAUTION]
 > You should carefully select or unselect the options you want to install. Do not blindly install or

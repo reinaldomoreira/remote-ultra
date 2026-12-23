@@ -14,7 +14,7 @@
     <!-- Files are costed before the old version is removed: without this, those with an equal version would go missing. -->
     <Property Id="REINSTALLMODE" Value="amus" />
 
-    <!-- Whether a new installation includes the host: Value="1" here would make it the default. -->
+    <!-- Off by default. Value="1" would add the host to new installations, and to every client-only one with its next update. -->
     <Property Id="HOST" Secure="yes" />
     <Property Id="REPLACE_STOCK" Secure="yes" />
     <Property Id="REOPEN" Secure="yes" />
@@ -108,7 +108,8 @@
     <SetProperty Id="DisableStock" Value="&quot;[System64Folder]sc.exe&quot; config SunshineService start= disabled" Before="DisableStock" Sequence="execute" />
     <SetProperty Id="SetUpHost" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[InstallFolder]scripts\sunshine-setup.ps1&quot; -Silent -Action install" Before="SetUpHost" Sequence="execute" />
     <SetProperty Id="KeepHostType" Value="&quot;[System64Folder]sc.exe&quot; config $(Service) start= [HostType]" Before="KeepHostType" Sequence="execute" />
-    <!-- A silent upgrade could not install the driver again: Windows would have to ask about its publisher. -->
+    <!-- A silent upgrade could not install the driver again: Windows would have to ask about its publisher.
+         shortcut: unticking the host in the dialog of an upgrade leaves the driver installed, unused; to remove it, embed its tool. -->
     <SetProperty Action="KeepDriver" Id="KeepDriverOption" Value="-KeepVirtualDisplay" After="CostFinalize" Sequence="execute" Condition="UPGRADINGPRODUCTCODE" />
     <SetProperty Id="CleanUpHost" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[InstallFolder]scripts\sunshine-setup.ps1&quot; -Silent -Action uninstall [KeepDriverOption]" Before="CleanUpHost" Sequence="execute" />
     <!-- Session 0, where all of this runs, can't show the question about the driver's publisher: ask again as the user.

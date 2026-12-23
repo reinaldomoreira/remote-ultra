@@ -86,7 +86,7 @@ stops you from starting Sunshine while ours runs: connections then fail at rando
 *Sunshine Service* on again as above. Uninstalling an older build of ours takes the virtual display driver with it: run
 `tools\remote_ultra_vdd.exe install` in our installation folder as administrator to get it back.
 
-If the copy failed, for example because a file was in use: stop our service, delete `config` in our installation folder and run
+If the copy failed (the log in `C:\Windows\Logs\Sunshine\install` says so), for example because a file was in use: stop our service, delete `config` in our installation folder and run
 `scripts\import-stock-config.ps1` there as administrator. The copy also refuses a Sunshine that ordinary Windows users can change,
 for example in a folder directly under `D:\`; if you trust its settings, add `-Source <Sunshine's folder>`.
 If the whole installation failed, delete `config` too before the next one, or the first copy stays.
