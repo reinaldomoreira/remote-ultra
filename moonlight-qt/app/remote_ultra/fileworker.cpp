@@ -482,11 +482,14 @@ void FileWorker::upload()
 
 void FileWorker::uploaded(int status, QNetworkReply* reply, qint64 sent)
 {
+    // The host can have the whole file although we never saw the 201: the answer got lost, or Qt sent the request
+    // again by itself. Not for a file of one chunk: whether it arrived can't be told, and sending it twice loses nothing.
+    if (status == 0 || status == 409) {
+        m_MaybeSent = m_MaybeSent || (m_Offset > 0 && m_Offset + sent == m_Jobs.first().size);
+    }
+
     switch (status) {
     case 0:
-        // Not for a file of one chunk: whether it arrived can't be told, and sending it twice loses nothing
-        m_MaybeSent = m_MaybeSent || (m_Offset > 0 && m_Offset + sent == m_Jobs.first().size);
-        [[fallthrough]];
     case 403:
         m_Offset = -1; // the host may have stored it all the same
         retry(&FileWorker::upload);

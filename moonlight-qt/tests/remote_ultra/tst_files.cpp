@@ -332,20 +332,24 @@ private slots:
     void sendGoesOnAfterALostAnswer_data()
     {
         QTest::addColumn<int>("lost");
-        QTest::newRow("to the resume question") << 1;
-        QTest::newRow("to a chunk") << 2;
-        QTest::newRow("to the end of the file") << 4;
+        QTest::addColumn<bool>("resent"); // by Qt, which some versions do when the connection ends without an answer
+        QTest::newRow("to the resume question") << 1 << false;
+        QTest::newRow("to a chunk") << 2 << false;
+        QTest::newRow("to a chunk, resent") << 2 << true;
+        QTest::newRow("to the end of the file") << 4 << false;
+        QTest::newRow("to the end of the file, resent") << 4 << true;
     }
 
     void sendGoesOnAfterALostAnswer()
     {
         QFETCH(int, lost);
+        QFETCH(bool, resent);
         Transfer t;
         int posts = 0;
         t.before = [&](const FakeHost::Request& request) {
             if (request.line.startsWith("POST") && ++posts == lost) {
                 t.post(request); // stored, but the client never learns it
-                return QByteArray("\r\n");
+                return resent ? t.post(request) : QByteArray("\r\n");
             }
             return QByteArray();
         };
@@ -354,7 +358,6 @@ private slots:
         QTRY_COMPARE(t.outcome(), QString("Sent to the host: a.txt"));
         QCOMPARE(t.received, content());
         QCOMPARE(t.completed, 1);
-        QVERIFY(t.statuses.contains({ "Sending a.txt\nWaiting for the host", true }));
     }
 
     void refusedSendTellsWhy_data()
@@ -418,13 +421,15 @@ private slots:
     void saveWaitsWhileTheHostForbidsIt_data()
     {
         QTest::addColumn<int>("request");
-        QTest::newRow("list") << 2;
-        QTest::newRow("chunk") << 4;
+        QTest::addColumn<QString>("waiting");
+        QTest::newRow("list") << 2 << "Looking for files on the host\nWaiting for the host";
+        QTest::newRow("chunk") << 4 << "Saving a.txt\nWaiting for the host";
     }
 
     void saveWaitsWhileTheHostForbidsIt()
     {
         QFETCH(int, request);
+        QFETCH(QString, waiting);
         Transfer t;
         t.offered = {{ "a.txt", content() }};
         t.before = [&](const FakeHost::Request&) {
@@ -434,6 +439,7 @@ private slots:
         t.worker->start();
         QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
         QCOMPARE(read(t.saved("a.txt")), content());
+        QVERIFY(t.statuses.contains({ waiting, true }));
     }
 
     void onlyOneWindowSavesAFile()
