@@ -108,7 +108,7 @@ protected:
       for (const auto key : keys) {
         const auto text = key == REFUSE[0] ? "[Clutter.KEY_Escape]"s : "[Clutter.KEY_Alt_L, Clutter.KEY_"s + key + "]";
         shell(
-          "const {Clutter} = imports.gi; globalThis.keyboard ||= Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);"
+          "const {Clutter} = imports.gi; globalThis.keyboard ||= global.stage.context.get_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);"
           "const keys = " + text + "; keys.forEach(k => keyboard.notify_keyval(0, k, 1)); keys.reverse().forEach(k => keyboard.notify_keyval(0, k, 0))"
         );
       }

@@ -6,8 +6,9 @@ set -euo pipefail
 
 prepare() {
   setcap -r /usr/bin/gnome-shell 2> /dev/null || true # a container has no CAP_SYS_NICE to give
+  rm -r /run/systemd/seats # GNOME Shell goes on without logind if it is not there, but not without a system bus
   mkdir -p /run/dbus
-  dbus-daemon --system --fork # GNOME Shell stops without one
+  dbus-daemon --system --fork
 }
 enter_arch "${1:-}" 'gnome-shell xdg-desktop-portal-gnome mesa pipewire wireplumber wl-clipboard'
 
