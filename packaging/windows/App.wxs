@@ -1,25 +1,21 @@
 <!-- The one Windows installer (x64): the client in <folder>\client and, if chosen, the host in <folder>. build.ps1 builds it.
      Silent: msiexec /i <file> /qn [HOST=1] [REPLACE_STOCK=1]. REOPEN=1 starts the client at the end, for its updater. -->
 
-<!-- Whether a new installation includes the host. The only place that says so: 0 or 1. -->
-<?define HostByDefault = "0" ?>
-
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <!-- The same upgrade code as the host's own installer, which this one replaces: they share service and folder. -->
   <Package Name="$(Name)" Manufacturer="$(Publisher)" Version="$(Version)" UpgradeCode="$(UpgradeCode)" Language="1033">
-    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+    <!-- Features don't migrate: KeepHost carries the choice, and HOST=1 can then add the host in an upgrade. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" MigrateFeatures="no"
                   DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Property Id="ARPURLINFOABOUT" Value="$(Homepage)" />
     <!-- Files are costed before the old version is removed: without this, those with an equal version would go missing. -->
     <Property Id="REINSTALLMODE" Value="amus" />
 
-    <?if $(HostByDefault) = 1 ?>
-    <Property Id="HOST" Value="1" Secure="yes" />
-    <?else?>
+    <!-- Whether a new installation includes the host: Value="1" here would make it the default. -->
     <Property Id="HOST" Secure="yes" />
-    <?endif?>
     <Property Id="REPLACE_STOCK" Secure="yes" />
     <Property Id="REOPEN" Secure="yes" />
     <!-- The start types of both services: #2 automatic, #3 manual, #4 disabled. Secure, as the search runs only once. -->
@@ -29,24 +25,25 @@
     <Property Id="STOCK_START" Secure="yes">
       <RegistrySearch Id="StockStart" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\SunshineService" Name="Start" Type="raw" />
     </Property>
+    <!-- Names with small letters from here on: the command line can't set those, and they end up in commands with full rights. -->
     <!-- An upgrade keeps the host, and its start type: somebody who turned it off must not get it back. -->
     <SetProperty Action="KeepHost" Id="HOST" Value="1" After="AppSearch" Sequence="both" Condition="HOST_START" />
-    <SetProperty Action="KeepHostManual" Id="HOST_TYPE" Value="demand" After="AppSearch" Sequence="execute" Condition="HOST_START=&quot;#3&quot;" />
-    <SetProperty Action="KeepHostDisabled" Id="HOST_TYPE" Value="disabled" After="AppSearch" Sequence="execute" Condition="HOST_START=&quot;#4&quot;" />
+    <SetProperty Action="KeepHostManual" Id="HostType" Value="demand" After="AppSearch" Sequence="execute" Condition="HOST_START=&quot;#3&quot;" />
+    <SetProperty Action="KeepHostDisabled" Id="HostType" Value="disabled" After="AppSearch" Sequence="execute" Condition="HOST_START=&quot;#4&quot;" />
     <!-- Stock Sunshine that has to go. With our host already here, the user has chosen between them: leave both alone. -->
-    <SetProperty Action="FindStockAuto" Id="STOCK" Value="auto" After="AppSearch" Sequence="both" Condition="STOCK_START=&quot;#2&quot; AND NOT HOST_START" />
-    <SetProperty Action="FindStockManual" Id="STOCK" Value="demand" After="AppSearch" Sequence="both" Condition="STOCK_START=&quot;#3&quot; AND NOT HOST_START" />
+    <SetProperty Action="FindStockAuto" Id="Stock" Value="auto &amp; &quot;[System64Folder]net.exe&quot; start SunshineService" After="AppSearch" Sequence="both" Condition="STOCK_START=&quot;#2&quot; AND NOT HOST_START" />
+    <SetProperty Action="FindStockManual" Id="Stock" Value="demand" After="AppSearch" Sequence="both" Condition="STOCK_START=&quot;#3&quot; AND NOT HOST_START" />
 
     <Feature Id="Client" Title="Use other computers" Level="1">
       <ComponentRef Id="Licence" />
-      <Component Id="ClientProgram" Directory="CLIENTFOLDER">
+      <Component Id="ClientProgram" Directory="ClientFolder">
         <File Id="ClientExe" Source="$(ClientDir)\Moonlight.exe" KeyPath="yes">
-          <Shortcut Id="StartMenu" Name="$(Name)" Directory="ProgramMenuFolder" WorkingDirectory="CLIENTFOLDER" />
+          <Shortcut Id="StartMenu" Name="$(Name)" Directory="ProgramMenuFolder" WorkingDirectory="ClientFolder" />
           <fw:FirewallException Id="ClientRule" Name="$(Name) client" Scope="any" Profile="all" IgnoreFailure="yes" />
         </File>
       </Component>
       <!-- portable.dat would put the settings into the program's folder. -->
-      <Files Directory="CLIENTFOLDER" Include="$(ClientDir)\**">
+      <Files Directory="ClientFolder" Include="$(ClientDir)\**">
         <Exclude Files="$(ClientDir)\Moonlight.exe" />
         <Exclude Files="$(ClientDir)\portable.dat*" />
       </Files>
@@ -55,26 +52,29 @@
     <Feature Id="Host" Title="Let this computer be controlled" Level="2">
       <Level Value="1" Condition="HOST=&quot;1&quot;" />
       <ComponentRef Id="Licence" />
-      <Component Id="HostProgram" Directory="INSTALLFOLDER">
+      <Component Id="HostProgram" Directory="InstallFolder">
         <File Id="HostExe" Source="$(HostDir)\sunshine.exe" KeyPath="yes">
-          <fw:FirewallException Id="HostRule" Name="$(Name)" Scope="any" Profile="all" />
+          <fw:FirewallException Id="HostRule" Name="$(Name)" Scope="any" Profile="all" IgnoreFailure="yes" />
         </File>
       </Component>
-      <Component Id="HostService" Directory="TOOLSFOLDER">
+      <Component Id="HostService" Directory="ToolsFolder">
         <File Id="HostServiceExe" Source="$(HostDir)\tools\sunshinesvc.exe" KeyPath="yes" />
         <ServiceInstall Id="InstallHost" Name="$(Service)" DisplayName="$(Name) Service" Type="ownProcess" Start="auto" ErrorControl="normal"
                         Description="$(Name) lets paired devices control this computer." />
         <ServiceControl Id="StopHost" Name="$(Service)" Stop="both" Remove="uninstall" Wait="yes" />
       </Component>
-      <Component Id="HostServiceStart" Directory="INSTALLFOLDER" Condition="NOT HOST_TYPE">
+      <!-- Transitive: a repair must not start a host that was turned off either. -->
+      <Component Id="HostServiceStart" Directory="InstallFolder" Transitive="yes" Condition="NOT HostType">
         <RegistryValue Root="HKLM" Key="Software\$(Name)" Name="HostStarted" Type="integer" Value="1" KeyPath="yes" />
         <ServiceControl Id="StartHost" Name="$(Service)" Start="install" Wait="yes" />
       </Component>
       <!-- Without the host's own scripts for service, firewall and PATH: Windows Installer does the first two, and undoes them
            when the installation fails. sunshine-setup.ps1 skips what is missing. -->
-      <Files Directory="INSTALLFOLDER" Include="$(HostDir)\**">
+      <Files Directory="InstallFolder" Include="$(HostDir)\**">
         <Exclude Files="$(HostDir)\sunshine.exe" />
         <Exclude Files="$(HostDir)\tools\sunshinesvc.exe" />
+        <!-- A host that has run there leaves its keys. -->
+        <Exclude Files="$(HostDir)\config\**" />
         <Exclude Files="$(HostDir)\scripts\*-service.bat" />
         <Exclude Files="$(HostDir)\scripts\*-firewall-rule.bat" />
         <Exclude Files="$(HostDir)\scripts\update-path.bat" />
@@ -82,12 +82,13 @@
     </Feature>
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="$(Name)">
+      <Directory Id="InstallFolder" Name="$(Name)">
         <Component Id="Licence">
-          <File Source="$(Root)\sunshine\LICENSE" Name="LICENSE.txt" />
+          <!-- Not .txt: the host's setup deletes those here. -->
+          <File Source="$(Root)\sunshine\LICENSE" />
         </Component>
-        <Directory Id="CLIENTFOLDER" Name="client" />
-        <Directory Id="TOOLSFOLDER" Name="tools" />
+        <Directory Id="ClientFolder" Name="client" />
+        <Directory Id="ToolsFolder" Name="tools" />
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
@@ -100,31 +101,34 @@
     <CustomAction Id="SetUpHost" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="KeepHostType" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="CleanUpHost" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="ignore" />
-    <SetProperty Id="RestoreStock" Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;&quot;[System64Folder]sc.exe&quot; config SunshineService start= [STOCK] &amp; &quot;[System64Folder]net.exe&quot; start SunshineService&quot;" Before="RestoreStock" Sequence="execute" />
+    <SetProperty Id="RestoreStock" Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;&quot;[System64Folder]sc.exe&quot; config SunshineService start= [Stock]&quot;" Before="RestoreStock" Sequence="execute" />
     <SetProperty Id="StopStock" Value="&quot;[System64Folder]net.exe&quot; stop SunshineService" Before="StopStock" Sequence="execute" />
     <SetProperty Id="DisableStock" Value="&quot;[System64Folder]sc.exe&quot; config SunshineService start= disabled" Before="DisableStock" Sequence="execute" />
-    <SetProperty Id="SetUpHost" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]scripts\sunshine-setup.ps1&quot; -Silent -Action install" Before="SetUpHost" Sequence="execute" />
-    <SetProperty Id="KeepHostType" Value="&quot;[System64Folder]sc.exe&quot; config $(Service) start= [HOST_TYPE]" Before="KeepHostType" Sequence="execute" />
+    <SetProperty Id="SetUpHost" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[InstallFolder]scripts\sunshine-setup.ps1&quot; -Silent -Action install" Before="SetUpHost" Sequence="execute" />
+    <SetProperty Id="KeepHostType" Value="&quot;[System64Folder]sc.exe&quot; config $(Service) start= [HostType]" Before="KeepHostType" Sequence="execute" />
     <!-- A silent upgrade could not install the driver again: Windows would have to ask about its publisher. -->
-    <SetProperty Action="KeepDriver" Id="KEEPDRIVER" Value="-KeepVirtualDisplay" After="CostFinalize" Sequence="execute" Condition="UPGRADINGPRODUCTCODE" />
-    <SetProperty Id="CleanUpHost" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]scripts\sunshine-setup.ps1&quot; -Silent -Action uninstall [KEEPDRIVER]" Before="CleanUpHost" Sequence="execute" />
+    <SetProperty Action="KeepDriver" Id="KeepDriverOption" Value="-KeepVirtualDisplay" After="CostFinalize" Sequence="execute" Condition="UPGRADINGPRODUCTCODE" />
+    <SetProperty Id="CleanUpHost" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[InstallFolder]scripts\sunshine-setup.ps1&quot; -Silent -Action uninstall [KeepDriverOption]" Before="CleanUpHost" Sequence="execute" />
     <!-- Session 0, where all of this runs, can't show the question about the driver's publisher: ask again as the user.
          The path comes from the working directory, as a quote in it would break the command. -->
-    <CustomAction Id="InstallDriver" Directory="INSTALLFOLDER" Execute="immediate" Return="ignore"
+    <CustomAction Id="InstallDriver" Directory="InstallFolder" Execute="immediate" Return="ignore"
                   ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -WindowStyle Hidden -NoProfile -Command &quot;Start-Process -Wait -Verb RunAs -FilePath (Join-Path $PWD.ProviderPath 'tools\remote_ultra_vdd.exe') -ArgumentList install&quot;" />
     <!-- Immediate: with the rights of whoever started the installer, not with its own. -->
     <CustomAction Id="Reopen" FileRef="ClientExe" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
 
+    <!-- For the test of the rollback: fails the installation at its end with WIXFAILWHENDEFERRED=1. -->
+    <util:FailWhenDeferred />
+
     <InstallExecuteSequence>
       <!-- Announced in the dialog; without one, somebody has to say so. -->
-      <Custom Action="StockInUse" Before="InstallInitialize" Condition="STOCK AND &amp;Host=3 AND UILevel&lt;5 AND NOT REPLACE_STOCK=&quot;1&quot;" />
+      <Custom Action="StockInUse" Before="InstallInitialize" Condition="Stock AND &amp;Host=3 AND UILevel&lt;5 AND NOT REPLACE_STOCK=&quot;1&quot;" />
       <Custom Action="CleanUpHost" Before="RemoveFiles" Condition="&amp;Host=2 AND !Host=3" />
       <!-- After the files, before our service: it must find its settings, and the ports free. -->
-      <Custom Action="RestoreStock" Before="StopStock" Condition="STOCK AND &amp;Host=3" />
-      <Custom Action="StopStock" Before="DisableStock" Condition="STOCK AND &amp;Host=3" />
-      <Custom Action="DisableStock" Before="SetUpHost" Condition="STOCK AND &amp;Host=3" />
+      <Custom Action="RestoreStock" Before="StopStock" Condition="Stock AND &amp;Host=3" />
+      <Custom Action="StopStock" Before="DisableStock" Condition="Stock AND &amp;Host=3" />
+      <Custom Action="DisableStock" Before="SetUpHost" Condition="Stock AND &amp;Host=3" />
       <Custom Action="SetUpHost" Before="InstallServices" Condition="&amp;Host=3" />
-      <Custom Action="KeepHostType" After="InstallServices" Condition="HOST_TYPE AND &amp;Host=3" />
+      <Custom Action="KeepHostType" After="InstallServices" Condition="HostType AND &amp;Host=3" />
       <Custom Action="InstallDriver" After="InstallFinalize" Condition="&amp;Host=3 AND UILevel=5" />
       <Custom Action="Reopen" After="InstallDriver" Condition="REOPEN=&quot;1&quot; AND &amp;Client=3" />
     </InstallExecuteSequence>
@@ -150,7 +154,7 @@
         <Control Id="Client" Type="Text" X="25" Y="60" Width="320" Height="20" NoPrefix="yes" Text="[ProductName] lets you use your other computers from this one." />
         <Control Id="Host" Type="CheckBox" X="25" Y="90" Width="320" Height="17" Property="HOST" CheckBoxValue="1" Text="&amp;Let this computer be controlled too" />
         <Control Id="HostNote" Type="Text" X="37" Y="110" Width="308" Height="40" NoPrefix="yes" Text="Devices you pair can then see and use it. It starts with Windows and runs in the background with full rights." />
-        <Control Id="StockNote" Type="Text" X="37" Y="155" Width="308" Height="55" Hidden="yes" NoPrefix="yes" ShowCondition="STOCK"
+        <Control Id="StockNote" Type="Text" X="37" Y="155" Width="308" Height="55" Hidden="yes" NoPrefix="yes" ShowCondition="Stock"
                  Text="Sunshine is installed, and only one of the two can run. If you choose this, Sunshine will be turned off, and its settings and pairings will be copied. Sunshine itself stays installed and unchanged." />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />

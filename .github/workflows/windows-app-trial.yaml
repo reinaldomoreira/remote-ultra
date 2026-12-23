@@ -52,11 +52,6 @@ jobs:
       - name: Test the copy of stock's settings
         shell: powershell
         run: sunshine/tests/remote_ultra/import-stock-config.test.ps1
-      - name: Validate
-        shell: pwsh
-        run: |
-          & "$([IO.Path]::GetTempPath())remote-ultra-wix-5.0.2\wix.exe" msi validate installer/app.msi
-          exit 0
       - name: Dialogs
         shell: pwsh
         timeout-minutes: 15

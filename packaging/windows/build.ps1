@@ -1,4 +1,4 @@
-# One .msi (x64) with host and client. WiX comes from NuGet, into a temporary folder.
+# One .msi (x64) with host and client. WiX comes from NuGet, into a temporary folder of its own.
 #   packaging/windows/build.ps1 -HostDir <installed host> -ClientDir <deployed client> -Out <file.msi> [-Version <x.y.z>]
 # WiX 5, not a later one: from 6 on it asks for the acceptance of a maintenance fee.
 param([Parameter(Mandatory)][string]$HostDir, [Parameter(Mandatory)][string]$ClientDir, [Parameter(Mandatory)][string]$Out, [string]$Version)
@@ -16,14 +16,17 @@ function Invoke-Tool([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
     if ($LASTEXITCODE) { throw "$Program exited with $LASTEXITCODE" }
 }
-$tools = Join-Path ([IO.Path]::GetTempPath()) "remote-ultra-wix-$wix"
-New-Item -ItemType Directory -Force $tools | Out-Null
+$tools = Join-Path ([IO.Path]::GetTempPath()) "remote-ultra-wix-$(New-Guid)"
+New-Item -ItemType Directory $tools | Out-Null
 Push-Location $tools # WiX keeps its extensions in the current folder
 try {
-    if (-not (Test-Path "$tools\wix.exe")) { Invoke-Tool dotnet @('tool', 'install', 'wix', '--version', $wix, '--tool-path', $tools) }
+    Invoke-Tool dotnet @('tool', 'install', 'wix', '--version', $wix, '--tool-path', $tools)
     foreach ($extension in $extensions) { Invoke-Tool "$tools\wix.exe" @('extension', 'add', "$extension/$wix") }
     Invoke-Tool "$tools\wix.exe" (@('build', "$PSScriptRoot\App.wxs", '-arch', 'x64', '-out', $Out, '-pdbtype', 'none') +
         ($extensions | ForEach-Object { '-ext', $_ }) +
         @('-d', "Name=$($brand.name)", '-d', "Publisher=$($brand.publisher)", '-d', "Homepage=$($brand.homepage)", '-d', "Service=$($brand.windowsService)",
           '-d', "UpgradeCode=$($brand.windowsUpgradeCode)", '-d', "Version=$Version", '-d', "Root=$root", '-d', "HostDir=$HostDir", '-d', "ClientDir=$ClientDir"))
-} finally { Pop-Location }
+} finally {
+    Pop-Location
+    Remove-Item $tools -Recurse -Force -ErrorAction SilentlyContinue
+}

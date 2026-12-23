@@ -659,6 +659,8 @@ jobs:
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
+    env:
+      BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
     timeout-minutes: 60 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
@@ -720,27 +722,27 @@ jobs:
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
           node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
       - name: Build the common installer
-        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        if: env.BOTH_BUILT == 'true'
         shell: pwsh
         run: |
           $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
           packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
           packaging/windows/build.ps1 @dirs -Out "installer/$((Get-Content packaging/brand.json | ConvertFrom-Json).slug).msi"
       - uses: actions/upload-artifact@v7
-        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        if: env.BOTH_BUILT == 'true'
         with:
           name: installer-windows
           path: installer/*.msi
           retention-days: 7
           if-no-files-found: error
       - uses: actions/download-artifact@v8
-        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        if: env.BOTH_BUILT == 'true'
         with:
           name: installer-sunshine-windows
           path: host-only
       # Last: it installs ours and stock.
       - name: Install, change, upgrade and remove
-        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
         shell: pwsh
         timeout-minutes: 20
         env:

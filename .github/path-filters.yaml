@@ -39,6 +39,10 @@ packaging: # the Linux package with host and client
   - 'packaging/brand.json'
 packaging-windows: # the Windows installer with host and client
   - 'packaging/windows/**'
+  - 'sunshine/cmake/remote_ultra/windows_identity.cmake'
+  - 'sunshine/src_assets/windows/misc/**'
+  - 'sunshine/src_assets/windows/remote_ultra/**'
+  - 'sunshine/tests/remote_ultra/stock.ps1'
 tooling:
   - 'tooling/**'
   - '.githooks/**'
