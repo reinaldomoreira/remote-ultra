@@ -1,0 +1,94 @@
+# TEMPORARY: does SMAppService accept a login item without an Apple certificate?
+name: macOS trial
+on:
+  push:
+    branches: [wt/macos-app]
+permissions:
+  contents: read
+concurrency:
+  group: macos-trial
+  cancel-in-progress: true
+jobs:
+  trial:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Session
+        run: |
+          sw_vers; id; launchctl managername; uname -m
+          stat -f 'console: %Su' /dev/console
+          ps -axo pid,ppid,user,command | grep -iE 'runner|loginwindow|Dock' | grep -v grep | cut -c1-160 || true
+          csrutil status
+      - name: Build two versions
+        run: |
+          mkdir w; cd w
+          cat > outer.swift <<'S'
+          import Foundation
+          import ServiceManagement
+          let s = SMAppService.loginItem(identifier: "org.example.probe.host")
+          func name(_ x: SMAppService.Status) -> String {
+            switch x { case .notRegistered: return "notRegistered"; case .enabled: return "enabled"
+              case .requiresApproval: return "requiresApproval"; case .notFound: return "notFound"; @unknown default: return "?" } }
+          var out = "before=\(name(s.status))"
+          do { switch CommandLine.arguments.last! {
+            case "register": try s.register()
+            case "unregister": try s.unregister()
+            default: break } ; out += " ok" }
+          catch let e as NSError { out += " ERROR \(e.domain) \(e.code) \(e.localizedDescription)" }
+          out += " after=\(name(s.status))"
+          print(out)
+          try? out.write(toFile: "/tmp/outer.txt", atomically: true, encoding: .utf8)
+          S
+          cat > inner.swift <<'S'
+          import AppKit
+          let v = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+          let line = "helper v\(v) pid \(getpid()) ppid \(getppid()) \(Bundle.main.bundlePath) args \(CommandLine.arguments.dropFirst())\n"
+          let f = fopen("/tmp/helper.log", "a")!; fputs(line, f); fclose(f)
+          NSApplication.shared.run()
+          S
+          swiftc outer.swift -o outer; swiftc inner.swift -o inner
+          plist() { cat <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>$1</string><key>CFBundleExecutable</key><string>$2</string>
+          <key>CFBundleName</key><string>$2</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/>
+          <key>CFBundleVersion</key><string>$3</string><key>CFBundleShortVersionString</key><string>$3</string><key>LSMinimumSystemVersion</key><string>13.0</string></dict></plist>
+          P
+          }
+          for v in 1 2; do
+            a=v$v/Probe.app/Contents; h="$a/Library/LoginItems/Probe Host.app/Contents"
+            mkdir -p "$a/MacOS" "$h/MacOS"
+            cp outer $a/MacOS/outer; cp inner "$h/MacOS/inner"
+            plist org.example.probe outer $v > $a/Info.plist; plist org.example.probe.host inner $v > "$h/Info.plist"
+            codesign --force --options runtime --sign - "${h%/Contents}"; codesign --force --options runtime --sign - "v$v/Probe.app"
+            codesign --verify --deep --strict "v$v/Probe.app"; codesign -d -r- "${h%/Contents}"
+          done
+      - name: Try
+        run: |
+          set +e; cd w; u=$(id -u); L=org.example.probe.host
+          app=/Applications/Probe.app; o=$app/Contents/MacOS/outer
+          state() { sleep 3; echo "-- running:"; pgrep -fl 'Probe Host'; echo "-- helper.log:"; cat /tmp/helper.log; echo "-- launchctl:"; launchctl print gui/$u/$L 2>&1 | grep -E 'state|path|program|pid|exit|Could not|runs|parent|requirement' ; }
+          put() { rm -rf $app; ditto v$1/Probe.app $app; }
+          echo "### v1 installed"; put 1; $o status
+          echo "### register"; $o register; state
+          sudo sfltool dumpbtm 2>&1 | grep -B12 -A14 -i 'org.example' | head -80
+          echo "### register again"; $o register
+          echo "### kill, kickstart"; pkill -f 'Probe Host'; sleep 2; launchctl kickstart gui/$u/$L; state
+          echo "### replace by v2 while v1 runs"; put 2; $o status; pkill -f 'Probe Host'; sleep 2; launchctl kickstart gui/$u/$L; state
+          echo "### out of launchd and back, as a login does"; launchctl bootout gui/$u/$L; sleep 1; $o status; state
+          echo "### register v2"; $o register; state
+          sudo sfltool dumpbtm 2>&1 | grep -B12 -A14 -i 'org.example' | head -80
+          echo "### unregister"; $o unregister; state; $o status
+          echo "### register through open"; rm /tmp/outer.txt; open -W $app --args register; cat /tmp/outer.txt; echo; state
+          echo "### unregister, delete"; $o unregister; pkill -f 'Probe Host'
+          echo "### LaunchAgent file"
+          put 1; p=~/Library/LaunchAgents/$L.plist; mkdir -p ~/Library/LaunchAgents
+          cat > $p <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>Label</key><string>$L.file</string><key>RunAtLoad</key><true/><key>ProgramArguments</key><array><string>$app/Contents/Library/LoginItems/Probe Host.app/Contents/MacOS/inner</string></array></dict></plist>
+          P
+          L=$L.file; launchctl bootstrap gui/$u $p; state
+          put 2; launchctl bootout gui/$u/$L; sleep 1; launchctl bootstrap gui/$u $p; state; launchctl bootout gui/$u/$L; rm $p
+          echo "### system log"; log show --last 3m --style compact --predicate '(process == "smd" OR process == "backgroundtaskmanagementd") AND eventMessage CONTAINS "org.example"' 2>/dev/null | cut -c1-260 | tail -50
+          true
