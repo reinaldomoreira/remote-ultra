@@ -188,8 +188,8 @@ export async function checkKeyboard({ shell, dump, tap, find, openMenu, isHandle
       const all = dump(); // empty when it failed
       return all.length > 0 && !all.some(is('Ctrl'));
     });
-    const logcat = shell('logcat -d');
-    check('no typed text in the phone\'s log', !/ção|teh/.test(logcat));
+    const leaked = /.*(ção|teh).*/.exec(shell("logcat -d ClipboardPeer:S '*:V'")); // that app logs what the clipboard test copies
+    check('no typed text in the phone\'s log', !leaked, leaked?.[0]);
   } finally {
     wev.kill();
   }
