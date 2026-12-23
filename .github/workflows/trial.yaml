@@ -67,17 +67,6 @@ jobs:
         env:
           CLIENT: built/client-windows/Moonlight.exe
         run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $CLIENT
-      - name: State before
-        if: always()
-        shell: pwsh
-        run: |
-          . sunshine/tests/remote_ultra/stock.ps1
-          Get-CimInstance Win32_Service -Filter "Name='$ourService'" | Format-List State, StartMode, ProcessId, ExitCode | Out-String | Write-Host
-          Get-CimInstance Win32_Process -Filter "Name LIKE 'sunshine%' OR Name LIKE 'Moonlight%'" | Format-List ProcessId, ParentProcessId, SessionId, CreationDate, CommandLine | Out-String -Width 250 | Write-Host
-          Get-NetTCPConnection -State Listen -ErrorAction Ignore | Where-Object LocalPort -In 47984, 47989, 47990, 48010 | Format-Table LocalAddress, LocalPort, OwningProcess | Out-String | Write-Host
-          Get-Content "$ourDir\config\sunshine.conf"
-          $logs = @(Get-ChildItem "$ourDir\config\*.log") + @(Get-ChildItem "$env:TEMP\remote-ultra-e2e-*\sunshine*.log")
-          foreach ($log in $logs) { "== $($log.FullName) $($log.LastWriteTimeUtc)"; Get-Content $log | Where-Object { $_ -notmatch ': Verbose:|: Debug:' } | Select-Object -Last 40 }
       - name: Install both again
         shell: pwsh
         timeout-minutes: 5
@@ -96,30 +85,3 @@ jobs:
           . sunshine/tests/remote_ultra/stock.ps1
           node tooling/e2e-secure-desktop.mjs --host "$ourDir\sunshine.exe" --client "$ourDir\client\Moonlight.exe" --pictures secure-desktop
           exit $LASTEXITCODE
-      - name: State after
-        if: always()
-        shell: pwsh
-        run: |
-          . sunshine/tests/remote_ultra/stock.ps1
-          Get-CimInstance Win32_Service -Filter "Name='$ourService'" | Format-List State, StartMode, ProcessId, ExitCode | Out-String | Write-Host
-          Get-CimInstance Win32_Process -Filter "Name LIKE 'sunshine%' OR Name LIKE 'Moonlight%'" | Format-List ProcessId, ParentProcessId, SessionId, CreationDate, CommandLine | Out-String -Width 250 | Write-Host
-          Get-NetTCPConnection -State Listen -ErrorAction Ignore | Where-Object LocalPort -In 47984, 47989, 47990, 48010 | Format-Table LocalAddress, LocalPort, OwningProcess | Out-String | Write-Host
-          Get-Content "$ourDir\config\sunshine.conf"
-          $logs = @(Get-ChildItem "$ourDir\config\*.log") + @(Get-ChildItem "$env:TEMP\remote-ultra-e2e-*\sunshine*.log")
-          foreach ($log in $logs) { "== $($log.FullName) $($log.LastWriteTimeUtc)"; Get-Content $log | Where-Object { $_ -notmatch ': Verbose:|: Debug:' } | Select-Object -Last 40 }
-
-  user:
-    needs: trial
-    if: always()
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { name: installer-trial, path: installer }
-      - name: What a user would do
-        shell: pwsh
-        run: packaging/windows/trial.ps1
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: msi-again, path: "${{ runner.temp }}/msi-again", retention-days: 7 }
