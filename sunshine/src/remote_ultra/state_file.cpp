@@ -97,7 +97,8 @@ namespace remote_ultra::state_file {
       if (file < 0) {
         return nullptr;
       }
-      if (exists && (fchown(file, old.st_uid, old.st_gid) != 0 || fchmod(file, old.st_mode & 07777) != 0)) {
+      // The new file may have got an access list from its folder.
+      if (exists && (has_acl(path) || fchown(file, old.st_uid, old.st_gid) != 0 || fchmod(file, old.st_mode & 07777) != 0)) {
         close(file);
         unlink(path.c_str());
         errno = EPERM;
