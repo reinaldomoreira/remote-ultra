@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="remote_ultra_background">#1F3A5F</color>
+    <string name="remote_ultra_about">About Remote Ultra</string>
+    <string name="remote_ultra_credit_title">Built on Moonlight for Android</string>
+    <string name="remote_ultra_credit">Remote Ultra is a modified version of Moonlight for Android, by the Moonlight contributors, and is not affiliated with them. Both are free software under the GNU General Public License v3, without any warranty. Tap for the source code and the licence.</string>
+</resources>

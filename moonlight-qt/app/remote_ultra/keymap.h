@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QSet>
 #include <QString>
 
 #include "SDL_compat.h"
@@ -48,4 +49,5 @@ private:
     bool m_Characters;
     bool m_AcceptsText = false;
     QHash<int, SentKey> m_HeldPrintable;
+    QSet<int> m_HeldGui; // sent to the host
 };
