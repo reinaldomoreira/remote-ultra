@@ -108,7 +108,7 @@ function macos() {
   return {
     clientEnv: { SDL_AUDIODRIVER: 'coreaudio' },
     offered: () => true, // BlackHole is always there
-    isRecorded: (client) => execFileSync(recorders, { encoding: 'utf8' }).split('\n').some((line) => line.startsWith(`${client} `)),
+    isRecorded: (client) => execFileSync(recorders, { encoding: 'utf8' }).split('\n').includes(String(client)),
     record: (seconds) => samples(spawnSync('sox', [
       '-q', '-t', 'coreaudio', 'BlackHole 2ch', '-t', 'raw', '-e', 'signed', '-b', '16', '-r', String(RATE), '-c', '2', '-', 'trim', '0', String(seconds),
     ], { maxBuffer: 2 ** 28, timeout: 60_000 }), seconds, 2),
