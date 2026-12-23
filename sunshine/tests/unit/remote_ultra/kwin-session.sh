@@ -25,6 +25,7 @@ if [ "${1:-}" != inside ]; then
     done
     for _ in $(seq 300); do
       [ ! -e "$dir/ready" ] || exit 0
+      [ "$(docker inspect -f '{{.State.Running}}' remote-ultra-kde)" = true ] || break
       sleep 1
     done
     docker logs remote-ultra-kde

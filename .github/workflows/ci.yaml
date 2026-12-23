@@ -300,7 +300,7 @@ jobs:
           gh run download 51330408554 -n installer-moonlight-linux -D built
           (cd built && chmod +x ./*.AppImage && ./*.AppImage --appimage-extract > /dev/null)
           sudo apt-get update
-          sudo apt-get install -y ./built/*.deb xclip x11-apps x11-utils xdotool > /dev/null
+          sudo apt-get install -y ./built/*.deb xclip x11-apps x11-utils xdotool libpipewire-0.3-common libspa-0.2-modules > /dev/null
       - name: KDE
         run: |
           sudo modprobe vkms
@@ -318,7 +318,7 @@ jobs:
           docker exec remote-ultra-kde sh -c 'tail -n 20 /tmp/*.log' || true
           for log in /tmp/remote-ultra-e2e-*/*.out; do
             echo "== $log"
-            grep -v ': Verbose:' "$log" | tail -n 120 || true
+            grep -v ': Verbose:' "$log" | grep -v 'Available interface\|libEGL' | tail -n 150 || true
           done
 
   sunshine-linux:

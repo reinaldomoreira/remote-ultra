@@ -6,7 +6,7 @@
 // vkms, whose state the kernel tells, so a dark one is really off. Not tested: a GPU, HDR, real monitors.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -62,7 +62,10 @@ function plasma(dir) {
     physical: basename(connector).replace(/^card\d+-/, ''),
     on: () => monitorsOn(tool('kscreen-doctor', ['--json'])),
     lit: () => readFileSync(join(connector, 'enabled'), 'utf8').trim() === 'enabled',
-    plug: (status) => run('sudo', ['tee', join(connector, 'status')], { input: status }),
+    plug: (status) => {
+      run('sudo', ['tee', join(connector, 'status')], { input: status });
+      run('sudo', ['udevadm', 'trigger', '--action=change', dirname(connector)]); // the kernel tells nobody by itself
+    },
     pointer: () => [...readFileSync(join(dir, 'kwin.log'), 'utf8').matchAll(/pointer (-?\d+) (-?\d+)/g)].at(-1)?.slice(1).map(Number),
     locked: () => script('/org/freedesktop/ScreenSaver', 'org.freedesktop.ScreenSaver.GetActive').includes('true'),
   };
@@ -70,7 +73,7 @@ function plasma(dir) {
 
 // What the tests share. `checks` collects what is wrong.
 function tools(rig, session, checks) {
-  const { dir, address, api, startClient, gone, hostLog } = rig;
+  const { dir, address, startClient, gone, hostLog } = rig;
   const output = (name) => readFileSync(join(dir, `${name}.out`), 'utf8');
   const ours = () => Object.entries(session.on()).find(([name]) => isOurs(name))?.[1];
   const check = (ok, problem) => {
@@ -100,8 +103,10 @@ function tools(rig, session, checks) {
       });
       return launcher;
     },
+    // As a user does: the client's shortcut that ends a stream
     async close(launcher) {
-      await api('POST', 'apps/close', {});
+      run('xdotool', ['windowfocus', window().id]);
+      run('xdotool', ['key', 'ctrl+alt+shift+q']);
       await until('the client ends', 40, () => gone(launcher));
     },
     monitorGone: (why) => until(`the virtual monitor goes after ${why}`, 40, () => !ours()),
