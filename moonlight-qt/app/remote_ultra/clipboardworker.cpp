@@ -1,10 +1,10 @@
 #include "clipboardworker.h"
+#include "hostrequest.h"
 
 #include <QBuffer>
 #include <QColorSpace>
 #include <QCryptographicHash>
 #include <QDebug>
-#include <QNetworkProxy>
 #include <QThread>
 #include <QTimer>
 #include <QtEndian>
@@ -204,23 +204,7 @@ void ClipboardWorker::start()
 {
     // Created here to belong to the worker thread
     m_Nam = new QNetworkAccessManager(this);
-    m_Nam->setProxy(QNetworkProxy::NoProxy);
-
-    // Same check as NvHTTP: only the certificate pinned when pairing is accepted
-    connect(m_Nam, &QNetworkAccessManager::sslErrors, this, [this](QNetworkReply* reply, const QList<QSslError>& errors) {
-        for (const QSslError& error : errors) {
-            if (error.certificate() != m_ServerCert) {
-                return;
-            }
-        }
-        reply->ignoreSslErrors(errors);
-    });
-    // A certificate from a public CA raises no error above. Nothing has been sent yet at this point.
-    connect(m_Nam, &QNetworkAccessManager::encrypted, this, [this](QNetworkReply* reply) {
-        if (reply->sslConfiguration().peerCertificate() != m_ServerCert) {
-            stop();
-        }
-    });
+    HostRequest::pinCertificate(m_Nam, m_ServerCert, [this]() { stop(); });
 
     probe();
 }
@@ -400,24 +384,7 @@ QNetworkReply* ClipboardWorker::request(const QString& query, const QByteArray& 
     QUrl url(m_Url);
     url.setQuery(query);
 
-    QNetworkRequest request(url);
-    request.setSslConfiguration(m_SslConfig);
-    request.setRawHeader("X-Remote-Ultra-Session", m_Token);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    request.setTransferTimeout(m_IdleTimeoutMs); // restarts while bytes flow
-#endif
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-#endif
-
-    // No idle connections, as in NvHTTP: a POST could pick one that the host is closing
-#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, -1);
-#elif QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
-#endif
-
+    QNetworkRequest request = HostRequest::create(url, m_SslConfig, m_Token, m_IdleTimeoutMs);
     if (contentType == nullptr) {
         return m_Nam->get(request);
     }

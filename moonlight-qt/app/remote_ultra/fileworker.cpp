@@ -1,4 +1,5 @@
 #include "fileworker.h"
+#include "hostrequest.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -8,7 +9,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkProxy>
 #include <QRegularExpression>
 #include <QStorageInfo>
 
@@ -29,6 +29,7 @@
 
 #define REQUEST_TIMEOUT_MS 30000
 #define MAX_LIST_BYTES (4 * 1024 * 1024)
+#define MAX_LISTED_FILES 1000
 
 #define MIN_BITS_PER_SECOND (2 * 1000 * 1000)
 #define MAX_BITS_PER_SECOND (1000 * 1000 * 1000)
@@ -42,6 +43,11 @@ std::optional<QString> FileRules::cleanName(const QString& name)
     // Windows opens a device for these, whatever the extension
     static const QRegularExpression device("^(CON|PRN|AUX|NUL|CONIN\\$|CONOUT\\$|(COM|LPT)[0-9\\x{B9}\\x{B2}\\x{B3}]) *(\\.|$)",
                                            QRegularExpression::CaseInsensitiveOption);
+
+    // A regular expression matches nothing in invalid UTF-16, so it would let everything through
+    if (QString::fromUtf8(name.toUtf8()) != name) {
+        return std::nullopt;
+    }
 
     QString clean = name;
     clean.remove(bidi);
@@ -196,26 +202,10 @@ void FileWorker::start()
 {
     // Created here to belong to the worker thread
     m_Nam = new QNetworkAccessManager(this);
-    m_Nam->setProxy(QNetworkProxy::NoProxy);
+    HostRequest::pinCertificate(m_Nam, m_ServerCert, [this]() { stop(); });
     m_Timer = new QTimer(this);
     m_Timer->setSingleShot(true);
     connect(m_Timer, &QTimer::timeout, this, [this]() { (this->*m_Step)(); });
-
-    // Same check as ClipboardWorker: only the certificate pinned when pairing is accepted
-    connect(m_Nam, &QNetworkAccessManager::sslErrors, this, [this](QNetworkReply* reply, const QList<QSslError>& errors) {
-        for (const QSslError& error : errors) {
-            if (error.certificate() != m_ServerCert) {
-                return;
-            }
-        }
-        reply->ignoreSslErrors(errors);
-    });
-    // A certificate from a public CA raises no error above. Nothing has been sent yet at this point.
-    connect(m_Nam, &QNetworkAccessManager::encrypted, this, [this](QNetworkReply* reply) {
-        if (reply->sslConfiguration().peerCertificate() != m_ServerCert) {
-            stop();
-        }
-    });
 
     probe();
 }
@@ -293,6 +283,9 @@ void FileWorker::cancel()
 QStringList FileWorker::pending() const
 {
     QStringList pending;
+    if (m_ListWanted && m_ResumeIds.isEmpty()) {
+        pending.append("list");
+    }
     for (const Job& job : m_Jobs) {
         pending.append(job.upload ? "send:" + job.path : "save:" + QString::fromLatin1(job.id));
     }
@@ -305,11 +298,13 @@ QStringList FileWorker::pending() const
 void FileWorker::resume(const QStringList& pending)
 {
     QStringList paths;
+    const bool all = pending.contains("list");
+    m_ListWanted = m_ListWanted || all;
     for (const QString& item : pending) {
         if (item.startsWith("send:")) {
             paths.append(item.mid(5));
         }
-        else if (item.startsWith("save:")) {
+        else if (!all && item.startsWith("save:") && !m_ResumeIds.contains(item.mid(5).toLatin1())) {
             m_ResumeIds.append(item.mid(5).toLatin1());
             m_ListWanted = true;
         }
@@ -319,6 +314,7 @@ void FileWorker::resume(const QStringList& pending)
 
 void FileWorker::list()
 {
+    report();
     run(m_Nam->get(request()), MAX_LIST_BYTES, [this](int status, QNetworkReply* reply) {
         if (status == 0 || status == 403) {
             retry(&FileWorker::list);
@@ -330,7 +326,8 @@ void FileWorker::list()
             listed(reply->readAll());
         }
         else {
-            refuse(QString(), status == 501 ? "This host can't offer copied files" : "The host can't read its copied files");
+            refuse(QString(), status == 501 ? "This host can't offer copied files" :
+                              status == 413 ? "Too many files are copied on the host" : "The host can't read its copied files");
         }
         m_ResumeIds.clear();
         next();
@@ -347,6 +344,10 @@ void FileWorker::listed(const QByteArray& body)
     removeOldParts(m_Downloads);
 
     int found = 0;
+    if (files.size() > MAX_LISTED_FILES) {
+        refuse(QString(), "Too many files are copied on the host");
+        return;
+    }
 
     for (int i = 0; i < files.size(); i++) {
         const QJsonObject file = files[i].toObject();
@@ -653,8 +654,8 @@ void FileWorker::later(int ms, void (FileWorker::*step)())
 
 void FileWorker::report(bool waiting)
 {
-    QString text = "Copied files";
-    if (!m_Jobs.isEmpty()) {
+    QString text = "Looking for files on the host";
+    if (m_File.isOpen()) {
         const Job& job = m_Jobs.first();
         text = (job.upload ? "Sending " : "Saving ") + FileRules::displayName(job.name);
         if (m_Jobs.size() > 1) {
@@ -719,34 +720,18 @@ QNetworkRequest FileWorker::request(const QString& query) const
     QUrl url(m_Url);
     url.setQuery(query);
 
-    QNetworkRequest request(url);
-    request.setSslConfiguration(m_SslConfig);
-    request.setRawHeader("X-Remote-Ultra-Session", m_Token);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    request.setTransferTimeout(REQUEST_TIMEOUT_MS); // restarts while bytes flow
-#endif
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-#endif
-
-    // No idle connections, as in ClipboardWorker
-#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, -1);
-#elif QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
-#endif
-    return request;
+    return HostRequest::create(url, m_SslConfig, m_Token, REQUEST_TIMEOUT_MS);
 }
 
-// finished: gets the HTTP status, or 0 if there was no complete answer. Not called after reset() or stop().
+// finished: gets the HTTP status, 0 if there was no complete answer, or 413 if it was too large. Not called after reset() or stop().
 void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(int, QNetworkReply*)> finished)
 {
     m_Reply = reply;
     m_RequestTime.start();
-    connect(reply, &QNetworkReply::downloadProgress, this, [this, maxBytes](qint64 received, qint64 total) {
-        if (qMax(received, total) > maxBytes) {
-            stop();
+    connect(reply, &QNetworkReply::downloadProgress, this, [this, reply, maxBytes](qint64 received, qint64 total) {
+        if (qMax(received, total) > maxBytes && reply == m_Reply) {
+            reply->setProperty("tooLarge", true);
+            reply->abort();
         }
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply, finished = std::move(finished)]() {
@@ -759,6 +744,10 @@ void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(i
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status != 0 && !reply->hasRawHeader(FILES_HEADER)) {
             stop(); // a stock host
+            return;
+        }
+        if (reply->property("tooLarge").toBool()) {
+            finished(413, reply);
             return;
         }
         finished(status == 200 && reply->error() != QNetworkReply::NoError ? 0 : status, reply);

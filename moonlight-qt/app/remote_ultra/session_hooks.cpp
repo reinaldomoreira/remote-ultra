@@ -193,10 +193,9 @@ void Session::startFiles()
 void Session::stopFiles()
 {
     if (!m_RelaunchArguments.isEmpty()) {
-        const QStringList pending = m_Files->pending();
         QFile record(pendingFilesPath(m_Computer->uuid, m_RelaunchAppId));
-        if (!pending.isEmpty() && record.open(QIODevice::WriteOnly)) {
-            record.write(QJsonDocument(QJsonArray::fromStringList(pending)).toJson(QJsonDocument::Compact));
+        if (record.open(QIODevice::WriteOnly)) { // even if empty, over what a failed launch may have left
+            record.write(QJsonDocument(QJsonArray::fromStringList(m_Files->pending())).toJson(QJsonDocument::Compact));
         }
     }
     m_Files.reset();

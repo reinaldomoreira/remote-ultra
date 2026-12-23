@@ -63,6 +63,7 @@ namespace
         FakeHost host;
         QByteArray received;
         int completed = 0;
+        int measurements = 0; // of the round trip
         QMap<QString, QByteArray> offered;
         std::function<QByteArray(const FakeHost::Request&)> before; // an answer here comes first
         QList<QPair<QString, bool>> statuses;
@@ -81,7 +82,7 @@ namespace
         void startProcess()
         {
             worker = std::make_unique<FileWorker>(host.url(), QSslConfiguration(), QSslCertificate(), "token",
-                                                  directory.filePath("in"), []() { return 0; });
+                                                  directory.filePath("in"), [this]() { measurements++; return 0; });
             worker->m_RetryMs = 0;
             worker->m_AvailableBytes = [](const QString&) { return 2 * FileRules::RESERVED_BYTES; };
             QObject::connect(worker.get(), &FileWorker::status,
@@ -175,6 +176,7 @@ private slots:
         QTest::newRow("200 bytes") << QString(200, 'a') << QString(200, 'a');
         QTest::newRow("201 bytes") << QString(201, 'a') << QString();
         QTest::newRow("202 bytes in 101 letters") << QString(101, QChar(0xE9)) << QString();
+        QTest::newRow("lone surrogate hides a colon") << QString("a") + QChar(0xD800) + ":b" << QString();
         QTest::newRow("null character") << QString("a") + QChar(0) + "b" << QString();
         QTest::newRow("superscript device") << QString("COM") + QChar(0xB9) << QString();
         for (const char* name : { "", ".", "..", "a/", "a.", "a ", "a:b", "a|b", "a?", "a*", "a<b", "a>b", "a\"b", "a\nb", "a\n",
@@ -263,7 +265,7 @@ private slots:
         t.worker->start();
         QTRY_COMPARE(stopped.count(), 1);
         t.worker->save();
-        QCOMPARE(int(t.host.requests.size()), 1);
+        QVERIFY(t.worker->pending().isEmpty());
         QVERIFY(t.statuses.isEmpty());
     }
 
@@ -286,6 +288,7 @@ private slots:
         QCOMPARE(t.received, content());
         QCOMPARE(int(t.host.requests.size()), 1 + 1 + 3); // probe, where to resume, chunks
         QCOMPARE(header(t.host.requests.last(), "X-Remote-Ultra-File-Name"), QByteArray("a%20b.txt"));
+        QCOMPARE(t.measurements, 1 + 3); // before the file, and to pace each answer but the last
     }
 
     void sendsAnEmptyFile()
@@ -409,6 +412,39 @@ private slots:
         QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
         QCOMPARE(read(t.saved("a.txt")), content());
         QCOMPARE(t.files(), QStringList("a.txt"));
+        QCOMPARE(t.measurements, 1 + 3); // before the file, and to pace each chunk
+    }
+
+    void saveWaitsWhileTheHostForbidsIt_data()
+    {
+        QTest::addColumn<int>("request");
+        QTest::newRow("list") << 2;
+        QTest::newRow("chunk") << 4;
+    }
+
+    void saveWaitsWhileTheHostForbidsIt()
+    {
+        QFETCH(int, request);
+        Transfer t;
+        t.offered = {{ "a.txt", content() }};
+        t.before = [&](const FakeHost::Request&) {
+            return t.host.requests.size() == request ? FakeHost::answer("403 Forbidden", HEADER) : QByteArray();
+        };
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
+        QCOMPARE(read(t.saved("a.txt")), content());
+    }
+
+    void onlyOneWindowSavesAFile()
+    {
+        Transfer t;
+        QLockFile other(t.partPath("a.txt") + ".lock");
+        QVERIFY(other.tryLock(0));
+        t.offered = {{ "a.txt", "a" }};
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("a.txt:\nanother window is saving it"));
     }
 
     void savesSeveralFiles()
@@ -506,6 +542,13 @@ private slots:
         };
         QTest::newRow("nothing copied") << list("\"files\":[]") << "No files are copied on the host";
         QTest::newRow("folder") << list("\"files\":[],\"folders\":1") << "Folders can't be saved, only files";
+        QByteArrayList many;
+        for (int i = 0; i < 1001; i++) {
+            many.append("{}");
+        }
+        QTest::newRow("too many files") << list("\"files\":[" + many.join(',') + "]") << "Too many files are copied on the host";
+        QTest::newRow("too long") << list("\"files\":[],\"x\":\"" + QByteArray(4 * 1024 * 1024, 'x') + "\"")
+                                  << "Too many files are copied on the host";
         QTest::newRow("no desktop") << FakeHost::answer("501 Not Implemented", HEADER) << "This host can't offer copied files";
         QTest::newRow("bad name") << list("\"files\":[{\"id\":\"" + ID + "\",\"name\":\"a:b\",\"size\":1}]")
                                   << "a:b:\nthis name is not allowed";
@@ -592,9 +635,11 @@ private slots:
             ended = ended || t.part.size() == FileRules::CHUNK_BYTES || request.line.endsWith("offset=262144");
             return ended ? FakeHost::answer("403 Forbidden", HEADER) : QByteArray();
         };
+        t.worker->m_RetryMs = 60000; // no request on its way when this process ends
         t.worker->resume({ pending });
         t.worker->start();
-        QTRY_VERIFY(ended);
+        QTRY_VERIFY(!t.statuses.isEmpty() && t.statuses.last().first.endsWith("Waiting for the host"));
+        QVERIFY(ended);
         QCOMPARE(t.worker->pending(), QStringList(pending));
 
         t.before = nullptr;
@@ -607,6 +652,18 @@ private slots:
         QCOMPARE(sending ? t.received : read(t.saved("saved.txt")), content());
         QCOMPARE(int(t.host.requests.size()), 1 + 1 + 2); // probe, where to resume or the list, the chunks left
         QVERIFY(!QFile::exists(t.saved("other.txt")));
+    }
+
+    void nextProcessListsWhatThisOneDidNot()
+    {
+        Transfer t;
+        t.offered = {{ "a.txt", "a" }};
+        t.worker->save();
+        const QStringList pending = t.worker->pending();
+        t.startProcess();
+        t.worker->resume(pending);
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
     }
 
     void resumedFileThatIsNoLongerCopiedIsReported()

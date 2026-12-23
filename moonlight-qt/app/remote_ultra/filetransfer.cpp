@@ -55,6 +55,8 @@ FileTransfer::FileTransfer(NvComputer* computer, const char* rikey)
 
 FileTransfer::~FileTransfer()
 {
+    // shortcut: a file on a network share that stopped answering holds the end of the stream until the system
+    // gives up on it. Let the thread outlive the stream if that happens to people.
     m_Thread.quit();
     m_Thread.wait();
 }
