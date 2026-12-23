@@ -52,8 +52,16 @@ async function main() {
       seconds: { type: 'string', default: '20' },
     },
   });
-  adb('root');
-  adb('wait-for-device');
+  // Restarts adb's side in the emulator; right after the boot the connection may break once more
+  await until('adb runs as root', 60, () => {
+    try {
+      adb('root');
+      adb('wait-for-device');
+      return shell('id -u').trim() === '0';
+    } catch {
+      return false;
+    }
+  });
   adb('install', '-r', opt.apk);
   shell('logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
   // Software HEVC and AV1 are too slow here; warnings would cover the picture
