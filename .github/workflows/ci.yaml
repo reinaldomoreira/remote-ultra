@@ -284,6 +284,16 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Test the virtual microphone
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_PULSE: '1'
+        run: |
+          sudo apt-get install -y pulseaudio
+          # Its own empty configuration: no hardware, and no fallback to another server.
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
