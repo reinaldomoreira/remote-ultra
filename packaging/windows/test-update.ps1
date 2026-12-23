@@ -143,7 +143,7 @@ function Open-Client {
     Remove-ItemProperty $settings lastupdatecheck -ErrorAction Ignore
     Set-Content $requests ''
     # Without them the client would look for its folders in our profile
-    Start-Process $client -Credential $visitor -LoadUserProfile -WorkingDirectory (Split-Path $client) -Environment @{
+    Start-Process $client -Credential $visitor -LoadUserProfile -WorkingDirectory (Split-Path $client) -RedirectStandardError "$work\client-$((Get-Date).Ticks).log" -Environment @{
         USERNAME = $name; USERPROFILE = $profileDir; APPDATA = "$profileDir\AppData\Roaming"; LOCALAPPDATA = "$profileDir\AppData\Local"
         TEMP = "$profileDir\AppData\Local\Temp"; TMP = "$profileDir\AppData\Local\Temp"
     }
@@ -261,7 +261,8 @@ try {
     "create vdisk file=`"$work\small.vhd`" maximum=16", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick', "assign mount=`"$downloads`"" |
         Set-Content "$work\attach.txt"
     diskpart /s "$work\attach.txt" | Write-Host
-    icacls $downloads /grant "${name}:(OI)(CI)F" | Out-Null
+    icacls "$downloads\\" /grant "${name}:(OI)(CI)F" | Write-Host # of the disk, not of the folder that shows it
+    icacls "$downloads\\" | Write-Host
     Test-Failure 'A full disk'
     "select vdisk file=`"$work\small.vhd`"", 'select partition 1', "remove mount=`"$downloads`"", 'detach vdisk' | Set-Content "$work\detach.txt"
     diskpart /s "$work\detach.txt" | Write-Host
@@ -344,7 +345,7 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Write-Host '== windows'
     Get-Elements @(Get-Process Moonlight, consent, msiexec -ErrorAction SilentlyContinue | ForEach-Object Id) |
         ForEach-Object { "$($_.Current.ProcessId) $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" } | Write-Host
-    foreach ($log in @("$work\prompt.log", $requests) + @(Get-ChildItem "$profileDir\AppData\Local\Temp", $env:TEMP -Filter "$($brand.name)-*.log" -ErrorAction Ignore | ForEach-Object FullName)) {
+    foreach ($log in @("$work\prompt.log", $requests) + @(Get-ChildItem "$work\client-*.log" | Select-Object -Last 2 | ForEach-Object FullName)) {
         Write-Host "== $log"
         Get-Content $log -Tail 60 -ErrorAction SilentlyContinue
     }
