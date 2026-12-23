@@ -183,6 +183,13 @@ namespace remote_ultra::virtual_display {
         }
         const auto wanted = driver_modes({&request, 1});
 
+        // Right after a restart Windows can report success and still leave a screen on that was off.
+        const auto arrange_restarted = [&]() {
+          return wait_until(2s, [&]() {
+            return arrange(*physical, std::nullopt);
+          });
+        };
+
         auto id = free_monitor();
         const bool restart = !id || !std::ranges::includes(modes, wanted);
         if (restart) {
@@ -196,17 +203,14 @@ namespace remote_ultra::virtual_display {
               disable();
             } else {
               // The restart may have lit the physical screens and reset the other streams.
-              arrange(*physical, std::nullopt);
+              arrange_restarted();
             }
             return std::unexpected {error.value_or("Windows did not add the virtual monitor.")};
           }
         }
 
         active.emplace(*id, request);
-        // Right after the restart Windows can report success and still leave a screen on that was off.
-        if (!wait_until(restart ? 2s : 0s, [&]() {
-              return arrange(*physical, restart ? std::nullopt : id);
-            })) {
+        if (!(restart ? arrange_restarted() : arrange(*physical, id))) {
           remove(*id);
           return std::unexpected {"Windows refused the resolution or refresh rate of the virtual monitor."s};
         }
