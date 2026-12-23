@@ -862,8 +862,8 @@ FocusScope {
               (!hasComputer && accountState === "member" ? "\n\n" + qsTr("If no other device has it, the account is then gone.") :
                (accountState === "member" || accountState === "maybe_removed") && !devices.some(device => device.kind === "client" && !device.self) ?
                    "\n\n" + qsTr("No other device of yours can change the account. Without this one, only the recovery code together with your five words gets it back.") : "") +
-              // With "maybe_removed" this device is the one with the old list
-              (unconfirmed.length > 0 && accountState !== "maybe_removed" ? "\n\n" + qsTr("Some of your computers don't have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.") : "")
+              // A computer that doesn't know this device may have a newer list than this one
+              (unconfirmed.some(computer => computer.code !== "unknown_sender") ? "\n\n" + qsTr("Some of your computers don't have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.") : "")
         // Some systems put Yes last, where the keys start. Once more at the end, as the dialog has that focus while it fades in again
         onOpened: footer.standardButton(Dialog.No).forceActiveFocus(Qt.TabFocusReason)
         onAboutToHide: footer.standardButton(Dialog.No).forceActiveFocus()

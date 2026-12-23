@@ -705,6 +705,7 @@ void Account::consider(const QJsonObject& host, const Signed& theirs)
         }
     }
     else if (mergeAsks(mine, read).nothing || m_State.merged.contains(hex(sha256(theirs.list)))) {
+        unconfirm(from); // if it said before that it has ours
         sendList(host);
         return;
     }
