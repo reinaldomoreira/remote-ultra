@@ -107,7 +107,9 @@ jobs:
         working-directory: sunshine/build/tests
         env:
           REMOTE_ULTRA_TEST_X11: '1'
-        run: xvfb-run -a ./test_sunshine --gtest_filter='-SystemTrayVisualTest.*' 2>&1 | grep -E '^\[  (FAILED|PASSED)|tests ran|Failure|^\[ +RUN' | tail -n 150
+        run: |
+          xvfb-run -a ./test_sunshine --gtest_filter='-SystemTrayVisualTest.*' 2>&1 | grep -E '^\[  (FAILED|PASSED)|tests ran|Failure|^\[ +RUN' | tail -n 150
+          xvfb-run -a ./test_sunshine --gtest_repeat=300 --gtest_brief=1 --gtest_filter='ThreadSafeQueue.*:MonitorInputTest.EndingASession*' 2>&1 | grep -E 'PASSED|FAILED' | sort | uniq -c
       - name: Virtual microphone
         if: ${{ !cancelled() }}
         timeout-minutes: 10

@@ -8,6 +8,8 @@
 
 // standard includes
 #include <cstdint>
+#include <future>
+#include <mutex>
 #include <type_traits>
 
 // local includes
@@ -145,23 +147,27 @@ TEST(ThreadSafeQueue, DiscardRemovesOnlyMatchingItems) {
 TEST(ThreadSafeQueue, DiscardWaitsForTheItemInUse) {
   safe::queue_t<int> queue;
   ASSERT_TRUE(queue.raise(1));
+  ASSERT_TRUE(queue.raise(2));
   std::unique_lock<std::mutex> in_use;
   ASSERT_TRUE(queue.pop(in_use));
+  std::promise<void> discarding;
   bool done = false;
 
-  auto discarded = std::async(std::launch::async, [&queue, &done]() {
-    queue.discard([](int) {
+  auto done_when_discarded = std::async(std::launch::async, [&]() {
+    queue.discard([&discarding](int) {
+      discarding.set_value();
       return true;
     });
     return done;
   });
+  discarding.get_future().wait();
   done = true;
   in_use.unlock();
 
-  EXPECT_TRUE(discarded.get());
+  EXPECT_TRUE(done_when_discarded.get());
 }
 
-TEST(ThreadSafeQueue, StopWakesTheConsumerAndReleasesItsItem) {
+TEST(ThreadSafeQueue, PopReleasesTheItemInUseOnceStopped) {
   safe::queue_t<int> queue;
   ASSERT_TRUE(queue.raise(1));
   std::unique_lock<std::mutex> in_use;

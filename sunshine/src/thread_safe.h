@@ -537,11 +537,9 @@ namespace safe {
      * @param matches Whether to remove an item.
      */
     void discard(const std::function<bool(const T &)> &matches) {
-      {
-        std::lock_guard lg {_lock};
-        std::erase_if(_queue, matches);
-      }
-      std::lock_guard lg {_in_use};
+      std::lock_guard lg {_lock};  // Held to the end: the consumer cannot take the next item before this has its turn
+      std::erase_if(_queue, matches);
+      std::lock_guard in_use {_in_use};
     }
 
     /**
