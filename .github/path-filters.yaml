@@ -59,7 +59,7 @@ stream: # the unattended stream between host and client
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
-microphone: # the client's microphone on the host, which only host and client together can prove, on Linux and on macOS
+microphone: # the client's microphone on the host, which only host and client together can prove, on Linux and on macOS; and reconnection on Linux
   - 'sunshine/src/stream.cpp'
   - 'sunshine/src/remote_ultra/**/microphone*'
   - 'sunshine/src/remote_ultra/stream_access.*'
@@ -69,6 +69,7 @@ microphone: # the client's microphone on the host, which only host and client to
   - 'moonlight-qt/app/remote_ultra/microphone*'
   - 'moonlight-qt/app/remote_ultra/menu.*'
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
+  - 'moonlight-qt/app/remote_ultra/reconnect.*'
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/macos-sound.swift'
 keyboard: # what the client's keys type on the host, which only both sides together can prove
@@ -83,6 +84,7 @@ keyboard: # what the client's keys type on the host, which only both sides toget
   - 'moonlight-qt/app/streaming/input/input.cpp'
   - 'moonlight-qt/app/streaming/input/keyboard.cpp'
   - 'moonlight-qt/app/remote_ultra/keymap*'
+  - 'moonlight-qt/app/remote_ultra/x11keypad*'
   - 'tooling/e2e-keyboard.mjs'
   - 'tooling/keyboard/**'
 kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which only both Linux builds together can prove

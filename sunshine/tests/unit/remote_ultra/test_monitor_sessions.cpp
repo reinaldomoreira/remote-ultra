@@ -681,6 +681,19 @@ TEST_F(MonitorInputTest, ReleasesHeldGamepadButtonsAfterAnotherSessionTookTheFee
   end_stream(right);
 }
 
+TEST_F(MonitorInputTest, ReleasesHeldGamepadButtonsAfterAnotherSessionResumed) {
+  auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  send_buttons(left, A_FLAG);
+  end_stream(right);
+  right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  ASSERT_TRUE(holds(left));
+
+  end_stream(left);
+  EXPECT_FALSE(holds(right));
+  end_stream(right);
+}
+
 TEST_F(MonitorInputTest, ReleasesTheFirstGamepadWhileAnotherSessionUsesTheSecond) {
   auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
   auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
