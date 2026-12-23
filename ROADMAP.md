@@ -34,14 +34,14 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **2.3** Linux: one desktop environment first. *[Built: KDE Plasma]*
 - **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Built]*
 - **2.5** A host without a monitor gets a virtual one automatically. *[Built]*
-- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; this gap waits for the owner's approval]*
+- **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version]*
 
 ## Phase 3: Work and sharing
 
 - **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase. *[Open]*
-- **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland), so GNOME on Wayland waits for a portal version; the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built: the GNOME gap on Wayland waits for the owner's approval]*
+- **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland), so GNOME on Wayland waits for a portal version; the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built: the GNOME gap on Wayland is accepted for this version]*
 - **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Open]*
-- **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts]*
+- **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts, accepted for this version]*
 - **3.5** File transfer. *[Open]*
 - **3.6** Client microphone on the host. *[Open]*
 
