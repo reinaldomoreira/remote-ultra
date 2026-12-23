@@ -131,7 +131,7 @@ TEST(DesktopLayoutKwinSessionTest, SeesAMonitorComeAndGo) {
     return port.env_logical_width == 1280;
   }));
 
-  const auto backend = remote_ultra::virtual_display::kwin::make_backend();
+  const auto backend = remote_ultra::virtual_display::make_backend();
   ASSERT_TRUE(backend);
   auto monitor = backend->create({.width = 1600, .height = 900, .refresh_mhz = 60000});
   ASSERT_TRUE(monitor) << monitor.error();
