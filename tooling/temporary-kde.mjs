@@ -125,6 +125,7 @@ for (const scale of ['1', '1.25']) {
     if (rotation === 'left') {
       await send('add');
       await sleep(4000);
+      console.log('   ', JSON.parse(doctor('--json')).outputs.map((m) => `${m.name} enabled ${m.enabled} connected ${m.connected} ${m.pos.x},${m.pos.y} ${m.size.width}x${m.size.height} rotation ${m.rotation}`).join(' | '));
       await report(`${CAPTURE} the same, a monitor added`);
       await send('remove');
       await sleep(2000);
@@ -143,7 +144,9 @@ await send('stop');
 const nodes = () => JSON.parse(inside('pw-dump').stdout).filter((n) => /Node$/.test(n.type) && /Video/.test(n.info?.props?.['media.class'] ?? '')).map((n) => { const f = n.info.params?.Format?.[0]?.size ?? n.info.params?.EnumFormat?.[0]?.size; return `${n.id} serial ${n.info.props['object.serial']} ${n.info.props['node.name']} ${n.info.props['media.name']} ${n.info.state} target ${n.info.props['target.object']} ${f?.width}x${f?.height}`; }).join('\n    ');
 await send('add');
 await sleep(3000);
-const virtual = state().find((m) => m.name !== OUTPUT)?.name;
+const virtual = JSON.parse(doctor('--json')).outputs.find((m) => m.name !== OUTPUT)?.name;
+console.log('virtual', virtual);
+doctor(`output.${virtual}.enable`);
 for (const [rotation, scale] of [['none', 1], ['left', 1.25], ['left', 1.25], ['right', 1], ['none', 1.25]]) {
   doctor(`output.${virtual}.rotation.${rotation}`, `output.${virtual}.scale.${scale}`);
   await sleep(2500);
@@ -160,5 +163,3 @@ console.log('host ended with', closed);
 run('docker', ['exec', 'remote-ultra-kde', 'pkill', 'mpv']);
 console.log(readFileSync('test_sunshine.log', 'utf8').split('\n').filter((l) => /pipewire\] (Size|Using neg|Streaming)|turned|einitiali|orientation|Connect PW stream|stream created|wayland\] (Name|Logical size)/.test(l)).map((l) => l.slice(26)).join('\n'));
 
-
-console.log(readFileSync(`${DIR}/wireplumber.log`, 'utf8').slice(-9000));
