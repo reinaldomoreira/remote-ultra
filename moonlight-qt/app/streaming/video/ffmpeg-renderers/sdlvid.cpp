@@ -446,7 +446,7 @@ ReadbackRetry:
         SDL_SetTextureBlendMode(m_Texture, SDL_BLENDMODE_NONE);
 
         // Use linear scaling for the video texture
-        SDL_SetTextureScaleMode(m_Texture, SDL_ScaleModeLinear);
+        if (!qEnvironmentVariableIsSet("CS_NEAREST")) SDL_SetTextureScaleMode(m_Texture, SDL_ScaleModeLinear);
 
 #ifdef HAVE_CUDA
         if (frame->format == AV_PIX_FMT_CUDA) {
