@@ -37,7 +37,19 @@ namespace remote_ultra::files {
   namespace {
     namespace fs = std::filesystem;
     using response_t = std::shared_ptr<server_t::Response>;
-    using request_t = std::shared_ptr<server_t::Request>;
+
+    /**
+     * @brief Request, with what only the server's thread may read from its connection.
+     */
+    struct request_t {
+      std::shared_ptr<server_t::Request> http;  ///< The request.
+      std::string cert;  ///< Certificate of the client that sent it.
+
+      server_t::Request *operator->() const {
+        return http.get();
+      }
+    };
+
     using status_e = SimpleWeb::StatusCode;
     using stream_access::stream_t;
 
@@ -114,7 +126,7 @@ namespace remote_ultra::files {
      * @return The stream, or null when the request has no access.
      */
     const stream_t *authorize(const request_t &request) {
-      const auto *const stream = stream_access::find(request->header);
+      const auto *const stream = stream_access::find(request->header, request.cert);
       return stream && has_access(*stream) ? stream : nullptr;
     }
 
@@ -357,10 +369,9 @@ namespace remote_ultra::files {
      *
      * @param user Access to the user.
      * @param request Request with the piece.
-     * @param cert Certificate of the client.
      * @return Answer to the client.
      */
-    answer_t post(const user_t &user, const request_t &request, const std::string &cert) {
+    answer_t post(const user_t &user, const request_t &request) {
       const auto &headers = request->header;
       const auto name = clean_name(SimpleWeb::Percent::decode(field(headers, "X-Remote-Ultra-File-Name")));
       const auto size = number(field(headers, "X-Remote-Ultra-File-Size"));
@@ -372,7 +383,7 @@ namespace remote_ultra::files {
       const piece_t piece {std::move(id), *name, *size, *offset, request->content.string()};
       answer_t answer {status_e::server_error_not_implemented};
       user.run([&]() {
-        answer = receive(user, piece, cert);
+        answer = receive(user, piece, request.cert);
       });
       return answer;
     }
@@ -531,24 +542,22 @@ namespace remote_ultra::files {
      * @return Answer to the client.
      */
     answer_t handle(const user_t &user, const request_t &request) {
-      std::string cert;
       bool allowed;
       bool lost;
       {
         // Here and not when the request arrived: its stream may have ended while it waited.
         const std::scoped_lock lock {stream_access::mutex()};
-        const auto *const stream = stream_access::find(request->header);
+        const auto *const stream = stream_access::find(request->header, request.cert);
         if (!stream) {
           return {status_e::client_error_forbidden};
         }
-        cert = stream->cert;
         allowed = has_access(*stream);
         lost = !allowed && stream->is_running();  // Asked last: a stream may end between two questions.
       }
       if (!allowed) {
         // Not after a stream that ended, which another one may continue.
         if (const auto id = field(request->header, "X-Remote-Ultra-File-Id"); lost && request->method == "POST" && is_hash(id)) {
-          discard(user, part_name(cert, id));
+          discard(user, part_name(request.cert, id));
         }
         return {status_e::client_error_forbidden};
       }
@@ -556,7 +565,7 @@ namespace remote_ultra::files {
         return {status_e::client_error_payload_too_large};
       }
       if (request->method == "POST") {
-        return post(user, request, cert);
+        return post(user, request);
       }
       const auto query = request->parse_query_string();
       return query.contains("offer") ? get(user, request, query) : list(user, request);
@@ -660,12 +669,12 @@ namespace remote_ultra::files {
     // One thread of its own: a slow disk must not stop the server, and requests for one file must not cross.
     const auto worker = std::make_shared<boost::asio::thread_pool>(1);
     auto &resource = server.resource["^/remote-ultra/files$"];
-    resource["GET"] = resource["POST"] = [worker = std::weak_ptr {worker}, user = std::make_shared<const user_t>(std::move(user))](const response_t &response, const request_t &request) {
+    resource["GET"] = resource["POST"] = [worker = std::weak_ptr {worker}, user = std::make_shared<const user_t>(std::move(user))](const response_t &response, const std::shared_ptr<server_t::Request> &http) {
       const auto pool = worker.lock();
       if (!pool) {
         return;
       }
-      boost::asio::post(*pool, [user, response, request]() {
+      boost::asio::post(*pool, [user, response, request = request_t {http, nvhttp::client_cert(*http)}]() {
         try {
           reply(response, handle(*user, request));
         } catch (const std::system_error &error) {

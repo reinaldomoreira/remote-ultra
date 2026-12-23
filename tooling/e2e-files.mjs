@@ -321,8 +321,7 @@ async function main() {
     encoder: 'software',
     network: `--kbps ${LINK_KBPS}`,
     // Files need the keyboard's permission; the clipboard of the host is read by the tray's application
-    // On CI's macOS the host hangs in starting to capture sound, and ends itself when such a stream closes
-    hostSettings: { keyboard: 'enabled', system_tray: 'enabled', ...(process.platform === 'darwin' && { stream_audio: 'disabled' }) },
+    hostSettings: { keyboard: 'enabled', system_tray: 'enabled' },
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {
       const problems = await filesTest(rig, { megabytes: Number(opt.megabytes) });

@@ -1926,6 +1926,11 @@ namespace nvhttp {
     };
   }
 
+  std::string client_cert(const SimpleWeb::ServerBase<SunshineHTTPS>::Request &request) {
+    auto certificate = peer_certificate(SimpleWeb::Server<SunshineHTTPS>::tls(request));
+    return certificate ? crypto::pem(certificate) : std::string {};
+  }
+
   /**
    * @brief Check whether a refused client is a paired one whose temporary access ended.
    *
@@ -2201,6 +2206,7 @@ namespace nvhttp {
        */
       class test_https_server_t: public SunshineHTTPSServer {
       public:
+        using SunshineHTTPSServer::context;
         using SunshineHTTPSServer::handler_runner;
         using SunshineHTTPSServer::SunshineHTTPSServer;
       };
@@ -2215,6 +2221,12 @@ namespace nvhttp {
       };
       if (paired_clients_only) {
         require_paired_client(*server);
+      } else {
+        // Any certificate or none, for the tests of what a handler does with it.
+        server->context.set_verify_mode(boost::asio::ssl::verify_peer);
+        server->context.set_verify_callback([](bool, boost::asio::ssl::verify_context &) {
+          return true;
+        });
       }
       handler_scope = server->handler_runner;
       return server;
