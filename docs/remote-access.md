@@ -33,6 +33,17 @@ Limits of this check:
 - A VPN that runs on the router, not on the client, looks like a direct connection.
 - It does not test the stream. A network can answer and still block the video, which uses UDP.
 
+## If a paired host stays offline
+
+The client recognizes a host by its key, not by its name, and never opens one whose key changed. Paired hosts with
+Sunshine's own certificate need nothing. Otherwise:
+
+- **The host has a new key**, for example after a reinstall: delete it from the list, add it and pair again.
+- **You gave the host a certificate from a certificate authority:** this computer must trust that authority, and you must add
+  the host by the name in the certificate, not by its IP address.
+- **Two hosts share a certificate**, such as cloned machines or two Sunshine instances: only one of them can be used. Give each
+  its own ([cert](../sunshine/docs/configuration.md#cert), [pkey](../sunshine/docs/configuration.md#pkey)).
+
 ## If the connection drops
 
 After 2 seconds without video the stream shows "No video from the host". If the network is gone, the client closes the

@@ -313,13 +313,16 @@ bool Session::retryLaunch()
     return retry.has_value();
 }
 
-// Called in a thread of common-c. It only records the loss: the event loop, which sees it within a second,
-// knows whether the user quit first.
-bool Session::connectionLost(int errorCode)
+// lostTicks: when it was lost, which the event loop may see much later. It only records the loss:
+// checkConnection(), which runs next, knows whether the user quit first.
+bool Session::connectionLost(int errorCode, Uint32 lostTicks)
 {
     // Read before the current time, or the difference could wrap
     const QList<quint32> signsOfLife { m_LastFrameTicks, m_LastAudioTicks, m_ConnectedTicks };
-    if (Reconnect::endedByHost(errorCode, Reconnect::silentMs(signsOfLife, SDL_GetTicks()))) {
+    const quint32 now = SDL_GetTicks();
+    const quint32 silentMs = Reconnect::silentMs(signsOfLife, now);
+    const quint32 delayMs = now - lostTicks;
+    if (Reconnect::endedByHost(errorCode, silentMs - qMin(silentMs, delayMs))) {
         return false;
     }
 
