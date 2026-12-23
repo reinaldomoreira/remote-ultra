@@ -1,8 +1,9 @@
 # remote-ultra
 
 Working name. Free, open-source remote desktop for games and work, built on forks of
-[Sunshine](https://github.com/SunshineStream/Sunshine) (`sunshine/`, the host) and
-[Moonlight](https://github.com/moonlight-stream/moonlight-qt) (`moonlight-qt/`, the client).
+[Sunshine](https://github.com/SunshineStream/Sunshine) (`sunshine/`, the host),
+[Moonlight](https://github.com/moonlight-stream/moonlight-qt) (`moonlight-qt/`, the client) and
+[Moonlight for Android](https://github.com/moonlight-stream/moonlight-android) (`moonlight-android/`, in development).
 
 ## First use
 
@@ -80,8 +81,8 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
 
 - With view or gamepad access, a guest joins what is running, or opens a monitor or the desktop (unless you set global
   commands, which run with it). They can't start games or apps that run commands, use the clipboard, send or fetch files,
-  create virtual monitors, close a game or change your screens, but quitting closes the plain desktop once nobody streams it. A monitor
-  nobody else is watching can stay black until something moves on it.
+  create virtual monitors, close a game or change your screens, but quitting closes the plain desktop once nobody streams
+  it. A monitor nobody else is watching can stay black until something moves on it.
 - You approve a guest once; until their time ends they can connect again without asking, even while you are away.
 - *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
   even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.
@@ -98,7 +99,12 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
 `.msi` and `.exe` for Windows, `.dmg` for macOS, `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
 
+`installer-android` holds a test build of the Android app, *Remote Ultra*. So far it does what stock Moonlight does and
+installs beside it. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
+It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host
+when you are done, and its logs contain stream keys, so do not publish them.
+
 ## More
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
-What comes next: [ROADMAP.md](ROADMAP.md). How to work in this repository: [AGENTS.md](AGENTS.md). License: GPL-3.0, as both upstreams.
+What comes next: [ROADMAP.md](ROADMAP.md). How to work in this repository: [AGENTS.md](AGENTS.md). License: GPL-3.0, as the upstreams.

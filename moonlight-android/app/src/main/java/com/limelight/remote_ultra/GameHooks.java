@@ -1,0 +1,51 @@
+package com.limelight.remote_ultra;
+
+import com.limelight.Game;
+import com.limelight.nvstream.NvConnection;
+import com.limelight.ui.StreamView;
+
+/** Our side of one {@link Game} screen; each part is one feature in its own file. Views reach it through their context, the Game. */
+public class GameHooks {
+    public final Game game;
+    /** Null until {@link #onCreate}, and for good when Game has nothing to open. */
+    public NvConnection conn;
+    public StreamView streamView;
+
+    public final Reconnect reconnect = new Reconnect(this);
+    public final Clipboard clipboard = new Clipboard(this);
+    public final Keyboard keyboard = new Keyboard(this);
+    public final Gestures gestures = new Gestures(this);
+    public final StreamMenu menu = new StreamMenu(this);
+
+    public GameHooks(Game game) {
+        this.game = game;
+    }
+
+    /** UI thread, before the connection starts. */
+    public void onCreate(NvConnection conn, StreamView streamView) {
+        this.conn = conn;
+        this.streamView = streamView;
+        keyboard.onCreate();
+        menu.onCreate();
+    }
+
+    /** UI thread. May run before {@link #onCreate}. */
+    public void onWindowFocusChanged(boolean hasFocus) {
+        clipboard.onWindowFocusChanged(hasFocus);
+        keyboard.onWindowFocusChanged(hasFocus);
+    }
+
+    /** UI thread: the stream runs. */
+    public void onConnected() {
+        reconnect.onConnected();
+        clipboard.onConnected();
+    }
+
+    /** UI thread: the screen went away, whoever closed it. Also runs when nothing was ever connected. */
+    public void onStop() {
+        reconnect.onStop();
+        clipboard.onStop();
+        keyboard.onStop();
+        gestures.onStop();
+    }
+}
