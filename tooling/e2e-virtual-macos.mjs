@@ -64,7 +64,7 @@ async function main() {
     host: opt.host, client: opt.client, codec: 'H.264', encoder: 'software',
     // Nobody answers the prompt for the sound of a Mac, and a session waits for that before it ends
     hostSettings: { stream_audio: 'disabled', ...hostSettings },
-    run: (rigged) => run(rigged).finally(() => console.log(rigged.hostLog().split('\n').filter((line) => /irtual (display|monitor) |Terminate|Fatal|physical|lock the host|DISCONN|Waiting for|Session ended|broadcasting/.test(line)).join('\n'))),
+    run: (rigged) => run(rigged).finally(() => console.log(rigged.hostLog().split('\n').filter((line) => /irtual (display|monitor) |Terminate|Fatal|physical|lock the host|DISCONN/.test(line)).join('\n'))),
   });
   const runs = (rigged) => {
     let streams = 0;
@@ -90,7 +90,6 @@ async function main() {
         const paint = keep('paint', id, VIRTUAL);
         const shown = await until('the client shows the virtual monitor', 20, async () => {
           const found = color('window', client.pid);
-          console.log(`client shows ${found}`);
           return near(found, VIRTUAL) && found;
         }).catch(() => null);
         console.log(`${name}:`, { asked: `${size}@${fps}`, ...display, shown });
@@ -106,33 +105,15 @@ async function main() {
     const start = Date.now();
     const now = await until(`${what}: the virtual monitor goes away`, seconds, () => only(state()))
       .catch((error) => { problems.push(error.message); return null; });
-    if (!now) {
-      const pid = spawnSync('pgrep', ['-x', 'Sunshine'], { encoding: 'utf8' }).stdout.trim();
-      console.log(spawnSync('sh', ['-c', `sample ${pid} 2 | sed -n '/Call graph/,/Total number/p' | cut -c1-170 | grep -v '^ *[+!:| ]*[0-9]* *start_wqthread' | head -400`], { encoding: 'utf8', maxBuffer: 1e8 }).stdout);
-    }
     console.log(`${what}:`, now ? `gone after ${(Date.now() - start) / 1000} s` : 'still there', state());
   };
 
   const tests = {
-    locktest: async () => {
-      const red = keep('paint', physical.id, PHYSICAL);
-      await sleep(1000);
-      const x = spawn(tool, ['lock'], { stdio: 'inherit' });
-      while (x.exitCode === null) {
-        await new Promise((done) => {
-          const shot = spawn(tool, ['color', 'display', String(physical.id)]);
-          shot.stdout.on('data', (text) => console.log(new Date().toISOString(), String(text).trim()));
-          shot.on('close', done);
-        });
-        await sleep(50);
-      }
-      drop(red);
-    },
     modes: () => rig({}, async (rigged) => {
-      const { open, closeApp, hostPid } = runs(rigged);
+      const { open, hostPid } = runs(rigged);
       let session = await open(ENTRY, '1600x900', 60);
-      await closeApp();
-      await goes('the stream ended');
+      session.client.kill(); // it closes the stream first
+      await goes('the client left');
       session.end();
       session = await open(ENTRY, '2560x1440', 120);
       session.client.kill('SIGKILL');
@@ -151,7 +132,7 @@ async function main() {
       process.kill(pid, 'SIGTERM');
       await until('the host quits', 20, () => spawnSync('kill', ['-0', pid]).status !== 0).catch((error) => problems.push(error.message));
       console.log(`quit after ${(Date.now() - start) / 1000} s`);
-      if (rigged.hostLog().includes('Fatal')) problems.push('the host had to be stopped by force');
+      if (Date.now() - start > 8000 || rigged.hostLog().includes('Fatal')) problems.push('the host did not quit by itself');
       await goes('the host quit');
       session.end();
     }),
@@ -198,11 +179,12 @@ async function main() {
       const order = [];
       await until('the Mac locks and its screen comes back', 30, async () => {
         const { locked, displays } = state();
-        order.push(`${locked ? 'locked' : 'open'}, ${displays.find(({ id }) => id === physical.id)?.captured ? 'dark' : 'lit'}, ${displays.length} displays`);
+        const seen = near(color('display', physical.id), PHYSICAL) ? 'desktop shown' : 'desktop hidden';
+        order.push(`${locked ? 'locked' : 'open'}, ${displays.find(({ id }) => id === physical.id)?.captured ? 'dark' : 'lit'}, ${seen}`);
         return order.at(-1).startsWith('locked, lit');
       }).catch((error) => problems.push(error.message));
       console.log('lock:', order.filter((step, i) => step !== order[i - 1]));
-      if (order.some((step) => step.startsWith('open, lit'))) problems.push('the desktop was visible before the Mac locked');
+      if (order.some((step) => step.endsWith('shown'))) problems.push('the desktop was visible before the Mac locked');
       console.log('locked screen:', color('display', physical.id));
       session.end();
       await sleep(5000);
