@@ -37,6 +37,7 @@ jobs:
       stream: ${{ inputs.release || steps.filter.outputs.stream }}
       microphone: ${{ inputs.release || steps.filter.outputs.microphone }}
       stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
+      nat-lab: ${{ steps.filter.outputs.nat-lab }}
       packaging: ${{ steps.filter.outputs.packaging }}
       packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
     steps:
@@ -75,7 +76,7 @@ jobs:
         run: |
           node --test "tooling/*.test.mjs"
           node tooling/upstream.mjs check
-          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh
+          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/nat-lab/run.sh
 
   sunshine-windows:
     needs: changes
@@ -277,7 +278,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -332,6 +333,9 @@ jobs:
         run: |
           sudo modprobe vgem # KWin's OpenGL needs a DRM device
           bash tests/unit/remote_ultra/kwin-session.sh
+      - name: Test opening ports on a real router
+        timeout-minutes: 15
+        run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
 
   moonlight:
     needs: changes
