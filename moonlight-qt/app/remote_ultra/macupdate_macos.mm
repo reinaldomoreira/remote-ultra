@@ -2,6 +2,7 @@
 #include "brand.h"
 #include "updatefeed.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QOperatingSystemVersion>
 #include <QProcess>
@@ -19,13 +20,13 @@
 
 #define COMMAND_TIMEOUT_MS 120000
 
-static bool run(const QString& program, const QStringList& arguments)
+static bool run(const QString& program, const QStringList& arguments, int timeoutMs = COMMAND_TIMEOUT_MS)
 {
     QProcess process;
     process.setProcessChannelMode(QProcess::ForwardedChannels);
     process.setStandardInputFile(QProcess::nullDevice());
     process.start(program, arguments);
-    if (process.waitForFinished(COMMAND_TIMEOUT_MS) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0) {
+    if (process.waitForFinished(timeoutMs) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0) {
         return true;
     }
     qWarning() << "Update:" << program << "failed:" << process.errorString() << process.exitCode();
@@ -33,26 +34,30 @@ static bool run(const QString& program, const QStringList& arguments)
 }
 
 // Everything in the app, for all processors, and the host inside
-static bool isSignedAs(const QString& app, const QString& id)
+static bool isIntact(const QString& app)
 {
     SecStaticCodeRef code = nullptr;
-    SecRequirementRef requirement = nullptr;
-    const auto release = qScopeGuard([&] {
-        if (code) {
-            CFRelease(code);
-        }
-        if (requirement) {
-            CFRelease(requirement);
-        }
-    });
-    NSString* text = [NSString stringWithFormat:@"identifier \"%@\"", id.toNSString()];
-    return SecStaticCodeCreateWithPath((__bridge CFURLRef)[NSURL fileURLWithPath:app.toNSString()], kSecCSDefaultFlags, &code) == errSecSuccess &&
-            SecRequirementCreateWithString((__bridge CFStringRef)text, kSecCSDefaultFlags, &requirement) == errSecSuccess &&
-            SecStaticCodeCheckValidity(code, kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSCheckAllArchitectures, requirement) == errSecSuccess;
+    if (SecStaticCodeCreateWithPath((__bridge CFURLRef)[NSURL fileURLWithPath:app.toNSString()], kSecCSDefaultFlags, &code) != errSecSuccess) {
+        return false;
+    }
+    const auto release = qScopeGuard([code] { CFRelease(code); });
+    return SecStaticCodeCheckValidity(code, kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSCheckAllArchitectures, nullptr) == errSecSuccess;
 }
 
-MacUpdate::MacUpdate(const QString& installedApp)
-    : m_App(installedApp)
+static QString infoOf(const QString& app, NSString* key)
+{
+    NSDictionary* info = [NSDictionary dictionaryWithContentsOfFile:(app + "/Contents/Info.plist").toNSString()];
+    return QString::fromNSString([info[key] description]);
+}
+
+static bool runsHere(const QString& app)
+{
+    return QOperatingSystemVersion::current().version() >= QVersionNumber::fromString(infoOf(app, @"LSMinimumSystemVersion"));
+}
+
+MacUpdate::MacUpdate(const QString& installedApp, int startTimeoutMs)
+    : m_App(installedApp),
+      m_StartTimeoutMs(startTimeoutMs)
 {
 }
 
@@ -90,16 +95,40 @@ bool MacUpdate::isRunningElsewhere()
     }
 }
 
-bool MacUpdate::canReplace() const
+bool MacUpdate::hasCertificate(const QString& app)
 {
-    return access(QFile::encodeName(m_App).constData(), W_OK) == 0 &&
-            access(QFile::encodeName(QFileInfo(m_App).path()).constData(), W_OK) == 0;
+    @autoreleasepool {
+        SecStaticCodeRef code = nullptr;
+        CFDictionaryRef information = nullptr;
+        bool found = false;
+        if (SecStaticCodeCreateWithPath((__bridge CFURLRef)[NSURL fileURLWithPath:app.toNSString()], kSecCSDefaultFlags, &code) == errSecSuccess) {
+            if (SecCodeCopySigningInformation(code, kSecCSSigningInformation, &information) == errSecSuccess) {
+                found = [((__bridge NSDictionary*)information)[(__bridge NSString*)kSecCodeInfoCertificates] count] > 0;
+                CFRelease(information);
+            }
+            CFRelease(code);
+        }
+        return found;
+    }
 }
 
-bool MacUpdate::stage(const QString& image, const Update& update)
+bool MacUpdate::canReplace() const
+{
+    @autoreleasepool {
+        NSNumber* swaps = nil;
+        [[NSURL fileURLWithPath:m_App.toNSString()] getResourceValue:&swaps forKey:NSURLVolumeSupportsSwapRenamingKey error:nil];
+        return swaps.boolValue && access(QFile::encodeName(m_App).constData(), W_OK) == 0 &&
+                access(QFile::encodeName(QFileInfo(m_App).path()).constData(), W_OK) == 0;
+    }
+}
+
+// shortcut: a crash in here leaves the image mounted until the next restart, and the folder until macOS empties the
+// temporary ones; look for both at the start if that ever fills someone's disk
+bool MacUpdate::stage(const QString& image, const Update& update, bool hostIsOn)
 {
     @autoreleasepool {
         discard();
+        m_Problem.clear();
         NSError* error = nil;
         NSURL* folder = [NSFileManager.defaultManager URLForDirectory:NSItemReplacementDirectory
                                                              inDomain:NSUserDomainMask
@@ -137,33 +166,53 @@ bool MacUpdate::stage(const QString& image, const Update& update)
             }
         }
 
-        NSDictionary* info = [NSDictionary dictionaryWithContentsOfFile:(app + "/Contents/Info.plist").toNSString()];
-        const auto value = [&](NSString* key) { return QString::fromNSString([info[key] description]); };
-        if (value(@"CFBundleIdentifier") != Brand::value("id") || value(@"CFBundleShortVersionString") != update.version) {
+        if (infoOf(app, @"CFBundleIdentifier") != Brand::value("id") || infoOf(app, @"CFBundleShortVersionString") != update.version) {
             qWarning() << "Update: this app is another product or version";
             return false;
         }
-        if (!isSignedAs(app, Brand::value("id"))) {
+        if (!isIntact(app)) {
             qWarning() << "Update: the signature of this app is not valid";
             return false;
         }
-        if (QOperatingSystemVersion::current().version() < QVersionNumber::fromString(value(@"LSMinimumSystemVersion"))) {
-            qWarning() << "Update: the new version needs macOS" << value(@"LSMinimumSystemVersion");
+        if (!runsHere(app)) {
+            const QString needed = infoOf(app, @"LSMinimumSystemVersion");
+            qWarning() << "Update: the new version needs macOS" << needed;
+            m_Problem = QCoreApplication::translate("Updater", "The new version needs macOS %1 or newer.").arg(needed);
             return false;
         }
+        // The host inside often needs a newer one than the app
+        const QDir hosts(app + "/Contents/Library/LoginItems");
+        for (const QString& name : hosts.entryList({ "*.app" }, QDir::Dirs)) {
+            const QString host = hosts.filePath(name);
+            if (hostIsOn && !runsHere(host)) {
+                const QString needed = infoOf(host, @"LSMinimumSystemVersion");
+                qWarning() << "Update: the new host needs macOS" << needed;
+                m_Problem = QCoreApplication::translate("Updater", "With the new version, this computer could no longer be controlled: that needs macOS %1 or newer. Update macOS first, or turn off control of this computer.").arg(needed);
+                return false;
+            }
+        }
         // Whether it starts at all on this Mac
-        if (!run(app + "/Contents/MacOS/" + value(@"CFBundleExecutable"), { "--version" })) {
+        if (!run(app + "/Contents/MacOS/" + infoOf(app, @"CFBundleExecutable"), { "--version" }, m_StartTimeoutMs)) {
             return false;
         }
         // Or a power cut after the exchange could leave files without their content
-        return sync_volume_np(QFile::encodeName(app).constData(), SYNC_VOLUME_FULLSYNC | SYNC_VOLUME_WAIT) == 0;
+        if (sync_volume_np(QFile::encodeName(app).constData(), SYNC_VOLUME_FULLSYNC | SYNC_VOLUME_WAIT) != 0) {
+            qWarning() << "Update: unable to write the new app to the disk:" << strerror(errno);
+            return false;
+        }
+        return true;
     }
 }
 
 bool MacUpdate::install(qint64 process)
 {
     if (renamex_np(QFile::encodeName(m_Folder + "/new.app").constData(), QFile::encodeName(m_App).constData(), RENAME_SWAP) != 0) {
-        qWarning() << "Update: unable to replace the app:" << strerror(errno);
+        const int error = errno;
+        qWarning() << "Update: unable to replace the app:" << strerror(error);
+        if (error == EPERM || error == EACCES) {
+            m_Problem = QCoreApplication::translate("Updater", "macOS did not let the app replace itself. Allow %1 under App Management, in the Privacy & Security settings, and try again, or click the Help button to download the new version.")
+                    .arg(QCoreApplication::applicationName());
+        }
         return false;
     }
     // `open`, because macOS would count a child of ours as part of the old app when it asks for permissions

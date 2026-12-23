@@ -142,6 +142,14 @@ bool HostToggle::isRunning()
     }
 }
 
+bool HostToggle::isAnyRunning()
+{
+    @autoreleasepool {
+        NSBundle* host = findHost();
+        return host && runningHosts(host).count > 0;
+    }
+}
+
 bool HostToggle::turnOn()
 {
     @autoreleasepool {
@@ -165,14 +173,9 @@ bool HostToggle::turnOn()
     }
 }
 
-void HostToggle::replaceOld()
+bool HostToggle::replaceOld()
 {
-    @autoreleasepool {
-        NSBundle* host = findHost();
-        if (host && runningHosts(host).count > 0 && state() == State::On) {
-            turnOn();
-        }
-    }
+    return !isAnyRunning() || state() != State::On || turnOn();
 }
 
 bool HostToggle::turnOff()

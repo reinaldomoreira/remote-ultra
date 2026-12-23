@@ -15,6 +15,7 @@
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QStandardPaths>
@@ -33,8 +34,9 @@
 #define MAX_FEED_SIZE (64 * 1024)
 #define SERVER_TIMEOUT_MS 30000
 #define STREAMING_MUTEX L"Local\\remote-ultra-streaming"
-// shortcut: the host's default port, one on another port is not asked; upgrade when the host can tell
-#define HOST_ADDRESS "http://127.0.0.1:47989/serverinfo"
+// shortcut: on Windows always the default port, one on another port is not asked; upgrade when the host can tell
+#define HOST_ADDRESS "http://127.0.0.1:%1/serverinfo"
+#define DEFAULT_HOST_PORT 47989
 #ifdef Q_OS_DARWIN
 #define DOWNLOAD_NAME "/update.dmg"
 #else
@@ -66,6 +68,11 @@ static bool isInstalledByUs()
 {
     return QSettings::defaultFormat() != QSettings::IniFormat && !MacUpdate::runningApp().isEmpty();
 }
+
+static bool hostIsOn()
+{
+    return HostToggle::isAnyRunning() || HostToggle::state() == HostToggle::State::On;
+}
 #endif
 
 Updater::Config Updater::Config::ours()
@@ -82,15 +89,18 @@ Updater::Config Updater::Config::ours()
     config.homepage = Brand::value("homepage");
     config.feed = updates["feed"].toString().replace("SYSTEM", UpdateFeed::SYSTEM);
     config.version = VERSION_STR;
-    config.host = QUrl(HOST_ADDRESS);
 #ifdef Q_OS_DARWIN
+    config.host = QUrl(QString(HOST_ADDRESS).arg(hostPort(QDir::homePath() + "/.config/sunshine/sunshine.conf")));
     const auto app = std::make_shared<MacUpdate>(MacUpdate::runningApp());
     config.canInstall = app->canReplace();
-    config.prepare = [app](const QString& path, const Update& update) { return app->stage(path, update); };
+    config.prepare = [app](const QString& path, const Update& update) { return app->stage(path, update, hostIsOn()); };
     config.start = [app](const QString&, const Update&) { return app->install(QCoreApplication::applicationPid()); };
     config.isOpenElsewhere = MacUpdate::isRunningElsewhere;
+    config.isHostRunning = HostToggle::isAnyRunning;
     config.updated = HostToggle::replaceOld;
+    config.problem = [app] { return app->problem(); };
 #else
+    config.host = QUrl(QString(HOST_ADDRESS).arg(DEFAULT_HOST_PORT));
     config.start = [](const QString& path, const Update& update) {
         return startInstaller(path, update, Brand::value("windowsUpgradeCode"));
     };
@@ -104,22 +114,9 @@ Updater::Updater(const Config& config, QObject* parent)
       m_Config(config)
 {
     m_File.setFileName(updatesFolder() + DOWNLOAD_NAME);
-    if (!available() || !m_File.exists()) {
-        return;
+    if (available() && !m_Config.updated) {
+        m_File.remove(); // it brought this version
     }
-    // It brought this version
-    if (!m_Config.updated) {
-        m_File.remove();
-        return;
-    }
-    m_Busy = true;
-    askForStreams([this](bool streaming) {
-        m_Busy = false;
-        if (!streaming) { // else at the next start
-            m_File.remove();
-            m_Config.updated();
-        }
-    });
 }
 
 Updater::~Updater()
@@ -166,7 +163,7 @@ bool Updater::canInstall() const
 bool Updater::resetsHostPermissions() const
 {
 #ifdef Q_OS_DARWIN
-    return HostToggle::isRunning() || HostToggle::state() == HostToggle::State::On;
+    return hostIsOn() && !MacUpdate::hasCertificate(MacUpdate::runningApp());
 #else
     return false;
 #endif
@@ -177,6 +174,20 @@ QString Updater::version() const
     return m_Update ? m_Update->version : QString();
 }
 
+QString Updater::problem() const
+{
+    return m_Config.problem ? m_Config.problem() : QString();
+}
+
+quint16 Updater::hostPort(const QString& settings)
+{
+    static const QRegularExpression line("^\\s*port\\s*=\\s*(\\d+)\\s*(?:#.*)?$", QRegularExpression::MultilineOption);
+    QFile file(settings);
+    const QString text = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    const quint16 port = line.match(text).captured(1).toUShort();
+    return port ? port : DEFAULT_HOST_PORT;
+}
+
 int Updater::percent() const
 {
     return m_Percent;
@@ -184,9 +195,35 @@ int Updater::percent() const
 
 void Updater::check()
 {
+    if (!available() || m_Busy) {
+        return;
+    }
+    if (!m_Config.updated || !m_File.exists()) {
+        look();
+        return;
+    }
+    // It brought this version
+    m_Busy = true;
+    askForStreams([this](bool streaming) {
+        m_Busy = false;
+        if (streaming) {
+            return;
+        }
+        if (m_Config.updated()) {
+            m_File.remove();
+        }
+        else {
+            qWarning() << "Update: the old host still runs";
+        }
+        look();
+    });
+}
+
+void Updater::look()
+{
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     const qint64 last = QSettings().value(LAST_CHECK).toLongLong();
-    if (!available() || m_Busy || !StreamingPreferences::get()->checkForUpdates || !Internet::allowed() ||
+    if (!StreamingPreferences::get()->checkForUpdates || !Internet::allowed() ||
             (last <= now && now < last + CHECK_INTERVAL_S)) {
         return;
     }
@@ -343,12 +380,13 @@ void Updater::askForStreams(std::function<void(bool)> done)
     network->setProxy(QNetworkProxy::NoProxy);
     QNetworkReply* reply = network->get(request);
     reply->setReadBufferSize(MAX_FEED_SIZE);
-    connect(reply, &QNetworkReply::finished, this, [network, reply, done] {
+    connect(reply, &QNetworkReply::finished, this, [this, network, reply, done] {
         network->deleteLater();
         const QByteArray answer = reply->readAll();
         // Without an answer in time (the error depends on Qt's version), better to wait
         done(reply->error() == QNetworkReply::OperationCanceledError || reply->error() == QNetworkReply::TimeoutError ||
-             answer.contains("SUNSHINE_SERVER_BUSY") || answer.contains("<RuStreaming>1"));
+             answer.contains("SUNSHINE_SERVER_BUSY") || answer.contains("<RuStreaming>1") ||
+             (!answer.contains("SUNSHINE_SERVER_FREE") && m_Config.isHostRunning && m_Config.isHostRunning()));
     });
 }
 

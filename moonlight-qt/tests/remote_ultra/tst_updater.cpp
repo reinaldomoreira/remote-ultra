@@ -13,11 +13,14 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStorageInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 
 #include <openssl/evp.h>
+
+#include <algorithm>
 
 #ifdef Q_OS_WIN32
 #include <qt_windows.h>
@@ -571,30 +574,80 @@ private slots:
         QVERIFY(finds(updater, server));
     }
 
-    void firstStartOfTheNewVersionIsNoticedOnce()
+    void updateEndsOnceNobodyStreamsAndTheHostIsReplaced()
     {
         Server server;
         publish(server);
         Updater::Config values = config(server);
-        int updated = 0;
-        values.updated = [&] { updated++; };
+        int tries = 0;
+        bool works = false;
+        values.updated = [&] { tries++; return works; };
         Updater updater(values);
         QVERIFY(finds(updater, server));
         QSignalSpy started(&updater, &Updater::started);
         updater.install();
         QVERIFY(started.wait());
-        QCOMPARE(updated, 0);
+        QCOMPARE(tries, 0);
 
+        Updater next(values);
         server.files["/serverinfo"] = "<state>SUNSHINE_SERVER_BUSY</state>";
-        Updater busy(values);
-        QTRY_VERIFY(!isAsking(busy));
-        QCOMPARE(updated, 0);
+        next.check();
+        QTRY_VERIFY(!isAsking(next));
+        QCOMPARE(tries, 0);
 
         server.files["/serverinfo"] = "<state>SUNSHINE_SERVER_FREE</state>";
-        Updater next(values);
-        QTRY_COMPARE(updated, 1);
-        Updater later(values);
-        QVERIFY(!isAsking(later));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("old host"));
+        next.check();
+        QTRY_COMPARE(tries, 1);
+        QTRY_VERIFY(!isAsking(next));
+        QCOMPARE(leftovers().size(), 1); // to try again
+
+        works = true;
+        next.check();
+        QTRY_COMPARE(tries, 2);
+        QVERIFY(leftovers().isEmpty());
+        QTRY_VERIFY(!isAsking(next));
+        next.check();
+        QTRY_VERIFY(!isAsking(next));
+        QCOMPARE(tries, 2);
+    }
+
+    void hostThatRunsWithoutAnAnswerIsLeftAlone()
+    {
+        Server server;
+        publish(server);
+        server.files.remove("/serverinfo");
+        Updater::Config values = config(server);
+        bool isRunning = true;
+        values.isHostRunning = [&] { return isRunning; };
+        Updater updater(values);
+        QVERIFY(!finds(updater, server, "/serverinfo"));
+        isRunning = false;
+        QVERIFY(finds(updater, server));
+    }
+
+    void hostPortComesFromItsSettings_data()
+    {
+        QTest::addColumn<QByteArray>("settings");
+        QTest::addColumn<int>("port");
+        QTest::newRow("no settings") << QByteArray() << 47989;
+        QTest::newRow("other settings") << QByteArray("sunshine_name = port = 1\nexternal_port = 5\n") << 47989;
+        QTest::newRow("port") << QByteArray("min_log_level = 2\nport = 48100\nupnp = on\n") << 48100;
+        QTest::newRow("comment") << QByteArray("# port = 1\nport=48100 # ours\n") << 48100;
+        QTest::newRow("not a port") << QByteArray("port = 99999\n") << 47989;
+    }
+
+    void hostPortComesFromItsSettings()
+    {
+        QFETCH(QByteArray, settings);
+        QFETCH(int, port);
+        QTemporaryDir folder;
+        QFile file(folder.filePath("sunshine.conf"));
+        if (!settings.isEmpty()) {
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(settings) == settings.size());
+            file.close();
+        }
+        QCOMPARE(int(Updater::hostPort(file.fileName())), port);
     }
 
 #ifdef Q_OS_DARWIN
@@ -614,6 +667,18 @@ private:
         const QString folder = m_Dir.filePath(name);
         QProcess::execute("/usr/bin/ditto", { apps() + "/installed", folder });
         return folder + '/' + Brand::value("name") + ".app";
+    }
+
+    // The folders for new apps, which hold the mount too: it would keep them from being deleted
+    static QStringList stagingFolders()
+    {
+        return QDir(QDir::tempPath() + "/TemporaryItems").entryList({ "NSIRD_*" }, QDir::Dirs);
+    }
+
+    static bool isMounted()
+    {
+        const auto volumes = QStorageInfo::mountedVolumes();
+        return std::any_of(volumes.begin(), volumes.end(), [](const QStorageInfo& volume) { return volume.rootPath().contains("NSIRD_"); });
     }
 
     // What it answers itself, so that it also has to run
@@ -637,6 +702,7 @@ private slots:
     void macAppIsReplacedAndOpenedAgain()
     {
         const QString app = installNew("replaced");
+        const QStringList before = stagingFolders();
         QFile image(apps() + "/new.dmg");
         QVERIFY(image.open(QIODevice::ReadOnly));
         const QByteArray data = image.readAll();
@@ -653,7 +719,7 @@ private slots:
         const auto update = std::make_shared<MacUpdate>(app);
         QVERIFY(update->canReplace());
         Updater::Config configuration = config(server);
-        configuration.prepare = [&](const QString& path, const Update& values) { return update->stage(path, values); };
+        configuration.prepare = [&](const QString& path, const Update& values) { return update->stage(path, values, true); };
         configuration.start = [&](const QString&, const Update&) { return update->install(old.processId()); };
         Updater updater(configuration);
         QVERIFY(finds(updater, server));
@@ -671,6 +737,8 @@ private slots:
         QCOMPARE(note.readAll(), QByteArray("2.0.0"));
         QVERIFY(MacUpdate::isRunningElsewhere());
         QVERIFY(note.remove()); // ends it
+        QVERIFY(!isMounted());
+        QTRY_COMPARE(stagingFolders(), before);
     }
 
     void wrongMacAppIsRefused_data()
@@ -681,6 +749,8 @@ private slots:
         QTest::newRow("another product") << "other" << "product or version";
         QTest::newRow("for a newer macOS") << "too-new" << "needs macOS";
         QTest::newRow("does not start") << "does-not-start" << "MacOS/app.*failed";
+        QTest::newRow("hangs") << "hangs" << "MacOS/app.*failed";
+        QTest::newRow("host for a newer macOS") << "host-too-new" << "new host needs macOS";
         QTest::newRow("damaged") << "damaged" << "signature";
         QTest::newRow("no app") << "empty" << "unable to copy";
     }
@@ -693,16 +763,36 @@ private slots:
         const QString path = apps() + '/' + image + ".dmg";
         QVERIFY(QFile::exists(path));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(reason));
-        MacUpdate update(app);
-        QVERIFY(!update.stage(path, updateWith(path)));
+        const QStringList before = stagingFolders();
+        {
+            MacUpdate update(app, image == "hangs" ? 1000 : 60000);
+            QVERIFY(!update.stage(path, updateWith(path), true));
+            QVERIFY(stagingFolders().size() > before.size()); // or the check below would prove nothing
+            QCOMPARE(update.problem().isEmpty(), !image.contains("too-new"));
+        }
+        QCOMPARE(stagingFolders(), before);
+        QVERIFY(!isMounted());
         QCOMPARE(versionOf(app), QString("1.0.0"));
+    }
+
+    void hostForANewerMacDoesNotMatterWhileItIsOff()
+    {
+        const QString image = apps() + "/host-too-new.dmg";
+        MacUpdate update(installNew("without-host"));
+        QVERIFY(update.stage(image, updateWith(image), false));
+    }
+
+    void certificateIsNoticed()
+    {
+        QVERIFY(!MacUpdate::hasCertificate(installNew("adhoc")));
+        QVERIFY(MacUpdate::hasCertificate("/System/Applications/Calculator.app"));
     }
 
     void otherImageThanThatOfTheFeedIsNotOpened()
     {
         MacUpdate update(installNew("changed"));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("not the file of the feed"));
-        QVERIFY(!update.stage(apps() + "/new.dmg", updateWith(apps() + "/old.dmg")));
+        QVERIFY(!update.stage(apps() + "/new.dmg", updateWith(apps() + "/old.dmg"), true));
     }
 
     void macAppStaysWhenItCantBeReplaced()
@@ -711,7 +801,7 @@ private slots:
         const QString image = apps() + "/new.dmg";
         MacUpdate update(app);
         QVERIFY(!update.install(0)); // nothing is ready
-        QVERIFY(update.stage(image, updateWith(image)));
+        QVERIFY(update.stage(image, updateWith(image), true));
 
         const QString folder = QFileInfo(app).path();
         const auto permissions = QFile::permissions(folder);
@@ -719,6 +809,7 @@ private slots:
         const auto unlock = qScopeGuard([&] { QFile::setPermissions(folder, permissions); });
         QVERIFY(!update.canReplace());
         QVERIFY(!update.install(0));
+        QVERIFY(update.problem().contains("App Management"));
         QCOMPARE(versionOf(app), QString("1.0.0"));
     }
 #endif

@@ -345,12 +345,27 @@
         <translation>%1 %2 está disponível. Deseja instalar agora? O aplicativo será fechado e aberto novamente.</translation>
     </message>
     <message>
-        <source>macOS then forgets that this computer may be controlled. Until you allow %1 again under Screen Recording and Accessibility, in the Privacy &amp; Security settings of this computer, nobody can see or control it.</source>
-        <translation>Depois disso, o macOS esquece que este computador pode ser controlado. Até você permitir o %1 novamente em Gravação de Tela e em Acessibilidade, nos ajustes de Privacidade e Segurança deste computador, ninguém poderá vê-lo nem controlá-lo.</translation>
+        <source>macOS then forgets that this computer may be controlled. In its Privacy &amp; Security settings, remove %1 from Screen Recording and from Accessibility, then allow it there again. Until then, nobody can see or control this computer.</source>
+        <translation>Depois disso, o macOS esquece que este computador pode ser controlado. Nos ajustes de Privacidade e Segurança dele, remova o %1 de Gravação de Tela e de Acessibilidade e depois permita-o lá novamente. Até isso ser feito, ninguém poderá ver nem controlar este computador.</translation>
     </message>
     <message>
         <source>Installing %1 %2</source>
         <translation>Instalando %1 %2</translation>
+    </message>
+</context>
+<context>
+    <name>Updater</name>
+    <message>
+        <source>The new version needs macOS %1 or newer.</source>
+        <translation>A nova versão precisa do macOS %1 ou mais recente.</translation>
+    </message>
+    <message>
+        <source>With the new version, this computer could no longer be controlled: that needs macOS %1 or newer. Update macOS first, or turn off control of this computer.</source>
+        <translation>Com a nova versão, este computador não poderia mais ser controlado: isso precisa do macOS %1 ou mais recente. Atualize o macOS primeiro ou desative o controle deste computador.</translation>
+    </message>
+    <message>
+        <source>macOS did not let the app replace itself. Allow %1 under App Management, in the Privacy &amp; Security settings, and try again, or click the Help button to download the new version.</source>
+        <translation>O macOS não deixou o aplicativo se substituir. Permita o %1 em Gerenciamento de Apps, nos ajustes de Privacidade e Segurança, e tente novamente, ou clique no botão Ajuda para baixar a nova versão.</translation>
     </message>
 </context>
 </TS>

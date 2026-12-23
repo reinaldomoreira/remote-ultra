@@ -22,6 +22,7 @@ class Updater : public QObject
     Q_PROPERTY(bool canInstall READ canInstall CONSTANT)
     Q_PROPERTY(QString version READ version NOTIFY found)
     Q_PROPERTY(int percent READ percent NOTIFY percentChanged)
+    Q_PROPERTY(QString problem READ problem NOTIFY failed)
 
 public:
     struct Config
@@ -36,7 +37,9 @@ public:
         // Only on macOS:
         std::function<bool(const QString& path, const Update& update)> prepare; // takes seconds, on a thread of its own
         std::function<bool()> isOpenElsewhere;
-        std::function<void()> updated; // at the first start of the new version during which nobody streams
+        std::function<bool()> isHostRunning;
+        std::function<bool()> updated; // once in the new version, while nobody streams; again later if it returns false
+        std::function<QString()> problem; // what the user can do about a failure
         bool canInstall = true;
 
         static Config ours();
@@ -54,14 +57,19 @@ public:
     bool canInstall() const;
     QString version() const;
     int percent() const;
+    // What the user can do about the failure, or empty
+    QString problem() const;
 
-    // Looks for a newer version if the user allows it, the last look was a day ago and this computer is in no stream
+    // Ends the last update if that is still to do, then looks for a newer version if the user allows it, the last look was a day ago and this computer is in no stream
     Q_INVOKABLE void check();
     // Whether macOS will forget, with this update, that the host here may record the screen and control the Mac
     Q_INVOKABLE bool resetsHostPermissions() const;
     // Downloads the version found and starts its installer
     Q_INVOKABLE void install();
     Q_INVOKABLE void cancel();
+
+    // The port that the host's settings file names, or its default
+    static quint16 hostPort(const QString& settings);
 
     // Starts the Windows installer at path if it is the one of the update, and of the product with this upgrade code
     static bool startInstaller(const QString& path, const Update& update, const QString& upgradeCode);
@@ -77,6 +85,7 @@ private:
     void download(const QUrl& url, qint64 limit, QIODevice* target, std::function<void(bool complete)> done);
     // Whether somebody controls this computer, or it shows another one in a window of its own
     void askForStreams(std::function<void(bool streaming)> done);
+    void look();
     void start();
     void fail(bool streaming = false);
 

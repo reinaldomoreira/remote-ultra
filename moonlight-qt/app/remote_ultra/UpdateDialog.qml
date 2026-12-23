@@ -40,6 +40,7 @@ Item {
         }
         function onFailed(streaming) {
             failedDialog.streaming = streaming
+            failedDialog.problem = streaming ? "" : Updater.problem
             progressDialog.failed = true
             progressDialog.close()
         }
@@ -56,7 +57,7 @@ Item {
                 qsTr("%1 %2 is available. Do you want to install it now? The app closes and opens again.")
         standardButtons: Updater.canInstall ? Dialog.Yes | Dialog.No | Dialog.Help : Dialog.Ok | Dialog.Help
         text: question.arg(Qt.application.name).arg(Updater.version) + (resetsPermissions ? "\n\n" +
-                qsTr("macOS then forgets that this computer may be controlled. Until you allow %1 again under Screen Recording and Accessibility, in the Privacy & Security settings of this computer, nobody can see or control it.")
+                qsTr("macOS then forgets that this computer may be controlled. In its Privacy & Security settings, remove %1 from Screen Recording and from Accessibility, then allow it there again. Until then, nobody can see or control this computer.")
                     .arg(Qt.application.name + " Host") : "")
         helpText: qsTr("Click the Help button to see what is new.")
         helpUrl: Product.homepage + "/releases/tag/v" + Updater.version
@@ -96,8 +97,10 @@ Item {
     NavigableMessageDialog {
         id: failedDialog
         property bool streaming: false
-        standardButtons: Dialog.Ok
-        text: streaming ?
+        property string problem: ""
+        standardButtons: problem ? Dialog.Ok | Dialog.Help : Dialog.Ok
+        helpUrl: offerDialog.helpUrl
+        text: problem ? problem : streaming ?
                   qsTr("The update has to wait until nobody uses this computer from another one and all stream windows are closed. It will be offered again.") :
                   qsTr("The update could not be installed. It will be offered again.")
     }

@@ -13,7 +13,7 @@ cat > app.c <<'C'
 #include <string.h>
 #include <unistd.h>
 int main(int argc, char **argv) {
-  if (argc > 1) return puts(VERSION) < 0 || STATUS;
+  if (argc > 1) return puts(VERSION) < 0 || END;
   char path[4096];
   snprintf(path, sizeof path, "%s", argv[0]);
   strcpy(strstr(path, ".app/") + 4, ".started");
@@ -24,17 +24,20 @@ int main(int argc, char **argv) {
 }
 C
 
-# app <folder> <version> <id> <oldest macOS> <exit status of --version>
+# app <folder> <version> <id> <oldest macOS> <what --version does at the end> [oldest macOS of a host inside]
 app() {
   local contents="$1/$name.app/Contents"
   mkdir -p "$contents/MacOS"
-  clang -DVERSION="\"$2\"" -DSTATUS="$5" -o "$contents/MacOS/app" app.c
+  clang -DVERSION="\"$2\"" -DEND="$5" -o "$contents/MacOS/app" app.c
   plutil -create xml1 "$contents/Info.plist"
   plutil -insert CFBundleExecutable -string app "$contents/Info.plist"
   plutil -insert CFBundlePackageType -string APPL "$contents/Info.plist"
   plutil -insert CFBundleIdentifier -string "$3" "$contents/Info.plist"
   plutil -insert CFBundleShortVersionString -string "$2" "$contents/Info.plist"
   plutil -insert LSMinimumSystemVersion -string "$4" "$contents/Info.plist"
+  if [ $# -gt 5 ]; then
+    app "$1/$name.app/Contents/Library/LoginItems" "$2" "$3.host" "$6" 0
+  fi
   codesign --force --sign - "$1/$name.app"
 }
 image() { hdiutil create -quiet -volname "$name" -srcfolder "$1" -ov "$1.dmg"; }
@@ -45,9 +48,11 @@ app old 1.0.0 "$id" 13.0 0
 app other 2.0.0 com.example.other 13.0 0
 app too-new 2.0.0 "$id" 99.0 0
 app does-not-start 2.0.0 "$id" 13.0 1
+app hangs 2.0.0 "$id" 13.0 'sleep(600)'
+app host-too-new 2.0.0 "$id" 13.0 0 99.0
 app damaged 2.0.0 "$id" 13.0 0
 echo changed > "damaged/$name.app/Contents/MacOS/added"
 mkdir empty
-for folder in new old other too-new does-not-start damaged empty; do
+for folder in new old other too-new does-not-start hangs host-too-new damaged empty; do
   image "$folder" || image "$folder" # hdiutil sometimes fails with "Resource busy"
 done
