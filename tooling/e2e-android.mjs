@@ -59,7 +59,6 @@ async function main() {
   const { values: opt } = parseArgs({
     options: {
       apk: { type: 'string' },
-      'debug-malloc': { type: 'boolean' }, // TEMPORARY
       host: { type: 'string' },
       package: { type: 'string', default: 'com.limelight' },
       color: { type: 'string' },
@@ -448,7 +447,6 @@ async function main() {
       if (opt['switch-to']) await tryMenu(hostLog, checkAgain);
       if (opt.reopen) {
         shell(`am force-stop ${opt.package}`);
-        if (opt['debug-malloc']) shell(`setprop wrap.${opt.package} 'LIBC_DEBUG_MALLOC_OPTIONS=guard\\ free_track=2000\\ fill_on_free\\ backtrace=16'`); // TEMPORARY
         settings(); // without picture-in-picture, which would go on in the background
         await sleep(3000);
         launcher();
