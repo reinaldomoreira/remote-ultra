@@ -266,7 +266,7 @@ async function main() {
       host: opt.host,
       client: opt.client,
       encoder: 'software',
-      hostSettings: { ...(process.env.CAPTURE !== 'default' && { capture: 'kwin' }), mouse: 'enabled', keyboard: 'enabled', ...hostSettings },
+      hostSettings: { capture: 'kwin', mouse: 'enabled', keyboard: 'enabled', ...hostSettings },
       clientEnv: { WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined, DBUS_SESSION_BUS_ADDRESS: undefined },
       // Thrown inside, so that a failure keeps the logs
       run: async (rig) => {
