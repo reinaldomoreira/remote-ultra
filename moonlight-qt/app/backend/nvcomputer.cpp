@@ -247,6 +247,16 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
     this->connectionPath = ConnectionPath::probe(this->activeAddress.address(), this->activeAddress.port());
     this->state = NvComputer::CS_ONLINE;
     this->isSupportedServerVersion = CompatFetcher::isGfeVersionSupported(this->gfeVersion);
+
+    this->pairingRefused = http.pairingRefused();
+    if (this->pairingRefused) {
+        // Only an answer over HTTPS says where a paired host is. update() keeps what is known for an empty field.
+        this->pairState = PS_NOT_PAIRED;
+        this->activeHttpsPort = http.httpsPort();
+        this->macAddress.clear();
+        this->localAddress = this->remoteAddress = this->ipv6Address = NvAddress();
+        this->hostNetwork.clear();
+    }
 }
 
 bool NvComputer::wake() const
@@ -595,7 +605,7 @@ bool NvComputer::update(const NvComputer& that)
         changed = true;                       \
     }
 
-    if (!hasCustomName) {
+    if (!hasCustomName && !that.pairingRefused) {
         // Only overwrite the name if it's not custom
         ASSIGN_IF_CHANGED(name);
     }
@@ -606,7 +616,9 @@ bool NvComputer::update(const NvComputer& that)
     ASSIGN_IF_CHANGED_AND_NONNULL(ipv6Address);
     ASSIGN_IF_CHANGED_AND_NONNULL(manualAddress);
     ASSIGN_IF_CHANGED(activeHttpsPort);
-    ASSIGN_IF_CHANGED(externalPort);
+    if (!that.pairingRefused) {
+        ASSIGN_IF_CHANGED(externalPort);
+    }
     ASSIGN_IF_CHANGED(pairState);
     ASSIGN_IF_CHANGED(serverCodecModeSupport);
     ASSIGN_IF_CHANGED(currentGameId);
