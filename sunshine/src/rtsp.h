@@ -140,6 +140,14 @@ namespace rtsp_stream {
   bool launch_pending();
 
   /**
+   * @brief Check whether the launched session that waits for its client belongs to another client. The host keeps only one.
+   *
+   * @param cert Certificate of the client that asks.
+   * @return Whether another client is connecting.
+   */
+  bool launch_pending_by_another(std::string_view cert);
+
+  /**
    * @brief Get the number of active sessions that depend on the app, so not those that show a monitor.
    * @return Count of active app sessions.
    */
@@ -155,6 +163,22 @@ namespace rtsp_stream {
    * @param cert Certificate data or object used by the operation.
    */
   void terminate_sessions_by_cert(std::string_view cert);
+
+  /**
+   * @brief End the sessions that depend on the app. Those that show a monitor go on.
+   *
+   * @param cert Certificate of the client whose sessions end; empty for every client.
+   */
+  void terminate_app_sessions(std::string_view cert = {});
+
+  /**
+   * @brief End the session in which a client shows a monitor, running or about to start, because it opens that monitor again.
+   *
+   * @param cert Certificate of the client.
+   * @param appid Application id of the monitor.
+   * @return Whether there was a running one.
+   */
+  bool terminate_monitor_session(std::string_view cert, int appid);
 
   /**
    * @brief Runs the RTSP server loop.

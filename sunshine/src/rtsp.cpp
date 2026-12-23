@@ -11,9 +11,11 @@ extern "C" {
 }
 
 // standard includes
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <format>
+#include <functional>
 #include <set>
 #include <unordered_map>
 #include <utility>
@@ -24,11 +26,13 @@ extern "C" {
 
 // local includes
 #include "config.h"
+#include "display_device.h"
 #include "globals.h"
 #include "input.h"
 #include "logging.h"
 #include "network.h"
 #include "nvhttp.h"
+#include "process.h"
 #include "rtsp.h"
 #include "stream.h"
 #include "sync.h"
@@ -577,6 +581,10 @@ namespace rtsp_stream {
           auto discarded = launch_event.pop(0s);
           if (discarded) {
             BOOST_LOG(debug) << "Event timeout: "sv << discarded->unique_id;
+            // No session will end and restore them
+            if (!stream::session::any_running() && proc::proc.running() == 0) {
+              display_device::revert_configuration();
+            }
           }
         }
       });
@@ -644,17 +652,40 @@ namespace rtsp_stream {
         launch_event.try_pop();
       }
 
+      clear_if([cert](stream::session_t &session) {
+        return stream::session::client_cert(session) == cert;
+      });
+    }
+
+    /**
+     * @brief End the running sessions that match.
+     *
+     * @param matches Called with each session.
+     * @return Whether there were any.
+     */
+    bool clear_if(const std::function<bool(stream::session_t &)> &matches) {
       auto lg = _session_slots.lock();
-      for (auto i = _session_slots->begin(); i != _session_slots->end();) {
-        auto &slot = *(*i);
-        if (stream::session::client_cert(slot) == cert) {
-          stream::session::end(slot);
-          stream::session::join(slot);
-          i = _session_slots->erase(i);
-        } else {
-          i++;
-        }
-      }
+      return std::erase_if(*_session_slots, [&matches](const auto &session) {
+               if (!matches(*session)) {
+                 return false;
+               }
+               stream::session::end(*session);
+               stream::session::join(*session);
+               return true;
+             }) > 0;
+    }
+
+    /**
+     * @brief Check whether a client has a running session.
+     *
+     * @param cert Certificate of the client.
+     * @return Whether it has one.
+     */
+    bool has_session(std::string_view cert) {
+      auto lg = _session_slots.lock();
+      return std::ranges::any_of(*_session_slots, [cert](const auto &session) {
+        return stream::session::client_cert(*session) == cert;
+      });
     }
 
 #ifdef SUNSHINE_TESTS
@@ -754,6 +785,11 @@ namespace rtsp_stream {
     return server.launch_event.peek();
   }
 
+  bool launch_pending_by_another(std::string_view cert) {
+    const auto pending = server.launch_event.view(0s);
+    return pending && pending->client_cert != cert;
+  }
+
   int app_session_count() {
     server.clear(false);
 
@@ -771,6 +807,30 @@ namespace rtsp_stream {
   void terminate_sessions_by_cert(std::string_view cert) {
     server.clear_by_cert(cert);
     input::terminate_gamepads(cert);
+  }
+
+  void terminate_app_sessions(std::string_view cert) {
+    if (const auto pending = server.launch_event.view(0s); pending && !cert.empty() && pending->client_cert == cert && !pending->is_monitor) {
+      server.launch_event.try_pop();
+    }
+    server.clear_if([cert](stream::session_t &session) {
+      return !stream::session::is_monitor(session) && (cert.empty() || stream::session::client_cert(session) == cert);
+    });
+    if (cert.empty()) {
+      input::terminate_gamepads();
+    } else if (!server.has_session(cert)) {
+      // The sessions of a client share its gamepads
+      input::terminate_gamepads(cert);
+    }
+  }
+
+  bool terminate_monitor_session(std::string_view cert, int appid) {
+    if (const auto pending = server.launch_event.view(0s); pending && pending->client_cert == cert && pending->is_monitor && pending->appid == appid) {
+      server.launch_event.try_pop();
+    }
+    return server.clear_if([cert, appid](stream::session_t &session) {
+      return stream::session::is_monitor(session) && stream::session::appid(session) == appid && stream::session::client_cert(session) == cert;
+    });
   }
 
   /**

@@ -127,6 +127,20 @@ namespace stream {
      */
     const std::string &client_cert(session_t &session);
     /**
+     * @brief Check whether a session shows a monitor instead of depending on the app.
+     *
+     * @param session Streaming session.
+     * @return Whether it does.
+     */
+    bool is_monitor(const session_t &session);
+    /**
+     * @brief Get the entry of the app list that a session was launched with.
+     *
+     * @param session Streaming session.
+     * @return Its application id.
+     */
+    int appid(const session_t &session);
+    /**
      * @brief Count the started sessions that depend on the app, so not those that show a monitor.
      *
      * @return Number of sessions not joined yet.

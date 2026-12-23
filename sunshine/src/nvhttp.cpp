@@ -1602,6 +1602,21 @@ namespace nvhttp {
       return;
     }
 
+    if (rtsp_stream::launch_pending_by_another(last_verified_client_cert)) {
+      tree.put("root.gamesession", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", "Another device is connecting. Try again in a moment.");
+
+      return;
+    }
+
+    // The host may not have noticed yet that the client lost its connection. The old session would keep its virtual
+    // monitor, with the windows on it, and the client would get another one.
+    if (is_monitor && rtsp_stream::terminate_monitor_session(last_verified_client_cert, (int) appid) && remote_ultra::virtual_display::in_use()) {
+      // Its end scheduled a revert, which would drop that monitor. This session, or its failure, brings another.
+      revert_display_configuration = display_device::cancel_pending_revert();
+    }
+
     const bool no_active_sessions {rtsp_stream::session_count() == 0};
     const bool full_access = access == remote_ultra::access::level_e::full;
     if (no_active_sessions && full_access) {
@@ -1731,6 +1746,14 @@ namespace nvhttp {
       return;
     }
 
+    if (rtsp_stream::launch_pending_by_another(last_verified_client_cert)) {
+      tree.put("root.resume", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", "Another device is connecting. Try again in a moment.");
+
+      return;
+    }
+
     // Newer Moonlight clients send localAudioPlayMode on /resume too,
     // so we should use it if it's present in the args and there are
     // no active sessions we could be interfering with.
@@ -1825,8 +1848,9 @@ namespace nvhttp {
 
     const auto access = client_access();
     const bool full_access = access == remote_ultra::access::level_e::full;
-    if (full_access && proc::proc.running() > 0) {
-      rtsp_stream::terminate_sessions();
+    if (proc::proc.running() > 0) {
+      // As when the app ends by itself, the monitor sessions go on. A stock client closed its own before it asks.
+      rtsp_stream::terminate_app_sessions(full_access ? std::string_view {} : last_verified_client_cert);
     } else {
       // Only monitor sessions run without an app, and other clients may have theirs open.
       rtsp_stream::terminate_sessions_by_cert(last_verified_client_cert);
@@ -1834,7 +1858,7 @@ namespace nvhttp {
 
     // A guest may close what they could have opened, once nobody uses it.
     const auto running_app = proc::proc.running();
-    if (running_app > 0 && (full_access || (rtsp_stream::session_count() == 0 && !rtsp_stream::launch_pending() && remote_ultra::access::may_launch(access, proc::proc.get_apps(), running_app)))) {
+    if (running_app > 0 && (full_access || (rtsp_stream::app_session_count() == 0 && !rtsp_stream::launch_pending() && remote_ultra::access::may_launch(access, proc::proc.get_apps(), running_app)))) {
       proc::proc.terminate();
     }
 

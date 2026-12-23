@@ -580,6 +580,7 @@ namespace stream {
     std::uint32_t launch_session_id;  ///< RTSP launch-session ID associated with this stream.
     std::string client_cert;  ///< PEM certificate for the paired client owning the stream.
     bool is_monitor {};  ///< Whether the session shows a monitor and outlives the app.
+    int appid {};  ///< Application id it was launched with.
     std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive, or its real one in the client's app list.
     std::shared_ptr<const remote_ultra::access::handle_t> permission;  ///< What the client may do, updated while it streams.
     remote_ultra::access::level_e access_level {};  ///< Access last applied; used only by the control thread once started.
@@ -1321,6 +1322,10 @@ namespace stream {
       input::terminate_gamepads(session->client_cert);
     } else if (level < previous) {
       input::release(session->input);
+    }
+    if (session->state == session::state_e::RUNNING && remote_ultra::virtual_display::privacy_lost()) {
+      BOOST_LOG(info) << "Ending a stream: privacy mode is on and the last virtual monitor is gone"sv;
+      session::end(*session);
     }
   }
 
@@ -2627,6 +2632,14 @@ namespace stream {
       return session.client_cert;
     }
 
+    bool is_monitor(const session_t &session) {
+      return session.is_monitor;
+    }
+
+    int appid(const session_t &session) {
+      return session.appid;
+    }
+
     /**
      * @brief Stop the active streaming session and prevent new packets from being queued.
      */
@@ -2757,6 +2770,7 @@ namespace stream {
       if (!session.is_monitor) {
         ++running_app_sessions;
       }
+      remote_ultra::virtual_display::started(session.display_lease);
 
       // If this is the first session, invoke the platform callbacks
       if (++running_sessions == 1) {
@@ -2764,6 +2778,11 @@ namespace stream {
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
         system_tray::update_tray_playing(session.is_monitor ? "Monitor"s : proc::proc.get_last_run_app_name());
 #endif
+      }
+
+      // Scheduled after this session's monitor was created, it would drop it. The last session to end reverts.
+      if (virtual_monitor_streamed()) {
+        display_device::cancel_pending_revert();
       }
 
       return 0;
@@ -2781,6 +2800,7 @@ namespace stream {
       session->launch_session_id = launch_session.id;
       session->client_cert = launch_session.client_cert;
       session->is_monitor = launch_session.is_monitor;
+      session->appid = launch_session.appid;
       session->display_lease = launch_session.display_lease;
       session->permission = remote_ultra::access::handle(launch_session.client_cert);
       session->access_level = session->permission->level();
@@ -2888,6 +2908,20 @@ namespace stream {
     session->controlEnd.raise(true);
     session->state = session::state_e::RUNNING;
     return session;
+  }
+
+  /**
+   * @brief Turn a session of test_monitor_session() into another one.
+   *
+   * @param session Session to change.
+   * @param appid Application id it was launched with.
+   * @param is_monitor Whether it still shows a monitor.
+   */
+  void test_describe_session(session_t &session, int appid, bool is_monitor) {
+    session.appid = appid;
+    if (std::exchange(session.is_monitor, is_monitor) && !is_monitor) {
+      ++session::running_app_sessions;
+    }
   }
 
   void test_apply_access(session_t &session) {

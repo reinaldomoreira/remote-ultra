@@ -53,6 +53,7 @@ namespace rtsp_stream {
 
 namespace stream {
   std::shared_ptr<session_t> test_monitor_session(const std::string &cert);
+  void test_describe_session(session_t &session, int appid, bool is_monitor);
 }  // namespace stream
 
 namespace {
@@ -629,19 +630,66 @@ namespace {
   }
 
   /**
+   * @brief Requests while an app runs and sessions, without a real stream, show it or a monitor.
+   */
+  struct RunningAppTest: ClientIdentityTest {
+    static constexpr int APP = 42;  ///< Id of the running app.
+    static constexpr int MONITOR = 7;  ///< Id of a monitor's entry.
+
+    /**
+     * @brief Start the server, the app and a fake input backend.
+     */
+    void SetUp() override {
+      ClientIdentityTest::SetUp();
+      // Windows refuses to let a test launch an app as execute() does, so adopt a process that outlives the test.
+#ifdef _WIN32
+      boost::process::v1::child child {"ping -n 60 127.0.0.1", boost::process::v1::std_out > boost::process::v1::null, boost::process::v1::windows::create_no_window};
+#else
+      boost::process::v1::child child {"/bin/sleep 60"};
+#endif
+      proc::proc.adopt_for_testing(APP, std::move(child));
+      original_input = config::input;
+      config::input.controller = false;
+      auto platform_input = platf::input();
+      ASSERT_TRUE(platform_input);
+      platf::virtualhid::get_input_context(platform_input) = platf::virtualhid::input_context_t {lvh::BackendKind::fake};
+      input::testing::set_platform_input(std::move(platform_input));
+    }
+
+    /**
+     * @brief End the sessions and the app, then restore the input backend.
+     */
+    void TearDown() override {
+      rtsp_stream::terminate_sessions();
+      while (auto task = task_pool.pop()) {
+        (*task)->run();
+      }
+      input::testing::set_platform_input({});
+      config::input = std::move(original_input);
+      proc::proc.terminate();
+      ClientIdentityTest::TearDown();
+    }
+
+    /**
+     * @brief Add a running session.
+     *
+     * @param client Its client.
+     * @param appid What it shows: APP or a monitor.
+     */
+    static void stream(const crypto::creds_t &client, int appid) {
+      const auto session = stream::test_monitor_session(client.x509);
+      stream::test_describe_session(*session, appid, appid != APP);
+      rtsp_stream::test_insert_session(session);
+    }
+
+  private:
+    config::input_t original_input;  ///< Input settings restored after each test.
+  };
+
+  /**
    * @brief A guest with limited access who quits does not close the app of the owner.
    */
-  TEST_F(ClientIdentityTest, LimitedGuestCannotCloseTheApp) {
-    // Windows refuses to let a test launch an app as execute() does, so adopt a process that outlives the test.
-#ifdef _WIN32
-    boost::process::v1::child child {"ping -n 60 127.0.0.1", boost::process::v1::std_out > boost::process::v1::null, boost::process::v1::windows::create_no_window};
-#else
-    boost::process::v1::child child {"/bin/sleep 60"};
-#endif
-    proc::proc.adopt_for_testing(42, std::move(child));
-    const auto stop_app = util::fail_guard([]() {
-      proc::proc.terminate();
-    });
+  TEST_F(RunningAppTest, LimitedGuestCannotCloseTheApp) {
     ASSERT_EQ(proc::proc.running(), 42);
     ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::gamepad, std::nullopt));
     EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
@@ -655,21 +703,7 @@ namespace {
     const auto restore = util::fail_guard([&apps]() {
       apps.swap(proc::proc.get_apps());
     });
-    auto original_input = config::input;
-    config::input.controller = false;
-    auto platform_input = platf::input();
-    ASSERT_TRUE(platform_input);
-    platf::virtualhid::get_input_context(platform_input) = platf::virtualhid::input_context_t {lvh::BackendKind::fake};
-    input::testing::set_platform_input(std::move(platform_input));
-    const auto restore_input = util::fail_guard([&original_input]() {
-      rtsp_stream::terminate_sessions();
-      while (auto task = task_pool.pop()) {
-        (*task)->run();
-      }
-      input::testing::set_platform_input({});
-      config::input = std::move(original_input);
-    });
-    rtsp_stream::test_insert_session(stream::test_monitor_session(owner.x509));
+    stream(owner, APP);
     EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
     EXPECT_EQ(proc::proc.running(), 42) << "closed what the owner is watching";
     rtsp_stream::terminate_sessions_by_cert(owner.x509);
@@ -680,6 +714,66 @@ namespace {
     rtsp_stream::launch_session_clear(0);
     EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
     EXPECT_EQ(proc::proc.running(), 0);
+  }
+
+  /**
+   * @brief Quitting the app ends the sessions that show it, and no monitor of anybody.
+   */
+  TEST_F(RunningAppTest, QuittingKeepsTheMonitorSessions) {
+    stream(owner, APP);
+    stream(owner, MONITOR);
+    stream(guest, APP);
+    stream(guest, MONITOR);
+    EXPECT_TRUE((connection_t {port, owner}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(proc::proc.running(), 0);
+    EXPECT_EQ(rtsp_stream::app_session_count(), 0);
+    EXPECT_EQ(rtsp_stream::session_count(), 2);
+
+    // Without an app, a client that quits means its own monitors
+    EXPECT_TRUE((connection_t {port, owner}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(rtsp_stream::session_count(), 1);
+  }
+
+  /**
+   * @brief A guest with limited access who quits only ends their own session of the app.
+   */
+  TEST_F(RunningAppTest, LimitedGuestQuitsOnlyTheirAppSession) {
+    ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::gamepad, std::nullopt));
+    stream(owner, APP);
+    stream(guest, APP);
+    stream(guest, MONITOR);
+    EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(rtsp_stream::app_session_count(), 1);
+    EXPECT_EQ(rtsp_stream::session_count(), 2);
+  }
+
+  /**
+   * @brief A monitor that a client opens again replaces only that client's session of the same monitor.
+   */
+  TEST_F(RunningAppTest, ReopeningAMonitorEndsItsOldSession) {
+    stream(owner, APP);
+    stream(owner, MONITOR);
+    stream(owner, MONITOR + 1);
+    stream(guest, MONITOR);
+    EXPECT_FALSE(rtsp_stream::terminate_monitor_session(owner.x509, APP));
+    EXPECT_TRUE(rtsp_stream::terminate_monitor_session(owner.x509, MONITOR));
+    EXPECT_FALSE(rtsp_stream::terminate_monitor_session(owner.x509, MONITOR));
+    EXPECT_EQ(rtsp_stream::session_count(), 3);
+  }
+
+  /**
+   * @brief A client that connects while another one does is told so, instead of getting a stream that fails.
+   */
+  TEST_F(ClientIdentityTest, SecondClientIsToldThatAnotherOneIsConnecting) {
+    auto pending = std::make_shared<rtsp_stream::launch_session_t>();
+    pending->client_cert = owner.x509;
+    rtsp_stream::launch_session_raise(std::move(pending));
+    const auto drop = util::fail_guard([]() {
+      rtsp_stream::launch_session_clear(0);
+    });
+    const auto answer = connection_t {port, guest}.get("/launch?rikey=00000000000000000000000000000000&rikeyid=1&localAudioPlayMode=0&appid=12");
+    EXPECT_TRUE(answer.contains("status_code=\"503\"")) << answer;
+    EXPECT_TRUE(answer.contains("Another device is connecting")) << answer;
   }
 
   /**
