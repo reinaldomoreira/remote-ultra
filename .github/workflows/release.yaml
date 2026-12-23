@@ -1,0 +1,90 @@
+name: Release
+
+# Started by hand, by the owner: builds and tests everything with ci.yaml, signs what there is a key for and prepares a
+# DRAFT release. It never publishes. The version is moonlight-qt/app/version.txt. How to: docs/releasing.md.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only leave the files as an artifact, without keys and without a release
+        type: boolean
+        default: true
+
+concurrency:
+  group: release
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.triggering_actor == github.repository_owner
+    uses: ./.github/workflows/ci.yaml
+    with:
+      release: true
+    permissions:
+      contents: read
+      pull-requests: read
+
+  collect:
+    needs: build
+    runs-on: ubuntu-24.04 # never one of our own runners: what leaves here is installed by others
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          path: artifacts
+      - run: packaging/release.sh artifacts release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-without-keys
+          path: release
+          retention-days: 7
+      # A job that names a missing environment creates it, open to every branch and without an approval
+      - name: Check that the environment of the keys is protected
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/release" \
+            --jq '.protection_rules[] | select(.type == "required_reviewers") | .type' | grep . || {
+            echo "Create the environment 'release' with a required reviewer first: docs/releasing.md"
+            exit 1
+          }
+
+  draft:
+    needs: collect
+    # The event is part of the condition because others have no inputs, which would read as "not a dry run"
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release # holds the keys and waits for the owner's approval
+    permissions:
+      contents: write # creates the draft
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          path: artifacts
+      - name: Sign
+        env:
+          APT_GPG_KEY: ${{ secrets.APT_GPG_KEY }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: packaging/release.sh artifacts release
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$(cat moonlight-qt/app/version.txt)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag exists already: raise the version, or delete that draft"
+            exit 1
+          fi
+          gh release create "$tag" release/* --draft --target "$GITHUB_SHA" --title "$tag" --generate-notes

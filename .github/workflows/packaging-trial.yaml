@@ -1,0 +1,53 @@
+name: packaging-trial # TEMPORARY
+on:
+  push:
+    branches: [wt/packaging]
+permissions:
+  contents: read
+concurrency:
+  group: packaging-trial
+  cancel-in-progress: true
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck -S warning packaging/*.sh packaging/linux/*.sh && node --test "tooling/*.test.mjs" | tail -n 8
+      - name: Stock programs in the place of ours
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2026.914.233613 --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --output host.deb
+          gh release download v6.2.0 --repo moonlight-stream/moonlight-qt --pattern '*x86_64.AppImage' --output client.AppImage
+          gh release download v12.2 --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
+          echo 'c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21 *host.deb
+          787b0dcbd42ae90620e76fb8d77d7c441ba6473a91c2d7fc3a0fc2466f992437 *client.AppImage
+          a871f6190365386ef3ac5722a016d4da015ee1555631ec257f6e5dc3f4a45fe0 *moonlight.apk' | sha256sum -c
+          packaging/linux/build-deb.sh host.deb client.AppImage 0.0.1 older
+          packaging/linux/build-deb.sh host.deb client.AppImage 0.1.0~abc1234 package
+          dpkg-deb -I package/*.deb
+          dpkg-deb -c package/*.deb | grep -v '\./opt/.*/.*/.*/' | head -n 60
+      - name: Release files, without and with throwaway keys
+        run: |
+          mkdir -p in/installer-{sunshine-windows,moonlight-windows,sunshine-macos,moonlight-macos,linux,moonlight-linux,android-unsigned}
+          touch in/installer-sunshine-windows/a.msi in/installer-moonlight-windows/a.exe in/installer-{sunshine,moonlight}-macos/a.dmg
+          cp package/*.deb in/installer-linux; cp client.AppImage in/installer-moonlight-linux; cp moonlight.apk in/installer-android-unsigned
+          sudo apt-get install -yq apt-utils > /dev/null
+          packaging/release.sh in without && ls -l without
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --quiet --passphrase '' --quick-gen-key 'Throwaway <test@example.invalid>' rsa3072 sign never
+          export ANDROID_KEYSTORE_PASSWORD=throwaway
+          keytool -genkeypair -keystore ks -storepass throwaway -alias a -keyalg RSA -dname CN=t
+          APT_GPG_KEY=$(gpg --armor --export-secret-keys) ANDROID_KEYSTORE=$(base64 -w0 ks) packaging/release.sh in with
+          ls -l with; cat with/SHA256SUMS with/InRelease; (cd with && sha256sum -c SHA256SUMS)
+          rm in/installer-linux/*.deb; ! packaging/release.sh in incomplete
+      - name: Install, upgrade and remove
+        if: ${{ !cancelled() }}
+        run: packaging/linux/test-deb.sh older/*.deb package/*.deb host.deb
+      - name: Stream with the installed programs
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y ./package/*.deb > /dev/null
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software --stock-host --stock-client \
+            --host /usr/bin/sunshine --client /opt/remote-ultra/AppRun

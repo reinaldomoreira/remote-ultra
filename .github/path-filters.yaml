@@ -8,6 +8,7 @@ sunshine:
   - *shared
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
+  - &version 'moonlight-qt/app/version.txt'
 moonlight:
   - *shared
   - 'tooling/check-dmg.sh'
@@ -15,6 +16,7 @@ moonlight:
 android:
   - *shared
   - 'moonlight-android/**'
+  - *version
 stream: # the unattended stream between host and client
   - *shared
   - 'sunshine/**'
@@ -29,8 +31,13 @@ stream-android: # the unattended stream to a phone
   - 'moonlight-android/**'
   - 'tooling/e2e-android.mjs'
   - 'tooling/e2e-stream.mjs'
+packaging: # the Linux package with host and client
+  - 'packaging/linux/**'
+  - 'packaging/brand.json'
 tooling:
   - 'tooling/**'
   - '.githooks/**'
+  - 'packaging/**'
+  - *version
   - '.gitmodules'
   - '.github/workflows/ci.yaml'
