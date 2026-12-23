@@ -167,6 +167,9 @@ void MicrophoneWorker::start()
     // Created here to belong to the worker thread
     m_Socket = new QUdpSocket(this);
     m_Socket->setProxy(QNetworkProxy::NoProxy);
+    m_CheckTimer = new QTimer(this);
+    m_CheckTimer->setSingleShot(true);
+    connect(m_CheckTimer, &QTimer::timeout, this, &MicrophoneWorker::check);
     m_Nam = new QNetworkAccessManager(this);
     m_Nam->setProxy(QNetworkProxy::NoProxy);
 
@@ -203,11 +206,11 @@ void MicrophoneWorker::setWanted(bool wanted)
     const bool wasOn = m_On;
     closeSource();
     emit changed(State::Off, QString());
+    if (m_Post) {
+        m_Post->abort(); // if it was still turning on, answered() tells the host
+    }
     if (wasOn) {
         release();
-    }
-    else if (m_Post) {
-        m_Post->abort(); // answered() tells the host
     }
 }
 
@@ -219,13 +222,7 @@ void MicrophoneWorker::ask()
     }
 
     m_Busy = true;
-    QNetworkReply* reply = request("POST", ASK_TIMEOUT_MS);
-    m_Post = reply;
-    connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received) {
-        if (received > MAX_ERROR_BYTES) {
-            reply->abort();
-        }
-    });
+    QNetworkReply* reply = post();
     connect(reply, &QNetworkReply::finished, this, [this, reply]() { answered(reply); });
 }
 
@@ -237,16 +234,7 @@ void MicrophoneWorker::answered(QNetworkReply* reply)
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (status != 204) {
         if (m_Wanted) {
-            QString notice;
-            if (status == 403 || status == 409 || status == 501) {
-                notice = MicrophoneData::forOverlay(QString::fromUtf8(reply->read(MAX_ERROR_BYTES)), MAX_ERROR_LENGTH);
-            }
-            if (notice.isEmpty()) {
-                notice = status == 0 ? "The host did not answer about the microphone" :
-                         status == 409 ? "Another client is using the microphone of the host" :
-                                         "The host does not accept a microphone";
-            }
-            giveUp(notice);
+            giveUp(refusal(reply));
         }
         if (status == 0) {
             release(); // the host may have accepted meanwhile
@@ -261,6 +249,7 @@ void MicrophoneWorker::answered(QNetworkReply* reply)
         const QString problem = begin(reply);
         if (problem.isEmpty()) {
             const QString device = MicrophoneData::deviceName(reply->rawHeader(DEVICE_HEADER));
+            m_CheckTimer->start(m_CheckMs);
             emit changed(State::On, device.isEmpty() ? QString() : "In the host's apps, choose the microphone\n" + device);
             return;
         }
@@ -297,6 +286,44 @@ QString MicrophoneWorker::begin(QNetworkReply* reply)
     return problem;
 }
 
+// Asks again while it is on, which changes nothing on a host that still plays it. A host whose virtual microphone
+// broke, or that no longer lets this client speak, has no other way to say so.
+void MicrophoneWorker::check()
+{
+    QNetworkReply* reply = post();
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        reply->deleteLater();
+        if (!m_On) {
+            return;
+        }
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 403 || status == 409 || status == 501) {
+            closeSource();
+            giveUp(refusal(reply));
+            release();
+        }
+        else {
+            m_CheckTimer->start(m_CheckMs); // no answer says nothing about the microphone
+        }
+    });
+}
+
+// Why the host did not accept, for the user
+QString MicrophoneWorker::refusal(QNetworkReply* reply)
+{
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    QString notice;
+    if (status == 403 || status == 409 || status == 501) {
+        notice = MicrophoneData::forOverlay(QString::fromUtf8(reply->read(MAX_ERROR_BYTES)), MAX_ERROR_LENGTH);
+    }
+    if (!notice.isEmpty()) {
+        return notice;
+    }
+    return status == 0 ? "The host did not answer about the microphone" :
+           status == 409 ? "Another client is using the microphone of the host" :
+                           "The host does not accept a microphone";
+}
+
 void MicrophoneWorker::giveUp(const QString& notice)
 {
     m_Wanted = false;
@@ -322,6 +349,7 @@ void MicrophoneWorker::closeSource()
 {
     if (m_On) {
         m_On = false;
+        m_CheckTimer->stop();
         m_Source.close();
         m_Sound.clear();
     }
@@ -347,6 +375,18 @@ void MicrophoneWorker::send(const QByteArray& sound)
             m_Socket->write(packet);
         }
     }
+}
+
+QNetworkReply* MicrophoneWorker::post()
+{
+    QNetworkReply* reply = request("POST", ASK_TIMEOUT_MS);
+    m_Post = reply;
+    connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received) {
+        if (received > MAX_ERROR_BYTES) {
+            reply->abort();
+        }
+    });
+    return reply;
 }
 
 QNetworkReply* MicrophoneWorker::request(const QByteArray& verb, int timeoutMs)

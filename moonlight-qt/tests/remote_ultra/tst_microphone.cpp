@@ -249,6 +249,41 @@ private slots:
         QCOMPARE(window.opened, 0);
     }
 
+    void refusalWhileItIsOnTurnsItOff()
+    {
+        FakeHost host;
+        host.answers << host.accept() << host.accept() << FakeHost::refuse("403 Forbidden", "No longer allowed.");
+        Window window(host);
+        window.worker->m_CheckMs = 1;
+
+        window.worker->setWanted(true);
+        QTRY_COMPARE(host.requests.size(), 4);
+
+        QCOMPARE(host.requests, (QByteArrayList { "POST /remote-ultra/microphone", "POST /remote-ultra/microphone",
+                                                  "POST /remote-ultra/microphone", "DELETE /remote-ultra/microphone" }));
+        QCOMPARE(window.states, (QList<State> { State::Starting, State::On, State::Off }));
+        QCOMPARE(window.notice, QString("No longer allowed."));
+        QCOMPARE(window.opened, 1);
+        QVERIFY(!window.deliver);
+    }
+
+    void otherAnswersWhileItIsOnChangeNothing()
+    {
+        FakeHost host;
+        host.answers << host.accept() << FakeHost::refuse("503 Service Unavailable", "Busy.");
+        Window window(host);
+        window.worker->m_CheckMs = 1;
+
+        window.worker->setWanted(true);
+        QTRY_VERIFY(host.held); // the third request
+
+        QCOMPARE(window.state(), State::On);
+        window.worker->setWanted(false);
+        QTRY_COMPARE(host.requests.size(), 4);
+        QCOMPARE(window.state(), State::Off);
+        QCOMPARE(host.requests.last(), QByteArray("DELETE /remote-ultra/microphone"));
+    }
+
     void microphoneThatDoesNotOpenIsReturnedToTheHost()
     {
         FakeHost host;

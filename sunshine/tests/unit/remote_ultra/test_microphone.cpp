@@ -552,6 +552,31 @@ TEST_F(MicrophoneTest, OffAndOnWhileTheDeviceOpensAnswersEveryRequest) {
   EXPECT_EQ(finish(after).status, "204");
 }
 
+TEST_F(MicrophoneTest, RepeatedRequestOfTheOwnerChangesNothing) {
+  const auto play = [this](std::uint64_t from, int count) {
+    for (auto sequence = from; sequence < from + count; ++sequence) {
+      receive(seal(first, sequence, "\xf8\xff\xfe"));  // 20 ms of silence
+    }
+  };
+  const auto stream = start_stream(first, "a");
+  EXPECT_EQ(ask("POST", first).status, "204");
+  play(1, 2);  // one short of what playback waits for: a reset would lose them
+
+  const auto again = ask("POST", first);
+  EXPECT_EQ(again.status, "204");
+  EXPECT_FALSE(again.device.empty());
+  play(1, 2);  // replays
+  play(3, 1);
+
+  // Three packets, then three filled gaps before it goes quiet.
+  EXPECT_TRUE(eventually([this]() {
+    return speaker.samples == 6 * FRAME_SAMPLES;
+  }));
+  const std::scoped_lock lock {speaker.mutex};
+  EXPECT_EQ(speaker.asked, 1);
+  EXPECT_EQ(speaker.closed, 0);
+}
+
 TEST_F(MicrophoneTest, BrokenDeviceIsOpenedAgain) {
   const auto stream = start_stream(first, "a");
   EXPECT_EQ(ask("POST", first).status, "204");

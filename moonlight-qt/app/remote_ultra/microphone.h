@@ -9,6 +9,7 @@
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QThread>
+#include <QTimer>
 #include <QUdpSocket>
 #include <QUrl>
 
@@ -67,6 +68,8 @@ public:
     void start();
     void setWanted(bool wanted);
 
+    int m_CheckMs = 10000; // changed only by the tests
+
 signals:
     // notice: for the user, may be empty
     void changed(MicrophoneData::State state, const QString& notice);
@@ -75,10 +78,13 @@ private:
     void ask();
     void answered(QNetworkReply* reply);
     QString begin(QNetworkReply* reply);
+    void check();
+    static QString refusal(QNetworkReply* reply);
     void giveUp(const QString& notice);
     void release();
     void closeSource();
     void send(const QByteArray& sound);
+    QNetworkReply* post();
     QNetworkReply* request(const QByteArray& verb, int timeoutMs);
 
     QUrl m_Url;
@@ -94,6 +100,7 @@ private:
     QNetworkAccessManager* m_Nam = nullptr;
     QPointer<QNetworkReply> m_Post;
     QUdpSocket* m_Socket = nullptr;
+    QTimer* m_CheckTimer = nullptr;
     QByteArray m_Sound; // less than one packet
     quint64 m_Sequence = 0;
     bool m_Wanted = false;
