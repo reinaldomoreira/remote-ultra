@@ -555,7 +555,7 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: android-clipboard-peer
+          name: android-test-app
           path: moonlight-android/app/build/outputs/apk/androidTest/nonRoot/debug/*.apk
           retention-days: 7
           if-no-files-found: error
@@ -782,7 +782,7 @@ jobs:
       contents: read
       actions: read
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -804,8 +804,8 @@ jobs:
           path: app
       - uses: actions/download-artifact@v8
         with:
-          name: android-clipboard-peer
-          path: peer
+          name: android-test-app
+          path: test-app
       - name: Install the programs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -826,10 +826,11 @@ jobs:
           output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
           output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
           for_window [app_id="wev"] floating enable, border none, resize set 320 180, move absolute position 1760 270
+          input type:keyboard xkb_layout br
           EOF
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
           mkdir -m 700 "$XDG_RUNTIME_DIR"
-          # For the mouse that the host creates: sway reads real devices only through a seat
+          # For the mouse and keyboard that the host creates: sway reads real devices only through a seat
           sudo chmod 666 /dev/uinput
           sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
           timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
@@ -844,7 +845,7 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --clipboard-peer peer/*.apk --gestures
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk
       - name: Logs
         if: failure()
         run: |

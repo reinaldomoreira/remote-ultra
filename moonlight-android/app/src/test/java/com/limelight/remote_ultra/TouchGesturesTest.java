@@ -53,7 +53,7 @@ public class TouchGesturesTest implements TouchGestures.Host {
     }
 
     @Override
-    public void toggleKeyboard() {
+    public void showKeyboard() {
         sent.add("keyboard");
     }
 

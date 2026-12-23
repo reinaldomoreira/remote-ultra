@@ -179,7 +179,7 @@ public class Gestures implements TouchGestures.Host {
     }
 
     @Override
-    public void toggleKeyboard() {
-        hooks.game.toggleKeyboard();
+    public void showKeyboard() {
+        hooks.keyboard.showKeyboard();
     }
 }

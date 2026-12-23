@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="remote_ultra_key_bar">#1F1F1F</color>
+    <color name="remote_ultra_key_down">#2F6FB7</color>
+    <string name="remote_ultra_show_keys">Show extra keys</string>
+    <string name="remote_ultra_hide_keys">Hide extra keys</string>
+    <string name="remote_ultra_key_left_arrow">Left arrow</string>
+    <string name="remote_ultra_key_down_arrow">Down arrow</string>
+    <string name="remote_ultra_key_up_arrow">Up arrow</string>
+    <string name="remote_ultra_key_right_arrow">Right arrow</string>
+    <string name="remote_ultra_key_once">%s, for the next key</string>
+    <string name="remote_ultra_key_locked">%s, locked</string>
+</resources>

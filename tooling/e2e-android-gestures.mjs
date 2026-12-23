@@ -1,4 +1,4 @@
-// Finger gestures on the emulated phone against what a program on the host receives; part of e2e-android.mjs (--gestures).
+// Finger gestures on the emulated phone against what a program on the host receives; part of e2e-android.mjs (--test-app).
 // `wev` prints that input. It must be a small window in the middle of the monitor streamed, on one plain color.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -187,7 +187,7 @@ export async function checkGestures({ adb, shell, hostLog, reopen, resetZoom }) 
     const keyboard = () => /mInputShown=true/.test(shell('dumpsys input_method'));
     got = await gesture(...tap([300, 400], [400, 400], [500, 400]));
     check('tap with three fingers opens the keyboard', await until('the keyboard opens', 10, keyboard).catch(() => false) && !got.buttons, got);
-    await gesture(...tap([300, 200], [400, 200], [500, 200]));
+    shell('input keyevent BACK');
     await until('the keyboard closes', 10, () => !keyboard()).catch(() => {});
 
     // The button must come up while the finger stays down

@@ -33,7 +33,7 @@ public class GameHooks {
     /** UI thread. May run before {@link #onCreate}. */
     public void onWindowFocusChanged(boolean hasFocus) {
         clipboard.onWindowFocusChanged(hasFocus);
-        keyboard.onWindowFocusChanged(hasFocus);
+        keyboard.onWindowFocusChanged();
         gestures.onWindowFocusChanged(hasFocus);
         menu.onWindowFocusChanged(hasFocus);
     }
@@ -44,6 +44,11 @@ public class GameHooks {
             gestures.resetZoom(); // or the small picture shows only a corner
         }
         menu.onPictureInPicture(active);
+    }
+
+    /** UI thread, while the stream may still run. */
+    public void onPause() {
+        keyboard.releaseAll();
     }
 
     /** UI thread: the stream runs. */

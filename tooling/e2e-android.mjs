@@ -1,18 +1,19 @@
 // Moonlight for Android in an emulator against a host on this machine: pairs, checks the app list, streams, counts the
 // frames Android showed and compares the colour of the picture. For CI (Linux with KVM); starts neither emulator nor screen.
-//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--clipboard-peer <file>] [--gestures]
+//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--test-app <file>]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
 // `--switch-to`, for our own app: `--entry` and it are monitors. Opens the first beside a running Desktop, changes to the
 // other from the stream menu and tries the rest of the menu.
-// `--clipboard-peer` also tests the clipboard, with that app as the other one on the phone (e2e-android-clipboard.mjs).
-// `--gestures` also checks what fingers do on the host; see e2e-android-gestures.mjs.
+// `--test-app`, for our own app, with the app of the androidTest folder: also tries the clipboard, gestures and keyboards;
+// see e2e-android-clipboard.mjs, e2e-android-gestures.mjs and e2e-android-keyboard.mjs.
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { checkClipboard } from './e2e-android-clipboard.mjs';
 import { checkGestures } from './e2e-android-gestures.mjs';
+import { checkKeyboard } from './e2e-android-keyboard.mjs';
 import { hostReport, stream, until } from './e2e-stream.mjs';
 
 const HOST_NAME = 'e2e-host';
@@ -64,8 +65,7 @@ async function main() {
       seconds: { type: 'string', default: '20' },
       'switch-to': { type: 'string' },
       'switch-color': { type: 'string' },
-      'clipboard-peer': { type: 'string' },
-      gestures: { type: 'boolean', default: false },
+      'test-app': { type: 'string' },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -79,7 +79,7 @@ async function main() {
     }
   });
   adb('install', '-r', opt.apk);
-  if (opt['clipboard-peer']) adb('install', '-r', opt['clipboard-peer']);
+  if (opt['test-app']) adb('install', '-r', opt['test-app']);
   shell('logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
   shell('settings put secure show_ime_with_hard_keyboard 1'); // the emulator has one
   // What a CI machine can encode, decode and draw at once; warnings would cover the picture
@@ -123,6 +123,7 @@ async function main() {
   const streaming = () => /ResumedActivity.*com\.limelight\.Game/.test(shell('dumpsys activity activities'));
 
   const isHost = ({ text, id }) => text === HOST_NAME && id.endsWith('/grid_text'); // not the title of its app list
+  const isHandle = ({ id }) => id.endsWith('/remoteUltraMenuHandle');
   // Back closes an open menu, so only while there is none
   const openMenu = () => repeat('Back opens the menu', 30, () => dump().some(is('Disconnect')) || shell('input keyevent BACK'), (all) => all.some(is('Disconnect')));
 
@@ -161,7 +162,7 @@ async function main() {
   const tryMenu = async (hostLog, checkClipboardAgain) => {
     const clicks = () => hostLog().split('--begin mouse button packet--').length;
 
-    await tap('the handle', 30, ({ id }) => id.endsWith('/remoteUltraMenuHandle'));
+    await tap('the handle', 30, isHandle);
     await find('the current monitor', 30, ({ text }) => text.startsWith(opt.entry) && text.endsWith(', on screen'));
     await tap(opt['switch-to'], 20, starts(opt['switch-to']));
     await until(`the picture of ${opt['switch-to']}`, 60, () => isColor(color(), opt['switch-color']));
@@ -225,8 +226,7 @@ async function main() {
   const result = await stream({
     host: opt.host, encoder: 'software', hostSettings: {
       sunshine_name: HOST_NAME,
-      ...(opt['clipboard-peer'] && { keyboard: 'enabled' }), // the host shares no clipboard with clients that may not type
-      ...(opt.gestures && { mouse: 'enabled' }),
+      ...(opt['test-app'] && { keyboard: 'enabled', mouse: 'enabled' }), // no clipboard for clients that may not type
     },
     run: async ({ address, api, hostLog }) => {
       shell(`am start -W -n ${opt.package}/com.limelight.preferences.AddComputerManually`);
@@ -278,8 +278,9 @@ async function main() {
       if (!(measured.shownFps >= 10)) problems.push(`too few frames shown per second: ${measured.shownFps}`);
       if (!isColor(measured.color, opt.color)) problems.push(`the picture is ${measured.color}, not ${opt.color}`);
       if (problems.length) throw new Error(problems.join('; '));
-      const checkAgain = opt['clipboard-peer'] && await checkClipboard({ shell, packageName: opt.package });
-      if (opt.gestures) {
+      let checkAgain;
+      if (opt['test-app']) {
+        checkAgain = await checkClipboard({ shell, packageName: opt.package });
         await checkGestures({
           adb, shell, hostLog,
           reopen: async (more) => {
@@ -295,6 +296,7 @@ async function main() {
             await tap('Reset zoom', 20, is('Reset zoom'));
           },
         });
+        await checkKeyboard({ shell, tap, find, openMenu, isHandle, hostLog, packageName: opt.package });
       }
       if (opt['switch-to']) await tryMenu(hostLog, checkAgain);
       return measured;

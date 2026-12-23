@@ -50,6 +50,11 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
+- **Typing on the phone:** the Android app takes accents, emoji and corrected words from the on-screen keyboard and asks it
+  not to learn from them. A bar above it has Esc, Tab, Ctrl, Alt, Shift, Win (Cmd on a Mac), arrows, Del and F1 to F12: tap a
+  modifier for one key, tap again to lock it. Brazilian ABNT2 keyboards work. On a Linux host and on a stock one, symbols
+  assume a US layout there; accents and emoji reach only the Linux apps that accept Ctrl+Shift+U codes, and in others, such as
+  a terminal, they type the code and Enter.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.
@@ -61,7 +66,8 @@ Every pull request that touches a fork builds its installers, kept for 7 days as
 
 `installer-android` holds a test build of the Android app, *Remote Ultra*. It does what stock Moonlight does and
 installs beside it. With our host, the monitors have their own section in the app list. The Back action or the small bar
-at the left edge opens a menu over the stream: change monitor, show the quality, open the keyboard, disconnect. With a
+at the left edge opens a menu over the stream: change monitor, show the quality, open the keyboard or the bar of
+extra keys, reset the zoom, disconnect. With a
 keyboard it is Ctrl+Alt+Shift+O, also the way for a mouse that the stream has captured. Fingers have
 [gestures and zoom](docs/remote-access.md#gestures-on-a-phone). Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
 It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host

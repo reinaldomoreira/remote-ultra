@@ -19,7 +19,7 @@ class TouchGestures {
         /** 120 is one notch; up and right are positive. */
         void scroll(int horizontal, int vertical);
 
-        void toggleKeyboard();
+        void showKeyboard();
     }
 
     static final long NEVER = Long.MAX_VALUE;
@@ -284,7 +284,7 @@ class TouchGestures {
         }
         else if (state == State.SEVERAL && time - lastDownTime < TAP_TIME) {
             if (touches == 3) {
-                host.toggleKeyboard();
+                host.showKeyboard();
             }
             else if (trackpad) {
                 press(RIGHT, time + CLICK_TIME);
