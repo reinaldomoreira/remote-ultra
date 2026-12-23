@@ -20,10 +20,10 @@ an earlier test build, first. That deletes Moonlight's paired computers and pref
    - Windows: *More info*, then *Run anyway*.
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
      Then click *Open Anyway* at the bottom of *System Settings > Privacy & Security* and confirm with your password.
-     It asks once per installed version.
-3. **macOS host only:** allow it (*Sunshine*, or *Remote Ultra Host* in the [single app](#one-app-on-macos)) under *Screen
-   Recording* and *Accessibility* in *Privacy & Security*, then restart it. macOS may ask again after each update;
-   if the host is listed there but doesn't work, remove it from the list and allow it again.
+     It asks once per version you install by hand, not for one that the app installs itself.
+3. **macOS host only:** allow *Sunshine* under *Screen Recording* and *Accessibility* in *Privacy & Security*, then restart
+   it. In the [single app](#one-app-on-macos), it is *Remote Ultra* under *Screen Recording* and *Remote Ultra Host* under
+   *Accessibility*. After each update macOS wants it again, at the Mac itself: remove both entries and allow them again.
 4. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://127.0.0.1:47990/pin` instead.
@@ -42,11 +42,15 @@ Macs the app only connects to other computers, and *This computer* is hidden.
 - **Let this Mac be controlled:** choose *This computer* and confirm. The host starts at once and after every login, until you
   turn it off in the same place. It is off until you do this. If you turned it off under *Login Items* in *System
   Settings*, only you can allow it again there.
-- **After an update,** the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
+- **Updates:** when releases have them, the app offers a newer version, installs it and restarts, and with it the host you turned on.
+  It waits while somebody streams from this Mac (on the host's usual port and address) or another window of the app is open. It can't update itself from the `.dmg`,
+  straight from *Downloads*, or if another user of the Mac installed it: it then only tells you.
+  If macOS doesn't let it replace itself, allow *Remote Ultra* under *App Management* in *Privacy & Security* (not tried on a real Mac yet).
+- **After replacing the app by hand,** or an update while the host uses another port or address than the usual one, the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
 - **With Sunshine:** it uses the same settings and paired devices, `~/.config/sunshine`. Only one of the two can run: while
   Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then choose *This computer* again.
 - **To remove it,** turn the host off before you delete the app, or it keeps running until you log out. Then remove *Remote
-  Ultra Host* from *Screen Recording* and *Accessibility*. The settings and paired devices stay in `~/.config/sunshine`.
+  Ultra* from *Screen Recording* and *Remote Ultra Host* from *Accessibility*. The settings and paired devices stay in `~/.config/sunshine`.
 
 ## Several monitors
 

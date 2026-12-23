@@ -15,7 +15,6 @@
 #include <memory>
 
 #define FEED_FORMAT 1
-#define FEED_SYSTEM "windows-x64"
 #define MAX_INSTALLER_SIZE (qint64(1) << 30)
 
 static bool isSignedWith(const QByteArray& key, const QByteArray& data, const QByteArray& signature)
@@ -40,7 +39,7 @@ std::optional<Update> UpdateFeed::read(const QByteArray& feed, const QByteArray&
 
     const QJsonObject values = QJsonDocument::fromJson(feed).object();
     if (values["format"].toInt() != FEED_FORMAT || values["product"].toString() != Brand::value("id") ||
-            values["system"].toString() != FEED_SYSTEM) {
+            values["system"].toString() != SYSTEM) {
         qWarning() << "The update feed is not for this program";
         return std::nullopt;
     }
