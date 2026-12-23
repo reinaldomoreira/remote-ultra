@@ -28,10 +28,10 @@ jobs:
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: 'false' # TEMPORARY
+      sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
       moonlight: 'false' # TEMPORARY
-      stream: 'false' # TEMPORARY
-      stream-android: 'false' # TEMPORARY
+      stream: ${{ steps.filter.outputs.stream }}
+      stream-android: ${{ steps.filter.outputs.stream-android }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -290,6 +290,19 @@ jobs:
         run: |
           sudo modprobe vgem # KWin's OpenGL needs a DRM device
           bash tests/unit/remote_ultra/kwin-session.sh
+      - name: TEMPORARY web tests
+        run: npm ci --ignore-scripts && npx vitest run
+      - name: TEMPORARY host without the picture for who joins
+        run: |
+          git fetch --depth 1 origin main
+          git checkout FETCH_HEAD -- src/video.cpp
+          rm -f build/cpack_artifacts/*.deb
+          ./scripts/linux_build.sh --step=build
+          ./scripts/linux_build.sh --step=package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-linux-without
+          path: sunshine/build/cpack_artifacts/*.deb
 
   moonlight:
     needs: changes
@@ -660,6 +673,8 @@ jobs:
 
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
+    needs: [changes, sunshine-linux, moonlight-linux]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -667,16 +682,58 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - env: # TEMPORARY: the builds of earlier runs
+      - uses: actions/download-artifact@v8
+        if: needs.sunshine-linux.result == 'success'
+        with:
+          name: installer-sunshine-linux
+          path: built
+      - uses: actions/download-artifact@v8
+        if: needs.moonlight-linux.result == 'success'
+        with:
+          name: installer-moonlight-linux
+          path: built
+      - name: Unpack the programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: 787b0dcbd42ae90620e76fb8d77d7c441ba6473a91c2d7fc3a0fc2466f992437
+        run: |
+          mkdir stock
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --output stock/host.deb
+          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "Moonlight-$MOONLIGHT-x86_64.AppImage" --output stock/client.AppImage
+          printf '%s *%s\n' "$SUNSHINE_SHA256" stock/host.deb "$MOONLIGHT_SHA256" stock/client.AppImage | sha256sum -c
+          for image in stock/*.AppImage built/*.AppImage; do
+            [ -f "$image" ] || continue
+            chmod +x "$image"
+            (cd "$(dirname "$image")" && "./$(basename "$image")" --appimage-extract > /dev/null)
+          done
+          sudo apt-get update
+      - name: Stream
+        env:
+          BUILT_HOST: ${{ needs.sunshine-linux.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight-linux.result == 'success' }}
+        run: |
+          stream() {
+            echo "== $1 -> $2"
+            # Both hosts install to the same place, so the one to test replaces the other
+            sudo apt-get install -y --allow-downgrades ./"$1"/*.deb > /dev/null
+            xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
+              --host /usr/bin/sunshine --client "$2/squashfs-root/AppRun" "${@:3}"
+          }
+          if $BUILT_HOST; then stream built stock --stock-client; fi
+          if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Join a stream of a still screen
+        env: # TEMPORARY
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51249833906 --name installer-sunshine-linux --dir built
-          gh run download 51250434923 --name installer-moonlight-linux --dir built
-          chmod +x built/*.AppImage
-          (cd built && ./*.AppImage --appimage-extract > /dev/null)
-          sudo apt-get update
-      - name: Join a stream of a still screen
-        run: |
+          gh run download 51250434923 --name installer-moonlight-linux --dir client
+          chmod +x client/*.AppImage
+          (cd client && ./*.AppImage --appimage-extract > /dev/null)
+          mv client/squashfs-root built/squashfs-root
           sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg > /dev/null
           # The host's screen is a Wayland session that shows a picture, the clients' an X server, so that nothing moves on
           # the first. Twice the stream's 60 Hz makes the host send only what changes
@@ -688,14 +745,25 @@ jobs:
           timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join \
             --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-linux-without
+          path: without
+      - name: TEMPORARY must fail
+        run: |
+          sudo apt-get install -y --reinstall --allow-downgrades ./without/*.deb > /dev/null
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session" WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          pgrep sway || (WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c sway.conf > sway2.log 2>&1 & sleep 5)
+          ls "$XDG_RUNTIME_DIR"
+          if xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join \
+            --host /usr/bin/sunshine --client built/squashfs-root/AppRun; then exit 1; fi
       - name: Logs
-        if: always()
+        if: failure()
         run: |
           for log in /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
-            grep 'Sent Frame' "$log" | awk 'NR<40 || NR%50==0' || true
           done
 
   stream-android: # stock Moonlight on an emulated phone against our host, which offers its monitors as apps
