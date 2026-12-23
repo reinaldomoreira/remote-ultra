@@ -46,7 +46,9 @@ static int openWindow(int id)
 static int printLaunch(const char* path)
 {
     QSaveFile file(QString::fromLocal8Bit(path));
-    file.open(QIODevice::WriteOnly);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return 1;
+    }
     file.write(Launcher::isContinuedStream() ? "continued" : Launcher::isLaunchedProcess() ? "launched" : "neither");
     return file.commit() ? 0 : 1;
 }
