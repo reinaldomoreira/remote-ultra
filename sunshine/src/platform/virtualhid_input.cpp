@@ -580,7 +580,6 @@ namespace platf::virtualhid {
   }
 
   void input_context_t::prepare_mouse(const touch_port_t &touch_port) {
-    BOOST_LOG(info) << "TEMPORARY prepare mouse, streams "sv << active_streams << " offset "sv << touch_port.offset_x << " size "sv << touch_port.logical_width << 'x' << touch_port.logical_height;
     // Another stream may be dragging with the shared mouse.
     if (active_streams == 1) {
       update_mouse_viewport(touch_port);
