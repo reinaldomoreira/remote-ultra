@@ -38,6 +38,8 @@ struct NetworkReport
 
     // For several processes at once. Drops the oldest attempts beyond MAX_ATTEMPTS.
     static bool add(const QString& path, const Attempt& attempt);
+    // No stream began, because the computer never answered
+    static void addUnreachable(bool continued);
     static QList<Attempt> read(const QString& path);
 
     static QString summary(const QList<Attempt>& attempts);

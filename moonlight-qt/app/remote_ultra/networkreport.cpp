@@ -77,11 +77,12 @@ static std::optional<NetworkReport::Attempt> decode(const QByteArray& text)
     return attempt;
 }
 
-static QList<QByteArray> readLines(const QString& path)
+// Empty if the file is there but can't be read
+static std::optional<QList<QByteArray>> readLines(const QString& path)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        return {};
+        return file.exists() ? std::nullopt : std::make_optional(QList<QByteArray>());
     }
     QList<QByteArray> lines = file.readAll().split('\n');
     lines.removeAll(QByteArray());
@@ -121,16 +122,30 @@ bool NetworkReport::add(const QString& path, const Attempt& attempt)
         return false;
     }
 
-    QList<QByteArray> lines = readLines(path);
-    lines.append(encode(attempt));
+    auto lines = readLines(path);
+    if (!lines) {
+        return false; // writing would lose what it holds
+    }
+    lines->append(encode(attempt));
 
     // Replaced as a whole, so that a crash leaves no half line
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         return false;
     }
-    file.write(lines.mid(qMax(0, int(lines.size()) - MAX_ATTEMPTS)).join('\n') + '\n');
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner); // when someone streamed is their own business
+    file.write(lines->mid(qMax(0, int(lines->size()) - MAX_ATTEMPTS)).join('\n') + '\n');
     return file.commit();
+}
+
+void NetworkReport::addUnreachable(bool continued)
+{
+    Attempt attempt;
+    attempt.time = QDateTime::currentSecsSinceEpoch();
+    attempt.path = Kind::NotReachable;
+    attempt.continued = continued;
+    attempt.fail("looking for the computer", 0);
+    add(filePath(), attempt);
 }
 
 QList<NetworkReport::Attempt> NetworkReport::read(const QString& path)
@@ -140,7 +155,7 @@ QList<NetworkReport::Attempt> NetworkReport::read(const QString& path)
     lock.tryLock(LOCK_TIMEOUT_MS);
 
     QList<Attempt> attempts;
-    const auto lines = readLines(path);
+    const auto lines = readLines(path).value_or(QList<QByteArray>());
     for (const QByteArray& line : lines) {
         if (const auto attempt = decode(line)) {
             attempts.append(*attempt);

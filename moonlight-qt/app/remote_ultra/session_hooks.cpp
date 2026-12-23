@@ -378,21 +378,23 @@ void Session::pushQuitEvent()
 
 void Session::finishHooks()
 {
+    Updater::markStreaming(Launcher::isLaunchedProcess());
+    m_AudioTurn.reset();
+    m_LaunchLock.reset();
+    m_WindowLock.reset();
+
     if (m_AttemptTicks != 0) {
         const Uint32 firstFrame = m_FirstFrameTicks;
         if (firstFrame != 0) {
             m_Attempt.firstFrameMs = firstFrame - m_AttemptTicks;
         }
-        const auto attempt = NetworkReport::finished(m_Attempt, SDL_GetTicks() - m_AttemptTicks);
+        // An interruption shows only once the request in progress returns, so its duration tells nothing.
+        // shortcut: closing the app during a request of over 30 s records nothing; upgrade by cancelling it.
+        const auto attempt = NetworkReport::finished(m_Attempt, m_Interrupted ? 0 : SDL_GetTicks() - m_AttemptTicks);
         if (attempt && !NetworkReport::add(NetworkReport::filePath(), *attempt)) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Unable to write the network report");
         }
     }
-
-    Updater::markStreaming(Launcher::isLaunchedProcess());
-    m_AudioTurn.reset();
-    m_LaunchLock.reset();
-    m_WindowLock.reset();
 
     if (!m_RelaunchArguments.isEmpty()) {
         // After releasing the locks, which the new process needs. Queued to the main thread because it

@@ -225,7 +225,7 @@ CenteredGridView {
                 NavigableMenuItem {
                     text: qsTr("Copy Network Report")
                     onTriggered: {
-                        networkReportDialog.text = qsTr("Copied. It covers all your computers, and nothing was sent.") + "\n\n" + computerModel.copyNetworkReport()
+                        networkReportDialog.text = qsTr("Copied. It covers all your computers.") + "\n\n" + computerModel.copyNetworkReport()
                         networkReportDialog.open()
                     }
                 }

@@ -1,7 +1,9 @@
 #include "runner.h"
 #include "remote_ultra/networkreport.h"
 
+#include <QDir>
 #include <QFile>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QThread>
 
@@ -116,6 +118,13 @@ private slots:
         file.close();
         QVERIFY(NetworkReport::add(m_Path, attempt(Kind::Vpn, 900)));
         QCOMPARE(NetworkReport::read(m_Path).size(), 2);
+    }
+
+    void aFileItCannotReadStays()
+    {
+        QVERIFY(QDir().mkpath(m_Path)); // a folder: no system lets it be read as a file
+        QVERIFY(!NetworkReport::add(m_Path, attempt(Kind::Vpn, 900)));
+        QVERIFY(QFileInfo(m_Path).isDir());
     }
 
     void theOldestAttemptsAreDropped()
