@@ -6,6 +6,7 @@
 #include <QProcess>
 
 #define LAUNCHED_VARIABLE "REMOTE_ULTRA_LAUNCHED"
+#define CONTINUED "continued"
 
 QStringList Launcher::monitorOptions(bool exclusiveFullscreen)
 {
@@ -29,10 +30,10 @@ QString Launcher::program()
     return path;
 }
 
-bool Launcher::start(const QStringList& arguments, const QString& reconnectAttempt)
+bool Launcher::start(const QStringList& arguments, const QString& reconnectAttempt, bool continues)
 {
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(LAUNCHED_VARIABLE, "1");
+    environment.insert(LAUNCHED_VARIABLE, continues ? CONTINUED : "1");
 
     if (!reconnectAttempt.isEmpty()) {
         environment.insert(Reconnect::ENVIRONMENT_VARIABLE, reconnectAttempt);
@@ -48,4 +49,9 @@ bool Launcher::start(const QStringList& arguments, const QString& reconnectAttem
 bool Launcher::isLaunchedProcess()
 {
     return qEnvironmentVariableIsSet(LAUNCHED_VARIABLE);
+}
+
+bool Launcher::isContinuedStream()
+{
+    return qgetenv(LAUNCHED_VARIABLE) == CONTINUED;
 }

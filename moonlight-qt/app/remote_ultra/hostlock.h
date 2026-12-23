@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QLockFile>
 #include <QString>
 
@@ -14,7 +15,8 @@ public:
     enum class Purpose {
         Launch, // one launch at a time: the host drops a second pending one
         Audio,  // the holder plays the sound
-        Window, // one window per monitor
+        Window, // one window per monitor; those of other apps hold it too, but don't exclude each other
+        Opening, // for WindowOpening
     };
 
     // appId tells Window locks apart; the other purposes leave it at 0.
@@ -31,6 +33,17 @@ public:
 private:
     QLockFile m_File;
     bool m_Locked = false;
+};
+
+// Takes the Window lock of a window that opens. One process at a time, so that of several that open together
+// exactly one is the first.
+struct WindowOpening
+{
+    // window: the lock to take, waiting up to timeoutMs. otherApps: the ids of the host's other apps.
+    WindowOpening(const QString& hostUuid, HostLock& window, const QList<int>& otherApps, int timeoutMs);
+
+    bool locked;
+    bool first; // no other window of this host is open
 };
 
 // Decides, one audio packet at a time, whether this process plays the sound of the host.

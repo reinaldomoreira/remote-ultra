@@ -44,6 +44,27 @@ private slots:
         QVERIFY(preferences->absoluteMouseMode);
     }
 
+    void processKnowsWhetherItContinuesAStream_data()
+    {
+        QTest::addColumn<bool>("continues");
+        QTest::addColumn<QByteArray>("expected");
+        QTest::newRow("opened by the user") << false << QByteArray("launched");
+        QTest::newRow("relaunched") << true << QByteArray("continued");
+    }
+
+    void processKnowsWhetherItContinuesAStream()
+    {
+        QFETCH(bool, continues);
+        QFETCH(QByteArray, expected);
+        QTemporaryDir directory;
+        QFile file(directory.filePath("launch")); // written by the new process, see main.cpp
+
+        QVERIFY(Launcher::start({ "--print-launch", file.fileName() }, QString(), continues));
+        QTRY_VERIFY_WITH_TIMEOUT(file.exists(), 30000);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), expected);
+    }
+
     void appImageIsUsedOnlyFromInsideItsMount()
     {
         const QByteArray appDir = qgetenv("APPDIR"), appImage = qgetenv("APPIMAGE");

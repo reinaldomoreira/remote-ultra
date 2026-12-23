@@ -1,6 +1,7 @@
 // The parts of Session that serve monitor windows, the stream menu and reconnection.
 #include "streaming/session.h"
 #include "cli/commandlineparser.h"
+#include "clipboardwindow.h"
 #include "launcher.h"
 #include "utils.h"
 #include "windowstate.h"
@@ -50,20 +51,38 @@ void Session::startHooks()
     if (m_App.isMonitor || !m_Monitors.isEmpty()) {
         m_AudioTurn = std::make_unique<AudioTurn>(m_Computer->uuid);
         m_LaunchLock = std::make_unique<HostLock>(m_Computer->uuid, HostLock::Purpose::Launch);
-    }
-    if (m_App.isMonitor) {
         m_WindowLock = std::make_unique<HostLock>(m_Computer->uuid, HostLock::Purpose::Window, m_App.id);
     }
 }
 
 bool Session::acquireLaunchLocks()
 {
-    if (m_WindowLock && !m_WindowLock->tryLock(WINDOW_LOCK_TIMEOUT_MS)) {
+    bool first = true;
+    bool locked = true;
+    if (m_WindowLock) {
+        QList<int> otherApps;
+        {
+            QReadLocker lock(&m_Computer->lock);
+            for (const NvApp& app : std::as_const(m_Computer->appList)) {
+                if (app.id != m_App.id) {
+                    otherApps.append(app.id);
+                }
+            }
+        }
+        const WindowOpening opening(m_Computer->uuid, *m_WindowLock, otherApps, m_App.isMonitor ? WINDOW_LOCK_TIMEOUT_MS : 0);
+        first = opening.first;
+        locked = opening.locked;
+    }
+    if (m_App.isMonitor && !locked) {
         // The user may have reopened the monitor before this attempt to bring it back, which then just ends
         if (!Reconnect::currentAttempt()) {
             emit displayLaunchError(tr("This monitor is already open in another window."));
         }
         return false;
+    }
+    if (first && !Launcher::isContinuedStream()) {
+        // Since the last stream the host may have restarted, or something else may have been copied there
+        SentRecord(hostFilePath(m_Computer->uuid, "clipboard")).set({});
     }
     if (m_LaunchLock && !m_LaunchLock->tryLock(LAUNCH_LOCK_TIMEOUT_MS)) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
@@ -238,7 +257,7 @@ void Session::finishHooks()
         // After releasing the locks, which the new process needs. Queued to the main thread because it
         // stops running events once the user closes the app, and then nothing may open.
         QMetaObject::invokeMethod(this, [this]() {
-            if (!m_Interrupted && !Launcher::start(m_RelaunchArguments, m_ReconnectAttempt)) {
+            if (!m_Interrupted && !Launcher::start(m_RelaunchArguments, m_ReconnectAttempt, true)) {
                 emit displayLaunchError(tr("Unable to reopen the stream."));
             }
             emit sessionFinished(m_PortTestResults);

@@ -6,7 +6,10 @@
 #include <QThread>
 #include <QUrl>
 
+#include <algorithm>
+
 #define RETRY_INTERVAL_MS 100
+#define OPENING_TIMEOUT_MS 5000 // longer than one process waits for its Window lock
 
 QString hostFilePath(const QString& hostUuid, const QString& name)
 {
@@ -52,6 +55,17 @@ void HostLock::unlock()
 bool HostLock::isLocked() const
 {
     return m_Locked;
+}
+
+WindowOpening::WindowOpening(const QString& hostUuid, HostLock& window, const QList<int>& otherApps, int timeoutMs)
+{
+    HostLock opening(hostUuid, HostLock::Purpose::Opening);
+    opening.tryLock(OPENING_TIMEOUT_MS); // without it, only the record of the clipboard may be wrong
+
+    locked = window.tryLock(timeoutMs);
+    first = locked && std::none_of(otherApps.begin(), otherApps.end(), [&hostUuid](int appId) {
+        return !HostLock(hostUuid, HostLock::Purpose::Window, appId).tryLock();
+    });
 }
 
 AudioTurn::AudioTurn(const QString& hostUuid)

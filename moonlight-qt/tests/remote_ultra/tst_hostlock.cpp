@@ -5,6 +5,9 @@
 #include <QProcess>
 #include <QStandardPaths>
 
+#include <memory>
+#include <vector>
+
 class TestHostLock : public QObject
 {
     Q_OBJECT
@@ -64,6 +67,54 @@ private slots:
 
         QVERIFY(!lockedWhileAlive);
         QVERIFY(lock.tryLock());
+    }
+
+    void onlyTheFirstWindowThatOpensIsFirst()
+    {
+        HostLock one("opening", HostLock::Purpose::Window, 1);
+        HostLock two("opening", HostLock::Purpose::Window, 2);
+
+        const WindowOpening first("opening", one, { 2, 3 }, 0);
+        const WindowOpening second("opening", two, { 1, 3 }, 0);
+        QVERIFY(first.locked && first.first);
+        QVERIFY(second.locked && !second.first);
+
+        one.unlock();
+        two.unlock();
+        const WindowOpening again("opening", two, { 1, 3 }, 0);
+        QVERIFY(again.first);
+    }
+
+    void secondWindowOfTheSameAppIsNotFirst()
+    {
+        HostLock one("same", HostLock::Purpose::Window, 1);
+        HostLock two("same", HostLock::Purpose::Window, 1);
+        QVERIFY(one.tryLock());
+
+        const WindowOpening opening("same", two, {}, 0);
+        QVERIFY(!opening.locked);
+        QVERIFY(!opening.first);
+    }
+
+    // Several processes that open windows of one host at once
+    void oneOfTheProcessesThatOpenTogetherIsFirst()
+    {
+        std::vector<std::unique_ptr<QProcess>> windows;
+        for (int id = 1; id <= 3; id++) {
+            windows.push_back(std::make_unique<QProcess>());
+            windows.back()->start(QCoreApplication::applicationFilePath(), { "--open-window", QString::number(id) }); // see main.cpp
+        }
+        QByteArrayList answers;
+        for (const auto& window : windows) {
+            QVERIFY(window->waitForReadyRead());
+            answers.append(window->readLine().trimmed());
+        }
+        for (const auto& window : windows) {
+            window->kill();
+            QVERIFY(window->waitForFinished());
+        }
+        QCOMPARE(answers.count("first"), 1);
+        QCOMPARE(answers.count("not first"), 2);
     }
 
     void hostsPurposesAndAppsAreIndependent()

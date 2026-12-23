@@ -19,6 +19,13 @@ bool SentRecord::contains(const QByteArray& identity) const
 
 void SentRecord::set(const QByteArray& identity) const
 {
+    if (identity.isEmpty()) {
+        if (!QFile::remove(m_Path) && QFile::exists(m_Path)) {
+            qWarning() << "Could not clear the record of the clipboard item sent";
+        }
+        return;
+    }
+
     QSaveFile file(m_Path);
     if (!file.open(QIODevice::WriteOnly) || file.write(identity) < 0 || !file.commit()) {
         qWarning() << "Could not record the clipboard item sent:" << file.errorString();

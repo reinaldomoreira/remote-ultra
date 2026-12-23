@@ -1,15 +1,18 @@
 #include "runner.h"
 #include "remote_ultra/clipboardworker.h"
 #include "remote_ultra/hostlock.h"
+#include "remote_ultra/launcher.h"
 #include "remote_ultra/reconnect.h"
 
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 #include <memory>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // The process that TestHostLock kills
@@ -24,6 +27,28 @@ static int holdLock()
     fflush(stdout);
     getchar();
     return 0;
+}
+
+// A window that TestHostLock opens and kills
+static int openWindow(int id)
+{
+    QStandardPaths::setTestModeEnabled(true);
+    QList<int> others { 1, 2, 3 };
+    others.removeOne(id);
+    HostLock window("together", HostLock::Purpose::Window, id);
+    puts(WindowOpening("together", window, others, 0).first ? "first" : "not first");
+    fflush(stdout);
+    getchar();
+    return 0;
+}
+
+// The process that TestLauncher starts
+static int printLaunch(const char* path)
+{
+    QSaveFile file(QString::fromLocal8Bit(path));
+    file.open(QIODevice::WriteOnly);
+    file.write(Launcher::isContinuedStream() ? "continued" : Launcher::isLaunchedProcess() ? "launched" : "neither");
+    return file.commit() ? 0 : 1;
 }
 
 // The process that TestReconnect starts
@@ -75,6 +100,12 @@ int main(int argc, char* argv[])
 
     if (argc == 2 && !strcmp(argv[1], "--hold-lock")) {
         return holdLock();
+    }
+    if (argc == 3 && !strcmp(argv[1], "--open-window")) {
+        return openWindow(atoi(argv[2]));
+    }
+    if (argc == 3 && !strcmp(argv[1], "--print-launch")) {
+        return printLaunch(argv[2]);
     }
     if (argc == 2 && !strcmp(argv[1], "--print-attempt")) {
         return printAttempt();

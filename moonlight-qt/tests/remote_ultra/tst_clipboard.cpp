@@ -703,6 +703,30 @@ private slots:
         QCOMPARE(window.sent, QStringList({ "mine", "mine" }));
     }
 
+    void clearingTheRecordLeavesNoFile()
+    {
+        Desktop desktop;
+        const SentRecord record(desktop.record());
+        record.set({});
+        QVERIFY(!QFile::exists(desktop.record()));
+        record.set("one");
+        record.set({});
+        QVERIFY(!QFile::exists(desktop.record()));
+    }
+
+    void contentIsSentAgainOnceTheRecordIsCleared()
+    {
+        Desktop desktop;
+        desktop.identifiesContent = true;
+        desktop.copy("mine");
+        Window(desktop).window.focused(true);
+        SentRecord(desktop.record()).set({}); // as for a stream that the user opens
+
+        Window opened(desktop);
+        opened.window.focused(true);
+        QCOMPARE(opened.sent, QStringList("mine"));
+    }
+
     void contentWithoutAnIdentityIsNeverRecorded()
     {
         Desktop desktop;
@@ -711,6 +735,7 @@ private slots:
         QVERIFY(record.contains("one"));
         QVERIFY(!record.contains("two"));
         record.set({});
+        QVERIFY(!record.contains("one"));
         QVERIFY(!record.contains({}));
     }
 
