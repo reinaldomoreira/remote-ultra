@@ -49,6 +49,7 @@ const V6_OTHER = make('K1', content(6, 'K1', everyone('K1').slice(0, 3), { remov
 const without = (name, seed) => everyone(seed).filter((device) => device.name !== name);
 const V6A = make('K2A', content(6, 'K2A', without('phone', 'K2A'), { removed: [gone('phone')], links: [link('K1', 'K2A')] }));
 const V6B = make('K2B', content(6, 'K2B', [...without('laptop', 'K2B'), client('tablet', 'K2B')], { removed: [gone('laptop')], links: [link('K1', 'K2B')] }));
+const V8 = make('K3', content(8, 'K3', [client('tablet', 'K3'), host('attic')], { removed: [gone('laptop'), gone('phone'), gone('desk')], links: [link('K1', 'K2A'), link('K2A', 'K3')] })); // without this host
 const V7 = make('K3', content(7, 'K3', [client('tablet', 'K3'), host('desk'), host('attic')], {
   removed: [gone('laptop'), gone('phone')], links: [link('K1', 'K2A'), link('K1', 'K2B'), link('K2A', 'K3'), link('K2B', 'K3')],
 }));
@@ -70,6 +71,8 @@ const signedBy = (signed, key) => ({ list: signed.list, signature: account.signB
 const many = (count, make) => Array.from({ length: count }, (_, i) => make(i));
 
 function lists() {
+  const chain = [link('K1', 'K2A'), link('K2A', 'K2B'), link('K2B', 'K3')];
+  const invalid = Buffer.from(text(V6).replace('"name":"phone"', '"name":"ph\u00ff\u00ffe"'), 'latin1');
   const forged = make('K1', content(9, 'K1', [client('laptop', 'K1'), host('desk')]));
   return {
     lists: Object.fromEntries(Object.entries(LISTS).map(([name, signed]) => [name, text(signed)])), // the lists that `mine` names
@@ -93,6 +96,8 @@ function lists() {
       judge('the repair seen from the other side', member('K2B', 'V6B'), V7, 'accepted'),
       judge('a link with a wrong signature', member('K1', 'V5'), make('K2A', content(6, 'K2A', everyone('K2A'), { links: [{ ...link('K1', 'K2A'), signature: link('K1', 'K2B').signature }] })), 'unknown_key'),
       judge('a link signed by the new key itself', member('K1', 'V5'), make('STRANGER', content(6, 'K1', everyone('K1'), { links: [{ ...link('STRANGER', 'STRANGER'), from: publicKey('K1').toString('hex') }] })), 'unknown_key'),
+      judge('a chain of three links', member('K1', 'V5'), make('K3', content(6, 'K3', everyone('K3'), { links: chain.toReversed() })), 'accepted'),
+      judge('a forged link after a good one', member('K1', 'V5'), make('STRANGER', content(9, 'K1', everyone('K1'), { links: [link('K1', 'K2A'), { ...link('STRANGER', 'STRANGER'), from: publicKey('K2A').toString('hex') }] })), 'unknown_key'),
       judge('links in a circle', member('K1', 'V5'), make('K3', content(6, 'K3', everyone('K3'), { links: [link('K1', 'K2A'), link('K2A', 'K1')] })), 'unknown_key'),
       edited('unknown fields are ignored', (list) => { list.color = { deep: [1] }; list.devices[0].icon = 'x'; }, 'accepted'),
       edited('unknown kind of device', (list) => { list.devices.push({ kind: 'watch', key: keyOf('watch') }); }, 'accepted'),
@@ -124,14 +129,31 @@ function lists() {
       edited('33 devices', (list) => { list.devices = many(33, (i) => ({ kind: 'watch', key: keyOf(`watch ${i}`) })); }),
       edited('32 devices', (list) => { list.devices = many(32, (i) => ({ kind: 'watch', key: keyOf(`watch ${i}`) })); }, 'accepted'),
       edited('65 removed devices', (list) => { list.removed = many(65, (i) => ({ key: keyOf(`gone ${i}`), certificate: fixed(`gone ${i}`).toString('hex') })); }),
+      edited('64 removed devices', (list) => { list.removed = many(64, (i) => ({ key: keyOf(`gone ${i}`), certificate: fixed(`gone ${i}`).toString('hex') })); }, 'accepted'),
+      edited('removed device without its certificate', (list) => { list.removed = [{ key: keyOf('gone') }]; }),
+      edited('removed device with a short key', (list) => { list.removed = [{ ...gone('phone'), key: '00' }]; }),
       edited('33 links', (list) => { list.links = many(33, () => link('K1', 'K2A')); }),
+      edited('32 links', (list) => { list.links = many(32, () => link('K1', 'K2A')); }, 'accepted'),
+      edited('link with a short signature', (list) => { list.links = [{ ...link('K1', 'K2A'), signature: '00' }]; }),
+      edited('certificate with spare bits', (list) => { list.devices[0].certificate = 'AAB='; }),
+      edited('one certificate under a removed and a new key', (list) => { list.devices[1].certificate = list.devices[0].certificate; list.removed = [gone('laptop')]; }),
+      ...['\u0000', '\u007f', '\u009f', '\u200b', '\u200f', '\u2028', '\u2060', '\u206f', '\ufeff', '\ud800'].map((letter) =>
+        edited(`name with U+${letter.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`, (list) => { list.devices[0].name = `a${letter}b`; })),
+      { ...judge('bytes that are not UTF-8', member('K1', 'V5'), { list: invalid, signature: account.signBytes(KEYS.K1, invalid) }, 'malformed'), list: undefined, list_hex: invalid.toString('hex') },
       judge('not an object', member('K1', 'V5'), signText('K1', '[]'), 'malformed'),
       judge('not JSON', member('K1', 'V5'), signText('K1', '{"format":1,'), 'malformed'),
       judge('byte order mark', member('K1', 'V5'), signText('K1', `\ufeff${text(V6)}`), 'malformed'),
-      judge('65536 bytes', member('K1', 'V5'), signText('K1', text(V6).padEnd(65536)), 'accepted', { list: text(V6), spaces: 65536 - V6.list.length }),
-      judge('65537 bytes', member('K1', 'V5'), signText('K1', text(V6).padEnd(65537)), 'too_large', { list: text(V6), spaces: 65537 - V6.list.length }),
+      judge('131072 bytes', member('K1', 'V5'), signText('K1', text(V6).padEnd(131072)), 'accepted', { list: text(V6), spaces: 131072 - V6.list.length }),
+      judge('131073 bytes', member('K1', 'V5'), signText('K1', text(V6).padEnd(131073)), 'too_large', { list: text(V6), spaces: 131073 - V6.list.length }),
     ],
     changes: changes(),
+    may_merge: [
+      ['signed with the key one trusts', 'K1', V6_OTHER, true],
+      ['signed with another key that the words give', 'K2B', V6A, true],
+      ['signed by a stranger, with a seed that fits nothing', 'K2B', make('STRANGER', content(6, 'K1', [client('laptop', 'K1'), client('tablet', 'K1')])), false],
+      ['signed by a stranger, without this device', 'K2B', make('STRANGER', content(6, 'K1', [client('tablet', 'K1')])), false],
+      ['wrong signature', 'K1', { list: V6_OTHER.list, signature: V6.signature }, false],
+    ].map(([name, key, signed, expect]) => ({ name, words: WORDS, private: secretOf('laptop').toString('hex'), key: publicKey(key).toString('hex'), list: text(signed), signature: signed.signature.toString('hex'), expect })),
     merge: [
       { name: 'two changes under one key', mine: text(V6), theirs: text(V6_OTHER), expect: { version: 7, devices: ['laptop', 'phone', 'desk', 'tablet'], removed: ['attic'], links: 0 } },
       { name: 'two replacements of the key', mine: text(V6A), theirs: text(V6B), expect: { version: 7, devices: ['desk', 'attic', 'tablet'], removed: ['laptop', 'phone'], links: 2 } },
@@ -179,7 +201,6 @@ function envelopes() {
   const answer = { reply_to: id('ring'), code: 'ring_ok', list_version: 5, network: '1;v4=mapped;v6=none', addresses: [{ ip: '203.0.113.7', port: 47989 }] };
   const read = (name, envelope, expect, extra) => ({ name, private: secretOf('laptop').toString('hex'), host: keyOf('desk'), id: id('ring'), envelope, ...extra, ...expect });
   const sealed = client('laptop', 'K1').seed;
-  const recovered = { reply_to: id('recover'), code: 'recovered', ...carry(V5) };
   return {
     seal: [{ from: secretOf('laptop').toString('hex'), to: keyOf('desk'), nonce: nonce(`laptop desk ${ring.id}`).toString('hex'), text: JSON.stringify(ring), envelope: good }],
     open: [
@@ -195,8 +216,8 @@ function envelopes() {
       open('shorter than its header', bytes.subarray(0, 60).toString('hex'), unreadable),
       open('empty', '', unreadable),
       open('sender key of low order', lowOrder, unreadable),
-      open('98305 bytes', '01', { error: 'too_large' }, { zeros: 98304 }),
-      open('98304 bytes of nothing', '01', unreadable, { zeros: 98303 }),
+      open('196609 bytes', '01', { error: 'too_large' }, { zeros: 196608 }),
+      open('196608 bytes of nothing', '01', unreadable, { zeros: 196607 }),
     ],
     answer: [
       read('good', seal('desk', 'laptop', answer), { expect: 'ring_ok' }),
@@ -204,9 +225,6 @@ function envelopes() {
       read('answer from another host', seal('attic', 'laptop', answer), { error: 'wrong_sender' }),
       read('the request itself', good, unreadable),
       read('a request instead of an answer', seal('desk', 'laptop', ring), { error: 'wrong_answer' }),
-      read('recovery, from a host of the list', seal('desk', 'laptop', recovered), { expect: 'recovered' }, { host: null, id: id('recover') }),
-      read('recovery, from a client of the list', seal('phone', 'laptop', recovered), { error: 'wrong_sender' }, { host: null, id: id('recover') }),
-      read('recovery, from a stranger', seal('stranger', 'laptop', recovered), { error: 'wrong_sender' }, { host: null, id: id('recover') }),
     ],
     seed: [
       { name: 'good', private: secretOf('laptop').toString('hex'), sealed, ephemeral: fixed('ephemeral laptop K1').toString('hex'), seed: SEEDS.K1.toString('hex') },
@@ -225,17 +243,19 @@ function envelopes() {
   };
 }
 
+const WITH_WATCH = make('K1', content(5, 'K1', [...everyone('K1'), { kind: 'watch', key: keyOf('watch') }]));
 function hosts() {
   const step = (name, from, message, code, extra) => ({ name, now: NOW, envelope: seal(from, 'desk', message, name), code, ...extra });
   const run = (name, key, list, steps) => ({ name, private: secretOf('desk').toString('hex'), key: publicKey(key).toString('hex'), list: text(list), steps });
   const ring = request('ring', 'one', { list_version: 5 });
   return [
-    run('requests', 'K1', V5, [
+    run('requests', 'K1', WITH_WATCH, [
       step('a client rings', 'laptop', ring, 'ring_ok'),
       step('the same request again', 'laptop', ring, 'replay'),
       step('the same id from another client', 'phone', ring, 'ring_ok'),
       step('a host rings', 'attic', request('ring', 'two'), 'not_allowed'),
       step('a host sends a list', 'attic', request('list', 'three', carry(V6)), 'not_allowed'),
+      step('a device of an unknown kind rings', 'watch', request('ring', 'watch'), 'not_allowed'),
       step('a stranger rings', 'tablet', request('ring', 'four'), 'unknown_sender'),
       step('a stranger asks for the list', 'tablet', request('list', 'five'), 'unknown_sender'),
       step('a client asks for the list', 'laptop', request('list', 'six'), 'current', { attach: true }),
@@ -271,6 +291,14 @@ function hosts() {
       step('two replacements of the key later', 'tablet', request('list', 'nine', carry(V7)), 'accepted', { version: 7, key: publicKey('K3').toString('hex') }),
       step('a removed client rings', 'laptop', request('ring', 'ten'), 'unknown_sender'),
       step('a removed client brings an old list and learns nothing', 'laptop', request('list', 'eleven', carry(V6)), 'unknown_sender', { version: 7 }),
+      step('it brings another list of this version', 'laptop', request('list', 'twelve', carry(make('K3', content(7, 'K3', [client('laptop', 'K3')])))), 'unknown_sender', { version: 7 }),
+      step('it brings a list that is wrong', 'laptop', request('list', 'thirteen', carry(signText('K1', '{}'))), 'unknown_sender', { version: 7 }),
+      step('it brings a newer list without itself', 'phone', request('list', 'fourteen', carry(V8)), 'accepted', { version: 8, left: true }),
+    ]),
+    run('the clock of a stranger counts too', 'K1', V5, [
+      step('a good list, 601 s late', 'tablet', request('list', 'late', { ...carry(V6), ts: NOW - 601 }), 'clock', { version: 5 }),
+      step('the id of a stranger is not remembered', 'tablet', request('list', 'late', carry(V5)), 'unknown_sender'),
+      step('so it may come again', 'tablet', request('list', 'late', carry(V6)), 'accepted', { version: 6 }),
     ]),
     run('a client removed at another computer is not known here yet', 'K2B', V6B, [
       step('the list of the other side', 'laptop', request('list', 'one', carry(V6A)), 'unknown_sender', { version: 6 }),
@@ -292,17 +320,33 @@ function joins() {
   const number = account.joinCheck(Buffer.from(join('tablet')), Buffer.from(waiting), fixed('open tablet'));
   const refused = { expect: 'refused' };
   const [first, second] = [step('join', join('tablet'), { expect: 'waiting' }), step('open', open('tablet'), { expect: 'waiting', check: number })];
-  const finish = (name, signed, expect, extra) => ({ name, account: publicKey('K1').toString('hex'), device: device('tablet'), list: text(signed), signature: signed.signature.toString('hex'), expect, ...extra });
+  // The side of the new device. Its answers are sealed with the other key.
+  const answer = (code, extra) => JSON.stringify({ reply_to: id('tablet'), code, ...extra });
+  const got = (name, message, expect) => ({ name, envelope: sealTo(keys.answer, message, `answer ${name}`), ...expect });
+  const side = (name, steps, who = device('tablet')) => ({
+    name, code: CODE, join: join('tablet', who), nonce: fixed('open tablet').toString('hex'), private: secretOf(who.name).toString('hex'), steps,
+  });
+  const ended = { expect: 'ended' };
+  const wait = got('waiting', waiting, { expect: 'waiting', check: number });
+  const finish = (name, signed, expect, who) => side(name, [who ? { ...wait, check: joinNumber(who) } : wait, got('joined', answer('joined', carry(signed)), { expect })], who);
+  const joinNumber = (who) => account.joinCheck(Buffer.from(join('tablet', who)), Buffer.from(waiting), fixed('open tablet'));
+  const withTablet = (seed, extra) => content(6, seed, [client('tablet', 'K1')], extra);
   return {
     keys: { code: CODE, listen: keys.listen.toString('hex'), topic: account.topicOf(keys.listen), request: keys.request.toString('hex'), answer: keys.answer.toString('hex') },
     commit: { nonce: fixed('open tablet').toString('hex'), commit: account.joinCommit(fixed('open tablet')) },
     check: { join: join('tablet'), waiting, nonce: fixed('open tablet').toString('hex'), check: number },
     receive: [
-      run('approved', [first, step('join again with another nonce', join('tablet'), { expect: 'waiting' }), second, step('after the approval', open('tablet'), { expect: 'joined', check: number }, { approved: true })]),
+      run('approved', [first, step('join again with another nonce', join('tablet'), { expect: 'waiting' }), second, step('after the approval', open('tablet'), { expect: 'joined', check: number }, { approved_at: 30 })]),
+      run('approved in the last second', [first, second, step('110 s later', open('tablet'), { expect: 'joined', check: number }, { at: 700, approved_at: 590 }), step('120 s later', open('tablet'), refused, { at: 710, approved_at: 590 })]),
       run('a host joins', [step('join', join('desk', device('desk', 'host')), { expect: 'waiting' })]),
       run('a second device with the same code', [first, step('another device', join('phone'), refused), step('the first one, afterwards', open('tablet'), refused)]),
       run('the same id with another key', [first, step('changed', join('tablet', { ...device('tablet'), key: keyOf('phone') }), refused)]),
       run('opened with another number than promised', [first, step('open', open('tablet', 'phone'), refused), step('the right one is too late', open('tablet'), refused)]),
+      run('opened under another id', [first, step('open', open('tablet').replace(id('tablet'), id('phone')), refused)]),
+      run('promise that is none', [step('join', join('tablet').replace(/"commit":"../, '"commit":"'), refused)]),
+      run('key of low order', [step('join', join('tablet', { ...device('tablet'), key: '00'.repeat(32) }), refused)]),
+      run('name of 65 bytes', [step('join', join('tablet', { ...device('tablet'), name: 'x'.repeat(65) }), refused)]),
+      run('not JSON does nothing', [step('text', 'hello', { error: 'malformed' }), first]),
       run('opened before joining', [step('open', open('tablet'), refused), step('join', join('tablet'), refused)]),
       run('in the last second', [{ ...first, at: 599 }, { ...second, at: 600, expect: 'refused', check: undefined }]),
       run('without the code', [step('wrong key', join('tablet'), { error: 'unreadable' }, { envelope: sealTo(account.joinKeys('7KQM-4XWT-9RBC-2HNP-VD5F').request, join('tablet'), 'wrong') }), first]),
@@ -313,14 +357,26 @@ function joins() {
       run('certificate that is none', [step('join', join('tablet', { ...device('tablet'), certificate: 'AAAA' }), refused)]),
       run('certificate followed by other bytes', [step('join', join('tablet', { ...device('tablet'), certificate: Buffer.concat([Buffer.from(CERTIFICATES.tablet, 'base64'), Buffer.alloc(3)]).toString('base64') }), refused)]),
     ],
-    finish: [
+    answer: [
       finish('good', V6, 'accepted'),
-      finish('list of another account', make('STRANGER', content(6, 'K1', [client('tablet', 'K1')])), 'unknown_key'),
-      finish('list that leads to another account', make('STRANGER', content(6, 'K1', [client('tablet', 'K1')], { links: [link('K1', 'STRANGER')] })), 'not_included'),
-      finish('list without the new device', V5, 'not_included'),
-      finish('list with another certificate for it', V6, 'not_included', { device: { ...device('tablet'), certificate: CERTIFICATES.phone } }),
-      finish('list with another kind for it', V6, 'not_included', { device: { ...device('tablet'), kind: 'host' } }),
-      finish('list that also removes it', make('K1', content(6, 'K1', [client('tablet', 'K1')], { removed: [gone('tablet')] })), 'not_included'),
+      finish('a host', V5, 'accepted', device('desk', 'host')),
+      side('waiting twice', [wait, wait, got('joined', answer('joined', carry(V6)), { expect: 'accepted' })]),
+      side('another waiting, made to give a number of its choice', [wait, got('second', waiting.replace(fixed('waiting').toString('hex'), fixed('chosen').toString('hex')), ended), { ...wait, ...ended, check: undefined }]),
+      side('another waiting, of another account', [wait, got('second', waiting.replace(publicKey('K1').toString('hex'), publicKey('STRANGER').toString('hex')), ended)]),
+      side('joined without waiting', [got('joined', answer('joined', carry(V6)), ended)]),
+      side('refused', [wait, got('refused', answer('refused'), ended), { ...wait, ...ended, check: undefined }]),
+      side('answer to another join', [got('waiting', waiting.replace(id('tablet'), id('phone')), { error: 'wrong_answer' }), wait]),
+      side('its own request sent back', [{ name: 'join', envelope: sealTo(keys.request, join('tablet'), 'back'), error: 'unreadable' }, wait]),
+      finish('wrong signature', { list: V6.list, signature: V5.signature }, 'ended'),
+      finish('list of another account', make('STRANGER', withTablet('K1')), 'ended'),
+      finish('list that leads to another account', make('STRANGER', withTablet('K1', { links: [link('K1', 'STRANGER')] })), 'ended'),
+      finish('list without the new device', V5, 'ended'),
+      finish('list with another certificate for it', make('K1', content(6, 'K1', [client('tablet', 'K1', { certificate: CERTIFICATES.phone })])), 'ended'),
+      finish('list with another kind for it', make('K1', content(6, 'K1', [{ ...host('desk'), key: keyOf('tablet'), certificate: CERTIFICATES.tablet }])), 'ended'),
+      finish('a host recorded as a client', make('K1', content(6, 'K1', [client('desk', 'K1', { topic: account.topicOf(listenOf('desk')) })])), 'ended', device('desk', 'host')),
+      finish('list with another address for it', make('K1', content(6, 'K1', [host('desk', { topic: account.topicOf(listenOf('attic')) })])), 'ended', device('desk', 'host')),
+      finish('list that also removes it', make('K1', withTablet('K1', { removed: [gone('tablet')] })), 'ended'),
+      finish('seed that is not of this account', make('K1', content(6, 'K1', [client('tablet', 'K3')])), 'ended'),
     ],
   };
 }
@@ -334,6 +390,10 @@ function recoveries() {
   const seal3 = (text, name, shared = { kind: 3, key }) => account.sealShared({ ...shared, nonce: nonce(name), text }).toString('hex');
   const row = (name, envelope, expect) => ({ name, key: publicKey('K1').toString('hex'), list: text(V5), envelope, ...expect });
   const good = message(KEYS.K1);
+  const reply = (name, from, signed, expect, extra) => ({
+    name, private: secretOf('tablet').toString('hex'), key: publicKey('K1').toString('hex'), id: id('recover'),
+    envelope: seal(from, 'tablet', { reply_to: id('recover'), code: 'recovered', ...carry(signed), ...extra }, `recovered ${name}`), ...expect,
+  });
   return {
     keys: { seed: SEEDS.K1.toString('hex'), recovery: account.recoveryKey(SEEDS.K1).toString('hex'), listen: listen.toString('hex'), topic: account.topicOf(listen), request: key.toString('hex') },
     receive: [
@@ -344,7 +404,18 @@ function recoveries() {
       row('wrong code', seal3(good, 'code', { kind: 3, key: account.recoveryKeys(account.recoveryKey(SEEDS.K3)).request }), { error: 'unreadable' }),
       row('sent as a join', seal3(good, 'join', { kind: 2, key }), { error: 'unreadable' }),
       row('no signature', seal3(message(KEYS.K1, { signature: undefined }), 'none'), { error: 'malformed' }),
-      row('98305 bytes', `03${'00'.repeat(4)}`, { zeros: 98300, error: 'too_large' }),
+      row('196609 bytes', '03', { zeros: 196608, error: 'too_large' }),
+    ],
+    answer: [
+      reply('good', 'desk', V5, { expect: 'recovered' }),
+      reply('wrong words', 'desk', V5, { expect: 'wrong_words' }, { code: 'wrong_words' }),
+      reply('answer to another request', 'desk', V5, { error: 'wrong_answer' }, { reply_to: id('other') }),
+      reply('wrong signature', 'desk', V5, { error: 'bad_signature' }, { signature: '00'.repeat(64) }),
+      reply('list of another account', 'desk', make('STRANGER', content(5, 'K1', everyone('K1'))), { error: 'bad_signature' }),
+      reply('list that leads to another account', 'desk', make('STRANGER', content(5, 'K1', everyone('K1'), { links: [link('K1', 'STRANGER')] })), { error: 'bad_signature' }),
+      reply('from a client of the list', 'phone', V5, { error: 'wrong_sender' }),
+      reply('from a stranger', 'stranger', V5, { error: 'wrong_sender' }),
+      reply('from a device of an unknown kind', 'watch', WITH_WATCH, { error: 'wrong_sender' }),
     ],
   };
 }
@@ -386,18 +457,31 @@ function codes() {
 }
 
 function mailbox() {
-  const listen = (name, topic, secret, status) => ({ name, topic, secret, status });
   const secret = listenOf('desk').toString('hex');
   const topic = account.topicOf(listenOf('desk'));
+  const upgrade = { upgrade: 'websocket', authorization: `Bearer ${secret}` };
+  const listen = (name, status, headers, path = `/v1/${topic}`) => ({ name, method: 'GET', path, headers: { ...upgrade, ...headers }, status });
+  const post = (name, status, extra) => ({ name, method: 'POST', path: `/v1/${topic}`, headers: {}, length: 61, status, ...extra });
   return {
-    listen: [
-      listen('good', topic, secret, 101),
-      listen('secret of another address', topic, listenOf('attic').toString('hex'), 401),
-      listen('no secret', topic, '', 401),
-      listen('short secret', topic, secret.slice(2), 401),
-      listen('secret in capitals', topic, secret.toUpperCase(), 401),
-      listen('address in capitals', topic.toUpperCase(), secret, 400),
-      listen('short address', topic.slice(1), secret, 400),
+    topic: { secret, topic },
+    // status 0: not refused yet. A listener then gets 101; a sender 200, 404 or 504, as listeners there are
+    requests: [
+      listen('listen', 0),
+      listen('listen with the secret of another address', 401, { authorization: `Bearer ${listenOf('attic').toString('hex')}` }),
+      listen('listen without a secret', 401, { authorization: undefined }),
+      listen('listen with a short secret', 401, { authorization: `Bearer ${secret.slice(2)}` }),
+      listen('listen with a secret in capitals', 401, { authorization: `Bearer ${secret.toUpperCase()}` }),
+      listen('listen without a WebSocket', 426, { upgrade: undefined }),
+      listen('address in capitals', 400, {}, `/v1/${topic.toUpperCase()}`),
+      listen('short address', 400, {}, `/v1/${topic.slice(1)}`),
+      listen('from a web page', 403, { origin: 'https://example.com' }),
+      listen('other path', 404, {}, `/v2/${topic}`),
+      listen('path below', 404, {}, `/v1/${topic}/x`),
+      post('send', 0),
+      post('send 196608 bytes', 0, { length: 196608 }),
+      post('send 196609 bytes', 413, { length: 196609 }),
+      post('send from a web page', 403, { headers: { origin: 'null' } }),
+      post('other method', 405, { method: 'PUT' }),
     ],
     frame: { tag: id('frame'), body: '0102', frame: `${id('frame')}0102` },
   };

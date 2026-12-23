@@ -6,8 +6,8 @@ import { BlockList, isIP } from 'node:net';
 
 export const WORDS = readFileSync(new URL('../packaging/account-words.txt', import.meta.url), 'utf8').trim().split(/\r?\n/);
 export const MAX = {
-  envelope: 98304, list: 65536, certificate: 2048, name: 64, devices: 32, removed: 64, links: 32, addresses: 16,
-  version: 2 ** 31 - 1, clockSeconds: 600, joinSeconds: 600, seenPerSender: 64,
+  envelope: 196608, list: 131072, certificate: 2048, name: 64, devices: 32, removed: 64, links: 32, addresses: 16,
+  version: 2 ** 31 - 1, clockSeconds: 600, joinSeconds: 600, approvedSeconds: 120, seenPerSender: 64,
 };
 
 // A refusal: its message is the code that the vectors and the wire use
@@ -209,6 +209,15 @@ export function hostChanges(before, after) {
     unpair: [...new Set(gone)].filter((certificate) => !now.has(certificate)),
   };
 }
+// Whether an editor may merge a list it got as an answer: signed with the key it trusts, or with the one that the words and
+// the seed in the list give. Anybody can sign with a key of their own.
+export function mayMerge({ key, privateKey: mine, words }, bytes, signature) {
+  const list = readList(bytes);
+  if (!verify(hex(list.key), signature, 'list', bytes)) return false;
+  if (list.key === key) return true;
+  const entry = clients(list).find((device) => device.key === publicOf('x25519', mine).toString('hex'));
+  return entry !== undefined && publicOf('ed25519', accountKey(words, openSeed(mine, hex(entry.seed)))).toString('hex') === list.key;
+}
 // Two lists that don't follow from each other become one. The caller seals, adds links and signs.
 export function mergeLists(mine, theirs) {
   const by = (lists, id) => [...new Map(lists.flat().map((entry) => [id(entry), entry])).values()];
@@ -227,14 +236,13 @@ export function mergeLists(mine, theirs) {
   };
 }
 
-// What a host does with an envelope that came to its own address. host: {privateKey, key, list, seen: Map}.
-// Returns the code, and whether the answer carries the host's list. Changes `host` when it accepts a list.
+// What a host does with a request between devices. host: {privateKey, key, list, seen: Map}. Changes `host` when it accepts a list.
+// Returns the code, whether the answer carries the host's list, and whether the host is out of the account.
 export function hostReceive(host, now, envelope) {
   const { sender, text } = openDevice(host.privateKey, envelope);
   const message = parse(text);
   if (typeof message.type !== 'string' || !isHex(message.id, 16) || !Number.isSafeInteger(message.ts)) refuse('malformed');
-  const kindOf = () => readList(host.list).devices.find((device) => device.key === sender)?.kind;
-  const kind = kindOf();
+  const kind = readList(host.list).devices.find((device) => device.key === sender)?.kind;
   const brings = message.type === 'list' && message.list !== undefined;
   if (kind !== undefined && kind !== 'client') return { code: 'not_allowed' };
   if (kind === undefined && !brings) return { code: 'unknown_sender' };
@@ -257,18 +265,22 @@ export function hostReceive(host, now, envelope) {
   } catch (error) {
     code = error.message;
   }
-  if (code === 'accepted') Object.assign(host, { list: bytes, key: readList(bytes).key });
-  else if (kindOf() !== 'client') return { code: 'unknown_sender' }; // it learns nothing about the list
-  return { code, attach: code !== 'accepted' && code !== 'same' };
+  if (code === 'accepted') {
+    const list = readList(bytes);
+    Object.assign(host, { list: bytes, key: list.key });
+    const me = publicOf('x25519', host.privateKey).toString('hex');
+    return { code, left: !list.devices.some((device) => device.key === me && device.kind === 'host') };
+  }
+  if (kind === undefined) return { code: 'unknown_sender' }; // it learns nothing about the list
+  return { code, attach: code !== 'same' };
 }
 
-// What the sender does with the answer. host: the key it asked, or null in a recovery, where the list in the answer tells
+// What the sender does with the answer. host: the key it asked
 export function readAnswer({ privateKey: mine, host, id }, envelope) {
   const { sender, text } = openDevice(mine, envelope);
+  if (sender !== host) refuse('wrong_sender');
   const answer = parse(text);
   if (answer.reply_to !== id || typeof answer.code !== 'string') refuse('wrong_answer');
-  const isHost = () => readList(Buffer.from(answer.list ?? '', 'base64')).devices.some((device) => device.key === sender && device.kind === 'host');
-  if (host ? sender !== host : answer.code === 'recovered' && !isHost()) refuse('wrong_sender');
   return answer.code;
 }
 
@@ -276,9 +288,10 @@ export function readAnswer({ privateKey: mine, host, id }, envelope) {
 export const joinCommit = (nonce) => sha256(label('join-commit'), nonce).toString('hex');
 export const joinCheck = (join, waiting, nonce) =>
   String(sha256(label('join-check'), sha256(join), sha256(waiting), nonce).readUInt32BE() % 1e6).padStart(6, '0');
-// session: {code, waiting: the bytes of its first answer, startedAt, approved}. Any surprise ends it: the code is spent.
+// session: {code, waiting: the bytes of its first answer, startedAt, approvedAt}. Any surprise ends it: the code is spent.
 export function joinReceive(session, now, envelope) {
-  if (session.over || now - session.startedAt >= MAX.joinSeconds) return { code: 'refused' };
+  const end = session.approvedAt === undefined ? session.startedAt + MAX.joinSeconds : session.approvedAt + MAX.approvedSeconds;
+  if (session.over || now >= end) return { code: 'refused' };
   const bytes = openShared({ kind: 2, key: joinKeys(session.code).request }, envelope);
   const message = parse(bytes);
   if (message.type === 'join' && isHex(message.id, 16) && isHex(message.commit, 32) && isJoiner(message.device)) {
@@ -287,7 +300,7 @@ export function joinReceive(session, now, envelope) {
   } else if (message.type === 'open' && isHex(message.nonce, 32) && session.join) {
     const { id, commit } = parse(session.join);
     if (message.id === id && joinCommit(hex(message.nonce)) === commit) {
-      return { code: session.approved ? 'joined' : 'waiting', check: joinCheck(session.join, session.waiting, hex(message.nonce)) };
+      return { code: session.approvedAt === undefined ? 'waiting' : 'joined', check: joinCheck(session.join, session.waiting, hex(message.nonce)) };
     }
   }
   session.over = true;
@@ -296,20 +309,48 @@ export function joinReceive(session, now, envelope) {
 function isJoiner(device) {
   if (!isObject(device) || !['client', 'host'].includes(device.kind) || !isDevice({ ...device, seed: '0'.repeat(128) })) return false;
   try {
+    sharedSecret(Buffer.alloc(32, 1), hex(device.key)); // fails for a key of low order, for which no seed can be sealed
     const der = Buffer.from(device.certificate, 'base64');
     return new crypto.X509Certificate(der).raw.equals(der);
   } catch {
     return false;
   }
 }
-// The new device, once the person said that both numbers are equal. account: the key named in `waiting`
-export function joinFinish({ account, device }, bytes, signature) {
-  const code = judgeList({ key: account, list: null }, bytes, signature);
-  if (code !== 'accepted') return code;
-  const list = readList(bytes);
-  const mine = list.devices.find((entry) => entry.key === device.key);
-  const same = mine && ['kind', 'certificate', 'topic'].every((field) => mine[field] === device[field]);
-  return list.key === account && same ? 'accepted' : 'not_included';
+// The new device. session: {code, join: the bytes it sent, nonce, privateKey}. Any surprise ends it.
+// `accepted` counts only once the person said that both numbers are equal.
+export function joinAnswer(session, envelope) {
+  const { id, device } = parse(session.join);
+  const bytes = openShared({ kind: 2, key: joinKeys(session.code).answer }, envelope);
+  const answer = parse(bytes);
+  if (answer.reply_to !== id) refuse('wrong_answer');
+  if (session.over) return { code: 'ended' };
+  if (answer.code === 'waiting' && isHex(answer.nonce, 32) && isHex(answer.account, 32)) {
+    session.waiting ??= bytes; // only the first: a second one could be made to give any number
+    if (session.waiting.equals(bytes)) return { code: 'waiting', check: joinCheck(session.join, bytes, session.nonce) };
+  } else if (answer.code === 'joined' && session.waiting && isBase64(answer.list, MAX.list) && isHex(answer.signature, 64)) {
+    const { account } = parse(session.waiting);
+    const list = Buffer.from(answer.list, 'base64');
+    if (isFirstList(account, list, hex(answer.signature)) && includes(readList(list), device, session.privateKey)) return { code: 'accepted' };
+  }
+  session.over = true;
+  return { code: 'ended' };
+}
+// A list for someone who has none yet: signed by exactly this key, since links would lead to any other
+function isFirstList(account, bytes, signature) {
+  try {
+    return judgeList({ key: account, list: null }, bytes, signature) === 'accepted' && readList(bytes).key === account;
+  } catch {
+    return false;
+  }
+}
+function includes(list, device, mine) {
+  const entry = list.devices.find((item) => item.key === device.key);
+  if (!entry || !['kind', 'certificate', 'topic'].every((field) => entry[field] === device[field])) return false;
+  try {
+    return device.kind === 'host' || recoveryKey(openSeed(mine, hex(entry.seed))).toString('hex') === list.recovery;
+  } catch {
+    return false;
+  }
 }
 
 // Recovery: who types the right words can sign with the account key
@@ -318,4 +359,28 @@ export function recoveryReceive(host, envelope) {
   const message = parse(openShared({ kind: 3, key: recoveryKeys(hex(readList(host.list).recovery)).request }, envelope));
   if (message.type !== 'recover' || !isHex(message.id, 16) || !isHex(message.key, 32) || !isHex(message.signature, 64)) refuse('malformed');
   return { code: verify(hex(host.key), hex(message.signature), 'recover', hex(message.id), hex(message.key)) ? 'recovered' : 'wrong_words' };
+}
+// The new client, for each host that answers. key: the account key that code and words gave
+export function recoveryAnswer({ privateKey: mine, key, id }, envelope) {
+  const { sender, text } = openDevice(mine, envelope);
+  const answer = parse(text);
+  if (answer.reply_to !== id || typeof answer.code !== 'string') refuse('wrong_answer');
+  if (answer.code !== 'recovered') return answer.code;
+  if (!isBase64(answer.list, MAX.list) || !isHex(answer.signature, 64)) refuse('malformed');
+  const list = Buffer.from(answer.list, 'base64');
+  if (!isFirstList(key, list, hex(answer.signature))) refuse('bad_signature');
+  return readList(list).devices.some((device) => device.key === sender && device.kind === 'host') ? 'recovered' : refuse('wrong_sender');
+}
+
+// The mailbox: the status it refuses a request with before passing anything on, or 0. length: bytes of the body
+export function mailboxRefusal({ method, path, headers = {}, length = 0 }) {
+  const [, topic] = path.match(/^\/v1\/([^/?]+)$/) ?? [];
+  if (topic === undefined) return 404;
+  if (method !== 'GET' && method !== 'POST') return 405;
+  if (headers.origin !== undefined) return 403;
+  if (!isHex(topic, 16)) return 400;
+  if (method === 'POST') return length > MAX.envelope ? 413 : 0;
+  if (headers.upgrade?.toLowerCase() !== 'websocket') return 426;
+  const [, secret] = headers.authorization?.match(/^Bearer ([0-9a-f]{64})$/) ?? [];
+  return secret && topicOf(hex(secret)) === topic ? 0 : 401;
 }
