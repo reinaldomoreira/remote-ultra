@@ -1,6 +1,13 @@
 // What makes this app ours, applied by the last line of build.gradle, so that upstream's values stay untouched there.
 
+def ourVersion = rootProject.file('../moonlight-qt/app/version.txt').text.trim() // one version for host and clients
+def (major, minor, patch) = ourVersion.tokenize('.')*.toInteger()
+
 android {
+    defaultConfig {
+        versionName ourVersion
+        versionCode major * 1000000 + minor * 1000 + patch // must grow with every version, or phones refuse the update
+    }
     productFlavors {
         nonRoot {
             applicationId "io.github.reinaldomoreira.remoteultra" // permanent once published

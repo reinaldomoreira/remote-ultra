@@ -4,4 +4,28 @@
     <string name="remote_ultra_about">About Remote Ultra</string>
     <string name="remote_ultra_credit_title">Built on Moonlight for Android</string>
     <string name="remote_ultra_credit">Remote Ultra is a modified version of Moonlight for Android, by the Moonlight contributors, and is not affiliated with them. Both are free software under the GNU General Public License v3, without any warranty. Tap for the source code and the licence.</string>
+    <string name="remote_ultra_monitors">Monitors</string>
+    <string name="remote_ultra_apps">Apps</string>
+    <string name="remote_ultra_open_monitor">Open Monitor</string>
+    <string name="remote_ultra_menu">Stream menu</string>
+    <string name="remote_ultra_current_monitor">%1$s, on screen</string>
+    <string name="remote_ultra_show_quality">Show quality</string>
+    <string name="remote_ultra_hide_quality">Hide quality</string>
+    <string name="remote_ultra_show_keyboard">Show keyboard</string>
+    <string name="remote_ultra_reset_zoom">Reset zoom</string>
+    <string name="remote_ultra_disconnect">Disconnect</string>
+    <!-- For example: 1080p, 60 fps, Good -->
+    <string name="remote_ultra_quality">%1$s, %2$d fps, %3$s</string>
+    <string name="remote_ultra_quality_good">Good</string>
+    <string name="remote_ultra_quality_reduced">Reduced by the network</string>
+    <string name="remote_ultra_clipboard_title">Share clipboard with the host PC</string>
+    <string name="remote_ultra_clipboard_summary">While you stream, text and images you copy on either side reach the other, also what this device had copied before. Passwords that Android marks as sensitive stay on this device. Needs Android 9 or newer and a Remote Ultra host.</string>
+    <string name="remote_ultra_contact_internet_title">Contact servers on the internet</string>
+    <string name="remote_ultra_contact_internet_summary">When off, only your own computers are contacted. The app then can\'t look up the address for connecting to them from outside, or test for blocked connections.</string>
+    <string name="remote_ultra_reopening_title">Reconnecting</string>
+    <string name="remote_ultra_reopening">Looking for %1$s…</string>
+    <string name="remote_ultra_app_ended">%1$s is no longer running on %2$s.</string>
+    <string name="remote_ultra_unnamed_app">The app</string>
+    <string name="remote_ultra_other_app">Another app is running on %1$s.</string>
+    <string name="remote_ultra_quality_lowered">Quality lowered: slow network</string>
 </resources>

@@ -553,6 +553,7 @@ public class NvHTTP {
 
         // The MJOLNIR codename was used by GFE but never by any third-party server
         details.nvidiaServer = getXmlString(serverInfo, "state", true).contains("MJOLNIR");
+        details.remoteUltraPlatform = getXmlString(serverInfo, "RemoteUltraPlatform", false);
 
         // We could reach it so it's online
         details.state = ComputerDetails.State.ONLINE;
@@ -643,7 +644,7 @@ public class NvHTTP {
         }
         
         if (response.code() == 404) {
-            throw new FileNotFoundException(completeUrl.toString());
+            throw new FileNotFoundException(completeUrl.encodedPath());
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());
@@ -670,13 +671,13 @@ public class NvHTTP {
             byte[] respBytes = resp.bytes();
 
             if (verbose && !isServerInfo) {
-                LimeLog.info(completeUrl + " -> " + new String(respBytes, StandardCharsets.UTF_8));
+                LimeLog.info(path + " -> " + new String(respBytes, StandardCharsets.UTF_8));
             }
 
             return respBytes;
         } catch (IOException e) {
             if (verbose && !isServerInfo) {
-                LimeLog.warning(completeUrl + " -> " + e.getMessage());
+                LimeLog.warning(path + " -> " + e.getMessage());
                 e.printStackTrace();
             }
 
@@ -695,13 +696,13 @@ public class NvHTTP {
             resp.close();
 
             if (verbose && !path.equals("serverinfo")) {
-                LimeLog.info(getCompleteUrl(baseUrl, path, query)+" -> "+respString);
+                LimeLog.info(path+" -> "+respString);
             }
 
             return respString;
         } catch (IOException e) {
             if (verbose && !path.equals("serverinfo")) {
-                LimeLog.warning(getCompleteUrl(baseUrl, path, query)+" -> "+e.getMessage());
+                LimeLog.warning(path+" -> "+e.getMessage());
                 e.printStackTrace();
             }
             

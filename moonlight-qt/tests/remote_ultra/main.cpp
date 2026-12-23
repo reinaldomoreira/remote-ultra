@@ -3,11 +3,19 @@
 #include "remote_ultra/hostlock.h"
 #include "remote_ultra/launcher.h"
 #include "remote_ultra/reconnect.h"
+#include "remote_ultra/tlssettings.h"
 
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QSaveFile>
+#include <QSslSocket>
 #include <QStandardPaths>
+
+#include <openssl/evp.h>
+
+#ifdef Q_OS_DARWIN
+#include <mach-o/dyld.h>
+#endif
 
 #include <memory>
 
@@ -62,6 +70,27 @@ static int printAttempt()
     return 0;
 }
 
+// The process that TestTlsSettings starts. It says what it found, so that a failure explains itself
+static int useTls(const char* mode)
+{
+    if (!strcmp(mode, "builtin")) {
+        TlsSettings::useBuiltin();
+    }
+    const bool cipherWorks = EVP_CIPHER_fetch(nullptr, "AES-128-GCM", nullptr) != nullptr;
+    // Without a working OpenSSL, Qt takes the TLS of the system
+    const QString backend = QSslSocket::activeBackend();
+    printf("Cipher: %s, Qt's TLS: %s\n", cipherWorks ? "works" : "fails", qPrintable(backend));
+#ifdef Q_OS_DARWIN
+    for (uint32_t i = 0; i < _dyld_image_count(); ++i) {
+        const char* path = _dyld_get_image_name(i);
+        if (strstr(path, "libssl") || strstr(path, "libcrypto")) {
+            puts(path);
+        }
+    }
+#endif
+    return !cipherWorks ? 1 : backend != "openssl" ? 2 : 0;
+}
+
 // The other app of TestClipboardSdl3: --copy or --copy-secret holds the text on the clipboard until it is killed,
 // --paste prints what is there
 static int useClipboard(QGuiApplication& app)
@@ -110,6 +139,9 @@ int main(int argc, char* argv[])
     }
     if (argc == 3 && !strcmp(argv[1], "--print-launch")) {
         return printLaunch(argv[2]);
+    }
+    if (argc == 3 && !strcmp(argv[1], "--use-tls")) {
+        return useTls(argv[2]);
     }
     if (argc == 2 && !strcmp(argv[1], "--print-attempt")) {
         return printAttempt();

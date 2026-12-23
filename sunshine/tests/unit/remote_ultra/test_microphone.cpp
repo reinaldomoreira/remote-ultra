@@ -3,20 +3,18 @@
  * @brief Test src/remote_ultra/microphone.cpp with a fake virtual device.
  */
 // test includes
-#include "../../tests_common.h"
+#include "https_test.h"
 
 // standard includes
 #include <chrono>
 #include <condition_variable>
-#include <filesystem>
 #include <format>
-#include <fstream>
 #include <functional>
 #include <mutex>
+#include <tuple>
 
 // lib includes
 #include <opus/opus.h>
-#include <Simple-Web-Server/client_https.hpp>
 
 // local includes
 #include <src/config.h>
@@ -27,12 +25,10 @@
 #include <src/rtsp.h>
 #include <src/stream.h>
 #include <src/utility.h>
-#include <src/uuid.h>
 
 namespace {
   using namespace std::literals;
   using namespace remote_ultra::microphone;
-  namespace fs = std::filesystem;
 
   crypto::aes_t vector_key() {
     crypto::aes_t key;
@@ -297,21 +293,11 @@ namespace {
   };
 
   /**
-   * @brief Server and client on one event loop; the device is opened on the playback thread.
+   * @brief Microphone behind an HTTPS server; the device is opened on the playback thread.
    */
-  struct MicrophoneTest: BaseTest {
-    void SetUp() override {
-      BaseTest::SetUp();
-      set_access(remote_ultra::access::level_e::full);
-      const auto credentials = crypto::gen_creds("Microphone test", 2048);
-      const auto prefix = "microphone-" + uuid_util::uuid_t::generate().string();
-      certificate_file = fs::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-cert.pem");
-      private_key_file = fs::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-key.pem");
-      std::ofstream {certificate_file} << credentials.x509;
-      std::ofstream {private_key_file} << credentials.pkey;
-
-      server = nvhttp::test_support::make_https_server(certificate_file.string(), private_key_file.string(), handler_scope);
-      mounted = mount(*server, [this]() -> opened_t {
+  struct MicrophoneTest: HttpsTest {
+    std::shared_ptr<void> mount_on(server_t &server) override {
+      return mount(server, [this]() -> opened_t {
         {
           std::unique_lock lock {speaker.mutex};
           ++speaker.asked;
@@ -325,34 +311,6 @@ namespace {
         }
         return std::make_unique<fake_device_t>(speaker);
       });
-      server->io_service = io;
-      server->config.address = "127.0.0.1";
-      server->config.port = 0;
-      unsigned short port = 0;
-      server->start([&port](unsigned short assigned) {
-        port = assigned;
-      });
-      io->poll();
-      ASSERT_NE(port, 0);
-      client = std::make_unique<SimpleWeb::Client<SimpleWeb::HTTPS>>(std::format("127.0.0.1:{}", port), false);
-      client->io_service = io;
-    }
-
-    void TearDown() override {
-      // The server's TLS shutdown waits for its peer, so the client goes first.
-      client.reset();
-      mounted.reset();
-      if (server) {
-        server->stop();
-        io->restart();
-        io->poll();
-        server.reset();
-      }
-      std::error_code ec;
-      fs::remove(certificate_file, ec);
-      fs::remove(private_key_file, ec);
-      remote_ultra::access::sync({});
-      BaseTest::TearDown();
     }
 
     /**
@@ -371,8 +329,9 @@ namespace {
      */
     std::shared_ptr<answer_t> send(const std::string &method, const crypto::aes_t &rikey) {
       const auto answer = std::make_shared<answer_t>();
-      const SimpleWeb::CaseInsensitiveMultimap headers {{"X-Remote-Ultra-Session", remote_ultra::stream_access::session_token(rikey)}};
-      client->request(method, "/remote-ultra/microphone", "", headers, [answer](auto response, const auto &ec) {
+      const auto token = remote_ultra::stream_access::session_token(rikey);
+      const SimpleWeb::CaseInsensitiveMultimap headers {{"X-Remote-Ultra-Session", token}};
+      client_for(token).request(method, "/remote-ultra/microphone", "", headers, [answer](auto response, const auto &ec) {
         answer->done = true;
         if (ec) {
           return;
@@ -406,22 +365,23 @@ namespace {
      * @param level Access of "a"; "b" has full access.
      */
     static void set_access(remote_ultra::access::level_e level) {
-      remote_ultra::access::sync({{"a", "", "", true, {level}}, {"b", "", "", true, {}}});
+      remote_ultra::access::sync({{cert_of("a"), "", "", true, {level}}, {cert_of("b"), "", "", true, {}}});
     }
 
     /**
      * @brief Start a running stream.
      * @param rikey Key of the stream.
-     * @param cert Certificate of its client.
+     * @param name Its client.
      * @return Guard that ends it.
      */
-    static std::shared_ptr<void> start_stream(const crypto::aes_t &rikey, std::string cert) {
+    std::shared_ptr<void> start_stream(const crypto::aes_t &rikey, const std::string &name) {
+      owners[remote_ultra::stream_access::session_token(rikey)] = name;
       return remote_ultra::stream_access::track(
         []() {
           return true;
         },
         rikey,
-        std::move(cert)
+        cert_of(name)
       );
     }
 
@@ -454,15 +414,8 @@ namespace {
       return speaker.changed.wait_for(lock, 10s, condition);
     }
 
-    std::shared_ptr<boost::asio::io_context> io = std::make_shared<boost::asio::io_context>();  ///< Loop shared by both ends.
-    std::shared_ptr<SimpleWeb::ScopeRunner> handler_scope;  ///< Unused guard of the server.
-    std::unique_ptr<SimpleWeb::ServerBase<nvhttp::SunshineHTTPS>> server;  ///< Server under test.
-    std::unique_ptr<SimpleWeb::Client<SimpleWeb::HTTPS>> client;  ///< Client of every stream.
-    fs::path certificate_file;  ///< Generated server certificate.
-    fs::path private_key_file;  ///< Generated server private key.
     std::string missing;  ///< Why there is no device, if so.
     speaker_t speaker;  ///< What the device played.
-    std::shared_ptr<void> mounted;  ///< Guard returned by mount().
 
     const crypto::aes_t first = crypto::aes_t(16, 1);  ///< Key of a stream.
     const crypto::aes_t second = crypto::aes_t(16, 2);  ///< Key of another one.
@@ -483,6 +436,20 @@ TEST_F(MicrophoneTest, UnknownStreamIsForbidden) {
   EXPECT_EQ(answer.status, "403");
   EXPECT_FALSE(answer.port.empty());
   EXPECT_FALSE(answer.body.empty());
+}
+
+TEST_F(MicrophoneTest, KeyOfAnotherClientsStreamIsAnsweredAsAWrongOne) {
+  const auto stream = start_stream(first, "a");
+  EXPECT_EQ(ask("POST", first).status, "204");
+  sender = "b";
+  for (const auto *const method : {"POST", "DELETE"}) {
+    const auto wrong = ask(method, second);
+    const auto stolen = ask(method, first);
+    EXPECT_EQ(stolen.status, "403") << method;
+    EXPECT_EQ(std::tie(stolen.status, stolen.port, stolen.device, stolen.body), std::tie(wrong.status, wrong.port, wrong.device, wrong.body)) << method;
+  }
+  const std::scoped_lock lock {speaker.mutex};
+  EXPECT_EQ(speaker.closed, 0) << "the owner's microphone was turned off";
 }
 
 TEST_F(MicrophoneTest, EndedStreamIsForbidden) {
