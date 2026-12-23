@@ -93,11 +93,9 @@ jobs:
       - name: Compare
         run: |
           nproc; wmic cpu get name || true
-          node tooling/client-speed.mjs --host stock-host/Sunshine/sunshine.exe --rounds 16 --variants '[
+          node tooling/client-speed.mjs --host stock-host/Sunshine/sunshine.exe --rounds 14 --variants '[
             {"name":"ours","client":"ours/Moonlight.exe","env":{"CS_OFF":""}},
             {"name":"off-clipboard","client":"ours/Moonlight.exe","env":{"CS_OFF":"C"}},
             {"name":"off-files","client":"ours/Moonlight.exe","env":{"CS_OFF":"F"}},
-            {"name":"off-loop","client":"ours/Moonlight.exe","env":{"CS_OFF":"L"}},
-            {"name":"off-frame","client":"ours/Moonlight.exe","env":{"CS_OFF":"N"}},
-            {"name":"off-all","client":"ours/Moonlight.exe","env":{"CS_OFF":"CFLNT"}},
+            {"name":"off-both","client":"ours/Moonlight.exe","env":{"CS_OFF":"CF"}},
             {"name":"upstream","client":"upstream/Moonlight.exe","stock":true}]'
