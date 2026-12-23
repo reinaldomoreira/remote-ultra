@@ -69,8 +69,15 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 
 - **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
   each; files have [their own way](#files). A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+  On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
+  A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
+- **Typing on the phone:** the Android app takes accents, emoji and corrected words from the on-screen keyboard and asks it
+  not to learn from them. A bar above it has Esc, Tab, Ctrl, Alt, Shift, Win (Cmd on a Mac), arrows, Del and F1 to F12: tap a
+  modifier for one key, tap again to lock it. Brazilian ABNT2 keyboards work. On a Linux host and on a stock one, symbols
+  assume a US layout there; accents and emoji reach only the Linux apps that accept Ctrl+Shift+U codes, and in others, such as
+  a terminal, they type the code and Enter.
 - **Microphone:** in the stream menu (Ctrl+Alt+Shift+O), *Turn microphone on* sends this computer's microphone to a
   remote-ultra host, and the overlay says so while it is on. It is off at the start of every stream, also after a
   reconnection, and only one window per host can use it. In the host's apps, pick the virtual microphone that the overlay
@@ -101,7 +108,7 @@ if you closed the stream, send or save the same file again within 7 days and it 
 stream can take a while if the file being sent is on a network drive that stopped answering.
 
 Refused: folders, names that Windows can't have, and saving more than 1000 files at once. The receiving disk always keeps
-1 GB free. Both sides need remote-ultra. A Linux host in a Wayland session or without a system tray
+1 GB free. Both sides need remote-ultra; the Android app can't exchange files yet. A Linux host in a Wayland session or without a system tray
 receives files but can't offer them.
 
 ## Guests
@@ -163,10 +170,16 @@ for example in a folder directly under `D:\`; if you trust its settings, add `-S
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
 `.msi` and `.exe` for Windows, `.dmg` for macOS (host and client apart, or [both in one app](#one-app-on-macos)), `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
 
-`installer-android` holds a test build of the Android app, *Remote Ultra*. So far it does what stock Moonlight does and
-installs beside it. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
+`installer-android` holds a test build of the Android app, *Remote Ultra*. It does what stock Moonlight does and
+installs beside it. With our host, the monitors have their own section in the app list. The Back action or the small bar
+at the left edge opens a menu over the stream: change monitor, show the quality, open the keyboard or the bar of
+extra keys, reset the zoom, disconnect. With a
+keyboard it is Ctrl+Alt+Shift+O, also the way for a mouse that the stream has captured. Ctrl+Alt+Shift+Z releases the mouse,
+touch and the hardware keyboard, while text from the on-screen keyboard and the extra keys still reach the host. Fingers have
+[gestures and zoom](docs/remote-access.md#gestures-on-a-phone). A lost stream opens again by itself, and so does one you
+left by switching app, if you come back within 10 minutes. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
 It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host
-when you are done, and its logs contain stream keys, so do not publish them.
+when you are done, and its logs name your computers and their addresses, so do not publish them.
 
 ## More
 

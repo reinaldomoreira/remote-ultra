@@ -80,6 +80,7 @@ public class ComputerDetails {
     public String rawAppList;
     public boolean nvidiaServer;
     public String legacyUniqueId;
+    public String remoteUltraPlatform; // windows, macos or linux; null on a stock host
 
     public static boolean isCaTrustedServerId(String id) {
         return id != null && id.startsWith(MoonBridge.LI_SID_PREFIX_CA);

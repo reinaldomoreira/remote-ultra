@@ -585,11 +585,17 @@ jobs:
         # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
-          assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+          assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
       - uses: actions/upload-artifact@v7
         with:
           name: installer-android
           path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-test-app
+          path: moonlight-android/app/build/outputs/apk/androidTest/nonRoot/debug/*.apk
           retention-days: 7
           if-no-files-found: error
       - name: Reports
@@ -883,7 +889,7 @@ jobs:
     needs: [changes, sunshine-linux, android]
     if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -901,6 +907,10 @@ jobs:
         with:
           name: installer-android
           path: app
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-test-app
+          path: test-app
       - name: Install the programs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -910,7 +920,7 @@ jobs:
           gh release download "$MOONLIGHT" --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
           echo "$MOONLIGHT_SHA256 *moonlight.apk" | sha256sum -c
           sudo apt-get update
-          sudo apt-get install -y ./host/*.deb sway swaybg
+          sudo apt-get install -y ./host/*.deb sway swaybg wl-clipboard seatd wev
       - uses: ./.github/actions/android-emulator
         with:
           api: ${{ matrix.api }}
@@ -920,10 +930,17 @@ jobs:
           cat > sway.conf <<'EOF'
           output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
           output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
+          for_window [app_id="wev"] floating enable, border none, resize set 320 180, move absolute position 1760 270
+          input type:keyboard xkb_layout br
           EOF
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
           mkdir -m 700 "$XDG_RUNTIME_DIR"
-          WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          # For the mouse and keyboard that the host creates: sway reads real devices only through a seat
+          sudo chmod 666 /dev/uinput
+          sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
+          timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
+          export LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1
+          WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
           export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
           timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
           phone() {
@@ -933,13 +950,15 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
       - name: Logs
         if: failure()
         run: |
-          tail -n 40 sway.log "$RUNNER_TEMP/emulator.log" || true
+          tail -n 40 sway.log seatd.log "$RUNNER_TEMP/emulator.log" || true
           adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
           adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime MediaCodec | tail -n 100 || true
+          adb logcat -d -b crash | tail -n 150 || true
+          adb logcat -d -s ActivityTaskManager:I ActivityManager:I WindowManager:W | tail -n 60 || true
           for log in /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
