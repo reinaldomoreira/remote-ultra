@@ -95,7 +95,7 @@ namespace {
       const auto &row = rows["given"][i];
       boost::system::error_code ec;
       const auto address = row.is_object() ? boost::asio::ip::make_address(text(row, "ip"), ec) : boost::asio::ip::address {};
-      if (row.is_object() && row.contains("port") && row["port"].is_number_unsigned() && row["port"] > 0 && row["port"] < 65536 && !ec) {
+      if (row.is_object() && row.contains("port") && row["port"].is_number_unsigned() && row["port"] > 0 && row["port"] < 65536 && !ec && text(row, "ip") == address.to_string()) {  // some systems read 08 as 8
         EXPECT_EQ(is_usable(address), i < usable) << row;
       }
     }
