@@ -8,15 +8,21 @@
 
   // standard includes
   #include <cstdlib>
+  #include <iostream>
   #include <memory>
   #include <string>
 
   // lib includes
+  #include <boost/core/null_deleter.hpp>
+  #include <boost/log/core.hpp>
+  #include <boost/log/sinks/sync_frontend.hpp>
+  #include <boost/log/sinks/text_ostream_backend.hpp>
+  #include <boost/make_shared.hpp>
+  #include <boost/shared_ptr.hpp>
   #include <fcntl.h>
   #include <unistd.h>
 
   // local includes
-  #include "src/logging.h"
   #include "src/platform/linux/pipewire.cpp"
 
 namespace {
@@ -25,7 +31,10 @@ namespace {
    */
   [[noreturn]] void capture_without_plugins() {
     setenv("SPA_PLUGIN_DIR", "/nonexistent", 1);
-    dup2(STDERR_FILENO, STDOUT_FILENO);  // The log goes to the standard output, a death test reads the other one
+    // A death test reads the standard error, where the tests' log does not go
+    const auto sink = boost::make_shared<boost::log::sinks::synchronous_sink<boost::log::sinks::text_ostream_backend>>();
+    sink->locked_backend()->add_stream(boost::shared_ptr<std::ostream> {&std::cerr, boost::null_deleter()});
+    boost::log::core::get()->add_sink(sink);
     pw_init(nullptr, nullptr);
 
     const int stream_fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
@@ -39,7 +48,6 @@ namespace {
       refused = refused && pipewire.ensure_stream(platf::mem_type_e::system, 640, 480, {60, 1}, nullptr, 0, false) < 0;
       refused = refused && pipewire.fill_img(&img, SPA_DATA_MemPtr) == platf::capture_e::capture_error;
     }
-    logging::log_flush();
     std::_Exit(refused ? 0 : 1);
   }
 }  // namespace
