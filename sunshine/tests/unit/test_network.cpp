@@ -187,7 +187,7 @@ TEST_F(BindAddressTest, InvalidAddressPreservesConfiguredFamily) {
  */
 TEST_F(BindAddressTest, AddressFormatsAsUrlHost) {
   config::sunshine.bind_address = "";
-  EXPECT_EQ(net::get_bind_address_url_host(), "localhost");
+  EXPECT_EQ(net::get_bind_address_url_host(), "127.0.0.1");
 
   config::sunshine.bind_address = "198.51.100.56";
   EXPECT_EQ(net::get_bind_address_url_host(), "198.51.100.56");

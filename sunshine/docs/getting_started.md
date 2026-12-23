@@ -734,8 +734,8 @@ on how to set up a headless streaming server without autologin and dummy plugs (
 
 ### Configuration
 
-Sunshine is configured via the web ui, which is available on [https://localhost:47990](https://localhost:47990)
-by default. You may replace *localhost* with your internal ip address.
+Sunshine is configured via the web ui, which is available on [https://127.0.0.1:47990](https://127.0.0.1:47990)
+by default. You may replace *127.0.0.1* with your internal ip address.
 
 > [!NOTE]
 > Ignore any warning given by your browser about "insecure website". This is due to the SSL certificate

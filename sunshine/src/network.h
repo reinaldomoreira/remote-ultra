@@ -142,7 +142,7 @@ namespace net {
 
   /**
    * @brief Get the configured bind address formatted as a URL host.
-   * @details IPv6 addresses are enclosed in brackets. An empty bind address is represented as `localhost`.
+   * @details IPv6 addresses are enclosed in brackets. An empty bind address is represented as `127.0.0.1`, where every address family listens.
    * @return URL host for links to services bound by Sunshine.
    */
   std::string get_bind_address_url_host();
