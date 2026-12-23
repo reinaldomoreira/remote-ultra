@@ -234,10 +234,13 @@ namespace remote_ultra::desktop_layout {
     apply(port, current);
   }
 
-  bool turned(const std::string_view output_name, const int transform) {
+  bool outdated(const platf::touch_port_t &monitor, const unsigned since) {
+    if (monitor.logical_width <= 0) {
+      return revision() != since;
+    }
     const std::scoped_lock lock {mutex};
-    const auto monitor = current.monitors.find(output_name);
-    return monitor != current.monitors.end() && monitor->second.transform != transform;
+    const auto now = current.monitors.find(monitor.output_name);
+    return now != current.monitors.end() && now->second.transform != monitor.transform;
   }
 
   void publish(layout_t layout) {
@@ -262,11 +265,8 @@ namespace remote_ultra::desktop_layout {
   void follow(input::touch_port_t &) {
   }
 
-  bool turned(std::string_view, int) {
+  bool outdated(const platf::touch_port_t &, unsigned) {
     return false;
-  }
-
-  void publish(layout_t) {
   }
 
   unsigned revision() {

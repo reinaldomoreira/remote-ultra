@@ -125,17 +125,35 @@ TEST(DesktopLayoutTests, KeepsThePortOfACaptureWithoutTheLogicalDesktop) {
 }
 
   #ifdef SUNSHINE_BUILD_WAYLAND
-TEST(DesktopLayoutTests, OnlyALayoutOfACompositorIsANewRevision) {
+TEST(DesktopLayoutTests, ACaptureWithoutTheLayoutStartsAgainOnceForEachThatComes) {
+  const auto monitor = area(0, 0, 1920, 1080, 0, 0);
   const auto start = revision();
   publish({});
-  EXPECT_EQ(revision(), start);
+  EXPECT_FALSE(outdated(monitor, start));
 
   publish({area(0, 0, 1920, 1080, 1920, 1080), {{"DP-1", area(0, 0, 1920, 1080, 1920, 1080)}}});
-  const auto known = revision();
-  EXPECT_NE(known, start);
+  EXPECT_TRUE(outdated(monitor, start));
+  const auto restarted = revision();
+  EXPECT_FALSE(outdated(monitor, restarted));
 
   publish({});
-  EXPECT_EQ(revision(), known);
+  EXPECT_FALSE(outdated(monitor, restarted));
+}
+
+TEST(DesktopLayoutTests, ACaptureWithTheLayoutStartsAgainOnlyWhenItsMonitorIsTurned) {
+  auto monitor = area(0, 0, 1920, 1080, 1920, 1080);
+  monitor.output_name = "DP-1";
+  const auto start = revision();
+  auto moved = monitor;
+  moved.offset_x = 1280;
+  publish({area(0, 0, 3200, 1080, 3200, 1080), {{"DP-1", moved}}});
+  EXPECT_FALSE(outdated(monitor, start));
+
+  auto turned = monitor;
+  turned.transform = 1;
+  publish({area(0, 0, 1080, 1920, 1080, 1920), {{"DP-1", turned}}});
+  EXPECT_TRUE(outdated(monitor, start));
+  publish({});
 }
   #endif
 
@@ -292,19 +310,19 @@ TEST_F(DesktopLayoutKwinSessionTest, FollowsACompositorThatRestarts) {
     return port.env_logical_width == 1280;
   }));
 
+  const auto before = revision();
   ASSERT_EQ(std::system("pkill -x kwin_wayland"), 0);
   EXPECT_TRUE(wait_until([]() {
     auto stale = right_monitor();
     follow(stale);
     return stale.env_logical_width == right_monitor().env_logical_width;
   }));
-  const auto without_compositor = revision();
 
   port = right_monitor();
   EXPECT_TRUE(follow_until(port, [&port]() {
     return port.env_logical_width == 1280;
   }));
-  EXPECT_NE(revision(), without_compositor);
+  EXPECT_NE(revision(), before);
 }
   #endif
 
