@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push: # TEMPORARY
-    branches: ['wt/host-input-2']
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -318,29 +316,6 @@ jobs:
           # Its own empty configuration: no hardware, and no fallback to another server.
           pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
           ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
-      - name: TEMPORARY two monitors
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        working-directory: .
-        run: |
-          sudo apt-get install -y sway seatd wev
-          cat > sway.conf <<'EOF'
-          output HEADLESS-1 mode --custom 1280x720@60Hz position 0 0
-          output HEADLESS-2 mode --custom 1280x720@60Hz position 1280 0
-          for_window [app_id="wev"] border none, fullscreen enable
-          EOF
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
-          mkdir -m 700 "$XDG_RUNTIME_DIR"
-          sudo chmod 666 /dev/uinput
-          sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
-          timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
-          export LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=2
-          WLR_BACKENDS=headless,libinput WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
-          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
-          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
-          export SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*)
-          cd sunshine/build/tests
-          timeout 600 node ../../../tooling/temporary-two-monitors.mjs ./test_sunshine || { tail -n 40 "$GITHUB_WORKSPACE/sway.log"; exit 1; }
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
@@ -349,7 +324,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.moonlight == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -457,7 +432,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -583,7 +558,7 @@ jobs:
 
   android:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -630,7 +605,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
     timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
@@ -703,7 +678,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -774,7 +749,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -867,7 +842,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: false # TEMPORARY
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
