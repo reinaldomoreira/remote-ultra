@@ -264,9 +264,9 @@ the sheet needs only the code and works while any host is online.
 
 A host that missed a change of the key listens only at the address of the old sheet. The app says so when nobody answers.
 
-It works at once; every device shows once that one was added, when it gets the new list from a host. The sheet alone
-gives nothing but the chance to try words at a host. If its thief also listens at the address while the owner recovers,
-they can go on offline, at the cost in section 2.
+It works at once; every device shows that one was added, when it gets the new list from a host, until the person there
+confirms it. The sheet alone gives nothing but the chance to try words at a host. If its thief also listens at the
+address while the owner recovers, they can go on offline, at the cost in section 2.
 An old request sent again only gives its first sender the same answer. `wrong_words` may come from a thief who listens
 there: the app says that the words are wrong *or* someone interferes. Without sheet or words, or with no host left, the
 person starts a new account at each computer.

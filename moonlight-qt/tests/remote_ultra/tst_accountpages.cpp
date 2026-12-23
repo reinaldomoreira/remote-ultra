@@ -69,6 +69,11 @@ QVariantMap device(const char* key, const char* kind, const char* name, bool sel
     return { { "key", key }, { "kind", kind }, { "name", name }, { "self", self }, { "confirmed", confirmed }, { "code", "" }, { "otherCertificate", false } };
 }
 
+QVariantMap notice(const char* what, const char* name, const char* kind)
+{
+    return { { "what", what }, { "name", name }, { "kind", kind } };
+}
+
 QVariantMap question(const char* key, const char* kind, const char* name, bool added, const char* replaces)
 {
     return { { "key", key }, { "kind", kind }, { "name", name }, { "added", added }, { "replaces", replaces }, { "stays", QVariant() } };
@@ -200,6 +205,10 @@ public:
         settle();
     }
 
+    QObject* noticeDialog() const { return window->findChild<QObject*>("noticeDialog"); }
+    // The text of the open notice
+    QString notice() const { return noticeDialog()->property("opened").toBool() ? evalIn(sheet(), "noticeLabel.text").toString() : QString(); }
+
     static QQuickItem* find(QQuickItem* from, const std::function<bool(QQuickItem*)>& fits)
     {
         if (fits(from)) {
@@ -288,7 +297,7 @@ class TestAccountPages : public QObject
             { "rejoin", [](App& app) { member(app); app.account->setProperty("state", "rejoin"); app.openPage(); } },
             { "maybe-removed", [](App& app) { member(app); app.account->setProperty("state", "maybe_removed"); app.account->setProperty("doubtedBy", "Attic"); app.openPage(); } },
             { "damaged", [](App& app) { app.account->setProperty("state", "damaged"); app.openPage(); } },
-            { "leave", [](App& app) { member(app); app.openPage(); app.press("leave"); QTRY_VERIFY(app.window->findChild<QObject*>("leaveDialog")->property("opened").toBool()); } },
+            { "leave", [](App& app) { member(app); app.account->setProperty("devices", listOf(app.account->property("devices")).mid(0, 3)); app.openPage(); app.press("leave"); QTRY_VERIFY(app.window->findChild<QObject*>("leaveDialog")->property("opened").toBool()); } },
             { "add-connecting", [](App& app) { member(app); join(app, { { "state", "connecting" } }); app.openPage(); } },
             { "add-code", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "code" }, { "code", "7KQM-4XWT-9RBC-2HNP-VD5E" } }); } },
             { "add-unreached", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" }, { "unreached", true } }); } },
@@ -319,6 +328,7 @@ class TestAccountPages : public QObject
             { "sheet-again", [](App& app) { member(app); App::evalIn(app.sheet(), QString("sheetDialog.show('', '%1', true)").arg(CODE)); App::evalIn(app.sheet(), "sheetDialog.saveTo(account.sheetFile())"); QTRY_VERIFY(app.sheet()->property("opened").toBool()); } },
             { "sheet-check", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); app.press("codeNext"); app.press("checkButton"); } },
             { "message", [](App& app) { app.account->setProperty("conflictWith", QStringList("Attic")); app.finish("no_match"); QTRY_VERIFY(App::evalIn(app.sheet(), "messageDialog.opened").toBool()); } },
+            { "notice", [](App& app) { app.account->setProperty("notices", QVariantList { notice("used_code", "DESKTOP-OFFICE", "host") }); QTRY_VERIFY(!app.notice().isEmpty()); } },
         };
         return pages;
     }
@@ -442,7 +452,7 @@ private slots:
 
         // Each control in turn, from top to bottom, and in sight
         QObject* dialog = nullptr;
-        for (QObject* popup : { app.sheet(), app.window->findChild<QObject*>("leaveDialog"), App::evalIn(app.sheet(), "messageDialog").value<QObject*>() }) {
+        for (QObject* popup : { app.sheet(), app.noticeDialog(), app.window->findChild<QObject*>("leaveDialog"), App::evalIn(app.sheet(), "messageDialog").value<QObject*>() }) {
             dialog = popup && popup->property("visible").toBool() ? popup : dialog;
         }
         QQuickItem* within = dialog ? dialog->property("contentItem").value<QQuickItem*>()->parentItem() : qobject_cast<QQuickItem*>(app.page());
@@ -457,7 +467,7 @@ private slots:
             controls = { app.item("openAccount") };
         }
         QVERIFY(name == "busy" || !controls.isEmpty());
-        if (dialog || (name != "list" && name != "settings" && name != "busy")) {
+        if (name != "notice" && (dialog || (name != "list" && name != "settings" && name != "busy"))) {
             QVERIFY(controls.contains(app.window->activeFocusItem()));
         }
         QList<QQuickItem*> reached;
@@ -615,10 +625,76 @@ private slots:
     void misusedCodeIsToldOnAnyPage()
     {
         App app;
-        join(app, { { "state", "approved" }, { "name", "Attic" }, { "kind", "host" } });
-        QVERIFY(app.message().isEmpty());
-        join(app, { { "state", "failed" }, { "reason", "check_device" }, { "name", "Attic" } });
-        QTRY_VERIFY(app.message().contains("another device used the same code"));
+        app.account->setProperty("notices", QVariantList { notice("used_code", "Attic", "host") });
+        QTRY_VERIFY(app.notice().startsWith("After you added \"Attic\", another device used the same code"));
+    }
+
+    void noticeClosesOnlyWithItsButton()
+    {
+        App app;
+        app.account->setProperty("notices", QVariantList { notice("added", "Attic", "host") });
+        QTRY_VERIFY(!app.notice().isEmpty());
+
+        app.key(Qt::Key_Return);
+        app.key(Qt::Key_Space);
+        app.key(Qt::Key_Escape);
+        QTest::mouseClick(app.window, Qt::LeftButton, Qt::NoModifier, QPoint(5, app.window->height() - 5));
+        app.settle();
+        QVERIFY(!app.notice().isEmpty());
+        QVERIFY(!app.calls().contains("noticed Attic"));
+
+        app.key(Qt::Key_Down);
+        app.key(Qt::Key_Return);
+        QTRY_VERIFY(!app.noticeDialog()->property("visible").toBool());
+        QVERIFY(app.calls().contains("noticed Attic"));
+    }
+
+    void unreadNoticeIsShownAtTheNextStart()
+    {
+        App app([](QObject* account) { account->setProperty("notices", QVariantList { notice("added", "Attic", "host") }); });
+        QTRY_VERIFY(app.notice().contains("\"Attic\""));
+    }
+
+    // The other device can answer at any moment, also while the person presses Cancel
+    void digitsAreNotConfirmedByAKeyForSomethingElse()
+    {
+        App app;
+        app.openPage();
+        go(app, "join");
+        join(app, { { "state", "looking" } });
+        app.settle();
+        join(app, { { "state", "compare" }, { "digits", "042917" } });
+        app.settle();
+        QCOMPARE(app.window->activeFocusItem(), app.item("joinBack"));
+        app.key(Qt::Key_Return);
+        QVERIFY(!app.calls().contains("confirmDigits"));
+    }
+
+    void digitsOnTheOtherSideWaitForTheWords()
+    {
+        App app;
+        member(app);
+        app.openPage();
+        go(app, "add");
+        join(app, { { "state", "opening" } });
+        app.settle();
+        join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" } });
+        app.settle();
+        QCOMPARE(app.window->activeFocusItem(), app.item("approveWords"));
+    }
+
+    void heldKeyPressesNothing()
+    {
+        App app;
+        app.openPage();
+        go(app, "join");
+        join(app, { { "state", "looking" } });
+        app.settle();
+        QCOMPARE(app.window->activeFocusItem(), app.item("joinBack"));
+        QKeyEvent repeated(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r", true);
+        QCoreApplication::sendEvent(app.window, &repeated);
+        app.settle();
+        QVERIFY(!app.calls().contains("cancelJoin"));
     }
 
     void endOfTheAdditionLeadsToTheDevices()
@@ -881,6 +957,45 @@ private slots:
         QVERIFY(app.calls().contains("leave"));
     }
 
+    void leavingStartsAtNo_data()
+    {
+        QTest::addColumn<int>("layout"); // DialogButtonBox.ButtonLayout
+        QTest::newRow("Windows") << 0;
+        QTest::newRow("GNOME, Yes last") << 3;
+    }
+
+    void leavingStartsAtNo()
+    {
+        QFETCH(int, layout);
+        App app;
+        member(app);
+        app.openPage();
+        QObject* dialog = app.window->findChild<QObject*>("leaveDialog");
+        App::evalIn(dialog, QString("footer.buttonLayout = %1").arg(layout));
+        app.press("leave");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QObject* yes = App::evalIn(dialog, "footer.standardButton(0x4000)").value<QObject*>(); // Dialog.Yes
+        QObject* no = App::evalIn(dialog, "footer.standardButton(0x10000)").value<QObject*>();
+        QVERIFY(yes && no);
+        QCOMPARE(App::evalIn(dialog, "footer.itemAt(footer.count - 1)").value<QObject*>(), layout == 3 ? yes : no);
+
+        QCOMPARE(static_cast<QObject*>(app.window->activeFocusItem()), no);
+        app.key(Qt::Key_Return);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(!app.calls().contains("leave"));
+    }
+
+    void leavingWarnsWhileAComputerIsBehind()
+    {
+        App app;
+        member(app);
+        app.openPage();
+        QObject* dialog = app.window->findChild<QObject*>("leaveDialog");
+        QVERIFY(dialog->property("text").toString().contains("Not all your computers have the newest list yet"));
+        app.account->setProperty("unconfirmed", QVariantList());
+        QVERIFY(!dialog->property("text").toString().contains("newest list"));
+    }
+
     void answersReachTheAccount()
     {
         App app;
@@ -936,15 +1051,18 @@ private slots:
     {
         App app;
         app.makeSheet("");
-        QMetaObject::invokeMethod(app.account, "deviceAdded", Q_ARG(QString, "Tablet <b>x</b>"), Q_ARG(QString, "client"));
-        QMetaObject::invokeMethod(app.account, "deviceAdded", Q_ARG(QString, "Attic"), Q_ARG(QString, "host"));
+        app.finish("offline");
+        app.account->setProperty("notices", QVariantList { notice("added", "Tablet <b>x</b>", "client"), notice("added", "Attic", "host") });
         app.settle();
-        QVERIFY(app.message().isEmpty());
+        QVERIFY(app.message().isEmpty() && app.notice().isEmpty());
 
         app.press("codeNext");
-        QTRY_VERIFY(app.message().contains("\"Tablet <b>x</b>\""));
+        QTRY_VERIFY(!app.message().isEmpty());
+        QVERIFY(app.notice().isEmpty());
         app.closeMessage();
-        QTRY_VERIFY(app.message().contains("\"Attic\""));
+        QTRY_VERIFY(app.notice().contains("\"Tablet <b>x</b>\""));
+        app.press("noticeButton");
+        QTRY_VERIFY(app.notice().contains("\"Attic\""));
     }
 
     void removalOfThisDeviceIsTold()

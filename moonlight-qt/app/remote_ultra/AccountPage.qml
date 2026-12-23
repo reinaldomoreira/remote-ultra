@@ -75,7 +75,8 @@ FocusScope {
         if (page.StackView.status !== StackView.Active) {
             return // another page is over this one
         }
-        const first = content.nextItemInFocusChain(true)
+        // The digits come at any moment, and a key that was meant for what was there before must not confirm them
+        const first = step === "join" && joinState === "compare" ? joinBack : content.nextItemInFocusChain(true)
         for (let item = first; item; item = item.parent) {
             if (item === page) {
                 first.forceActiveFocus(Qt.TabFocusReason)
@@ -147,7 +148,7 @@ FocusScope {
         case "older":
         case "replay":
         case "busy":
-            return qsTr("The app is telling it.")
+            return removed ? "" : qsTr("The app tries again each time you open the list of computers.")
         case "offline":
         case "no_answer":
             return qsTr("It is off or not connected to the internet.")
@@ -166,10 +167,11 @@ FocusScope {
                              qsTr("It doesn't know this device. Look on another device of the account whether this one was removed.")
         case "conflict":
         case "unknown_key":
-            return Account.conflict ? qsTr("It has other changes. Choose \"Compare the changes\".") :
+            return removed ? qsTr("If this stays, leave the account at that computer too.") : Account.conflict ? qsTr("It has other changes. Choose \"Compare the changes\".") :
                                       qsTr("If this stays, leave the account at that computer and add it again.")
         }
-        return qsTr("If this stays, leave the account at that computer and add it again.")
+        return removed ? qsTr("If this stays, leave the account at that computer too.") :
+                         qsTr("If this stays, leave the account at that computer and add it again.")
     }
 
     Connections {
@@ -211,8 +213,9 @@ FocusScope {
     component PageButton: Button {
         enabled: !Account.busy
         font.pointSize: 12
-        Keys.onReturnPressed: clicked()
-        Keys.onEnterPressed: clicked()
+        // A key that is held down goes on when the page under it changes
+        Keys.onReturnPressed: (event) => { if (!event.isAutoRepeat) clicked() }
+        Keys.onEnterPressed: (event) => { if (!event.isAutoRepeat) clicked() }
         Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
         Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocusReason)
         Keys.onRightPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
@@ -228,8 +231,8 @@ FocusScope {
         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         Accessible.name: placeholderText
         onVisibleChanged: text = ""
-        Keys.onReturnPressed: entered()
-        Keys.onEnterPressed: entered()
+        Keys.onReturnPressed: (event) => { if (!event.isAutoRepeat) entered() }
+        Keys.onEnterPressed: (event) => { if (!event.isAutoRepeat) entered() }
         Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
         Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocusReason)
     }
@@ -462,7 +465,7 @@ FocusScope {
 
                         Paragraph {
                             text: (computer.removed ?
-                                       qsTr("\"%1\" was removed, but doesn't know it yet. Until it is on and has the new list, it still lets in the devices it knew, also removed ones. The app keeps trying to tell it, even if you hide this notice.") :
+                                       qsTr("\"%1\" was removed, but doesn't know it yet. Until it is on and has the new list, it still lets in the devices it knew, also removed ones. The app tries to tell it each time you open the list of computers, even if you hide this notice.") :
                                        qsTr("\"%1\" doesn't have the newest list of devices yet. Until it is on and has it, it still lets in devices that you removed.")).arg(computer.name || "") +
                                   " " + hostProblem(computer.code || "", computer.removed === true)
                         }
@@ -656,6 +659,7 @@ FocusScope {
                         onClicked: Account.cancelJoin()
                     }
                     PageButton {
+                        id: joinBack
                         objectName: "joinBack"
                         text: joinState === "joined" ? qsTr("Done") : joinState === "failed" ? qsTr("Back") : qsTr("Cancel")
                         onClicked: back()
@@ -859,7 +863,10 @@ FocusScope {
               qsTr("Your computers still let this device in. To stop that, remove it on another device instead.") +
               (!hasComputer && accountState === "member" ? "\n\n" + qsTr("If no other device has it, the account is then gone.") :
                (accountState === "member" || accountState === "maybe_removed") && !devices.some(device => device.kind === "client" && !device.self) ?
-                   "\n\n" + qsTr("No other device of yours can change the account. Without this one, only the recovery code together with your five words gets it back.") : "")
+                   "\n\n" + qsTr("No other device of yours can change the account. Without this one, only the recovery code together with your five words gets it back.") : "") +
+              (unconfirmed.length > 0 ? "\n\n" + qsTr("Not all your computers have the newest list yet, and this device then stops telling them. Until another device of yours does, they still let in devices that you removed.") : "")
+        // Some systems put Yes last, where the keys start
+        onOpened: footer.standardButton(Dialog.No).forceActiveFocus(Qt.TabFocusReason)
         onAccepted: Account.leave()
     }
 }

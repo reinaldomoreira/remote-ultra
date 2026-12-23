@@ -13,13 +13,13 @@ QtObject {
     property string doubtedBy: ""
     property var questions: []
     property string unsavedCode: ""
+    property var notices: []
 
     property var calls: []
 
     signal changed()
     signal finished(string code)
     signal sheetMade(string words, string recoveryCode)
-    signal deviceAdded(string name, string kind)
     signal removed()
 
     function note(name, ...values) {
@@ -38,6 +38,7 @@ QtObject {
     function changeWords(words) { note("changeWords", words) }
     function confirmWords(kept) { note("confirmWords", kept) }
     function confirmSheet() { note("confirmSheet"); unsavedCode = ""; changed() }
+    function noticed(notice) { note("noticed", notice.name); notices = notices.slice(1) }
     function sheetFile() { return "file:///C:/Users/Maria/Downloads/remote-ultra-recovery-2026-12-23.txt" }
     function saveSheet(file, text) { note("saveSheet", file); return "C:\\Users\\Maria\\Downloads\\remote-ultra-recovery-2026-12-23.txt" }
     function dismiss(key) { note("dismiss", key) }
