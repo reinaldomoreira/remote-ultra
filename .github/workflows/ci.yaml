@@ -35,7 +35,7 @@ jobs:
     outputs:
       sunshine: 'false'
       moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
+      android: 'false'
       stream: 'false'
       microphone: 'false'
       stream-android: 'false'
