@@ -206,8 +206,12 @@ void ClipboardWorker::start()
     m_Nam = new QNetworkAccessManager(this);
     m_Nam->setProxy(QNetworkProxy::NoProxy);
 
-    // Same check as NvHTTP: only the certificate pinned when pairing is accepted
+    // Only the certificate pinned when pairing is accepted. A host with none is one whose certificate comes
+    // from a CA, for which every error counts.
     connect(m_Nam, &QNetworkAccessManager::sslErrors, this, [this](QNetworkReply* reply, const QList<QSslError>& errors) {
+        if (m_ServerCert.isNull()) {
+            return;
+        }
         for (const QSslError& error : errors) {
             if (error.certificate() != m_ServerCert) {
                 return;
@@ -217,7 +221,7 @@ void ClipboardWorker::start()
     });
     // A certificate from a public CA raises no error above. Nothing has been sent yet at this point.
     connect(m_Nam, &QNetworkAccessManager::encrypted, this, [this](QNetworkReply* reply) {
-        if (reply->sslConfiguration().peerCertificate() != m_ServerCert) {
+        if (!m_ServerCert.isNull() && reply->sslConfiguration().peerCertificate() != m_ServerCert) {
             stop();
         }
     });

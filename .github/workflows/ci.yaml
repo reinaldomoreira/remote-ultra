@@ -5,7 +5,7 @@ name: CI
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
 # The workflows inside sunshine/, moonlight-qt/ and moonlight-android/ are upstream's and never run from a subdirectory; the build
-# steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml and ci-linux.yml,
+# steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml, ci-linux.yml and ci-web.yml,
 # moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml,
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
@@ -94,7 +94,7 @@ jobs:
           pacman -Syu --noconfirm git mingw-w64-$t-boost mingw-w64-$t-cmake mingw-w64-$t-cppwinrt \
             mingw-w64-$t-curl-winssl mingw-w64-$t-gcc mingw-w64-$t-graphviz mingw-w64-$t-miniupnpc mingw-w64-$t-nlohmann-json \
             mingw-w64-$t-onevpl mingw-w64-$t-openssl mingw-w64-$t-opus mingw-w64-$t-toolchain \
-            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-nsis mingw-w64-$t-ccache
+            mingw-w64-$t-qt6-static mingw-w64-$t-MinHook mingw-w64-$t-ccache
       - uses: ./.github/actions/ccache-restore
         with:
           name: sunshine-windows
@@ -205,6 +205,9 @@ jobs:
           cmake --build build -j "$(sysctl -n hw.ncpu)" -- -k
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
+      - name: Test the web page # here because this job already has a current Node; upstream's ci-web.yml
+        timeout-minutes: 5
+        run: npx vitest run
       # Without an answer to the permission prompt, each AudioTest case waits 3 minutes. As upstream's ci-homebrew.yml.
       - name: Allow system audio recording
         if: runner.environment == 'github-hosted' # never change the permissions of someone's own Mac
@@ -453,16 +456,22 @@ jobs:
             git -C "$1" checkout -q FETCH_HEAD
             git -C "$1" submodule update -q --init --recursive --depth 1
           }
-          fetch SDL https://github.com/libsdl-org/SDL.git a3788bf74a279e1f82fc38cec8c8fccbbf248a5c
-          fetch sdl2-compat https://github.com/libsdl-org/sdl2-compat.git 405a13b6aadf11cb440a9df49d18ee6cb8a87bd7
+          fetch libusb https://github.com/libusb/libusb.git 87a55632db62c9bdc58cd31d3ccfa673f1bb017f # v1.0.30
+          fetch SDL https://github.com/libsdl-org/SDL.git e02f6860c2290c527e01edbcd0647add4863ab33
+          fetch sdl2-compat https://github.com/libsdl-org/sdl2-compat.git 70eb2f9ca687eefa25400b2d1cca5c7a835da98f
           fetch SDL_ttf https://github.com/libsdl-org/SDL_ttf.git a883e490e30fb44a5336ea3dcb990c6982c5216f
           fetch libva https://github.com/intel/libva.git 710eb465c6277ee2cac3e6948767b01eebe7e77a # 2.24.1
           fetch libplacebo https://github.com/haasn/libplacebo.git 275f7dea27924cdd34ab2e6c20e448b6bc4fab65 # v7.387.0
-          fetch dav1d https://code.videolan.org/videolan/dav1d.git 6c7bee685677fd997a431302be4fea8ea4017606 # 1.5.5
+          fetch dav1d https://github.com/videolan/dav1d.git 6c7bee685677fd997a431302be4fea8ea4017606 # 1.5.5
           fetch FFmpeg https://github.com/FFmpeg/FFmpeg.git 74e4393595cf2b5857f0da925c4e0dd74ea306e5 # n9.1
+          fetch openssl https://github.com/openssl/openssl.git 938b2b47eb2a7c2d12fd0f23aa14b560249883ca # openssl-3.5.10
 
+          echo "::group::libusb"
+          (cd libusb && ./bootstrap.sh && ./configure --disable-static && make -j "$(nproc)" && sudo make install && sudo ldconfig)
           echo "::group::SDL"
-          cmake -DSDL_KMSDRM=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_INSTALL_DOCS=OFF -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -S SDL -B SDL/build
+          cmake -DSDL_KMSDRM=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_INSTALL_DOCS=OFF \
+            -DSDL_HIDAPI_LIBUSB=ON -DSDL_HIDAPI_LIBUSB_SHARED=ON -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -S SDL -B SDL/build
+          grep -rqE '#define[[:space:]]+SDL_LIBUSB_DYNAMIC[[:space:]]+"libusb-1\.0\.so\.0"' SDL/build/include-config-*
           cmake --build SDL/build -j "$(nproc)"
           sudo cmake --install SDL/build
           echo "::group::sdl2-compat"
@@ -482,6 +491,10 @@ jobs:
           meson setup dav1d/build dav1d -Ddefault_library=static -Dbuildtype=release -Denable_tools=false -Denable_tests=false
           ninja -C dav1d/build
           sudo ninja install -C dav1d/build
+          echo "::group::OpenSSL"
+          (cd openssl && ./Configure --prefix=/usr/local --openssldir=/etc/ssl --libdir=lib shared \
+            no-tests no-apps no-docs no-legacy no-module no-autoload-config &&
+            make -j "$(nproc)" && sudo make install_sw)
           echo "::group::FFmpeg"
           cd FFmpeg
           ./configure --cc='ccache gcc' --enable-pic --enable-lto --disable-static --enable-shared --disable-all --disable-autodetect \
@@ -622,6 +635,7 @@ jobs:
           host=built/host-windows/sunshine.exe client=built/client-windows/Moonlight.exe
           if $BUILT_HOST; then stream "$host" "$stock_client" --stock-client; fi
           if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host; fi
+          if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host --pair-with "$stock_client"; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
       - name: Speed against stock
@@ -696,6 +710,7 @@ jobs:
           }
           if $BUILT_HOST; then stream built stock --stock-client; fi
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/Moonlight.app/Contents/MacOS/Moonlight; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
       - name: Speed against stock
