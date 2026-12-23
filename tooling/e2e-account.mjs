@@ -138,7 +138,13 @@ async function accountTest(rig, program, clients) {
   const { api, dir, address, startClient, crashHost } = rig;
   const streams = streamTools(rig);
   const account = () => api('GET', 'account');
-  const paired = async () => (await api('GET', 'clients/list')).named_certs.length;
+  const pairedClients = async () => (await api('GET', 'clients/list')).named_certs;
+  const paired = async () => (await pairedClients()).length;
+  const newest = async () => (await pairedClients()).at(-1).uuid;
+  const access = async (uuid) => {
+    const client = (await pairedClients()).find((client) => client.uuid === uuid);
+    return client && { enabled: client.enabled, access: client.access, expires_at: client.expires_at };
+  };
   const client = async (name) => {
     clients.push(newClient(rig, program, name));
     await clients.at(-1).open();
@@ -173,6 +179,15 @@ async function accountTest(rig, program, clients) {
   };
   const trusts = ({ state, paired }) => state === 'online' && paired;
   const other = (what) => ({ devices }) => devices.find(({ kind, self }) => kind === what && !self);
+  const clientJoins = async (trusted, words, name) => {
+    const joining = await client(name);
+    await joining.run('enterCode', await showCode(trusted));
+    await sameDigits(trusted, (await joining.wait('the digits', ({ join }) => join.state === 'compare' && join)).digits, 'client');
+    joining.call('confirmDigits');
+    await trusted.run('approve', words);
+    await joining.computer('the host, paired without a PIN', trusts);
+    return joining;
+  };
 
   assert.equal(await paired(), 1, 'the client paired by PIN');
   const one = await client('one');
@@ -180,22 +195,19 @@ async function accountTest(rig, program, clients) {
   const { words, code: firstSheet } = one.sheet;
   const certificate = (await hostJoins(one, words)).devices.find((device) => device.this).certificate_sha256;
   assert.equal(await paired(), 2);
+  const uuids = { one: await newest() };
   console.log('join: the host is in the account');
 
-  one.call('refresh'); // shortcut: the client asks a new host only once, before it listens; remove when it asks again by itself
   const { id, certificate: pinned } = await one.computer('the host, paired without a PIN', trusts);
   assert.equal(pinned, certificate, 'the certificate that the client pinned');
   await one.close();
   await streams.stream(one, 'one-stream', id);
 
   await one.open();
-  const two = await client('two');
-  await two.run('enterCode', await showCode(one));
-  await sameDigits(one, (await two.wait('the digits', ({ join }) => join.state === 'compare' && join)).digits, 'client');
-  two.call('confirmDigits');
-  await one.run('approve', words);
-  await two.computer('the host, paired without a PIN', trusts);
+  const two = await clientJoins(one, words, 'two');
   assert.equal(await paired(), 3);
+  await two.wait('the host confirms its list', (state) => other('host')(state).confirmed);
+  const joined = two.state.devices.map(({ key }) => key);
   await two.close();
   console.log('join: the second client is in the account');
 
@@ -207,6 +219,15 @@ async function accountTest(rig, program, clients) {
   await streams.end('two-stream', removed);
   assert.equal(await paired(), 2);
   await streams.refused(two, 'two-refused', id, NOT_PAIRED);
+  await two.open();
+  two.call('refresh'); // as when its list of computers opens
+  await two.wait('the state of a device that may have been removed', (state) => state.account === 'maybe_removed');
+  assert.equal(await two.result('showCode'), 'maybe_removed', 'the removed client adds a device');
+  assert.equal(await two.result('remove', other('host')(two.state).key, words), 'maybe_removed', 'the removed client removes a device');
+  await two.close();
+  await two.open(); // what it saved
+  assert.deepEqual([two.state.account, two.state.devices.map(({ key }) => key)], ['member', joined], 'the removed client erases nothing');
+  await two.close();
   await one.wait('the host has the newest list', ({ unconfirmed }) => !unconfirmed.length);
   const { code: sheet } = one.sheet;
   await one.close();
@@ -223,6 +244,7 @@ async function accountTest(rig, program, clients) {
   assert.equal(await three.result('recover', firstSheet, words), 'offline', 'the sheet from before the removal');
   await three.run('recover', sheet, words);
   await until('the host pairs the recovered client', 30, async () => await paired() === 3);
+  uuids.three = await newest();
   await three.computer('the computer, not trusted', (computer) => computer.state === 'offline' && computer.certificate === certificate);
   await three.close();
   await streams.refused(three, 'three-refused', id, NOT_FOUND);
@@ -236,17 +258,27 @@ async function accountTest(rig, program, clients) {
   await three.computer('the same computer with its own certificate', trusts);
   await three.close();
   await streams.stream(three, 'three-stream', id);
-  await three.open();
   console.log('restart: the host knows the list');
 
+  await one.open();
+  await (await clientJoins(one, words, 'four')).close();
+  await one.close();
+  uuids.four = await newest();
+  await api('POST', 'clients/update', { uuid: uuids.three, access: 'view', expires_in: 24 * 60 * 60 });
+  await api('POST', 'clients/update', { uuid: uuids.four, enabled: false });
+  const limited = await access(uuids.three);
+  assert(limited.expires_at > 0, 'the access of the limited client ends');
+  await three.open();
+  await three.computer('the host, still paired', trusts);
   await api('POST', 'account/leave', {});
   assert.equal((await account()).joined, false);
-  assert.equal(await paired(), 1);
+  assert.equal(await paired(), 3, 'the client paired by PIN, and the two that the owner limited');
+  assert.deepEqual(await access(uuids.three), { ...limited, enabled: false }, 'the limited client after the host left');
   await three.computer('the host, not paired any more', ({ state, paired }) => state === 'online' && !paired);
   await three.close();
   await streams.refused(one, 'one-refused', id, NOT_PAIRED);
   await streams.stream({ home: dir, launch: startClient }, 'pin-stream', address);
-  console.log('leaving: only the client paired by PIN can connect');
+  console.log('leaving: of the clients, only the one paired by PIN can connect');
 
   // It joins again with a new certificate for the same key, so it is the same computer. The client doesn't poll: it would
   // take a certificate that the computer itself renews, and the one here comes from the list
@@ -254,11 +286,18 @@ async function accountTest(rig, program, clients) {
   await one.open({ polls: false });
   const renewed = (await hostJoins(one, words)).devices.find((device) => device.this).certificate_sha256;
   assert.notEqual(renewed, certificate);
-  one.call('refresh');
   await one.wait('the notice about the other certificate', ({ devices }) => devices.some(({ otherCertificate }) => otherCertificate));
   assert.deepEqual(one.state.computers.map((computer) => [computer.id, computer.certificate]), [[id, certificate]], 'the certificate that stays pinned');
   await one.close();
   console.log('certificates: one that is pinned is not replaced');
+
+  const full = { enabled: true, access: 'full', expires_at: 0 };
+  assert.deepEqual(
+    { one: await access(uuids.one), three: await access(uuids.three), four: await access(uuids.four) },
+    { one: full, three: { enabled: true, access: 'view', expires_at: limited.expires_at }, four: { ...full, enabled: false } },
+    'what the clients may do after the host joined again',
+  );
+  console.log('limits: they outlast leaving and joining again');
 }
 
 async function main() {
