@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <mutex>
 
 // lib includes
@@ -253,6 +254,7 @@ namespace {
     int asked = 0;  ///< Times the device was asked for.
     bool held = false;  ///< Whether opening it takes until this is cleared.
     bool broken = false;  ///< Whether the next sound fails.
+    std::function<void()> on_play;  ///< Called with each sound, if set.
     int closed = 0;  ///< Times it was closed.
   };
 
@@ -272,6 +274,9 @@ namespace {
     bool play(std::span<const float> samples) override {
       const std::scoped_lock lock {speaker.mutex};
       speaker.samples += samples.size();
+      if (speaker.on_play) {
+        speaker.on_play();
+      }
       speaker.changed.notify_all();
       return !std::exchange(speaker.broken, false);
     }
@@ -519,10 +524,12 @@ TEST_F(MicrophoneTest, BrokenDeviceIsNotOpenedAgainForLoweredAccess) {
   const auto stream = start_stream(first, "a");
   const auto other = start_stream(second, "b");
   EXPECT_EQ(ask("POST", first).status, "204");
-  set_access(remote_ultra::access::level_e::view);
   {
     const std::scoped_lock lock {speaker.mutex};
     speaker.broken = true;
+    speaker.on_play = []() {
+      set_access(remote_ultra::access::level_e::view);
+    };
   }
   for (std::uint64_t sequence = 1; sequence <= 3; ++sequence) {
     receive(seal(first, sequence, "\xf8\xff\xfe"));  // 20 ms of silence
