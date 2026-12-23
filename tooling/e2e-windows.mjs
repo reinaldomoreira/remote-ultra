@@ -67,10 +67,9 @@ const isColor = (found, wanted) => found.every((value, i) => Math.abs(value - pa
 const windows = () => streamWindows(run('xwininfo', '-root', '-tree'));
 const place = (id) => geometry(run('xwininfo', '-id', id));
 
-function click(x, y) {
-  run('xdotool', 'mousemove', x, y);
-  run('xdotool', 'click', '1');
-}
+// As slow as a hand. In one jump, the window that the mouse leaves may report its edge after the other its position, and a
+// press shorter than the window manager takes to change the focus reaches SDL twice.
+const click = (x, y) => run('xdotool', 'mousemove', x - 30, y, 'sleep', '0.1', 'mousemove', x, y, 'sleep', '0.1', 'mousedown', '1', 'sleep', '0.1', 'mouseup', '1');
 
 // A window in the middle of a monitor of the host, which tells the input that arrives there
 async function startProbe(probes, monitor) {
