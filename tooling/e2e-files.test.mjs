@@ -5,15 +5,15 @@ import { framesSent, savedPem, sessionToken, transferProblems } from './e2e-file
 const moment = (fps, lostPercent = 0, transferMbps = 50) => ({ fps, lostPercent, transferMbps });
 
 test('transferProblems accepts a stream as good as at its worse moment without a transfer', () => {
-  assert.deepEqual(transferProblems('a', { before: moment(30), during: moment(24), after: moment(28) }), []);
+  assert.deepEqual(transferProblems('a', { before: moment(30), during: moment(24), after: moment(28) }, 30), []);
 });
 
 test('transferProblems reports a stream that slows down', () => {
-  assert.match(transferProblems('a', { before: moment(30), during: moment(20), after: moment(30) }).join(), /^a: 20 frames per second/);
+  assert.match(transferProblems('a', { before: moment(30), during: moment(20), after: moment(30) }, 30).join(), /^a: 20 frames per second/);
 });
 
 test('transferProblems reports lost frames', () => {
-  assert.match(transferProblems('a', { before: moment(30), during: moment(30, 5), after: moment(30, 1) }).join(), /^a: 5% of the frames lost/);
+  assert.match(transferProblems('a', { before: moment(30), during: moment(30, 5), after: moment(30, 1) }, 30).join(), /^a: 5% of the frames lost/);
 });
 
 const KEY = `-----BEGIN ${'PRIVATE KEY'}-----`; // not in one piece, for the secret scan
@@ -24,7 +24,8 @@ test('framesSent counts a frame of several blocks once', () => {
 });
 
 test('transferProblems rejects a measurement without a stream or a transfer', () => {
-  assert.equal(transferProblems('a', { before: moment(1), during: moment(1, 0, 0), after: moment(30) }).length, 2);
+  assert.equal(transferProblems('a', { before: moment(1), during: moment(1, 0, 0), after: moment(30) }, 30).length, 2);
+  assert.match(transferProblems('a', { before: moment(15), during: moment(15), after: moment(15) }, 60).join(), /^a: only 15 frames per second/);
 });
 
 test('savedPem reads what QSettings wrote', () => {

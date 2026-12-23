@@ -1,5 +1,8 @@
 // File transfer both ways over the real HTTPS of a real stream, unattended, on top of e2e-stream.mjs and with its options:
 //   node tooling/e2e-files.mjs --host <sunshine> --client <moonlight> [--megabytes 300]
+//     [--resolution 1280x720] [--fps 30] [--codec H.264] [--encoder software] [--decoder software] [--kbps 100000]
+// --encoder: `encoder` in the host's settings, such as amdvce. --kbps: limit of the link, or Infinity. A file must take
+// well over 10 s, and one of 2000 MB does at the 1 Gbit/s that a transfer never exceeds.
 // Not on a machine in use: it replaces the clipboard, shows the host's tray icon and puts files in Downloads, which it
 // removes at the end. Host and client share that folder. Linux needs xclip and a system tray; macOS first `sudo ifconfig lo0 alias 127.0.0.2`.
 // The host's files come from the real clipboard. On Windows the large file is really dropped on the client's window;
@@ -17,10 +20,8 @@ import { parseArgs } from 'node:util';
 import { count, lostFrames, requestedApps, sentFrames } from './e2e-sessions.mjs';
 import { CLIENT, HOST, settingsFile, stream, until, videoStats } from './e2e-stream.mjs';
 
-const LINK_KBPS = 100_000; // slow enough for the large file to take a while, and to compete with the video
 const OUTAGE_SECONDS = 15;
 const SAMPLE_SECONDS = 8;
-const FPS = 30; // as in perf.mjs
 const PART = /^\.[0-9a-f]{64}\.ru-part$/;
 
 const windows = process.platform === 'win32';
@@ -28,11 +29,12 @@ const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.
 
 // Why the stream suffered from a transfer, as messages. Against the worse of the two moments without one, on the same
 // machine: a CI machine is too slow for fixed limits, and two such moments differ by some percent.
-export function transferProblems(name, { before, during, after }) {
+// `asked`: the frames per second the stream was started with.
+export function transferProblems(name, { before, during, after }, asked) {
   const fps = Math.min(before.fps, after.fps);
   const lost = Math.max(before.lostPercent, after.lostPercent);
   return [
-    ...(fps >= FPS / 3 ? [] : [`${name}: only ${fps} frames per second without the transfer, too few to compare with`]),
+    ...(fps >= asked / 3 ? [] : [`${name}: only ${fps} frames per second without the transfer, too few to compare with`]),
     ...(during.transferMbps >= 5 ? [] : [`${name}: the transfer ran at ${during.transferMbps} Mbit/s, too slow to weigh on the stream`]),
     ...(during.fps >= 0.85 * fps ? [] : [`${name}: ${during.fps} frames per second during the transfer, ${fps} without`]),
     ...(during.lostPercent <= lost + 2 ? [] : [`${name}: ${during.lostPercent}% of the frames lost during the transfer, ${lost}% without`]),
@@ -112,7 +114,7 @@ function recordPath(uuid, app) {
   return join(folder, `files-${app}-${uuid}`);
 }
 
-async function filesTest(rig, { megabytes }) {
+async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
   const { dir, address, api, startClient, hostLog, gone, proxy } = rig;
   const folder = downloads();
   mkdirSync(folder, { recursive: true });
@@ -160,8 +162,8 @@ async function filesTest(rig, { megabytes }) {
       process.env.REMOTE_ULTRA_LAUNCHED = 'continued';
     }
     launcher = startClient(`stream${++streams}`, [
-      'stream', '--resolution', '1280x720', '--fps', String(FPS), '--display-mode', 'windowed', '--video-codec', 'H.264',
-      '--video-decoder', 'software', '--audio-on-host', '--no-vsync', '--no-frame-pacing', '--', pending ? uuid : address, 'Desktop',
+      'stream', '--resolution', resolution, '--fps', fps, '--display-mode', 'windowed', '--video-codec', codec,
+      '--video-decoder', decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing', '--', pending ? uuid : address, 'Desktop',
     ]);
     lastPid = launcher.pid;
     delete process.env.REMOTE_ULTRA_LAUNCHED;
@@ -215,7 +217,7 @@ async function filesTest(rig, { megabytes }) {
     const sessions = started();
     proxy.outage(OUTAGE_SECONDS * 1000);
     let least = kept ?? 0;
-    await until(`${name} arrives after the interruption`, 240, () => {
+    await until(`${name} arrives after the interruption`, Math.max(240, megabytes / 5), () => {
       const size = arrived();
       if (size !== undefined) least = Math.min(least, size);
       return received().includes(name);
@@ -227,7 +229,7 @@ async function filesTest(rig, { megabytes }) {
     await sleep(2000);
     const after = await sample();
     console.log(`${name}:`, { before, during, after, keptMegabytes: Math.round(kept / 2 ** 20) });
-    problems.push(...transferProblems(name, { before, during, after }));
+    problems.push(...transferProblems(name, { before, during, after }, Number(fps)));
     return after;
   };
 
@@ -241,6 +243,9 @@ async function filesTest(rig, { megabytes }) {
     const sent = [small(source, 'Relatório de março, versão 2.txt', 'olá'), small(source, 'sent empty.bin', ''), small(source, 'sent taken.txt', 'new')];
     const offered = [small(copied, 'Ações & orçamento é #1.txt', 'até já'), small(copied, 'saved empty.bin', ''), small(copied, 'saved taken.txt', 'new')];
     for (const name of ['sent taken.txt', 'saved taken.txt']) small(folder, name, 'mine');
+
+    // Not during a stream: this blocks the network in between, which runs in this process
+    const [up, down] = [makeFile(join(source, `${tag} sent large.bin`), megabytes), makeFile(join(copied, `${tag} saved large.bin`), megabytes)];
 
     await open();
     await sleep(3000); // for the client to save the host's list of apps, which the next streams are found in
@@ -265,7 +270,6 @@ async function filesTest(rig, { megabytes }) {
     for (const name of ['..', '.', 'a/..', `${tag}\0.txt`]) check((await post(name, 'x')).status === 400, `the host accepted the name ${JSON.stringify(name)}`);
 
     const before = await sample();
-    const [up, down] = [makeFile(join(source, `${tag} sent large.bin`), megabytes), makeFile(join(copied, `${tag} saved large.bin`), megabytes)];
     if (windows) {
       console.log('drop:', run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('drop-hidden.ps1', import.meta.url)), String(lastPid), up]));
     } else {
@@ -315,18 +319,29 @@ async function filesTest(rig, { megabytes }) {
 
 async function main() {
   const { values: opt } = parseArgs({
-    options: { megabytes: { type: 'string', default: '300' }, host: { type: 'string', default: HOST }, client: { type: 'string', default: CLIENT } },
+    options: {
+      megabytes: { type: 'string', default: '300' },
+      resolution: { type: 'string', default: '1280x720' },
+      fps: { type: 'string', default: '30' }, // as in perf.mjs
+      codec: { type: 'string', default: 'H.264' },
+      encoder: { type: 'string', default: 'software' },
+      decoder: { type: 'string', default: 'software' },
+      // Slow enough for the large file to take a while, and to compete with the video
+      kbps: { type: 'string', default: '100000' },
+      host: { type: 'string', default: HOST },
+      client: { type: 'string', default: CLIENT },
+    },
   });
   await stream({
     host: opt.host,
     client: opt.client,
-    encoder: 'software',
-    network: `--kbps ${LINK_KBPS}`,
+    encoder: opt.encoder,
+    network: `--kbps ${opt.kbps}`,
     // Files need the keyboard's permission; the clipboard of the host is read by the tray's application
     hostSettings: { keyboard: 'enabled', system_tray: 'enabled' },
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {
-      const problems = await filesTest(rig, { megabytes: Number(opt.megabytes) });
+      const problems = await filesTest(rig, { ...opt, megabytes: Number(opt.megabytes) });
       if (problems.length) throw new Error(problems.join('; '));
     },
   });
