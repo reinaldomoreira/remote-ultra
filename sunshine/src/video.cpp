@@ -8,6 +8,7 @@
 #include <atomic>
 #include <bitset>
 #include <deque>
+#include <future>
 #include <list>
 #include <thread>
 #include <utility>
@@ -2880,6 +2881,21 @@ namespace video {
     std::unique_ptr<encode_session_t> replaced_session;
     int replaced_session_end = 0;
 
+    // Making or closing an encoder takes several frames. These devices own all they use, the others may be bound to this thread.
+    const auto device_type = encoder.platform_formats->dev_type;
+    const auto replacement_policy = device_type == platf::mem_type_e::dxgi || device_type == platf::mem_type_e::system ? std::launch::async : std::launch::deferred;
+    std::future<std::unique_ptr<encode_session_t>> next_session;
+    int next_bitrate = 0;
+    std::future<void> closing_session;
+    const auto close_replaced_session = [&] {
+      closing_session = std::async(replacement_policy, [&encoder, old = std::move(replaced_session)]() mutable {
+        teardown_encode_session(encoder, std::move(old));
+      });
+      if (replacement_policy == std::launch::deferred) {
+        closing_session.get();
+      }
+    };
+
     // As a workaround for NVENC hangs and to generally speed up encoder reinit,
     // we will complete the encoder teardown in a separate thread if supported.
     // This will move expensive processing off the encoder thread to allow us
@@ -2939,9 +2955,7 @@ namespace video {
         }
       }
       if (replaced_session && frame_nr >= replaced_session_end) {
-        const auto start = std::chrono::steady_clock::now();
-        teardown_encode_session(encoder, std::move(replaced_session));
-        BOOST_LOG(info) << "Closing the replaced encoder held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
+        close_replaced_session();
       }
 
       std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
@@ -2951,19 +2965,28 @@ namespace video {
         if (auto img = images->pop(max_frametime)) {
           frame_timestamp = img->frame_timestamp;
 
+          if (config.bitrate != encoder_bitrate && !next_session.valid() && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
+            next_bitrate = config.bitrate;
+            next_session = std::async(replacement_policy, [disp, &encoder, config] {
+              auto device = make_encode_device(*disp, encoder, config);
+              return device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(device)) : nullptr;
+            });
+          }
+
           // Only with a new image, because a new encoder has no previous one to repeat
-          if (const auto start = std::chrono::steady_clock::now(); config.bitrate != encoder_bitrate && replacements.allow(start, encoder_bitrate, config.bitrate)) {
-            auto new_device = make_encode_device(*disp, encoder, config);
-            auto new_session = new_device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(new_device)) : nullptr;
-            if (new_session) {
+          if (next_session.valid() && next_session.wait_for(0s) != std::future_status::timeout) {
+            const auto start = std::chrono::steady_clock::now();
+            if (auto new_session = next_session.get()) {
               // A frame left inside would be lost, and the client would ask for another IDR frame
               if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(session.get())) {
                 encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, std::nullopt, true);
               }
-              teardown_encode_session(encoder, std::move(replaced_session));
+              if (replaced_session) {
+                close_replaced_session();
+              }
               replaced_session = std::exchange(session, std::move(new_session));
               replaced_session_end = frame_nr + config.framerate;
-              encoder_bitrate = config.bitrate;
+              encoder_bitrate = next_bitrate;
               BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
             } else {
               BOOST_LOG(warning) << "Could not replace the encoder to change its bitrate"sv;
