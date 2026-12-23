@@ -12,7 +12,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  RUN: ${{ inputs.proof && github.run_id || '51260414996' }}
+  RUN: 51270922843 # its host builds and tests passed; a package mirror failed after them
 jobs:
   windows:
     runs-on: windows-2022
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: # each entry: old order (1 or empty):slow display clean-up in ms:way:times
-        include: ${{ fromJSON(inputs.proof && '[{"heap":0,"ways":"1:2000:close:5 1:2000:tray:5 :2000:close:5 :2000:tray:5 1:30:close:100"},{"heap":0,"ways":"::close:100 ::pair:20 ::tray-nowindow:20 ::ctrlc:20"},{"heap":0,"ways":"::tray:100 1::tray:20"},{"heap":1,"ways":"::close:25 ::tray:25 ::pair:10 1:30:close:15 1::tray:10"}]' || '[{"heap":0,"ways":"::close:100 ::pair:20 ::ctrlc:20"},{"heap":0,"ways":"::tray:100 ::tray-nowindow:20"}]') }}
+        include: ${{ fromJSON(true && '[{"heap":0,"ways":"1:2000:close:5 1:2000:tray:5 :2000:close:5 :2000:tray:5 1:30:close:100"},{"heap":0,"ways":"::close:100 ::pair:20 ::tray-nowindow:20 ::ctrlc:20"},{"heap":0,"ways":"::tray:100 1::tray:20"},{"heap":1,"ways":"::close:25 ::tray:25 ::pair:10 1:30:close:15 1::tray:10"}]' || '[{"heap":0,"ways":"::close:100 ::pair:20 ::ctrlc:20"},{"heap":0,"ways":"::tray:100 ::tray-nowindow:20"}]') }}
     defaults: {run: {shell: bash}}
     steps:
       - uses: actions/checkout@v7
@@ -66,5 +66,5 @@ jobs:
           sudo systemctl start avahi-daemon || true
           sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p; ulimit -c unlimited
           for way in term:100 int:100 pair:20 early:10; do PYTHONUNBUFFERED=1 xvfb-run -a -s '-screen 0 1280x720x24' python3 tooling/exit-loop/loop.py /usr/bin/sunshine ${way%:*} ${way#*:}; done
-          if [ '${{ inputs.proof }}' = true ]; then for old in 1 ''; do EXIT_LOOP_OLD=$old; [ -z "$old" ] && unset EXIT_LOOP_OLD || export EXIT_LOOP_OLD; EXIT_LOOP_SLOW_MS=2000 PYTHONUNBUFFERED=1 xvfb-run -a -s '-screen 0 1280x720x24' python3 tooling/exit-loop/loop.py /usr/bin/sunshine term 5; done; fi
+          if true; then for old in 1 ''; do EXIT_LOOP_OLD=$old; [ -z "$old" ] && unset EXIT_LOOP_OLD || export EXIT_LOOP_OLD; EXIT_LOOP_SLOW_MS=2000 PYTHONUNBUFFERED=1 xvfb-run -a -s '-screen 0 1280x720x24' python3 tooling/exit-loop/loop.py /usr/bin/sunshine term 5; done; fi
           for c in $(ls /tmp/core.* 2>/dev/null | tail -3); do echo "==== $c"; gdb -batch -ex bt "$(readlink -f /usr/bin/sunshine)" "$c" 2>/dev/null | tail -n 45 | cut -c1-240; done
