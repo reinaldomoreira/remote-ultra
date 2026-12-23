@@ -12,8 +12,8 @@ warns about them. Download them only from this repository and never turn the pro
 They replace an installed stock Sunshine or Moonlight, except on Windows, where the one installer for both
 (*Remote Ultra*, a working name) installs next to them and [takes over their settings](#coming-from-sunshine-on-windows).
 
-1. **Install** Sunshine on the computer you want to control (the host) and Moonlight on the one you will use (the client). On
-   Windows, *Remote Ultra* is both: tick *Let this computer be controlled too* on the host.
+1. **Install** Sunshine on the computer you want to control (the host) and Moonlight, which then calls itself
+   *Remote Ultra*, on the one you will use (the client). On Windows one *Remote Ultra* is both: tick *Let this computer be controlled too* on the host.
 2. **Allow the warning**, for these files only:
    - Windows: *More info*, then *Run anyway*.
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
@@ -25,16 +25,7 @@ They replace an installed stock Sunshine or Moonlight, except on Windows, where 
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://localhost:47990/pin` instead.
 
-## Coming from Moonlight
-
-Our client calls itself *Remote Ultra* (a working name) and keeps its own settings. The first time it starts, it copies the
-paired computers, this computer's key and the preferences of Moonlight, or of an older build of ours, and never changes
-the original. Later changes in one don't reach the other.
-
-- Both then share one key: a host sees them as the same device, and removing it there disconnects both.
-- A portable copy only looks for Moonlight's settings in its own folder. Those of the Flatpak and Snap versions are not found.
-- To copy again, close our client, delete its settings and start it: `HKEY_CURRENT_USER\Software\Remote Ultra` on Windows,
-  `~/.config/Remote Ultra` on Linux; on macOS run `defaults delete "io.github.reinaldomoreira.remoteultra.Remote Ultra"`.
+## This computer
 
 With our host installed on the same computer, *This computer* at the top of the client starts it and opens its settings page.
 So far the button exists on Windows only.
@@ -68,10 +59,23 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.
 
-## Coming from Sunshine on Windows
+## Coming from Sunshine or Moonlight
+
+On Windows our host, and everywhere our client, is called *Remote Ultra* (a working name) and has its own settings. Each
+copies those of the stock program, or of an older build of ours, once, and never changes the original. Later changes in one don't reach the other.
+
+### Coming from Moonlight
+
+The first time our client starts, it copies the paired computers, this computer's key and the preferences of Moonlight.
+
+- Both then share one key: a host sees them as the same device, and removing it there disconnects both.
+- A portable copy only looks for Moonlight's settings in its own folder. Those of the Flatpak and Snap versions are not found.
+- To copy again, close our client, delete its settings and start it: `HKEY_CURRENT_USER\Software\Remote Ultra` on Windows,
+  `~/.config/Remote Ultra` on Linux; on macOS run `defaults delete "io.github.reinaldomoreira.remoteultra.Remote Ultra"`.
+
+### Coming from Sunshine on Windows
 
 The first installation copies the settings, apps and pairings of an installed Sunshine, so paired devices keep working.
-Sunshine's own files are never changed. An older build of ours counts as Sunshine too.
 
 Only one of the two can run. The installer turns Sunshine off when you choose to have the computer controlled; a silent
 installation refuses to, without `REPLACE_STOCK=1`. To go back, open *Services*, stop *Remote Ultra Service*, set its startup
