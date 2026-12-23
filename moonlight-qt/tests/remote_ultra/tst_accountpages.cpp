@@ -55,10 +55,12 @@ QVariantList listOf(const QVariant& value)
     return value.canConvert<QJSValue>() && value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant().toList() : value.toList();
 }
 
+QHash<QByteArray, QObject*> s_StandIns; // of the last app
+
 void standIn(const char* name, const char* members)
 {
-    qmlRegisterSingletonType<QObject>(name, 1, 0, name, [members](QQmlEngine* engine, QJSEngine*) {
-        return fromQml(engine, QByteArray("QtObject { ") + members + " }");
+    qmlRegisterSingletonType<QObject>(name, 1, 0, name, [name, members](QQmlEngine* engine, QJSEngine*) {
+        return s_StandIns[name] = fromQml(engine, QByteArray("QtObject { ") + members + " }");
     });
 }
 
@@ -145,6 +147,7 @@ public:
         // Qt.callLater() and what it causes
         for (int i = 0; i < 3; i++) {
             QCoreApplication::processEvents();
+            window->grabWindow(); // the layouts take their sizes when a frame is made
         }
     }
 
@@ -313,7 +316,7 @@ class TestAccountPages : public QObject
             { "sheet-code", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); } },
             { "sheet-saved", [](App& app) { member(app); app.makeSheet(""); App::evalIn(app.sheet(), "sheetDialog.saveTo(account.sheetFile())"); } },
             { "sheet-check", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); app.press("codeNext"); app.press("checkButton"); } },
-            { "message", [](App& app) { app.finish("no_match"); } },
+            { "message", [](App& app) { app.finish("no_match"); QTRY_VERIFY(App::evalIn(app.sheet(), "messageDialog.opened").toBool()); } },
         };
         return pages;
     }
@@ -422,7 +425,7 @@ private slots:
         }
 
         if (name != "settings") { // most of that page is upstream's
-            QQuickItem* overlay = app.eval("Overlay.overlay").value<QQuickItem*>();
+            QQuickItem* overlay = App::find(app.root(), [](QQuickItem* item) { return item->inherits("QQuickOverlay"); });
             App::find(app.root(), [&](QQuickItem* item) {
                 if (item->isVisible() && item->inherits("QQuickText") && !item->property("text").toString().isEmpty()) {
                     const QRectF place = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
@@ -680,7 +683,7 @@ private slots:
         app.eval("goBack()");
         app.settle();
         QCOMPARE(app.calls().contains("cancelJoin"), ends);
-        QCOMPARE(App::evalIn(app.page(), "SdlGamepadKeyNavigation.uiNavMode").toBool(), false);
+        QCOMPARE(s_StandIns["SdlGamepadKeyNavigation"]->property("uiNavMode").toBool(), false);
     }
 
     void escapeGoesBackOneStep()
