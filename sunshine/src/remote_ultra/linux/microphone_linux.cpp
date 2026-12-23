@@ -2,6 +2,10 @@
  * @file src/remote_ultra/linux/microphone_linux.cpp
  * @brief Virtual microphone on Linux: a silent PulseAudio output whose sound apps record as a microphone.
  */
+// standard includes
+#include <ranges>
+#include <string_view>
+
 // lib includes
 #include <pulse/error.h>
 #include <pulse/pulseaudio.h>
@@ -34,14 +38,32 @@ namespace remote_ultra::microphone {
       }
 
       ~modules_t() {
-        for (auto module = loaded.rbegin(); module != loaded.rend(); ++module) {
-          finish(pa_context_unload_module(context.get(), *module, nullptr, nullptr));
-        }
+        unload(loaded);
         pa_context_disconnect(context.get());
       }
 
       modules_t(const modules_t &) = delete;
       modules_t &operator=(const modules_t &) = delete;
+
+      /**
+       * @brief Unload the modules of a host that was killed: the sound server keeps them, and apps would see two microphones.
+       *
+       * @param text Text that only the arguments of our modules contain.
+       */
+      void unload_leftovers(const char *text) {
+        if (!is_ready()) {
+          return;
+        }
+        std::pair<std::string_view, std::vector<std::uint32_t>> search {text, {}};
+        const auto collect = [](pa_context *, const pa_module_info *module, int, void *userdata) {
+          auto &[wanted, found] = *static_cast<decltype(search) *>(userdata);
+          if (module && module->argument && std::string_view {module->argument}.contains(wanted)) {
+            found.push_back(module->index);
+          }
+        };
+        finish(pa_context_get_module_info_list(context.get(), collect, &search));
+        unload(search.second);
+      }
 
       /**
        * @brief Load a module for as long as this object lives.
@@ -71,6 +93,12 @@ namespace remote_ultra::microphone {
         return pa_context_get_state(context.get()) == PA_CONTEXT_READY;
       }
 
+      void unload(const std::vector<std::uint32_t> &indexes) {
+        for (const auto index : indexes | std::views::reverse) {
+          finish(pa_context_unload_module(context.get(), index, nullptr, nullptr));
+        }
+      }
+
       void finish(pa_operation *operation) {
         if (!operation) {
           return;
@@ -93,6 +121,8 @@ namespace remote_ultra::microphone {
        * @return Whether it worked.
        */
       bool open() {
+        // shortcut: also takes the microphone of a second host of the same user; name it after the port if anyone runs two.
+        modules.unload_leftovers("remote-ultra-microphone-input");
         if (!modules.load("module-null-sink", "sink_name=remote-ultra-microphone-input rate=48000 channels=1 channel_map=mono sink_properties=device.description=Remote-Ultra-Microphone-Input") ||
             !modules.load("module-remap-source", "master=remote-ultra-microphone-input.monitor source_name=remote-ultra-microphone source_properties=device.description=Remote-Ultra-Microphone")) {
           return false;

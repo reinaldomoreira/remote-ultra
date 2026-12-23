@@ -91,7 +91,7 @@ static int useTls(const char* mode)
     return !cipherWorks ? 1 : backend != "openssl" ? 2 : 0;
 }
 
-// The other app of TestClipboardSdl3: --copy or --copy-secret holds the text on the clipboard until it is killed,
+// The other app of TestClipboardSdl3: --copy or --copy-secret holds the text on the clipboard until it is killed, --copy-large one of that length,
 // --paste prints what is there
 static int useClipboard(QGuiApplication& app)
 {
@@ -111,7 +111,8 @@ static int useClipboard(QGuiApplication& app)
         mime->setImageData(image);
     }
     else {
-        mime->setText(app.arguments().at(2));
+        const QString text = app.arguments().at(2);
+        mime->setText(mode == "--copy-large" ? QString(text.toInt(), 'a') : text);
     }
     if (mode == "--copy-secret") {
         mime->setData("x-kde-passwordManagerHint", "secret");

@@ -16,7 +16,6 @@
 
 // local includes
 #include "clipboard.h"
-#include "src/config.h"
 #include "stream_access.h"
 
 using namespace std::literals;
@@ -120,16 +119,6 @@ namespace remote_ultra::clipboard {
     }
 
     /**
-     * @brief Check whether a stream may use the clipboard. The state must be locked.
-     *
-     * @param stream Stream to check.
-     * @return True while it may use the features beside it, on a host that lets clients type: reading and pasting are no less than that.
-     */
-    bool has_access(const stream_t &stream) {
-      return config::input.keyboard && stream_access::may_use(stream);
-    }
-
-    /**
      * @brief Make an item the latest one and send it to the clients waiting for it. The state must be locked.
      *
      * @param content Validated item.
@@ -146,7 +135,7 @@ namespace remote_ultra::clipboard {
       for (auto &[stream, session] : state().sessions) {
         if (session.waiter && stream->cert != latest->origin) {
           const auto waiter = std::exchange(session.waiter, nullptr);
-          if (has_access(*stream)) {
+          if (stream_access::may_use(*stream)) {
             reply(waiter, status_e::success_ok, &latest->content);
           } else {
             reply(waiter, status_e::client_error_forbidden);
@@ -161,7 +150,7 @@ namespace remote_ultra::clipboard {
      * @return True while the clipboard is in use.
      */
     bool any_access() {
-      return std::ranges::any_of(stream_access::streams(), has_access);
+      return std::ranges::any_of(stream_access::streams(), stream_access::may_use);
     }
 
     /**
@@ -260,7 +249,7 @@ namespace remote_ultra::clipboard {
 
       const std::scoped_lock lock {stream_access::mutex()};
       const auto *const stream = stream_access::authorize(request->header, nvhttp::client_cert(*request));
-      if (!stream || !config::input.keyboard) {
+      if (!stream) {
         reply(response, status_e::client_error_forbidden);
       } else if (!*started) {
         reply(response, status_e::server_error_not_implemented);

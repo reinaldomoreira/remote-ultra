@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_ultra_about">Sobre o Remote Ultra</string>
+    <string name="remote_ultra_credit_title">Baseado no Moonlight para Android</string>
+    <string name="remote_ultra_credit">O Remote Ultra é uma versão modificada do Moonlight para Android, feito pelos colaboradores do Moonlight, e não tem vínculo com eles. Os dois são software livre sob a Licença Pública Geral GNU (GPL) v3, sem nenhuma garantia. Toque para ver o código-fonte e a licença.</string>
+    <string name="remote_ultra_monitors">Monitores</string>
+    <string name="remote_ultra_apps">Aplicativos</string>
+    <string name="remote_ultra_open_monitor">Abrir Monitor</string>
+    <string name="remote_ultra_menu">Menu da transmissão</string>
+    <string name="remote_ultra_current_monitor">%1$s, na tela</string>
+    <string name="remote_ultra_show_quality">Mostrar qualidade</string>
+    <string name="remote_ultra_hide_quality">Ocultar qualidade</string>
+    <string name="remote_ultra_show_keyboard">Mostrar teclado</string>
+    <string name="remote_ultra_reset_zoom">Redefinir zoom</string>
+    <string name="remote_ultra_disconnect">Desconectar</string>
+    <string name="remote_ultra_quality">%1$s, %2$d fps, %3$s</string>
+    <string name="remote_ultra_quality_good">Boa</string>
+    <string name="remote_ultra_quality_reduced">Reduzida pela rede</string>
+    <string name="remote_ultra_clipboard_title">Compartilhar a área de transferência com o PC host</string>
+    <string name="remote_ultra_clipboard_summary">Durante a transmissão, os textos e imagens que você copia em um lado chegam ao outro, inclusive o que já estava copiado neste dispositivo. Senhas que o Android marca como sensíveis ficam neste dispositivo. Requer Android 9 ou mais recente e um host Remote Ultra.</string>
+    <string name="remote_ultra_contact_internet_title">Acessar servidores na internet</string>
+    <string name="remote_ultra_contact_internet_summary">Quando desativado, o aplicativo só se comunica com os seus próprios computadores. Ele então não consegue descobrir o endereço para se conectar a eles de fora nem testar se há conexões bloqueadas.</string>
+    <string name="remote_ultra_reopening_title">Reconectando</string>
+    <string name="remote_ultra_reopening">Procurando %1$s…</string>
+    <string name="remote_ultra_app_ended">%1$s não está mais em execução em %2$s.</string>
+    <string name="remote_ultra_unnamed_app">O aplicativo</string>
+    <string name="remote_ultra_other_app">Outro aplicativo está em execução em %1$s.</string>
+    <string name="remote_ultra_quality_lowered">Qualidade reduzida: rede lenta</string>
+    <string name="remote_ultra_show_keys">Mostrar teclas extras</string>
+    <string name="remote_ultra_hide_keys">Ocultar teclas extras</string>
+    <string name="remote_ultra_key_left_arrow">Seta para a esquerda</string>
+    <string name="remote_ultra_key_down_arrow">Seta para baixo</string>
+    <string name="remote_ultra_key_up_arrow">Seta para cima</string>
+    <string name="remote_ultra_key_right_arrow">Seta para a direita</string>
+    <string name="remote_ultra_key_once">%s, para a próxima tecla</string>
+    <string name="remote_ultra_key_locked">%s, travada</string>
+</resources>

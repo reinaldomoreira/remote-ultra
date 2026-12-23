@@ -72,7 +72,7 @@ reconnection after 30 seconds of video, or a switch to another monitor, goes bac
 
 ## Open ports
 
-Turn on *Allow connections from the internet* in Sunshine's network settings, then restart Sunshine: the router may open the
+Turn on *Allow connections from the internet* in the host's network settings, then restart the host program: the router may open the
 ports by itself. Otherwise forward these to the host:
 
 - TCP 47984, 47989 and 48010

@@ -128,7 +128,7 @@ async function main() {
 
   const tests = {
     modes: () => rig({}, async (rigged) => {
-      const { open, hostPid } = runs(rigged);
+      const { open, killHost } = runs(rigged);
       let session = await open(ENTRY, '1600x900', 60);
       const { id } = session;
       session.client.kill('SIGKILL');
@@ -143,18 +143,18 @@ async function main() {
       await goes('the client died');
       session.end();
       session = await open(ENTRY, '3024x1964', 60);
-      process.kill(hostPid, 'SIGKILL');
+      killHost();
       await goes('the host was killed');
       session.end();
     }),
     headless: () => rig({}, async (rigged) => {
-      const { open, hostPid, hostLog } = runs(rigged);
+      const { open, killHost, hostLog } = runs(rigged);
       const off = keep('disable', physical.id);
       await until('the screen is disconnected', 10, () => state().displays.every(({ id }) => id !== physical.id));
       const session = await open('Desktop', '1920x1200', 60);
       const start = Date.now();
-      process.kill(hostPid, 'SIGTERM');
-      await until('the host quits', 20, () => spawnSync('kill', ['-0', hostPid]).status !== 0).catch((error) => problems.push(error.message));
+      const host = killHost('SIGTERM');
+      await until('the host quits', 20, () => rigged.gone(host)).catch((error) => problems.push(error.message));
       console.log(`the host quit after ${(Date.now() - start) / 1000} s`);
       if (!hostLog().includes(`Virtual display ${session.id} removed.`)) problems.push('headless: the host did not remove its virtual monitor before it quit');
       session.end();
@@ -162,9 +162,9 @@ async function main() {
       await until('the screen is connected again', 10, () => only(state()));
     }),
     privacy: () => rig({ privacy_mode: 'enabled' }, async (rigged) => {
-      const { open, closeApp, hostPid } = runs(rigged);
+      const { open, closeApp, killHost } = runs(rigged);
       const red = await paintPhysical();
-      for (const [what, stop] of [['the stream ended', closeApp], ['the host was killed', () => process.kill(hostPid, 'SIGKILL')]]) {
+      for (const [what, stop] of [['the stream ended', closeApp], ['the host was killed', killHost]]) {
         const session = await open('Desktop', '1600x900', 60);
         const dark = state().displays.find(({ id }) => id === physical.id);
         const black = color('display', physical.id);
@@ -181,7 +181,7 @@ async function main() {
       drop(red);
     }),
     lock: () => rig({ privacy_mode: 'enabled', lock_on_disconnect: 'enabled' }, async (rigged) => {
-      const { open, closeApp, hostPid, hostLog } = runs(rigged);
+      const { open, closeApp, killHost, hostLog } = runs(rigged);
       const red = await paintPhysical();
       const session = await open('Desktop', '1600x900', 60);
       const watched = await watch(physical.id);
@@ -197,7 +197,7 @@ async function main() {
       watched.end();
       console.log('lock: the screen showed', watched.colors);
       if (watched.colors.some((shown) => near(shown, PHYSICAL))) problems.push('the desktop was visible after the stream ended');
-      process.kill(hostPid, 'SIGKILL');
+      killHost();
       await goes('the host of a locked Mac was killed');
       drop(red);
     }),
