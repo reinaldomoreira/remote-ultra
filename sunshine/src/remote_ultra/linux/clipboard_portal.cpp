@@ -324,8 +324,7 @@ namespace remote_ultra::clipboard::portal {
        */
       template<class... Args>
       std::pair<std::uint32_t, variant_t> request(const char *method, GVariantDict *options, const char *format, Args... parameters) {
-        static unsigned count = 0;
-        const auto token = std::format("remote_ultra_{}", ++count);
+        const auto token = std::format("remote_ultra_{}", ++request_count_);
         g_variant_dict_insert(options, "handle_token", "s", token.c_str());
 
         // The response may come before the answer to the call, so the path is the one that the token leads to.
@@ -488,13 +487,18 @@ namespace remote_ultra::clipboard::portal {
         gboolean is_ours = FALSE;
         g_variant_lookup(options, "session_is_owner", "b", &is_ours);
         formats_.clear();
-        GVariantIter *formats = nullptr;
-        if (g_variant_lookup(options, "mime_types", "as", &formats)) {
+        // GNOME 46 puts the list in a tuple.
+        variant_t formats {g_variant_lookup_value(options, "mime_types", nullptr)};
+        if (formats && g_variant_is_of_type(formats.get(), G_VARIANT_TYPE("(as)"))) {
+          formats.reset(g_variant_get_child_value(formats.get(), 0));
+        }
+        if (formats && g_variant_is_of_type(formats.get(), G_VARIANT_TYPE_STRING_ARRAY)) {
+          GVariantIter iterator;
+          g_variant_iter_init(&iterator, formats.get());
           const char *format;
-          while (g_variant_iter_next(formats, "&s", &format)) {
+          while (g_variant_iter_next(&iterator, "&s", &format)) {
             formats_.emplace_back(format);
           }
-          g_variant_iter_free(formats);
         }
         is_changed_ = !is_ours;
       }
@@ -556,6 +560,7 @@ namespace remote_ultra::clipboard::portal {
       GDBusConnection *own_ = nullptr;  ///< Connection of our own session.
       bool can_open_ = true;  ///< Whether to try to open a session of our own.
       clock_t::time_point next_try_;
+      unsigned request_count_ = 0;
       variant_t response_;
 
       std::shared_ptr<session_t> listening_;  ///< Session whose signals arrive.

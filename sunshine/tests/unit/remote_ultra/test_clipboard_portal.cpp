@@ -9,12 +9,14 @@
 
 #if defined SUNSHINE_BUILD_PORTAL && defined SUNSHINE_BUILD_WAYLAND && defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
   // standard includes
+  #include <algorithm>
   #include <atomic>
   #include <chrono>
   #include <cstdio>
   #include <cstdlib>
   #include <filesystem>
   #include <functional>
+  #include <future>
   #include <mutex>
   #include <string>
   #include <vector>
@@ -26,8 +28,11 @@
   #include <src/utility.h>
   #include <src/video.h>
 
-using namespace remote_ultra::clipboard;
+using remote_ultra::clipboard::content_t;
+using remote_ultra::clipboard::text_type;
 using namespace std::literals;
+
+namespace clipboard_portal = remote_ultra::clipboard::portal;
 
 namespace platf {
   std::vector<std::string> portal_display_names(bool allow_start_timeout);
@@ -35,7 +40,7 @@ namespace platf {
 }  // namespace platf
 
 namespace {
-  constexpr auto ALLOW = "is";  ///< Keys that, with Alt, turn "Allow Remote Interaction" on and press "Share".
+  constexpr auto ALLOW = "isssssssss";  ///< "Allow Remote Interaction", and "Share", which works once that switch has moved.
   constexpr auto REFUSE = "\x1b";  ///< Escape.
 }  // namespace
 
@@ -46,7 +51,7 @@ protected:
     if (!std::getenv("REMOTE_ULTRA_TEST_GNOME")) {
       GTEST_SKIP() << "REMOTE_ULTRA_TEST_GNOME is not set";
     }
-    ASSERT_TRUE(portal::forget());
+    ASSERT_TRUE(clipboard_portal::forget());
   }
 
   void TearDown() override {
@@ -78,31 +83,49 @@ protected:
     }
   }
 
-  static bool has_question() {
-    return shell("global.get_window_actors().some(a => a.meta_window.has_focus() && /portal/.test(a.meta_window.get_wm_class()))").contains("true");
+  /**
+   * @brief Find the question that is open.
+   * @return Id of its window, or nothing but quotes.
+   */
+  static std::string question() {
+    const auto output = shell("(global.get_window_actors().map(a => a.meta_window).find(w => w.has_focus() && /portal/.test(w.get_wm_class()))?.get_id() ?? '').toString()");
+    return output.substr(output.find('\''));
   }
 
+  static bool has_question() {
+    return question().find_first_of("0123456789") != std::string::npos;
+  }
+
+  /**
+   * @brief Answer the question that opens, once.
+   * @param keys Keys to press, each with Alt unless it is Escape.
+   */
   static void answer(const std::string &keys) {
     wait_until("the question", has_question);
-    for (const auto key : keys) {
-      const auto text = key == '\x1b' ? "[Clutter.KEY_Escape]"s : "[Clutter.KEY_Alt_L, Clutter.KEY_"s + key + "]";
-      shell(
-        "const {Clutter} = imports.gi; globalThis.keyboard ??= Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);"
-        "const keys = " + text + "; keys.forEach(k => keyboard.notify_keyval(0, k, 1)); keys.reverse().forEach(k => keyboard.notify_keyval(0, k, 0))"
-      );
-    }
-    wait_until("the end of the question", []() {
-      return !has_question();
+    const auto asked = question();
+    // Again if it is still there: a window that just opened misses keys.
+    wait_until("the end of the question", [&]() {
+      for (const auto key : keys) {
+        const auto text = key == REFUSE[0] ? "[Clutter.KEY_Escape]"s : "[Clutter.KEY_Alt_L, Clutter.KEY_"s + key + "]";
+        shell(
+          "const {Clutter} = imports.gi; globalThis.keyboard ||= Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);"
+          "const keys = " + text + "; keys.forEach(k => keyboard.notify_keyval(0, k, 1)); keys.reverse().forEach(k => keyboard.notify_keyval(0, k, 0))"
+        );
+      }
+      // A pressed button takes a moment, and must find the switch as it was.
+      for (int i = 0; i < 50 && question() == asked; ++i) {
+      }
+      return question() != asked;
     });
   }
 
   static bool is_shared() {
-    return shell("Main.panel.statusArea.quickSettings._remoteAccess._handles.size > 0").contains("true");
+    return shell("Main.panel.statusArea.quickSettings._remoteAccess._handles.size > 0").contains("'true'");
   }
 
   static bool ask_for_clipboard() {
     is_streaming = true;
-    return portal::start(
+    return clipboard_portal::start(
       [](content_t content) {
         const std::scoped_lock lock {mutex};
         items.push_back(std::move(content.body));
@@ -116,7 +139,7 @@ protected:
   static void end_stream() {
     is_streaming = false;
     wait_until("the end of the clipboard's thread", []() {
-      return !portal::write({text_type, "too late"});
+      return !clipboard_portal::write({text_type, "too late"});
     });
   }
 
@@ -151,4 +174,88 @@ protected:
   static inline std::mutex mutex;
   static inline std::vector<std::string> items;
 };
+
+TEST_F(ClipboardPortalSessionTest, AsksOnceAndNotForTheNextStream) {
+  ASSERT_TRUE(ask_for_clipboard());
+  answer(ALLOW);
+  expect_shared();
+  end_stream();
+  EXPECT_FALSE(is_shared());
+
+  ASSERT_TRUE(ask_for_clipboard());
+  expect_shared();
+  EXPECT_FALSE(has_question());
+}
+
+TEST_F(ClipboardPortalSessionTest, RemembersThatTheUserRefused) {
+  ASSERT_TRUE(ask_for_clipboard());
+  answer(REFUSE);
+  wait_until("the refusal", []() {
+    return !ask_for_clipboard();
+  });
+  end_stream();
+
+  EXPECT_FALSE(ask_for_clipboard());
+  EXPECT_FALSE(has_question());
+}
+
+TEST_F(ClipboardPortalSessionTest, SharesAgainAfterTheScreenWasLocked) {
+  ASSERT_TRUE(ask_for_clipboard());
+  answer(ALLOW);
+  expect_shared();
+
+  // What GNOME Shell does for its lock screen, which a session without a login manager lacks
+  shell("global.backend.get_remote_access_controller().inhibit_remote_access()");
+  wait_until("the lock", []() {
+    return !is_shared();
+  });
+  shell("global.backend.get_remote_access_controller().uninhibit_remote_access()");
+
+  expect_shared();
+  EXPECT_FALSE(has_question());
+}
+
+TEST_F(ClipboardPortalSessionTest, StaysStoppedForTheStreamThatTheUserStopped) {
+  ASSERT_TRUE(ask_for_clipboard());
+  answer(ALLOW);
+  expect_shared();
+
+  shell("Main.panel.statusArea.quickSettings._remoteAccess._handles.forEach(h => h.stop())");
+  wait_until("the end of the session", []() {
+    return !is_shared();
+  });
+  for (int i = 0; i < 20; ++i) {
+    ASSERT_TRUE(ask_for_clipboard());  // as clients keep doing
+    ASSERT_FALSE(is_shared());
+  }
+  end_stream();
+
+  ASSERT_TRUE(ask_for_clipboard());
+  expect_shared();
+  EXPECT_FALSE(has_question());
+}
+
+// In a process of its own: the clipboard stays with the capture once it was there.
+class ClipboardPortalCaptureSessionTest: public ClipboardPortalSessionTest {};
+
+TEST_F(ClipboardPortalCaptureSessionTest, SharesWithTheOneQuestionOfTheCapture) {
+  auto names = std::async(std::launch::async, []() {
+    return platf::portal_display_names(false);
+  });
+  answer(ALLOW);
+  ASSERT_FALSE(names.get().empty());
+
+  auto display = platf::portal_display(platf::mem_type_e::system, "", {.width = 1280, .height = 800, .framerate = 60});
+  ASSERT_TRUE(display);
+  ASSERT_TRUE(ask_for_clipboard());
+  expect_shared();
+  EXPECT_FALSE(has_question());
+
+  display.reset();
+  wait_until("the end of the capture", []() {
+    return !is_shared();
+  });
+  EXPECT_TRUE(ask_for_clipboard());
+  EXPECT_FALSE(has_question());
+}
 #endif
