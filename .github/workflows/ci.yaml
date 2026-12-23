@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push:
+    branches: [wt/e2e-kde]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -275,6 +277,49 @@ jobs:
           name: host-macos
           path: sunshine/host.tar
           retention-days: 7
+
+  kde-trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Machine
+        run: |
+          uname -r
+          sudo modprobe vkms && echo vkms || modinfo vkms || ls /lib/modules/$(uname -r)/kernel/drivers/gpu/drm
+          ls -l /dev/dri /dev/uinput /dev/uhid /dev/input /sys/class/drm || true
+          grep . /sys/class/drm/card*/{status,enabled,modes} | head -50 || true
+      - name: Programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51330408554 -n installer-sunshine-linux -D built
+          gh run download 51330408554 -n installer-moonlight-linux -D built
+          (cd built && chmod +x ./*.AppImage && ./*.AppImage --appimage-extract > /dev/null)
+          sudo apt-get update
+          sudo apt-get install -y ./built/*.deb xclip x11-apps x11-utils xdotool > /dev/null
+      - name: KDE
+        run: |
+          sudo modprobe vkms
+          sudo chmod 666 /dev/uinput
+          echo 'SUBSYSTEM=="input", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kde.rules
+          sudo udevadm control --reload
+          session=$RUNNER_TEMP/kde
+          bash sunshine/tests/unit/remote_ultra/kwin-session.sh serve "$session"
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-kde.mjs --session "$session" --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+      - name: Logs
+        if: failure()
+        run: |
+          docker logs remote-ultra-kde | tail -n 60 || true
+          grep -v 'pointer' "$RUNNER_TEMP/kde/kwin.log" | tail -n 80 || true
+          docker exec remote-ultra-kde sh -c 'tail -n 20 /tmp/*.log' || true
+          for log in /tmp/remote-ultra-e2e-*/*.out; do
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 120 || true
+          done
 
   sunshine-linux:
     needs: changes
