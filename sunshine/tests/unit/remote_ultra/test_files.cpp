@@ -203,7 +203,7 @@ namespace {
       const crypto::aes_t rikey(16, key);
       token = stream_access::session_token(rikey);
       stream = stream_access::track([this]() {
-        return running && (checks_left < 0 || checks_left-- > 0);
+        return running && (checks_left < 0 || (checks_left > 0 && checks_left-- > 0));
       },
                                     rikey,
                                     std::move(cert));
