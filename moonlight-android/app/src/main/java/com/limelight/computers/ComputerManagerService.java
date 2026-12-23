@@ -29,6 +29,7 @@ import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.mdns.MdnsComputer;
 import com.limelight.nvstream.mdns.MdnsDiscoveryListener;
 import com.limelight.remote_ultra.Internet;
+import com.limelight.remote_ultra.PairingRefusal;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.NetHelper;
 import com.limelight.utils.ServerHelper;
@@ -600,6 +601,8 @@ public class ComputerManagerService extends Service {
     }
 
     public boolean addComputerBlocking(ComputerDetails fakeDetails) throws InterruptedException {
+        ComputerDetails beforeHttp = new ComputerDetails(fakeDetails);
+
         // Perform initial HTTP serverinfo fetch and cryptographic TLS identity verification
         if (!pollComputer(fakeDetails)) {
             return false;
@@ -659,6 +662,7 @@ public class ComputerManagerService extends Service {
                 }
                 httpsDetails.activeAddress = fakeDetails.activeAddress;
                 httpsDetails.serverId = verifiedServerId;
+                PairingRefusal.forgetHttpAnswer(fakeDetails, beforeHttp);
                 fakeDetails.update(httpsDetails);
             } catch (IOException | XmlPullParserException e) {
                 e.printStackTrace();
@@ -778,6 +782,7 @@ public class ComputerManagerService extends Service {
                         }
                         httpsDetails.activeAddress = fakeDetails.activeAddress;
                         httpsDetails.serverId = verifiedServerId;
+                        PairingRefusal.forgetHttpAnswer(fakeDetails, beforeHttp);
                         fakeDetails.update(httpsDetails);
                     } catch (IOException | XmlPullParserException e) {
                         e.printStackTrace();

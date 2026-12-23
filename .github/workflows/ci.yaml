@@ -82,7 +82,6 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -201,7 +200,6 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -303,18 +301,6 @@ jobs:
           ./scripts/linux_build.sh --step=validation
       - name: Build
         run: ./scripts/linux_build.sh --step=build
-      - name: Pack the tests
-        run: |
-          mkdir pack
-          ldd build/tests/test_sunshine | grep -o '/[^ ]*' | xargs cp -Lt pack
-          cp build/tests/test_sunshine pack/
-          strip -g pack/test_sunshine
-          tar -cJf pack.tar.xz pack
-      - uses: actions/upload-artifact@v7
-        with:
-          name: tests-linux
-          path: sunshine/pack.tar.xz
-          retention-days: 3
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
       - name: Package the installer

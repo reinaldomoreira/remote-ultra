@@ -40,7 +40,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 - **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase. *[Built: a stock client gets no notice when its input is refused]*
 - **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland) or with GNOME's clipboard portal (tested with GNOME 46 and 51); the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built]*
-- **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: only our desktop client tells a guest that their time ended; others show the host as unpaired]*
+- **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: our desktop client and Android app tell a guest that their time ended, the app tested on emulated Android 11 and 15; other clients show the host as unpaired]*
 - **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts, accepted for this version]*
 - **3.5** File transfer, without folders; Wayland hosts receive files but do not offer them. *[Built, not yet measured during a stream on real hardware]*
 - **3.6** Client microphone on the host. *[Built: not tried with a real microphone or call app yet]*
