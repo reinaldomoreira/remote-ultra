@@ -597,7 +597,7 @@ QSslConfiguration NvHTTP::getSslConfig(const QSslCertificate& serverCert)
 {
     QSslConfiguration config = IdentityManager::get()->getSslConfig();
     // Not for a certificate from a CA: the errors could then be about the CA's, which handleSslErrors() refuses
-    if (!serverCert.isNull() && serverCert.isSelfSigned()) {
+    if (!computeSelfSignedSpkiId(serverCert).isEmpty()) {
         config.setCaCertificates({ serverCert });
     }
     return config;
