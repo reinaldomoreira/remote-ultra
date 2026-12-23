@@ -1979,6 +1979,16 @@ namespace nvhttp {
     return {};
   }
 
+  bool is_client_allowed(const std::string_view cert) {
+    auto certificate = crypto::x509(cert);
+    if (!certificate) {
+      return false;
+    }
+
+    std::lock_guard lock {client_auth_mutex()};
+    return verify_client_certificate(certificate.get()) == nullptr;
+  }
+
   /**
    * @brief Check whether a paired client certificate is allowed to connect and return its friendly name.
    */
@@ -2059,13 +2069,7 @@ namespace nvhttp {
     }
 
     bool authorize_client_certificate(const std::string_view cert) {
-      auto certificate = crypto::x509(cert);
-      if (!certificate) {
-        return false;
-      }
-
-      std::lock_guard lock {client_auth_mutex()};
-      return verify_client_certificate(certificate.get()) == nullptr;
+      return is_client_allowed(cert);
     }
 
     bool complete_pairing(const std::string_view pairing_id, const bool success) {

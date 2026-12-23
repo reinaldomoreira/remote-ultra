@@ -366,6 +366,14 @@ namespace nvhttp {
   std::string get_cert_by_uuid(std::string_view uuid);
 
   /**
+   * @brief Check whether a certificate belongs to a client that is paired and enabled right now.
+   *
+   * @param cert PEM certificate of the client.
+   * @return `true` only for one enabled paired client. Unknown certificates are refused.
+   */
+  bool is_client_allowed(std::string_view cert);
+
+  /**
    * @brief Get all paired clients.
    * @return The list of all paired clients.
    * @examples
