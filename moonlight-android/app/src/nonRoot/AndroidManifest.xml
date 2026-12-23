@@ -12,6 +12,12 @@
         <!-- remote_ultra: reconnection -->
 
         <!-- remote_ultra: clipboard -->
+        <!-- Android itself lets the app that pastes read the one image in the clipboard -->
+        <provider
+            android:name=".remote_ultra.ClipboardImageProvider"
+            android:authorities="${applicationId}.clipboard"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
     </application>
 </manifest>

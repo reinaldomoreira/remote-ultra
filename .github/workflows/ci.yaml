@@ -541,11 +541,17 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
       # The release build is unsigned, the signing key is the owner's; it is built to see that shrinking works.
       - name: Build, lint and test
-        run: ./gradlew assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+        run: ./gradlew assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
       - uses: actions/upload-artifact@v7
         with:
           name: installer-android
           path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-clipboard-peer
+          path: moonlight-android/app/build/outputs/apk/androidTest/nonRoot/debug/*.apk
           retention-days: 7
           if-no-files-found: error
       - name: Reports
@@ -786,6 +792,10 @@ jobs:
         with:
           name: installer-android
           path: app
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-clipboard-peer
+          path: peer
       - name: Install the programs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -795,7 +805,7 @@ jobs:
           gh release download "$MOONLIGHT" --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
           echo "$MOONLIGHT_SHA256 *moonlight.apk" | sha256sum -c
           sudo apt-get update
-          sudo apt-get install -y ./host/*.deb sway swaybg
+          sudo apt-get install -y ./host/*.deb sway swaybg wl-clipboard
       - uses: ./.github/actions/android-emulator
         with:
           api: ${{ matrix.api }}
@@ -818,7 +828,7 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --clipboard-peer peer/*.apk
       - name: Logs
         if: failure()
         run: |
