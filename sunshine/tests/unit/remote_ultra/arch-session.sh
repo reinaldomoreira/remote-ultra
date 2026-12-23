@@ -4,7 +4,8 @@
 # shellcheck shell=bash
 
 # Goes on only as an ordinary user inside the container, in a session bus of its own.
-# enter_arch <stage> <packages> [docker option...]; a function `prepare`, if there is one, runs as root before.
+# enter_arch <stage> <packages> [docker option...]; the function `prepare` runs as root before.
+plugins=() # what the test binary loads by itself, whose libraries it needs too
 enter_arch() {
   local stage=$1 packages=$2
   shift 2
@@ -15,7 +16,7 @@ enter_arch() {
     libs=$(mktemp -d)
     # shellcheck disable=SC2064 # the variable is gone by then
     trap "rm -rf '$libs'" EXIT
-    ldd "$tests/test_sunshine" | grep -o '/[^ ]*' | xargs cp -Lt "$libs"
+    ldd "$tests/test_sunshine" "${plugins[@]}" | grep -o '[[:space:]]/[^ ]*' | sort -u | xargs cp -Lt "$libs"
     chmod 755 "$libs"
     docker run --rm "$@" -v "$tests:/tests:ro" -v "$libs:/libs:ro" -v "$here:/scripts:ro" \
       archlinux:base-20261220.0.641360@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334 \

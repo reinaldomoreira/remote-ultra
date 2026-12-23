@@ -10,7 +10,13 @@ prepare() {
   mkdir -p /run/dbus
   dbus-daemon --system --fork
 }
-enter_arch "${1:-}" 'gnome-shell xdg-desktop-portal-gnome mesa pipewire wireplumber wl-clipboard'
+# The capture's PipeWire is Ubuntu's and looks for its plugins where Ubuntu has them (package libpipewire-0.3-modules)
+ubuntu=/usr/lib/x86_64-linux-gnu
+if [ "${1:-}" != inside ]; then
+  plugins=("$ubuntu"/spa-0.2/support/*.so "$ubuntu"/pipewire-0.3/*.so)
+fi
+enter_arch "${1:-}" 'gnome-shell xdg-desktop-portal-gnome mesa pipewire wireplumber wl-clipboard' \
+  -v "$ubuntu/spa-0.2:$ubuntu/spa-0.2:ro" -v "$ubuntu/pipewire-0.3:$ubuntu/pipewire-0.3:ro"
 
 export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland REMOTE_ULTRA_TEST_GNOME=1
 dbus-update-activation-environment --all # the portal starts from the bus
