@@ -29,12 +29,13 @@ nothing.
 | TLS certificate | The one each program already has | Its device; the certificate is in the list |
 | Device key | X25519, new for each join. **Identifies the device in the list** | Its device |
 | Seed | 16 random bytes, new with each account key | Trusted clients, and the printed sheet. Never a host |
-| Five words | Drawn by the app from the 2048 of `packaging/account-words.txt`: 55 bits. Never chosen by the person | The person |
+| Five words | Drawn by the app from the 2048 of one list, by its language: `packaging/account-words.txt` (English) or `account-words-pt.txt` (Portuguese). 55 bits. Never chosen by the person | The person |
 | Account key | Ed25519; private key = `scrypt(words, L("account") ‖ seed, N=2^17, r=8, p=1, 32 bytes)` | Nobody: made again for each signature, then erased. The public half is in the list |
-| Recovery key | `R = D(seed, "recovery")` | Every member, in the list. It doesn't give the seed |
+| Recovery key | `R = D(seed, "recovery")` | Clients, from the seed; hosts, sealed in the list. It doesn't give the seed |
 
-**Words.** Lowercase, separated by spaces, hyphens, commas or line breaks when typed, joined by one space for scrypt. Not
-five, or one that is not in the list, is refused before scrypt.
+**Words.** Words of either list are accepted, whatever the language of the app; no word is in both. Lowercase, separated
+by spaces, hyphens, commas or line breaks when typed, joined by one space for scrypt. Not five, or one that is not in the
+list, is refused before scrypt.
 
 **Cost of scrypt.** 128 MiB. Measured 0.4 s on a desktop PC under load; about 2 to 4 s on a slow phone, an estimate.
 OpenSSL refuses it unless `maxmem` is raised: pass 256 MiB. On Android use the OpenSSL that the app already builds with,
@@ -65,10 +66,10 @@ checked exactly as received**, never written again from the parsed form.
 ```
 { "format": 1,
   "version": 7,                     1 to 2^31-1
-  "recovery": hex 32,               R
+  "recovery_check": hex 32,         H(L("recovery-check") ‖ R)
   "devices": [                      at most 32
     { "kind": "client", "name": …, "certificate": base64, "key": hex 32, "seed": hex 64 },
-    { "kind": "host",   "name": …, "certificate": base64, "key": hex 32, "topic": hex 16 } ],
+    { "kind": "host",   "name": …, "certificate": base64, "key": hex 32, "topic": hex 16, "recovery": hex 80 } ],
   "removed": [ { "key": hex 32, "certificate": hex 32 } ],      at most 64, oldest first; the certificate's H
   "links": [ { "from": hex 32, "to": hex 32, "signature": hex 64 } ],   at most 32, oldest first
   "key": hex 32 }                   the account's public key that signs this list
@@ -76,13 +77,15 @@ checked exactly as received**, never written again from the parsed form.
 
 - `name`: 1 to 64 bytes, without U+0000–1F, 7F–9F, 200B–200F, 2028–202E, 2060–206F, FEFF and lone surrogates. A device
   makes its own name fit before it joins. Show it as plain text.
-- `certificate`: at most 2,048 bytes. Clients pin a host's, so a host with a new one joins again, and one whose
-  certificate comes from an authority, which changes often, doesn't join. One that doesn't parse pairs nobody, but doesn't
-  make the list wrong. `key`, `certificate` and `topic` are unique among the devices, those that `removed` takes away
-  included.
-- `seed`: the seed for that client, sealed: `E ‖ AES-GCM(D(X25519(e, key), "seed", E ‖ key), nonce of zeros, no extra
-  data, seed)`, where `e`, `E` is a new X25519 pair for each one. A client checks that `D(seed, "recovery")` is
-  `recovery`.
+- `certificate`: at most 2,048 bytes. Clients pin a host's, so a host with a new one joins again, and a host whose
+  certificate has another issuer than subject doesn't start a join: authorities change them often. One that doesn't parse
+  pairs nobody, but doesn't make the list wrong. `key`, `certificate` and `topic` are unique among the devices, those that
+  `removed` takes away included.
+- `seed` of a client and `recovery` of a host: the seed, and `R`, sealed for that device only: `E ‖ AES-GCM(D(X25519(e,
+  key), name, E ‖ key), nonce of zeros, no extra data, secret)`, with name `"seed"` or `"host-recovery"` and a new X25519
+  pair `e`, `E` for each one. So a removed host that gets the list learns nothing of the new `R`. The device compares what
+  it opens with `recovery_check`. If that fails it still accepts the list, since a removal must not wait, and says that it
+  has to join again.
 - `removed` wins: a device whose key is in both is not a device. A removed key never comes back; the same computer joins
   again with a new one, and its old entry, if still there, moves to `removed`.
 - A device of an unknown `kind` needs only `key`, is kept, and has no right.
@@ -94,35 +97,42 @@ higher `accepted`, lower `older`, equal with the same bytes `same`, with others 
 anything: the list replaces the old one and `key` becomes the trusted key.
 
 **Who edits.** Only a client, with the words:
-1. It asks every host of its list that is online for its list and takes over what the checks accept. One that doesn't follow
-   from its own is merged, or ignored if that is not allowed (below).
-2. It checks that words and seed give the `key` of that list, and makes the change with version + 1, keeping fields it
-   doesn't know.
+1. It asks every host of its list that is online for its list and takes over what the checks accept. One that doesn't
+   follow from its own is merged, or ignored if that is not allowed (below).
+2. It checks that words and seed give the `key` of that list, and makes the change, keeping fields it doesn't know. The
+   version is one above every list with a right signature whose key is its own or leads to it.
 3. It checks its result as a receiver would, limits included, before it signs.
 4. It sends it to every host, a removed one included, tells the person which have not confirmed, and tries those again
    whenever it reaches them. When a `ring_ok` shows a lower `list_version` it sends its list; when higher, it asks for the
    host's.
 
-**Removing a device, client or host, always replaces the account key,** because a client had the seed and a host can
-listen for recoveries: new seed, same words, new key. The list gets the new `recovery`, the new seed sealed for each
-remaining client, and a link `from` the old key `to` the new one, with `signature = Ed25519(old key, L("link") ‖ from ‖
-to)`. The person prints a new sheet; the old one stops working at every host that has the new list. The only exception is
-the old entry of a computer that joins again.
+**Replacing the account key.** New seed, new key, same words. The list gets the new `recovery_check`, the new secret
+sealed for each device, and a link `from` the old key `to` the new one, with `signature = Ed25519(old key, L("link") ‖
+from ‖ to)`. The person prints a new sheet and keeps the old one until every host has confirmed: a host that missed the
+change knows only the old one.
+- **Removing a device, client or host, always does this,** because a client had the seed and a host can listen for
+  recoveries. The only exception is the old entry of a computer that joins again.
+- **New words** are the same operation without removing anyone, for when somebody may know the old ones: the new key comes
+  from the new words. The app offers it.
 
 **A host that missed several changes** needs only the newest list: it is complete, and the links lead from any earlier
 key. A replaced key can't take over a host that already left it, because no link leads back.
 
 **Two edits at once.** Each host keeps the first and answers `conflict`, `older`, or `unknown_key` when both replaced the
-key, with its own list. An editor whose change is not in that list, or in any newer one it sees later, asks for the words
-again if it no longer has them, and merges:
-- **It may merge a list only if** the signature is right **and** its `key` is the one the editor trusts, or exactly the
-  one that the words give with the seed that the list has for this device. A bad host can sign a list of its own.
-- The result has all devices of both minus those removed in either, all `removed` and `links`, and the higher version + 1.
-  If one certificate has two keys, one entry stays and the other is removed.
-- The person sees each device that only the other list has, and says whether it stays. One that doesn't is removed.
-  Otherwise someone who knows the words and has the seed of a removed client could slip a device in.
-- If the keys differ, the editor makes a third one with a link from each, since each seed is known to a device that the
-  other side removed.
+key, with its own list. An editor that meets a list which doesn't follow from its own:
+- **May merge it only if** the signature is right **and** its `key` is the one the editor trusts, or exactly the one that
+  the words give with the seed that the list has for this device. A bad host can sign a list of its own. A seed that
+  doesn't open means no. If the words were changed on one side, the person is asked for both.
+- **Has nothing to merge** if that list has no device and no `removed` entry that its own lacks (a device it removed
+  counts as known) and the links of its own lead from that key: the host is only behind. It just sends its own.
+- **Asks the person** about each device that only the other list has, and each of its own that the other removed: does it
+  stay? One that doesn't goes to `removed`. Otherwise someone who knows the words and has the seed of a removed client
+  could slip a device in, or throw all others out.
+- The result has the devices that stay, all other `removed`, all `links`, newest last, and the higher version + 1. Above
+  2^31-1 it ignores that list and names the host. For one key, or one certificate with two keys, the editor's own entry
+  stays; the other key goes to `removed`.
+- **Signs** with the key of the list that the other's links lead to, or that both share, if every device of that list
+  stays. Otherwise with a new key and a link from each, since each seed is known to a device that leaves.
 
 If two clients removed each other at once, each host keeps the first, and the person settles it at the host.
 
@@ -135,7 +145,8 @@ If two clients removed each other at once, each host keeps the first, and the pe
 - Each entry acts once: a device that the host's owner removes, or pairs again by PIN, stays so.
 - Pairing changes are stored first and the list after them, so that a crash repeats the change instead of losing it. If
   they can't be stored, streams still end, but the list isn't stored and the answer isn't `accepted`: the host sends none.
-- If its own key is not in the list, it has left: it unpairs the devices the account added and erases the account.
+- If the list has no `host` with its own key, it has left: it unpairs the devices the account added and erases the
+  account.
 
 A client that is no longer in an accepted list erases seed and account. It pins the certificate of each `host`, and never
 replaces a different one it already pinned without asking.
@@ -196,13 +207,15 @@ ASCII characters: `D(code, "join-listen")` is the address secret (section 7), `"
    r)`, modulo 1,000,000, with zeros in front. T also shows name and kind of N.
 6. The person sees that the digits are equal, confirms it on N, and on T types the five words. T edits the list (section
    3) and answers every `open` of the next 120 s with `{"reply_to", "code": "joined", "list", "signature"}`.
-7. N takes it only after the person confirmed: the list passes section 3 and is signed by `account` itself, not by a key
-   that links lead to; it has N's own kind, key, certificate and topic; and its seed, for a client, gives its `recovery`.
-   Anything else ends the join.
+7. N uses it only after the person confirmed; one that comes earlier it keeps, and stops asking. The list passes section 3
+   and is signed by `account` itself, not by a key that links lead to; it has N's own kind, key, certificate and topic;
+   and what it seals for N fits `recovery_check`. Anything else ends the join.
 
-T asks the hosts for the newest list before it shows the code, and stops if the account key changed before it signs. It
-copies into the list only the fields of section 3. If the certificate is already there, it says before the words which
-device this one replaces. A `device` with a wrong field, or with a key of low order, ends the join.
+T asks the hosts for the newest list before it shows the code, not again at the end, and stops if the account key changed.
+**Right before it signs it checks that the join hasn't ended**, by its 600 s or otherwise; if so, it signs nothing. The
+120 s start with the signature. It copies into the list only the fields of section 3. If the certificate is already there,
+it says before the words which device this one replaces. A `device` with a wrong field, or with a key of low order, ends
+the join.
 
 **One code, one device.** A second `join` with other bytes, an `open` that doesn't match, or any other message ends it: T
 answers `refused` to everything from then on and tells the person to start again with a new code. If that happens after
@@ -228,7 +241,10 @@ the sheet needs only the code and works while any host is online.
 3. N checks that the list passes section 3, is signed by its account key itself (links don't count), and that the sender
    is a `host` in it.
 4. That host may have missed a change. So N sends `recover` again, with new ids, to the own address of every host in the
-   list, where hosts take it too, and uses the highest version that passes step 3. Then it adds itself like any editor.
+   list, where hosts take it too, and uses the highest version that passes step 3. `wrong_words` or silence from one of
+   them is ignored. Then N adds itself like any editor, with these answers in place of step 1 there.
+
+A host that missed a change of the key listens only at the address of the old sheet. The app says so when nobody answers.
 
 It works at once; every device shows that one was added. The sheet alone gives nothing but the chance to try words at a
 host. If its thief also listens at the address while the owner recovers, they can go on offline, at the cost in section 2.
@@ -258,7 +274,7 @@ a removed device can't answer in place of a host.
   and the first answer counts. So a connection that died unnoticed doesn't hide the host, and all hosts can listen for a
   recovery.
 - Default limits a minute, each new listener counted: 60 requests of one IP address to one topic, 120 of one IP address,
-  600 to one topic.
+  600 to one topic. An IPv6 address counts with its whole /64.
 - Listeners send a WebSocket ping every 60 s. They connect again after 1 s, doubling up to 5 minutes, with a random part;
   only a connection that lasted 5 minutes starts from 1 s again. After code 4000 they wait 5 minutes.
 - It writes no topic, secret, body or address to a log or disk.
@@ -285,7 +301,7 @@ change one, add a device, or answer for one.
 
 - Someone who controls a trusted client while the words are typed on it.
 - Someone who knows the words *and* has the seed of a removed client or an old sheet: they can take over hosts that
-  haven't been reached since that removal. The format allows new words with a new key.
+  haven't been reached since that change. The owner's devices refuse their list, or ask before a merge.
 - A host that nobody has reached since a removal: it accepts the removed device until then. The app shows it as not
   confirmed.
 - A compromised host: it knows the list, and stays able to spoil recoveries until it is removed. It can't sign a list, nor
@@ -293,11 +309,12 @@ change one, add a device, or answer for one.
 - **Blocked recovery:** whoever has a stolen client of the current list, or the sheet, can listen for the recovery too and
   answer first. They can't get in or sign, but the owner may have to go to a computer and start a new account there.
 - An account without any host: changes reach only the device that joins. Add a computer before a second client.
-- Flooding: many addresses together can use up the free plan or the limit of a topic, also to hold back a removal. Saved
-  addresses keep working.
+- Flooding: one IP address is enough to use up the free plan in a day, and ten to reach the limit of a topic, also to hold
+  back a removal. Saved addresses keep working.
 
-## Word list
+## Word lists
 
-`packaging/account-words.txt` is the English list of [BIP 39](https://github.com/bitcoin/bips/tree/master/bip-0039)
-(commit 79c931ea), unchanged. MIT license, © 2013 Marek Palatinus, Pavol Rusnak, Aaron Voisine and Sean Bowe. The first
-four letters tell each word apart. Another language needs only its own list: scrypt takes the text.
+`packaging/account-words.txt` and `account-words-pt.txt` are the English and Portuguese lists of [BIP
+39](https://github.com/bitcoin/bips/tree/master/bip-0039) (commit 79c931ea), unchanged. MIT license, © 2013 Marek
+Palatinus, Pavol Rusnak, Aaron Voisine and Sean Bowe. Only lowercase `a` to `z`. Within one list the first four letters
+tell each word apart, across both they don't. Another language needs only its own list: scrypt takes the text.

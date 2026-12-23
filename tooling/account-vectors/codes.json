@@ -9,6 +9,10 @@
    "expect": "river candy oxygen salute jungle"
   },
   {
+   "input": "Alicate englobar MADRINHA pilastra vetorial",
+   "expect": "alicate englobar madrinha pilastra vetorial"
+  },
+  {
    "input": "river candy oxygen salute",
    "error": "bad_words"
   },
@@ -49,6 +53,12 @@
    "seed": "940466d7ed4b2c1b7b50dbdb3ab8ec71",
    "private": "6010f11e74ad882f94bd861f5e189516d0f2e78fd46d8f482619878ef1a12190",
    "key": "819cce2592360f25f7fccf08876ca9bf9a9cd99f66b6d29fd423e45477ee8771"
+  },
+  {
+   "words": "alicate englobar madrinha pilastra vetorial",
+   "seed": "f23de82d313d9857658f9f67d8d750a2",
+   "private": "4a9aa7d3efe2a6314969658c101aeda89fbe3c19bcf6134cabb379935237414f",
+   "key": "07321c2ac6716ee15b13a9e770a7b617d0ab0635e0d9813d727cddc5bc428392"
   }
  ],
  "recovery": [

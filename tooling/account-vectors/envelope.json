@@ -139,24 +139,56 @@
    "error": "wrong_answer"
   }
  ],
- "seed": [
+ "secret": [
   {
-   "name": "good",
+   "name": "seed",
+   "type": "seed",
    "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
    "sealed": "8ab99e624ed3a93fc9b8b5b85f192efe9ef5ee6b5fd3526bc599e2ef5448cc7902478fb1816def18b5588a454ca14da7f46e0f8a9bb8d2c1019a3a6edda9d0de",
    "ephemeral": "09e788b08d36a45b4b4fc62f194d95b61d4c6b3311418a61e8cdf71706a2b27c",
-   "seed": "d11d895c4125048fa69d69dd66e8e63f"
+   "secret": "d11d895c4125048fa69d69dd66e8e63f"
+  },
+  {
+   "name": "recovery key",
+   "type": "host-recovery",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "sealed": "6277ec5049a3147df483b70874b753f7b5d005a8989eb7562a2765721d8840052ea4ed0f4fd2c622db9df6a4ddbaf43a3b61f33d9e6ee90b27ff4615ac268adb5b5f3afaf2a0a11dc22fbee581941b0b",
+   "ephemeral": "762339af0390a6149f90eab992e2286778ac2b5a8b7f93c692d6c78084622da1",
+   "secret": "da414a2812954866adb42491497fd306f747aa379c153f135ae012a280016c06"
+  },
+  {
+   "name": "one opened as the other",
+   "type": "seed",
+   "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+   "sealed": "6277ec5049a3147df483b70874b753f7b5d005a8989eb7562a2765721d8840052ea4ed0f4fd2c622db9df6a4ddbaf43a3b61f33d9e6ee90b27ff4615ac268adb5b5f3afaf2a0a11dc22fbee581941b0b",
+   "error": "unreadable"
   },
   {
    "name": "of another device",
+   "type": "seed",
    "private": "45dcc988250f5b56d65bdd29f744960b129e148e33c03db83d4f1c1d8607a801",
    "sealed": "8ab99e624ed3a93fc9b8b5b85f192efe9ef5ee6b5fd3526bc599e2ef5448cc7902478fb1816def18b5588a454ca14da7f46e0f8a9bb8d2c1019a3a6edda9d0de",
    "error": "unreadable"
   },
   {
+   "name": "recovery key of another host",
+   "type": "host-recovery",
+   "private": "351965414dfb7b8ac40869df479f0473d6270b3bf1c0d3aad05af037a027d880",
+   "sealed": "6277ec5049a3147df483b70874b753f7b5d005a8989eb7562a2765721d8840052ea4ed0f4fd2c622db9df6a4ddbaf43a3b61f33d9e6ee90b27ff4615ac268adb5b5f3afaf2a0a11dc22fbee581941b0b",
+   "error": "unreadable"
+  },
+  {
    "name": "changed byte",
+   "type": "seed",
    "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
    "sealed": "8ab99e624ed3a93fc9b8b5b85f192efe9ef5ee6b5fd3526bc599e2ef5448cc7902478fb1816def18b4588a454ca14da7f46e0f8a9bb8d2c1019a3a6edda9d0de",
+   "error": "unreadable"
+  },
+  {
+   "name": "key of low order",
+   "type": "seed",
+   "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+   "sealed": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
    "error": "unreadable"
   }
  ],

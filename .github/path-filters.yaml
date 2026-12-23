@@ -22,7 +22,7 @@ moonlight:
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
   - *account
-  - 'packaging/account-words.txt'
+  - 'packaging/account-words*.txt'
 android:
   - *shared
   - 'moonlight-android/**'

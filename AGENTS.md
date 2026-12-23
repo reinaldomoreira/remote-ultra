@@ -52,7 +52,7 @@ moonlight-android/  fork of moonlight-stream/moonlight-android (Android client, 
 docs/           remote-access.md (user guide), account-format.md (the bytes of the optional account), releasing.md (how the owner makes a release), signing.md (code signing policy)
 PRIVACY.md      every server the programs contact, and the switches
 packaging/      brand.json: the product's name, ids and URLs, the only place that holds them;
-                account-words.txt (the words that confirm a device); updates.json (feed and public keys of the updater); release.sh (collects and signs); macos/ (one app with client and host, and its test);
+                account-words*.txt (the words that confirm a device); updates.json (feed and public keys of the updater); release.sh (collects and signs); macos/ (one app with client and host, and its test);
                 linux/ (the .deb with host and client, and its test; icon); windows/ (the .msi with both, and its test)
 tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.mjs (unattended stream test),
                 e2e-android.mjs (the same with a phone in an emulator; its parts: e2e-android-clipboard.mjs,
