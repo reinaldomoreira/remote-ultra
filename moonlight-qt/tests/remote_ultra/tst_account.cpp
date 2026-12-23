@@ -2,6 +2,7 @@
 #include "accountmailbox.h"
 #include "runner.h"
 #include "remote_ultra/account.h"
+#include "remote_ultra/recoverysheet.h"
 #include "settings/streamingpreferences.h"
 
 #include <QProcess>
@@ -11,6 +12,12 @@
 #include <QTemporaryDir>
 
 #include <memory>
+
+#ifdef Q_OS_WIN32
+#include <qt_windows.h>
+#include <aclapi.h>
+#include <sddl.h>
+#endif
 
 using namespace AccountFormat;
 
@@ -106,6 +113,7 @@ private:
         config.now = [] { return s_Now; };
         config.steady = [] { return s_Steady; };
         config.setting = "account-" + name;
+        config.documents = QFileInfo(QSettings().fileName()).path() + "/documents";
         return config;
     }
 
@@ -713,6 +721,128 @@ private slots:
         refresh(*laptop);
         QTRY_VERIFY(laptop->unconfirmed().isEmpty());
         QCOMPARE(attic.list, laptop->list()); // so it knows that it is out
+    }
+
+    void dismissedComputerIsStillTold()
+    {
+        const auto laptop = create("laptop");
+        AccountHost attic(*m_Mailbox, "attic", certificateOf("attic"));
+        addHost(*laptop, attic);
+        laptop->dismiss(attic.key()); // only a removed one
+        attic.setOnline(false);
+        QCOMPARE(laptop->run([&]() { laptop->remove(attic.key(), laptop->words); }), QString());
+        QCOMPARE(laptop->unconfirmed().size(), 1);
+
+        laptop->dismiss(attic.key());
+
+        QVERIFY(laptop->unconfirmed().isEmpty());
+        QCOMPARE(laptop->run([&]() { laptop->changeWords(laptop->words); }), QString());
+        QVERIFY(laptop->unconfirmed().isEmpty()); // also after another change
+        Client again(m_Mailbox->url(), "laptop");
+        QVERIFY(again.unconfirmed().isEmpty());
+        attic.setOnline(true);
+        refresh(again);
+        QTRY_COMPARE(attic.list, again.list());
+        QTRY_VERIFY(again.saved()["leaving"].toArray().isEmpty());
+    }
+
+    void sheetComesBackUntilItIsConfirmed()
+    {
+        auto client = create("laptop");
+        QCOMPARE(client->unsavedCode(), client->code);
+        QVERIFY(!QSettings().value("account-laptop").toString().contains(client->words.split(' ')[0] + ' '));
+
+        Client again(m_Mailbox->url(), "laptop"); // after a crash
+        QCOMPARE(again.unsavedCode(), client->code);
+        again.confirmSheet();
+
+        QCOMPARE(again.unsavedCode(), QString());
+        QCOMPARE(Client(m_Mailbox->url(), "laptop").unsavedCode(), QString());
+        QCOMPARE(again.state(), QString("member"));
+    }
+
+    void eachNewSheetHasToBeConfirmed()
+    {
+        const auto laptop = create("laptop");
+        laptop->confirmSheet();
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*laptop, desk);
+        QCOMPARE(laptop->unsavedCode(), QString()); // the same sheet
+
+        // With new words the person says so before they count
+        QCOMPARE(laptop->run([&]() { laptop->changeWords(laptop->words); }), QString());
+        QCOMPARE(laptop->unsavedCode(), QString());
+
+        QCOMPARE(laptop->run([&]() { laptop->remove(desk.key(), laptop->words); }), QString());
+        QCOMPARE(laptop->unsavedCode(), laptop->code);
+    }
+
+    // Its code is the only one that the old sheet can be saved from
+    void newWordsThatDontComeKeepTheUnsavedSheet()
+    {
+        const auto laptop = create("laptop");
+        const QString code = laptop->code;
+        laptop->answersSheet = false;
+        QSignalSpy sheet(laptop.get(), &Account::sheetMade);
+        laptop->changeWords(laptop->words);
+        QVERIFY(sheet.wait(30000));
+
+        laptop->confirmSheet(); // too early: the change still waits
+        QCOMPARE(laptop->run([&]() { laptop->confirmWords(false); }), QString("cancelled"));
+
+        QCOMPARE(laptop->unsavedCode(), code);
+    }
+
+    void anotherDevicesSheetReplacesTheUnsavedOne()
+    {
+        const auto laptop = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*laptop, desk);
+        Client phone(m_Mailbox->url(), "phone");
+        addClient(*laptop, phone);
+        QVERIFY(!laptop->unsavedCode().isEmpty());
+        QCOMPARE(phone.unsavedCode(), QString());
+
+        QCOMPARE(phone.run([&]() { phone.changeWords(phone.words); }), QString());
+        QTRY_VERIFY(agree(phone, desk));
+        refresh(*laptop);
+
+        QTRY_COMPARE(laptop->list(), phone.list());
+        QCOMPARE(laptop->unsavedCode(), QString());
+    }
+
+    void savedSheetIsForItsOwnerOnly()
+    {
+        const auto client = create("laptop");
+
+        const QString path = client->saveSheet("one");
+        const QString second = client->saveSheet("two");
+
+        QVERIFY(!path.isEmpty() && !second.isEmpty() && path != second);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("one"));
+        QVERIFY(QFileInfo(path).fileName().endsWith("-recovery-2027-01-15.txt"));
+#ifdef Q_OS_WIN32
+        PSECURITY_DESCRIPTOR descriptor = nullptr;
+        LPWSTR text = nullptr;
+        QCOMPARE(GetNamedSecurityInfoW(reinterpret_cast<LPCWSTR>(path.utf16()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, &descriptor), DWORD(ERROR_SUCCESS));
+        QVERIFY(ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &text, nullptr));
+        QCOMPARE(QString::fromWCharArray(text), QString("D:P(A;;FA;;;OW)"));
+        LocalFree(text);
+        LocalFree(descriptor);
+#else
+        const QFileDevice::Permissions others = QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther;
+        QVERIFY(!(QFile::permissions(path) & others));
+#endif
+    }
+
+    void sheetThatCantBeSavedHasNoPath()
+    {
+        QFile file(m_Dir.filePath("no folder"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(RecoverySheet::save(file.fileName() + "/x", QDate(2027, 1, 15), "one"), QString());
+        QCOMPARE(RecoverySheet::save(QString(), QDate(2027, 1, 15), "one"), QString());
     }
 
     void wrongClockGetsASecondTry()

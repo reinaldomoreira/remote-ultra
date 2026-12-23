@@ -11,6 +11,7 @@
 
 #include <QLocale>
 #include <QReadLocker>
+#include <QStandardPaths>
 #include <QSysInfo>
 #include <QThreadPool>
 #include <QtQml>
@@ -23,6 +24,7 @@ void Account::registerType()
         config.mailbox = MailboxClient::address();
         config.certificate = QSslCertificate(IdentityManager::get()->getCertificate()).toDer();
         config.name = QSysInfo::machineHostName();
+        config.documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
         config.portuguese = [] {
             const auto language = StreamingPreferences::get()->language;
             return language == StreamingPreferences::LANG_PT || language == StreamingPreferences::LANG_PT_BR ||

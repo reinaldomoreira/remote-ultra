@@ -1,6 +1,7 @@
 #include "account.h"
 #include "internet.h"
 #include "launcher.h"
+#include "recoverysheet.h"
 #include "settingsfile.h"
 
 #include <QElapsedTimer>
@@ -204,9 +205,16 @@ QVariantList Account::unconfirmed() const
         }
     }
     for (const QJsonValue& host : m_State.leaving) {
-        add(host.toObject(), true);
+        if (!host["dismissed"].toBool()) {
+            add(host.toObject(), true);
+        }
     }
     return hosts;
+}
+
+QString Account::unsavedCode() const
+{
+    return m_State.sheetUnsaved && !m_State.seed.isEmpty() ? recoveryCode(m_State.seed) : QString();
 }
 
 // Whoever calls it later checks that the account is still the same one
@@ -274,6 +282,7 @@ void Account::load()
             }
             state.leaving = from["leaving"].toArray();
             state.merged = from["merged"].toVariant().toStringList();
+            state.sheetUnsaved = from["sheet_unsaved"].toBool();
         }
     } catch (const Refusal& refusal) {
         qWarning() << "The saved account is not usable:" << refusal.code;
@@ -298,7 +307,8 @@ bool Account::save(const State& state)
     // shortcut: two windows that write in the same instant can still undo each other, take a HostLock if that ever happens.
     // One value, so that a crash can't leave half of a change
     const Secret bytes = write({ { "device", hex(state.device) }, { "seed", hex(state.seed) }, { "list", QString::fromLatin1(state.list.toBase64()) },
-                                 { "signature", hex(state.signature) }, { "confirmed", confirmed }, { "leaving", state.leaving }, { "merged", QJsonArray::fromStringList(state.merged) } });
+                                 { "signature", hex(state.signature) }, { "confirmed", confirmed }, { "leaving", state.leaving }, { "merged", QJsonArray::fromStringList(state.merged) },
+                                 { "sheet_unsaved", state.sheetUnsaved } });
     QSettings settings;
     settings.sync();
     if (settings.value(m_Config.setting).toByteArray() != m_Saved) {
@@ -619,6 +629,8 @@ void Account::takeOver(const Signed& theirs)
     } catch (const Refusal&) {
         next.seed = Secret();
     }
+    // The device that replaced the seed has shown the sheet of the new one
+    next.sheetUnsaved = next.sheetUnsaved && next.seed == m_State.seed;
     if (!save(next)) {
         return;
     }
@@ -779,6 +791,7 @@ void Account::apply(const Keys& keys, KeyChange keyChange, const Change& change,
             append(list, "links", signLink(keys.mine, publicOf(KeyType::Sign, keys.next)), MAX_LINKS);
             sealForAll(list, keys.nextSeed);
             next.seed = keys.nextSeed;
+            next.sheetUnsaved = keyChange == KeyChange::NewSeed; // confirmWords() was for the whole sheet
         }
         error = commit(next, list, keys.next);
     } catch (const Refusal& refusal) {
@@ -797,6 +810,43 @@ void Account::confirmWords(bool kept)
 {
     if (const auto pending = std::exchange(m_Pending, {})) {
         kept ? pending() : finish("cancelled");
+    }
+}
+
+void Account::confirmSheet()
+{
+    if (m_Busy) {
+        return; // the sheet of confirmWords(), which is not in use yet
+    }
+    load(); // another window of this app may have changed it
+    if (m_State.sheetUnsaved) {
+        State next = m_State;
+        next.sheetUnsaved = false;
+        if (save(next)) {
+            m_State = next;
+        }
+    }
+    emit changed();
+}
+
+QString Account::saveSheet(const QString& text) const
+{
+    return RecoverySheet::save(m_Config.documents, QDateTime::fromSecsSinceEpoch(m_Config.now()).date(), text);
+}
+
+void Account::dismiss(const QString& key)
+{
+    State next = m_State;
+    for (int i = 0; i < next.leaving.size(); i++) {
+        if (next.leaving.at(i)["key"] == key) {
+            QJsonObject host = next.leaving.at(i).toObject();
+            host["dismissed"] = true;
+            next.leaving.replace(i, host);
+        }
+    }
+    if (next.leaving != m_State.leaving && save(next)) {
+        m_State = next;
+        emit changed();
     }
 }
 
@@ -858,6 +908,7 @@ void Account::create()
     State next;
     next.device = randomBytes(32);
     next.seed = randomBytes(16);
+    next.sheetUnsaved = true;
     inBackground([=]() {
         try {
             return accountKey(words, next.seed);
@@ -1032,6 +1083,9 @@ void Account::applyMerge(const Keys& keys, bool shown)
             if (keys.theirs != keys.mine) {
                 append(merged.list, "links", signLink(keys.mine, publicOf(KeyType::Sign, signer)), MAX_LINKS);
             }
+        }
+        if (merged.signer != "mine") {
+            next.sheetUnsaved = !newWords; // with new words, confirmWords() was for the whole sheet
         }
         sealForAll(merged.list, next.seed);
         merged.list["version"] = qMax(merged.list["version"].toInteger(), m_Floor + 1);

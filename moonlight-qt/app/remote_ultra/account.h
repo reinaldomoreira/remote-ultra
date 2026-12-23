@@ -31,7 +31,7 @@ class Account : public QObject
     // { key, kind, name, self, confirmed, code, otherCertificate }. otherCertificate: this computer was paired with another
     // one, which stays until the person deletes it from the list of computers
     Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
-    // Computers that don't have the newest list yet: { key, name, removed, code }
+    // Computers that don't have the newest list yet: { key, name, removed, code }. Without those of dismiss()
     Q_PROPERTY(QVariantList unconfirmed READ unconfirmed NOTIFY changed)
     // Joining. After showCode(): "connecting", "code" (with code), "opening", "compare" (digits, name, kind, replaces),
     // "approved". After enterCode(): "looking", "compare" (digits), "waiting", "joined". Both: "failed" (reason). Empty otherwise
@@ -42,6 +42,8 @@ class Account : public QObject
     // What merge() needs to know: { key, name, kind, added, replaces, stays }. added: only the other list has it; otherwise
     // the other list removed it. replaces: the name of the device that goes if this one stays. stays: undefined without an answer
     Q_PROPERTY(QVariantList questions READ questions NOTIFY changed)
+    // The recovery code of the last sheet, until confirmSheet(). Also after a restart, but never the words. Empty otherwise
+    Q_PROPERTY(QString unsavedCode READ unsavedCode NOTIFY changed)
 
 public:
     struct Config
@@ -55,6 +57,7 @@ public:
         std::function<qint64()> now; // UTC seconds
         std::function<qint64()> steady; // seconds of a clock that nobody sets
         QString setting = "account"; // where it is saved
+        QString documents; // the folder for saveSheet()
     };
 
     // For QML, with the computers of its ComputerManager
@@ -71,6 +74,7 @@ public:
     QVariantMap join() const { return m_Join; }
     bool conflict() const { return !m_Others.isEmpty(); }
     QVariantList questions() const;
+    QString unsavedCode() const;
 
     // Call it when the list of computers opens. Asks the computers where they are, once a minute at most
     Q_INVOKABLE void refresh();
@@ -89,6 +93,12 @@ public:
     Q_INVOKABLE void changeWords(const QString& words);
     // After sheetMade() with new words that nothing uses yet, `busy` stays true until this: whether the person wrote them down
     Q_INVOKABLE void confirmWords(bool kept);
+    // The person has the last sheet
+    Q_INVOKABLE void confirmSheet();
+    // Writes a sheet to a new file that only its owner can read, and returns its path. Empty if that failed
+    Q_INVOKABLE QString saveSheet(const QString& text) const;
+    // A removed computer that is not worth a notice any more. It is still told when it answers
+    Q_INVOKABLE void dismiss(const QString& key);
     // Forgets the account on this device only
     Q_INVOKABLE void leave();
     Q_INVOKABLE void answer(const QString& key, bool stays);
@@ -99,7 +109,7 @@ public:
 signals:
     void changed();
     void finished(const QString& code);
-    // For paper, once: nothing keeps them. words: empty if those that the person typed are still right. Before new words
+    // For paper, once: nothing keeps the words, and the code can be had again only until confirmSheet(). words: empty if those that the person typed are still right. Before new words
     // replace others it waits for confirmWords(), as losing them would lock the account
     void sheetMade(const QString& words, const QString& recoveryCode);
     void deviceAdded(const QString& name, const QString& kind);
@@ -117,7 +127,8 @@ private:
         QByteArray list; // exactly as signed
         QByteArray signature;
         QMap<QString, int> confirmed; // the version that each host has
-        QJsonArray leaving; // removed hosts that don't know it yet
+        QJsonArray leaving; // removed hosts that don't know it yet, with `dismissed` if the person doesn't want to hear of one
+        bool sheetUnsaved = false; // the person has not confirmed the sheet of this seed
         QStringList merged; // SHA-256 of lists that are part of ours: who still has one is only behind
     };
     struct Watch
