@@ -64,7 +64,14 @@ export function colorAt(xwd, x, y) {
 
 const isColor = (found, wanted) => found.every((value, i) => Math.abs(value - parseInt(wanted.slice(i * 2, i * 2 + 2), 16)) < 24);
 
-const windows = () => streamWindows(run('xwininfo', '-root', '-tree'));
+// xwininfo fails when a window closes meanwhile
+function tree() {
+  for (;;) {
+    const { status, stdout } = spawnSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
+    if (status === 0) return stdout;
+  }
+}
+const windows = () => streamWindows(tree());
 const place = (id) => geometry(run('xwininfo', '-id', id));
 
 // As slow as a hand. In one jump, the window that the mouse leaves may report its edge after the other its position, and a
@@ -139,7 +146,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   };
 
   const gui = startClient('gui', []);
-  const app = await until('the app opens', 30, () => new RegExp(`(0x[0-9a-f]+) "${brand.name}".* 1280x600`).exec(run('xwininfo', '-root', '-tree'))?.[1]);
+  const app = await until('the app opens', 30, () => new RegExp(`(0x[0-9a-f]+) "${brand.name}".* 1280x600`).exec(tree())?.[1]);
   const inApp = (x, y) => {
     run('xdotool', 'windowactivate', '--sync', app);
     const origin = place(app);
