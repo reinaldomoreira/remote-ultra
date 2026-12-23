@@ -552,7 +552,7 @@ jobs:
         run: |
           f=app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
           cp $f /tmp/fixed
-          git fetch -q --depth 1 origin wt/android-base
+          git fetch -q --depth 1 origin 23b98c4729410627fe57797aae4250605fb52a31
           git show FETCH_HEAD:moonlight-android/$f > $f
           ./gradlew testNonRootDebugUnitTest --tests '*HostTrustTest*' > /tmp/unfixed.log 2>&1 && exit 1
           cp /tmp/fixed $f
