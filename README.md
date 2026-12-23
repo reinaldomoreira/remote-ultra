@@ -37,19 +37,33 @@ A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
 *Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
-During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality or quit. Use the arrow keys, Enter and Esc.
+During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, exchange files or quit. Use the arrow keys, Enter and Esc.
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
 
 ## Clipboard, keyboard and privacy
 
 - **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
-  each, no files. A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+  each; files have [their own way](#files). A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.
+
+## Files
+
+- **To the host:** drop files on the stream's window, or copy them and choose *Send copied files* in the stream's menu
+  (Ctrl+Alt+Shift+O).
+- **From the host:** copy files there and choose *Save copied files*.
+
+They arrive in the Downloads folder of the other side, marked as coming from another computer on Windows and macOS. A file
+never replaces another: it becomes `name (1)`. Progress and the result show over the stream, and the menu can cancel. After
+a lost connection the transfer goes on by itself; if you closed the stream, send or save the same file again within
+7 days and it continues where it stopped.
+
+Folders are refused, and so are names that Windows can't have. The receiving disk always keeps 1 GB free. Both sides need
+remote-ultra. A Linux host in a Wayland session receives files but can't offer them.
 
 ## Installers
 
