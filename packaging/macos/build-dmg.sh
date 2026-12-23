@@ -56,7 +56,11 @@ sign() {
 # Everything inside an app, the deepest first: a signature covers those within
 sign_contents() {
   find "$1/Contents" -path "$1/Contents/Library" -prune -o -type f -print0 | while IFS= read -r -d '' file; do
-    if file -b "$file" | grep -q '^Mach-O'; then sign "$file"; fi
+    file -b "$file" | grep '^Mach-O' > /dev/null || continue
+    # Where the libraries were on the computer that built it; here, any program could put its own there
+    otool -l "$file" | awk '$1 == "cmd" { cmd = $2 } cmd == "LC_RPATH" && $1 == "path" && $2 ~ /^\// { print $2 }' | sort -u |
+      while IFS= read -r path; do install_name_tool -delete_rpath "$path" "$file"; done
+    sign "$file"
   done
   find "$1/Contents/Frameworks" -depth -name '*.framework' -print0 | while IFS= read -r -d '' framework; do sign "$framework"; done
 }

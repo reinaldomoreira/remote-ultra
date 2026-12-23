@@ -1,0 +1,70 @@
+# TEMPORARY: the combined app from programs that an earlier run of this branch built
+name: macOS trial
+on:
+  push:
+    branches: [wt/macos-app]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: macos-trial
+  cancel-in-progress: true
+jobs:
+  trial:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51273964837 -n host-macos -n client-macos -D dl
+          mkdir built; for t in dl/*/*.tar; do tar -xf "$t" -C built; done; ls built
+      - name: Join
+        run: packaging/macos/build-dmg.sh built/Moonlight.app built/Sunshine.app app.dmg 2>&1 | grep -v 'replacing existing'
+      - name: Check
+        if: ${{ !cancelled() }}
+        run: tooling/check-dmg.sh app.dmg 2>&1 | grep -vE '^--(prepared|validated)'
+      - name: Toggle
+        if: ${{ !cancelled() }}
+        run: packaging/macos/test-host-toggle.sh app.dmg
+      - name: Button
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: |
+          set +e
+          name="$(jq -r .name packaging/brand.json)"; mkdir "$RUNNER_TEMP/i"
+          hdiutil attach app.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/i" > /dev/null; ditto "$RUNNER_TEMP/i/$name.app" "/Applications/$name.app"
+          open "/Applications/$name.app"; sleep 12
+          cat > ax.applescript <<'S'
+          on run argv
+            set wanted to item 1 of argv
+            set out to ""
+            tell application "System Events" to tell process "Moonlight"
+              set frontmost to true
+              repeat with e in (get entire contents of window 1)
+                set n to ""
+                try
+                  set n to name of (contents of e) as text
+                end try
+                if wanted is "" then
+                  if n is not "" and n is not "missing value" then set out to out & "[" & n & "] "
+                else if n is wanted then
+                  click (contents of e)
+                  return "clicked " & n
+                end if
+              end repeat
+            end tell
+            if wanted is "" then return out
+            return "not found: " & wanted
+          end run
+          S
+          ax() { perl -e 'alarm 60; exec @ARGV' osascript ax.applescript "$1" 2>&1; }
+          job() { launchctl print "gui/$(id -u)" | grep -i 'remoteultra.host' || echo 'no host in launchd'; curl -ks -o /dev/null -w 'page: %{http_code}\n' https://127.0.0.1:47990; }
+          job; ax 'This computer'; sleep 2; echo "== $(ax '')"
+          ax No; sleep 2; echo '== after No'; job
+          ax 'This computer'; sleep 2; ax Yes; sleep 25; echo '== after Yes'; job
+          ps -axo comm | grep -iE 'safari|chrome' | head -3
+          ax 'This computer'; sleep 2; echo "== $(ax '')"; ax 'Turn off'; sleep 6; echo '== after Turn off'; job
+          true
