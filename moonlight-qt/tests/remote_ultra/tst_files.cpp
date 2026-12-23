@@ -272,10 +272,26 @@ private slots:
     {
         FilePacing pacing;
         QCOMPARE(pacing.chunkBytes(), qint64(62500)); // 25 ms at 20 Mbit/s
-        for (int i = 0; i < 20; i++) {
-            pacing.pauseMs(0, 0, 10);
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(pacing.chunkBytes(), 0, 10);
         }
         QCOMPARE(pacing.chunkBytes(), FileRules::CHUNK_BYTES);
+    }
+
+    void chunksGrowWithTheRoundTrip()
+    {
+        FilePacing pacing;
+        pacing.prepare(26);
+        QCOMPARE(pacing.chunkBytes(), qint64(65000));
+    }
+
+    void tinyFilesTellNothingAboutTheNetwork()
+    {
+        FilePacing pacing;
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(1000, 5, 10);
+        }
+        QCOMPARE(pacing.chunkBytes(), qint64(64 * 1024));
     }
 
     void downloads()
@@ -316,7 +332,7 @@ private slots:
         QCOMPARE(pacing.bitsPerSecond(), qint64(4000000));
     }
 
-    void chunksShrinkUntilTheStreamHardlyWaits()
+    void chunksFitWhatTheStreamCanWaitFor()
     {
         FilePacing pacing;
         // A network of 100 Mbit/s that takes 10 ms more for each request

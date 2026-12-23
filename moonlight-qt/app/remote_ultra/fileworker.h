@@ -47,7 +47,8 @@ public:
     void prepare(quint32 rttMs);
 
     // How long to wait before the next chunk. rttMs: 0 if unknown, here and above.
-    // burstMs: how long the chunk kept the network busy, 0 if unknown.
+    // burstMs: how long the chunk kept the network busy, 0 if unknown or too short to tell.
+    // shortcut: always unknown for uploads, which leave in long bursts; measure them if input suffers.
     int pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 burstMs = 0);
 
     // A chunk leaves as one burst, which must stay short next to the stream.
@@ -60,7 +61,7 @@ private:
     quint32 m_BaselineMs = 0;
     qint64 m_SettleMs = 0; // left until the round trip shows the last slowdown
     qint64 m_PauseMs = 0; // the last one
-    qint64 m_MaxChunk = FileRules::CHUNK_BYTES; // what the stream can wait for
+    qint64 m_MaxChunk = 64 * 1024; // what the stream can wait for, as far as is known
 };
 
 // Exchanges files with the host over its paired HTTPS server, one request at a time. Lives on its own thread.
@@ -142,9 +143,9 @@ private:
     QTimer* m_Timer = nullptr; // for the next step
     void (FileWorker::*m_Step)() = nullptr;
     QElapsedTimer m_RequestTime;
-    qint64 m_FirstBytes = 0; // of the answer, that came in one piece at m_FirstMs
-    qint64 m_FirstMs = 0;
-    qint64 m_AnsweredMs = 0;
+    qint64 m_FirstBytes = 0; // of the answer, that came in one piece at m_FirstNs
+    qint64 m_FirstNs = 0;
+    qint64 m_AnsweredNs = 0;
     FilePacing m_Pacing;
     bool m_Ready = false;
     bool m_Stopped = false;
