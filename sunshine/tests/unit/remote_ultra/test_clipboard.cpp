@@ -14,6 +14,7 @@
 
 // local includes
 #include <src/config.h>
+#include <src/remote_ultra/access.h>
 #include <src/remote_ultra/clipboard.h>
 #include <src/remote_ultra/stream_access.h>
 #include <src/utility.h>
@@ -188,6 +189,17 @@ TEST_F(ClipboardTest, StreamThatIsNotRunningIsForbidden) {
   stream->running = false;
   EXPECT_EQ(ask("POST", stream->token, "", text).status, "403");
   EXPECT_TRUE(written.empty());
+}
+
+TEST_F(ClipboardTest, HeldPollOfAClientWithLimitedAccessIsForbidden) {
+  const auto guest = start_stream(1, "a");
+  const auto owner = start_stream(2, "b");
+  const auto poll = hold(*guest);
+  remote_ultra::access::sync({{"a", "", "", true, {remote_ultra::access::level_e::gamepad}}, {"b", "", "", true, {}}});
+  on_change(text);
+  finish(poll);
+  EXPECT_EQ(poll->status, "403");
+  EXPECT_TRUE(poll->body.empty());
 }
 
 TEST_F(ClipboardTest, EndedStreamIsForbidden) {

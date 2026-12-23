@@ -67,6 +67,32 @@ stream can take a while if the file being sent is on a network drive that stoppe
 Refused: folders, names that Windows can't have, and saving more than 1000 files at once. The receiving disk always keeps
 1 GB free. Both sides need remote-ultra. A Linux host in a Wayland session receives files but can't offer them.
 
+## Guests
+
+When a device pairs, the host asks whose it is. Your own gets full control, with no end. A guest gets one of these, for
+2 hours unless you choose otherwise:
+
+| Access | May |
+|---|---|
+| **View only** | See and hear a stream |
+| **Gamepad only** | Also play with a gamepad. It is not a hard barrier: Steam and Game Bar accept a gamepad on the desktop too |
+| **Full control** | Do anything you can, including approving other devices |
+
+- With view or gamepad access, a guest joins what is running, or opens a monitor or the desktop (unless you set global
+  commands, which run with it). They can't start games or apps that run commands, use the clipboard, send or fetch files,
+  create virtual monitors, close a game or change your screens, but quitting closes the plain desktop once nobody streams it. A monitor
+  nobody else is watching can stay black until something moves on it.
+- You approve a guest once; until their time ends they can connect again without asking, even while you are away.
+- *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
+  even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.
+- When a guest's time ends, their stream closes and the computer looks unpaired to them. Renew the time there; they don't
+  need to pair again.
+- While a guest streams, your own connection can't mute the host's speakers or apply its display settings.
+- Stock Sunshine shows guests as disabled devices, because it would give them full control. If you ran it with the same
+  state file, check each disabled device before you enable it again.
+- Guests connect on your network or VPN ([remote access](docs/remote-access.md)). Their Moonlight needs no changes, but it
+  says nothing when a view-only guest presses a key.
+
 ## Installers
 
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:

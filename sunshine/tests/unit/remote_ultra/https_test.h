@@ -22,10 +22,11 @@
 // local includes
 #include <src/crypto.h>
 #include <src/nvhttp.h>
+#include <src/remote_ultra/access.h>
 #include <src/uuid.h>
 
 /**
- * @brief Server and client on one event loop, so that every step is under the test's control.
+ * @brief Server and client on one event loop, so that every step is under the test's control. Clients "a" and "b" are paired.
  */
 struct HttpsTest: BaseTest {
   using server_t = SimpleWeb::ServerBase<nvhttp::SunshineHTTPS>;  ///< Server of the features.
@@ -39,6 +40,7 @@ struct HttpsTest: BaseTest {
 
   void SetUp() override {
     BaseTest::SetUp();
+    remote_ultra::access::sync({{"a", "", "", true, {}}, {"b", "", "", true, {}}});
     const auto credentials = crypto::gen_creds("HTTPS test", 2048);
     const auto prefix = "https-" + uuid_util::uuid_t::generate().string();
     certificate_file = std::filesystem::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-cert.pem");
@@ -74,6 +76,7 @@ struct HttpsTest: BaseTest {
     std::error_code ec;
     std::filesystem::remove(certificate_file, ec);
     std::filesystem::remove(private_key_file, ec);
+    remote_ultra::access::sync({});
     BaseTest::TearDown();
   }
 

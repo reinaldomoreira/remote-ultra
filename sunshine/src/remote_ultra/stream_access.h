@@ -15,6 +15,7 @@
 #include <Simple-Web-Server/server_http.hpp>
 
 // local includes
+#include "access.h"
 #include "src/crypto.h"
 
 namespace remote_ultra::stream_access {
@@ -25,6 +26,7 @@ namespace remote_ultra::stream_access {
     std::function<bool()> is_running;  ///< Whether the stream is running.
     std::string token;  ///< Token its requests carry.
     std::string cert;  ///< Certificate of its client.
+    std::shared_ptr<const access::handle_t> permission;  ///< What its client may do now.
   };
 
   /**
@@ -71,7 +73,7 @@ namespace remote_ultra::stream_access {
    * @brief Check whether a stream may use the features beside it. mutex() must be locked.
    *
    * @param stream Stream to check.
-   * @return True while it is running.
+   * @return True while it is running and its client has full access: these features are no less than typing.
    */
   bool may_use(const stream_t &stream);
 

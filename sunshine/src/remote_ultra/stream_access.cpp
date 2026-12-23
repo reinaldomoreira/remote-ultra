@@ -56,12 +56,13 @@ namespace remote_ultra::stream_access {
   }
 
   bool may_use(const stream_t &stream) {
-    return stream.is_running();
+    return stream.permission->level() == access::level_e::full && stream.is_running();
   }
 
   std::shared_ptr<void> track(std::function<bool()> is_running, const crypto::aes_t &key, std::string cert) {
+    auto permission = access::handle(cert);
     const std::scoped_lock lock {state().mutex};
-    const auto stream = state().streams.insert(state().streams.end(), {std::move(is_running), session_token(key), std::move(cert)});
+    const auto stream = state().streams.insert(state().streams.end(), {std::move(is_running), session_token(key), std::move(cert), std::move(permission)});
     for (const auto &observer : state().observers) {
       observer.on_start(*stream);
     }

@@ -353,6 +353,7 @@ namespace input {
     bool input_task_scheduled {};  ///< Whether one worker task owns packet dispatch for this stream; guarded by input_queue_lock.
 
     thread_pool_util::ThreadPool::task_id_t mouse_left_button_timeout {};  ///< Mouse left button timeout.
+    bool used_pen = false;  ///< Whether a pen may be on the screen.
 
     input::touch_port_t touch_port {{0, 0, 0, 0, 0, 0}, 0, 0, 0.0f, 0.0f, 1.0f, 1.0f, 0, 0};  ///< Touch coordinate bounds for the current stream.
 
@@ -1621,6 +1622,7 @@ namespace input {
       pointer_data->contact_area.second,
     };
 
+    input->used_pen = true;
     platf::pen_update(input->client_context.get(), pointer_data->touch_port, pen);
   }
 
@@ -2451,6 +2453,14 @@ namespace input {
   void reset_input_state(const std::shared_ptr<input_t> &input) {
     reset_mouse_buttons(input.get());
     reset_keyboard_keys(input.get());
+    input->shortcutFlags = 0;
+    input->shift_keys = {};
+    input->control_keys = {};
+    input->alt_keys = {};
+    platf::touch_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
+    if (std::exchange(input->used_pen, false)) {
+      platf::pen_update(input->client_context.get(), {}, {.eventType = LI_TOUCH_EVENT_CANCEL_ALL});
+    }
     // Another session of this client may be playing with the shared gamepads.
     if (input->gamepad_set->feedback_queue == input->feedback_queue) {
       reset_gamepads(input);
@@ -2465,12 +2475,27 @@ namespace input {
       std::lock_guard lock {retained_input_state().mutex};
       --input->active_streams;
     }
+    {
+      // What is still queued would run after the reset and stay pressed.
+      std::lock_guard lock {input->input_queue_lock};
+      input->input_queue.clear();
+    }
 
     // The key repeat may be another session's. It ends by itself once its key is released.
     task_pool.cancel(input->mouse_left_button_timeout);
 
     // Ensure input is synchronous, by using the task_pool
     task_pool.push(reset_input_state, input);
+  }
+
+  void release(const std::shared_ptr<input_t> &input) {
+    {
+      std::lock_guard lock {input->input_queue_lock};
+      input->input_queue.clear();
+    }
+    dispatch_input_task([input]() {
+      reset_input_state(input);
+    });
   }
 
   void terminate_gamepads() {
@@ -2577,7 +2602,7 @@ namespace input {
   /**
    * @brief Allocate and initialize platform input state for a stream.
    */
-  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name) {
+  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name, const bool wake_screen) {
     auto key = output_name.empty() ? session_id : session_id + '\n' + output_name;
     std::shared_ptr<input_t> input;
     bool resumed = false;
@@ -2613,6 +2638,10 @@ namespace input {
       dispatch_input_task([input, mail = std::move(mail)]() {
         rebind_input(input, mail);
       });
+    }
+
+    if (!wake_screen) {
+      return input;
     }
 
     // Workaround to ensure new frames will be captured when a client connects

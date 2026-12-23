@@ -20,6 +20,7 @@ stream: # the unattended stream between host and client
   - 'sunshine/**'
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
+  - 'tooling/e2e-sessions.mjs'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'

@@ -18,6 +18,7 @@
 
 // local includes
 #include <src/config.h>
+#include <src/remote_ultra/access.h>
 #include <src/remote_ultra/files.h>
 #include <src/remote_ultra/stream_access.h>
 #include <src/utility.h>
@@ -431,6 +432,29 @@ TEST_F(FilesTest, ClientThatLosesAccessCannotContinueAndLeavesNothing) {
   });
   config::input.keyboard = false;
   EXPECT_EQ(fetch(offer).status, "403");
+  EXPECT_EQ(post("def", {.offset = "3"}).status, "403");
+  EXPECT_TRUE(received().empty());
+}
+
+TEST_F(FilesTest, LimitedGuestsNeitherSendNorListNorFetch) {
+  using remote_ultra::access::level_e;
+  copy_file("abc");
+  const std::string offer = list()["offer"];
+  clipboard_reads = 0;
+  for (const auto level : {level_e::view, level_e::gamepad}) {
+    remote_ultra::access::sync({{"a", "", "", true, {level}}});
+    EXPECT_EQ(post("abcdef", {}).status, "403");
+    EXPECT_EQ(ask("GET", "", "", {}).status, "403");
+    EXPECT_EQ(fetch(offer).status, "403");
+  }
+  EXPECT_EQ(clipboard_reads, 0);
+  EXPECT_TRUE(received().empty());
+}
+
+TEST_F(FilesTest, LoweredAccessStopsATransferAndLeavesNothing) {
+  post("abc", {});
+  ASSERT_EQ(received().size(), 1);
+  remote_ultra::access::sync({{"a", "", "", true, {remote_ultra::access::level_e::view}}});
   EXPECT_EQ(post("def", {.offset = "3"}).status, "403");
   EXPECT_TRUE(received().empty());
 }

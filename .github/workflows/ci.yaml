@@ -758,10 +758,25 @@ jobs:
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Join a stream of a still screen
+        if: needs.sunshine-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg > /dev/null
+          # The host's screen is a Wayland session that shows a picture, the clients' an X server, so that nothing moves on
+          # the first. Twice the stream's 60 Hz makes the host send only what changes
+          echo "output HEADLESS-1 mode --custom 1280x720@120Hz bg $PWD/sunshine/docs/images/applications.png fill" > sway.conf
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          client=(built/squashfs-root/AppRun)
+          [ -f "${client[0]}" ] || client=(stock/squashfs-root/AppRun --stock-client)
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join --host /usr/bin/sunshine --client "${client[@]}"
       - name: Logs
         if: failure()
         run: |
-          for log in /tmp/remote-ultra-e2e-*/*.out; do
+          for log in sway.log /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true

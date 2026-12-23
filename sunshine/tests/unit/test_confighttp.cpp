@@ -22,6 +22,10 @@
 #include <utility>
 
 // lib includes
+#include <boost/process/v1.hpp>
+#ifdef _WIN32
+  #include <boost/process/v1/windows.hpp>
+#endif
 #include <Simple-Web-Server/client_https.hpp>
 #include <Simple-Web-Server/crypto.hpp>
 #include <Simple-Web-Server/server_https.hpp>
@@ -50,6 +54,8 @@ using namespace std::literals;
 namespace confighttp {
   void unpair(const resp_https_t &response, const req_https_t &request);
   void unpairAll(const resp_https_t &response, const req_https_t &request);
+  void updateClient(resp_https_t response, req_https_t request);
+  void getConnections(const resp_https_t &response, const req_https_t &request);
 }  // namespace confighttp
 
 namespace rtsp_stream {
@@ -366,6 +372,8 @@ protected:
     server->resource["^/password-test$"]["POST"] = confighttp::savePassword;
     server->resource["^/unpair-test$"]["POST"] = confighttp::unpair;
     server->resource["^/unpair-all-test$"]["POST"] = confighttp::unpairAll;
+    server->resource["^/update-client-test$"]["POST"] = confighttp::updateClient;
+    server->resource["^/connections-test$"]["GET"] = confighttp::getConnections;
     server->default_resource["GET"] = confighttp::getFallbackPage;
 
     // Start server
@@ -846,6 +854,70 @@ TEST_F(UnpairTest, UnpairingAllClientsEndsEveryMonitorSession) {
   ASSERT_EQ(response->status_code, "200 OK");
   EXPECT_FALSE(is_running(guest_session));
   EXPECT_FALSE(is_running(owner_session));
+}
+
+TEST_F(UnpairTest, ChangingTheAccessDoesNotEnableTheClient) {
+  ASSERT_TRUE(nvhttp::set_client_enabled(guest_uuid, false));
+  const auto response = client->request("POST", "/update-client-test", nlohmann::json {{"uuid", guest_uuid}, {"access", "view"}}.dump(), authenticated_json_headers());
+  ASSERT_EQ(response->status_code, "200 OK");
+  const auto device = nvhttp::find_client(guest.x509);
+  ASSERT_TRUE(device);
+  EXPECT_EQ(device->grant.level, remote_ultra::access::level_e::view);
+  EXPECT_FALSE(device->enabled);
+}
+
+TEST_F(UnpairTest, SwitchingOffEndsTheStreamEvenWhenItCannotBeSaved) {
+  config::nvhttp.file_state = test_web_dir.string();  // a folder, so it can't be read or written
+  const auto response = client->request("POST", "/update-client-test", nlohmann::json {{"uuid", guest_uuid}, {"access", "view"}, {"enabled", false}}.dump(), authenticated_json_headers());
+  ASSERT_EQ(response->status_code, "200 OK");
+  EXPECT_EQ(nlohmann::json::parse(response->content.string())["status"], false);
+  EXPECT_FALSE(is_running(guest_session));
+}
+
+TEST_F(UnpairTest, InvalidAccessChangesNothing) {
+  const auto response = client->request("POST", "/update-client-test", nlohmann::json {{"uuid", guest_uuid}, {"access", "view"}, {"expires_in", -1}, {"enabled", false}}.dump(), authenticated_json_headers());
+  EXPECT_EQ(response->status_code, "400 Bad Request");
+  const auto device = nvhttp::find_client(guest.x509);
+  ASSERT_TRUE(device);
+  EXPECT_EQ(device->grant.level, remote_ultra::access::level_e::full);
+  EXPECT_TRUE(device->enabled);
+}
+
+TEST_F(UnpairTest, AccessChangeIsInTheConnectionRecord) {
+  const bool original_fresh_state = config::sunshine.flags[config::flag::FRESH_STATE];
+  config::sunshine.flags[config::flag::FRESH_STATE] = false;
+  const auto headers = authenticated_json_headers();
+  client->request("POST", "/update-client-test", nlohmann::json {{"uuid", guest_uuid}, {"access", "gamepad"}, {"expires_in", 60}}.dump(), headers);
+  const auto response = client->request("GET", "/connections-test", "", headers);
+  config::sunshine.flags[config::flag::FRESH_STATE] = original_fresh_state;
+  const auto body = nlohmann::json::parse(response->content.string());
+  ASSERT_FALSE(body["connections"].empty());
+  const auto &entry = body["connections"].back();
+  EXPECT_EQ(entry["event"], "changed");
+  EXPECT_EQ(entry["name"], "guest");
+  EXPECT_EQ(entry["level"], "gamepad");
+}
+
+TEST_F(UnpairTest, SwitchingAGuestOffKeepsTheApp) {
+  // Windows refuses to let a test launch an app as execute() does, so adopt a process that outlives the test.
+#ifdef _WIN32
+  boost::process::v1::child child {"ping -n 60 127.0.0.1", boost::process::v1::std_out > boost::process::v1::null, boost::process::v1::windows::create_no_window};
+#else
+  boost::process::v1::child child {"/bin/sleep 60"};
+#endif
+  proc::proc.adopt_for_testing(42, std::move(child));
+  const auto stop_app = util::fail_guard([]() {
+    proc::proc.terminate();
+  });
+  rtsp_stream::terminate_sessions();
+  ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, std::nullopt, 60));
+  const auto response = client->request("POST", "/update-client-test", nlohmann::json {{"uuid", guest_uuid}, {"enabled", false}}.dump(), authenticated_json_headers());
+  ASSERT_EQ(response->status_code, "200 OK");
+  EXPECT_EQ(proc::proc.running(), 42);
+}
+
+TEST_F(UnpairTest, ConnectionRecordNeedsALogin) {
+  EXPECT_EQ(client->request("GET", "/connections-test")->status_code, "401 Unauthorized");
 }
 
 /**
