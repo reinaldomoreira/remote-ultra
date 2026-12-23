@@ -242,6 +242,7 @@ TEST_F(DesktopLayoutKwinSessionTest, FollowsARotatedAndScaledMonitor) {
   }));
 
   // What KWin sends for a real monitor turned like this; it never turns the picture of a virtual one
+  ASSERT_TRUE(pipewire::pipewire_display_t::init_pipewire_and_check_hwdevice_type(platf::mem_type_e::system));
   const auto display = std::make_shared<pipewire_picture_t>();
   display->output_name = name;
   display->offset_x = port.offset_x;
