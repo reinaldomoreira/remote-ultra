@@ -47,8 +47,10 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   each, no files. A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
-- **Microphone** (the host's half; the client's follows): apps on the host can hear the client's microphone, off at the
-  start of every stream. In the app, pick the virtual microphone as the input. The host needs one:
+- **Microphone:** in the stream menu (Ctrl+Alt+Shift+O), *Turn microphone on* sends this computer's microphone to a
+  remote-ultra host, and the overlay says so while it is on. It is off at the start of every stream, also after a
+  reconnection, and only one window per host can use it. In the host's apps, pick the virtual microphone that the overlay
+  names as the input. The host needs one:
   - Windows: *Steam Streaming Microphone*. If Steam is installed, turning the microphone on for the first time installs its
     driver ([install_steam_audio_drivers](sunshine/docs/configuration.md#install_steam_audio_drivers)). Without Steam,
     install [VB-CABLE](https://vb-audio.com/Cable/) and pick *CABLE Output*.
