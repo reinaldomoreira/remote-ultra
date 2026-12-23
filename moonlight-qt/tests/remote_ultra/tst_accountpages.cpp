@@ -809,7 +809,7 @@ private slots:
     // The real account, which asks nobody for this
     void realAccountIsCreatedAndConfirmed()
     {
-        const QJsonObject list = QJsonDocument::fromJson(vectors("list")["lists"]["V6"].toString().toUtf8()).object();
+        const QJsonObject list = QJsonDocument::fromJson(vectors("list")["lists"].toObject()["V6"].toString().toUtf8()).object();
         Account::Config config;
         config.mailbox = QUrl("http://127.0.0.1:1");
         config.certificate = QByteArray::fromBase64(list["devices"].toArray()[0].toObject()["certificate"].toString().toLatin1());
