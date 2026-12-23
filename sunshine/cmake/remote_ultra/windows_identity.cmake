@@ -24,7 +24,11 @@ endfunction()
 
 set(_misc "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/misc")
 set(_import "rem Copy the settings of a stock Sunshine if there are none yet\n\
-powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0import-stock-config.ps1\"\n")
+powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0import-stock-config.ps1\"\n\
+rem Only administrators may read the hash of the web password. The host keeps the permissions of a file that exists\n\
+if not exist \"%~dp0..\\config\\\" mkdir \"%~dp0..\\config\"\n\
+if not exist \"%~dp0..\\config\\sunshine_state.json\" echo {}> \"%~dp0..\\config\\sunshine_state.json\"\n\
+icacls \"%~dp0..\\config\\sunshine_state.json\" /inheritance:r /grant:r *S-1-5-32-544:F *S-1-5-18:F\n")
 rebrand_file("${_misc}/service/install-service.bat" "${_identity_dir}/service/install-service.bat" "")
 rebrand_file("${_misc}/service/uninstall-service.bat" "${_identity_dir}/service/uninstall-service.bat" "")
 rebrand_file("${_misc}/migration/migrate-config.bat" "${_identity_dir}/service/migrate-config.bat" "${_import}")

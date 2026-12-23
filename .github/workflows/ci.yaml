@@ -8,14 +8,18 @@ name: CI
 # steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml, ci-linux.yml and ci-web.yml,
 # moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml,
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
-# The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
+# release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
+  workflow_call: # release.yaml: everything, on GitHub's own runners only
+    inputs:
+      release:
+        type: boolean
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -24,14 +28,15 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
-      moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || steps.filter.outputs.android }}
-      stream: ${{ steps.filter.outputs.stream }}
-      stream-android: ${{ steps.filter.outputs.stream-android }}
+      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
+      stream: ${{ inputs.release || steps.filter.outputs.stream }}
+      stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
+      packaging: ${{ steps.filter.outputs.packaging }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,12 +73,12 @@ jobs:
         run: |
           node --test "tooling/*.test.mjs"
           node tooling/upstream.mjs check
-          shellcheck -S warning .githooks/*
+          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh
 
   sunshine-windows:
     needs: changes
     if: needs.changes.outputs.sunshine == 'true'
-    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2022' }}
+    runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -83,6 +88,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - &release-version
+        name: Give the host the exact version
+        if: inputs.release # other builds add the commit to it
+        shell: bash
+        working-directory: .
+        run: printf '%s\n' BRANCH=release "BUILD_VERSION=$(cat moonlight-qt/app/version.txt)" "COMMIT=$GITHUB_SHA" >> "$GITHUB_ENV"
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
           msystem: ucrt64
@@ -189,7 +200,7 @@ jobs:
   sunshine-macos:
     needs: changes
     if: needs.changes.outputs.sunshine == 'true'
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0' # the minimum the prebuilt macOS dependencies need
@@ -200,6 +211,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - *release-version
       - name: Install dependencies
         timeout-minutes: 10
         run: brew install --force boost cmake node pkgconf miniupnpc openssl@4 opus qtbase qtsvg
@@ -266,8 +278,8 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true'
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.packaging == 'true'
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -276,6 +288,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - *release-version
       - name: Install dependencies
         timeout-minutes: 30
         run: ./scripts/linux_build.sh --step=deps
@@ -322,7 +335,7 @@ jobs:
             qt_version: 6.12.1
           - os: macos
             qt_version: 6.11.3
-    runs-on: ${{ matrix.os == 'windows' && (vars.WINDOWS_RUNNER || 'windows-2025') || (vars.MACOS_RUNNER || 'macos-26') }}
+    runs-on: ${{ matrix.os == 'windows' && (!inputs.release && vars.WINDOWS_RUNNER || 'windows-2025') || (!inputs.release && vars.MACOS_RUNNER || 'macos-26') }}
     timeout-minutes: 90
     defaults:
       run:
@@ -421,7 +434,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -545,10 +558,54 @@ jobs:
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
+  # One .deb with host and client, for a PR that builds both.
+  package-linux:
+    needs: [changes, sunshine-linux, moonlight-linux]
+    runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*-linux
+          path: built
+          merge-multiple: true
+      - name: Build the package
+        run: |
+          version=$(cat moonlight-qt/app/version.txt)
+          ${{ inputs.release || false }} || version+="~${GITHUB_SHA::7}" # sorts before the release
+          packaging/linux/build-deb.sh built/*.deb built/*.AppImage 0.0.1 older
+          packaging/linux/build-deb.sh built/*.deb built/*.AppImage "$version" package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-linux
+          path: package/*.deb
+          retention-days: 7
+          if-no-files-found: error
+      - name: Install, upgrade and remove
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21
+        run: |
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --output stock.deb
+          echo "$SUNSHINE_SHA256 *stock.deb" | sha256sum -c
+          packaging/linux/test-deb.sh older/*.deb package/*.deb stock.deb
+      - name: Stream with the installed programs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./package/*.deb > /dev/null
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
+            --host /usr/bin/sunshine --client "/usr/bin/$(jq -r .slug packaging/brand.json)"
+
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
       run:
@@ -576,6 +633,13 @@ jobs:
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
           assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
       - uses: actions/upload-artifact@v7
+        if: inputs.release
+        with:
+          name: installer-android-unsigned
+          path: moonlight-android/app/build/outputs/apk/nonRoot/release/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
         with:
           name: installer-android
           path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
@@ -595,7 +659,7 @@ jobs:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
-    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
+    runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
@@ -668,7 +732,7 @@ jobs:
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
       - uses: actions/checkout@v7
@@ -739,7 +803,7 @@ jobs:
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -802,7 +866,7 @@ jobs:
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
     if: needs.changes.outputs.stream-android == 'true'
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
