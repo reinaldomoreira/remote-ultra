@@ -58,7 +58,8 @@ Every pull request that touches a fork builds its installers, kept for 7 days as
 `.msi` and `.exe` for Windows, `.dmg` for macOS, `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
 
 `installer-android` holds a test build of the Android app, *Remote Ultra*. So far it does what stock Moonlight does,
-reopens a lost stream, also when you come back to the app, and installs beside stock. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
+reopens a lost stream, also when you come back to the app, and installs beside stock.
+Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
 It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host
 when you are done, and its logs contain stream keys, so do not publish them.
 
