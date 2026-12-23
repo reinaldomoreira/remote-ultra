@@ -40,7 +40,8 @@ Sunshine's own certificate need nothing. Otherwise:
 
 - **The host has a new key**, for example after a reinstall: delete it from the list, add it and pair again.
 - **You gave the host a certificate from a certificate authority:** this computer must trust that authority, and you must add
-  the host by the name in the certificate, not by its IP address.
+  the host by the name in the certificate, not by its IP address. If you paired with an older version and the certificate
+  was renewed since, add the host again once; there is no new PIN.
 - **Two hosts share a certificate**, such as cloned machines or two Sunshine instances: only one of them can be used. Give each
   its own ([cert](../sunshine/docs/configuration.md#cert), [pkey](../sunshine/docs/configuration.md#pkey)).
 
