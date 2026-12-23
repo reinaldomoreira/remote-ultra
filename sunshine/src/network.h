@@ -174,9 +174,10 @@ namespace net {
   /**
    * @brief Get the encryption mode for the given remote endpoint address.
    * @param address The address used to look up the desired encryption mode.
-   * @return The WAN or LAN encryption mode, based on the provided address.
+   * @param local_address The address of this computer that the endpoint connected to.
+   * @return The WAN or LAN encryption mode. A private address that may be on the internet gets the stricter one.
    */
-  int encryption_mode_for_address(boost::asio::ip::address address);
+  int encryption_mode_for_address(boost::asio::ip::address address, boost::asio::ip::address local_address);
 
   /**
    * @brief Returns a string for use as the instance name for mDNS.

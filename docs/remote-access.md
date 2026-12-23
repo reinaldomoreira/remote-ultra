@@ -51,7 +51,7 @@ reconnection after 30 seconds of video, or a switch to another monitor, goes bac
 
 ## Open ports
 
-Turn on UPnP in Sunshine's network settings and the router may open the ports by itself. Otherwise forward these to the host:
+Turn on "Allow connections from the internet" in Sunshine's network settings and the router may open the ports by itself. Otherwise forward these to the host:
 
 - TCP 47984, 47989 and 48010
 - UDP 47998, 47999 and 48000
@@ -59,6 +59,9 @@ Turn on UPnP in Sunshine's network settings and the router may open the ports by
 These are for the default base port, 47989; another one moves them all by the same amount. **Do not forward 47990:** it is
 the host's settings page.
 
+- **After a crash:** the host closes its UPnP ports when it exits. After a crash the router closes them within an hour,
+  except a router that only makes permanent entries. There, start the host again and quit it normally before you turn the
+  switch off, or delete the entries that start with "Sunshine" in the router's settings.
 - **CGNAT:** if the router's own internet address starts with 100.64 to 100.127, or is a private one (10., 172.16 to 172.31,
   192.168.), the provider shares the public address and forwarding cannot work over IPv4. Use a VPN.
 - **Changing address:** most home addresses change from time to time. Use a dynamic DNS name, or a VPN.

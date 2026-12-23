@@ -232,6 +232,23 @@ TEST(RemoteUltraReachability, TellsVpnPeersFromProviderNeighbors) {
   EXPECT_TRUE(from_internet("100.70.0.2", "100.70.0.1", {own("100.70.0.1", 30)}));  // LTE modem
 }
 
+TEST(RemoteUltraReachability, TellsCarrierNeighborsFromTheOwnersNetworks) {
+  const auto neighbor = [](const char *peer, const char *local, const std::vector<interfaces::address_t> &addresses, const char *gateway) {
+    return is_carrier_neighbor(ip::make_address(peer), ip::make_address(local), addresses, {ip::make_address(gateway)});
+  };
+  const std::vector lan {own("192.168.1.10", 24)};
+  EXPECT_FALSE(neighbor("192.168.1.20", "192.168.1.10", lan, "192.168.1.1"));
+  EXPECT_FALSE(neighbor("192.168.1.1", "192.168.1.10", lan, "192.168.1.1"));
+  EXPECT_FALSE(neighbor("192.168.20.5", "192.168.1.10", lan, "192.168.1.1"));  // VLAN
+  EXPECT_FALSE(neighbor("10.8.0.2", "10.8.0.1", {own("10.8.0.1", 32)}, "192.168.1.1"));  // WireGuard
+  EXPECT_FALSE(neighbor("100.70.0.2", "100.70.0.1", {own("100.70.0.1", 32)}, "192.168.1.1"));  // Tailscale
+  EXPECT_FALSE(neighbor("100.70.0.2", "100.70.0.1", {own("100.70.0.1", 32)}, "100.100.100.100"));  // Tailscale exit node
+  EXPECT_FALSE(neighbor("::ffff:100.70.0.2", "::ffff:100.70.0.1", {own("100.70.0.1", 16)}, "192.168.1.1"));  // NetBird
+  EXPECT_FALSE(neighbor("100.70.0.1", "100.70.0.1", {own("100.70.0.1", 30)}, "100.70.0.2"));  // This computer
+  EXPECT_TRUE(neighbor("100.70.0.2", "100.70.0.1", {own("100.70.0.1", 30)}, "100.70.0.2"));  // LTE modem
+  EXPECT_TRUE(neighbor("::ffff:100.70.0.2", "::ffff:192.168.1.10", lan, "192.168.1.1"));
+}
+
 TEST(RemoteUltraReachability, KeepsAConflictOverTheFailureItCaused) {
   mapper_t mapper;
   mapper.begin();

@@ -107,6 +107,36 @@ namespace remote_ultra::reachability {
   bool is_internet_peer(const boost::asio::ip::address &peer_address, const boost::asio::ip::address &local_address, const std::vector<interfaces::address_t> &addresses, const std::vector<boost::asio::ip::address> &gateways);
 
   /**
+   * @brief Tell whether a peer comes from the internet, with the current addresses and routers of this computer.
+   *
+   * @param peer Address of the peer.
+   * @param local Address of this computer that it connected to.
+   * @return Whether it may be a stranger.
+   */
+  bool is_internet_peer(const boost::asio::ip::address &peer, const boost::asio::ip::address &local);
+
+  /**
+   * @brief Tell whether a peer in 100.64.0.0/10 is another customer of the provider rather than a VPN peer.
+   * @details Looser than is_internet_peer(): other subnets and VPNs are not strangers here, so it suits what a password protects as well.
+   *
+   * @param peer_address Address of the peer.
+   * @param local_address Address of this computer that it connected to.
+   * @param addresses Addresses of this computer.
+   * @param gateways Default routers of this computer.
+   * @return Whether it is a stranger.
+   */
+  bool is_carrier_neighbor(const boost::asio::ip::address &peer_address, const boost::asio::ip::address &local_address, const std::vector<interfaces::address_t> &addresses, const std::vector<boost::asio::ip::address> &gateways);
+
+  /**
+   * @brief Tell whether a peer is another customer of the provider, with the current addresses and routers of this computer.
+   *
+   * @param peer Address of the peer.
+   * @param local Address of this computer that it connected to.
+   * @return Whether it is a stranger.
+   */
+  bool is_carrier_neighbor(const boost::asio::ip::address &peer, const boost::asio::ip::address &local);
+
+  /**
    * @brief Answer a pairing request with an error when it comes from the internet and that is not allowed.
    * @details Applies even while the internet switch is off, because the ports can be open anyway.
    *
