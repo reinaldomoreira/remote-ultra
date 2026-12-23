@@ -845,13 +845,14 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
       - name: Logs
         if: failure()
         run: |
           tail -n 40 sway.log seatd.log "$RUNNER_TEMP/emulator.log" || true
           adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
           adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime MediaCodec | tail -n 100 || true
+          adb logcat -d -s ActivityTaskManager:I ActivityManager:I WindowManager:W | tail -n 60 || true
           for log in /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"

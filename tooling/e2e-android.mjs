@@ -1,12 +1,14 @@
 // Moonlight for Android in an emulator against a host on this machine: pairs, checks the app list, streams, counts the
 // frames Android showed and compares the colour of the picture. For CI (Linux with KVM); starts neither emulator nor screen.
-//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--test-app <file>]
+//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--test-app <file>] [--reopen]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
 // `--switch-to`, for our own app: `--entry` and it are monitors. Opens the first beside a running Desktop, changes to the
 // other from the stream menu and tries the rest of the menu.
 // `--test-app`, for our own app, with the app of the androidTest folder: also tries the clipboard, gestures and keyboards;
 // see e2e-android-clipboard.mjs, e2e-android-gestures.mjs and e2e-android-keyboard.mjs.
+// `--reopen`, for our own app, then checks that Desktop, and with `--switch-to` a monitor changed to, comes back after an
+// outage and on return to the app, and stays closed once its user or the host ended it.
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -66,6 +68,7 @@ async function main() {
       'switch-to': { type: 'string' },
       'switch-color': { type: 'string' },
       'test-app': { type: 'string' },
+      reopen: { type: 'boolean', default: false },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -84,9 +87,10 @@ async function main() {
   shell('settings put secure show_ime_with_hard_keyboard 1'); // the emulator has one
   // What a CI machine can encode, decode and draw at once; warnings would cover the picture
   const settings = (more = '') => shell(`d=/data/data/${opt.package}; mkdir -p $d/shared_prefs
-    echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/><boolean name="checkbox_enable_pip" value="true"/>${more}</map>' > $d/shared_prefs/${opt.package}_preferences.xml
+    echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/>${more}</map>' > $d/shared_prefs/${opt.package}_preferences.xml
     chown -R $(stat -c %u:%g $d) $d/shared_prefs; restorecon -R $d`);
-  settings();
+  const PIP = '<boolean name="checkbox_enable_pip" value="true"/>';
+  settings(opt['switch-to'] && PIP);
 
   // The screen, once something on it matches; `uiautomator` fails while the screen changes
   const dump = () => {
@@ -96,10 +100,18 @@ async function main() {
       return [];
     }
   };
-  const screen = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => {
-    const all = dump();
-    return all.some(match) && all;
-  });
+  const screen = async (what, seconds, match) => {
+    let all = [];
+    try {
+      return await until(`the phone shows ${what}`, seconds, () => {
+        all = dump();
+        return all.some(match) && all;
+      });
+    } catch (error) {
+      const seen = all.map(({ text }) => text).filter(Boolean).join(' | ');
+      throw new Error(`${error.message}; last seen: ${seen}\n${shell('dumpsys window | grep -E "mCurrentFocus|mFocusedApp"')}`);
+    }
+  };
   const find = async (what, seconds, match) => (await screen(what, seconds, match)).find(match);
   // Android drops input while a screen opens or closes, so each act repeats until the screen shows its effect
   const repeat = (what, seconds, act, done) => until(what, seconds, async () => {
@@ -222,6 +234,129 @@ async function main() {
     console.log('phone: opens the other monitor while one is in picture-in-picture');
   };
 
+  // As a tap on the app's icon does: the first time opens the list of hosts, later whatever was in front
+  const launcher = () => shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
+
+  // Our app, from its list of hosts
+  const reopening = async (hostLog, api, port, checkClipboardAgain) => {
+    const started = () => hostLog().split('New streaming session started').length - 1;
+    const sends = (what, seconds) => {
+      const before = hostReport(hostLog()).sent;
+      return until(what, seconds, () => hostReport(hostLog()).sent > before + 60);
+    };
+    const silent = (what) => until(what, 30, async () => {
+      const before = hostReport(hostLog()).sent;
+      await sleep(2000);
+      return hostReport(hostLog()).sent === before;
+    });
+    // Back in the app, the list of hosts may be in front of the list of entries
+    const desktop = async () => {
+      const node = await find('a list', 30, ({ text }) => text === 'Desktop' || text === HOST_NAME);
+      if (node.text === HOST_NAME) shell(`input tap ${node.x} ${node.y}`);
+      return find('the entry Desktop', 30, ({ text }) => text === 'Desktop');
+    };
+    // With Desktop still running on the host, its entry opens a menu
+    const entry = async (running) => {
+      const node = await desktop();
+      if (!running) return node;
+      shell(`input tap ${node.x} ${node.y}`);
+      return find('the menu of Desktop', 30, ({ text }) => text === 'Resume Session');
+    };
+    const open = async (running) => {
+      const before = started();
+      const { x, y } = await entry(running);
+      shell(`input tap ${x} ${y}`);
+      return until('the Desktop stream starts', 60, () => started() > before);
+    };
+    const comesBack = async (what, act) => {
+      const before = started();
+      await act();
+      await until(`the stream comes back ${what}`, 90, () => started() > before);
+      await sends(`the stream runs ${what}`, 30);
+      await until(`the phone shows the stream ${what}`, 30, async () => {
+        shell('dumpsys SurfaceFlinger --timestats -clear -enable');
+        await sleep(3000);
+        return framesShown(shell('dumpsys SurfaceFlinger --timestats -dump')) >= 30;
+      });
+      console.log('phone: came back', what);
+    };
+    const staysClosed = async (what, act) => {
+      const before = started();
+      await act();
+      await silent(`the stream ends ${what}`);
+      await sleep(20_000); // longer than the 10 s between two attempts
+      if (started() !== before) throw new Error(`the stream came back ${what}`);
+      console.log('phone: stayed closed', what);
+    };
+    const home = () => shell('input keyevent HOME');
+    const back = async () => {
+      await openMenu();
+      await tap('Disconnect', 30, is('Disconnect'));
+    };
+    // Without `silent`, the phone also refuses to send, which the app notices at once instead of after 10 s
+    const network = (flag, { silent: quiet = false } = {}) => {
+      const rules = ['INPUT -s 10.0.2.2 -p udp', ...[port - 5, port, port + 21].map((p) => `OUTPUT -d 10.0.2.2 -p tcp --dport ${p}`)];
+      if (!quiet) rules.push('OUTPUT -d 10.0.2.2 -p udp');
+      for (const rule of rules) shell(`iptables -w ${flag} ${rule} -j DROP`);
+    };
+    const search = () => find('the search for the host', 40, ({ text }) => text === `Looking for ${HOST_NAME}…`);
+
+    const outage = async (kind) => {
+      network('-A', kind);
+      await search();
+      network('-D', kind);
+    };
+
+    if (opt['switch-to']) {
+      await tap('the host', 60, isHost);
+      await tap(`the entry ${opt.entry}`, 60, starts(opt.entry));
+      await until(`the picture of ${opt.entry}`, 60, () => isColor(color(), opt.color));
+      await openMenu();
+      await tap(opt['switch-to'], 20, starts(opt['switch-to']));
+      await until(`the picture of ${opt['switch-to']}`, 60, () => isColor(color(), opt['switch-color']));
+      await sends(`${opt['switch-to']} streams`, 30);
+      await comesBack('on the monitor changed to', outage);
+      await until(`the picture of ${opt['switch-to']} again`, 30, () => isColor(color(), opt['switch-color']));
+      await checkClipboardAgain?.();
+      await back();
+      await silent('the monitor stream ends');
+    }
+    await open(Boolean(opt['switch-to'])); // left running by the menu's test
+    await sends('Desktop streams', 30);
+    for (const [what, kind] of [['after the phone could not send', {}], ['after the host fell silent', { silent: true }]]) {
+      await comesBack(what, () => outage(kind));
+    }
+    await comesBack('on return to the app', async () => {
+      home();
+      await silent('the stream ends in the background');
+      launcher();
+    });
+    await staysClosed('after its user closed it', async () => {
+      await back();
+      await silent('the stream ends');
+      home();
+      await sleep(2000);
+      launcher();
+    });
+    await open(true);
+    await sends('Desktop streams', 30);
+    await staysClosed('after its user cancelled the search', async () => {
+      network('-A');
+      await search();
+      await tap('Cancel', 10, ({ text }) => /^cancel$/i.test(text));
+      network('-D');
+    });
+    await comesBack('after its user left early', async () => {
+      const { x, y } = await entry(true);
+      const { sent } = hostReport(hostLog());
+      shell(`input tap ${x} ${y}; sleep 0.3; input keyevent HOME`);
+      console.log('phone: left', hostReport(hostLog()).sent === sent ? 'while it connected' : 'after the first picture');
+      await silent('nothing streams in the background');
+      launcher();
+    });
+    await staysClosed('after the host ended it', () => api('POST', 'apps/close', {}));
+  };
+
   const seconds = Number(opt.seconds);
   const result = await stream({
     host: opt.host, encoder: 'software', hostSettings: {
@@ -241,7 +376,9 @@ async function main() {
       shell('input keyevent ENTER');
       // Leaving this screen earlier would drop the new host
       await until('the phone adds the host', 60, () => !/ResumedActivity.*AddComputerManually/.test(shell('dumpsys activity activities')));
-      shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+      launcher();
+      // That screen closes all dialogs of the app when it goes away, up to 10 s later: the PIN too
+      await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
       await tap('the host', 60, isHost);
       const { text } = await find('the PIN', 60, (node) => /PIN on the target PC: \d{4}/.test(node.text));
       const pending = await until('the phone asks to pair', 20, async () => (await api('GET', 'pin')).pairings[0]);
@@ -280,12 +417,11 @@ async function main() {
       if (problems.length) throw new Error(problems.join('; '));
       let checkAgain;
       if (opt['test-app']) {
-        checkAgain = await checkClipboard({ shell, packageName: opt.package });
         await checkGestures({
           adb, shell, hostLog,
           reopen: async (more) => {
             shell(`am force-stop ${opt.package}`);
-            settings(more);
+            settings(more + PIP);
             await sleep(3000); // the host notices, or its frames would count as the next stream's
             shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
             await tap('the host', 60, isHost);
@@ -297,8 +433,17 @@ async function main() {
           },
         });
         await checkKeyboard({ shell, tap, find, openMenu, isHandle, hostLog, packageName: opt.package });
+        // Last: Android shows what is copied over the picture for a while
+        checkAgain = await checkClipboard({ shell, packageName: opt.package });
       }
       if (opt['switch-to']) await tryMenu(hostLog, checkAgain);
+      if (opt.reopen) {
+        shell(`am force-stop ${opt.package}`);
+        settings(); // without picture-in-picture, which would go on in the background
+        await sleep(3000);
+        launcher();
+        await reopening(hostLog, api, Number(address.split(':')[1]), checkAgain);
+      }
       return measured;
     },
   });

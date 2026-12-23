@@ -164,6 +164,7 @@ public class StreamMenu {
                 .putExtra(Game.EXTRA_APP_ID, monitor.getAppId())
                 .putExtra(Game.EXTRA_APP_HDR, monitor.isHdrSupported());
         Monitors.putExtras(intent, monitor);
+        ReopenActivity.removeAttempt(intent);
         restart(intent);
     }
 

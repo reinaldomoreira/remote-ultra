@@ -43,11 +43,13 @@ public class GameHooks {
         if (active) {
             gestures.resetZoom(); // or the small picture shows only a corner
         }
+        reconnect.onPictureInPicture(active);
         menu.onPictureInPicture(active);
     }
 
     /** UI thread, while the stream may still run. */
     public void onPause() {
+        reconnect.onPause();
         keyboard.releaseAll();
     }
 

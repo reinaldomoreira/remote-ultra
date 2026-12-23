@@ -40,6 +40,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.remote_ultra.Monitors;
+import com.limelight.remote_ultra.Reconnect;
 
 public class NvConnection {
     // Context parameters
@@ -48,6 +49,7 @@ public class NvConnection {
     private ConnectionContext context;
     private static Semaphore connectionAllowed = new Semaphore(1);
     private final boolean isMonkey;
+    private final boolean mayQuitOtherApp = Reconnect.mayQuitOtherApp();
     private final Context appContext;
     public volatile String remoteUltraPlatform; // null on a stock host, and until the connection starts
     public volatile Runnable clickListener; // on any thread
@@ -333,6 +335,8 @@ public class NvConnection {
                         context.connListener.displayMessage("Failed to resume existing session");
                         return false;
                     }
+                } else if (!mayQuitOtherApp) {
+                    return false;
                 } else {
                     return quitAndLaunch(h, context);
                 }
