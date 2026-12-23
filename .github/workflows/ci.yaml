@@ -12,6 +12,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push: # TEMPORARY
+    branches: [wt/android-base]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
 
 concurrency:
@@ -71,7 +73,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: github.event_name != 'push' # TEMPORARY
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -170,7 +172,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: github.event_name != 'push' # TEMPORARY
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -292,7 +294,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true'
+    if: github.event_name != 'push' # TEMPORARY
     strategy:
       fail-fast: false
       matrix:
@@ -400,7 +402,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true'
+    if: github.event_name != 'push' # TEMPORARY
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -560,7 +562,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: github.event_name != 'push' # TEMPORARY
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
     timeout-minutes: 20
     defaults:
@@ -620,7 +622,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: github.event_name != 'push' # TEMPORARY
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 20
     steps:
@@ -679,3 +681,85 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
+
+  phone: # TEMPORARY
+    needs: [android, sunshine-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-sunshine-linux
+          path: host
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-android
+          path: phone
+      - name: Identity
+        run: |
+          mv phone/*.apk phone/app.apk
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -n 1)
+          "$aapt2" dump badging phone/app.apk | grep -E "^package|application-label:|application-label-pt-BR|^application:|sdkVersion"
+          "$aapt2" dump strings phone/app.apk | grep -a -i moonlight | cut -c1-160
+          "$aapt2" dump resources phone/app.apk | grep -a -A4 'string/summary_language_list'
+      - name: Install the programs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./host/*.deb sway swaybg
+      - uses: ./.github/actions/android-emulator
+        with:
+          api: ${{ matrix.api }}
+      - name: Stream
+        env:
+          BUILT_HOST: true
+        run: |
+          # Two monitors, each of its own color. Twice the stream's 30 Hz would make the host send only what changes
+          cat > sway.conf <<'EOF'
+          output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
+          output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
+          EOF
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          test=(node tooling/e2e-android.mjs --apk phone/app.apk --package io.github.reinaldomoreira.remoteultra.debug --host /usr/bin/sunshine)
+          if $BUILT_HOST; then
+            "${test[@]}" --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
+          else # the stock host has no monitors in its list
+            "${test[@]}" --color c06020
+          fi
+      - name: Logs
+        if: failure()
+        run: |
+          tail -n 40 sway.log "$RUNNER_TEMP/emulator.log" || true
+          adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
+          adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime MediaCodec | tail -n 100 || true
+          for log in /tmp/remote-ultra-e2e-*/*.out; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
+      - name: Screens
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir shots; p=io.github.reinaldomoreira.remoteultra.debug
+          adb exec-out screencap -p > shots/0.png
+          adb shell am start -W -n $p/com.limelight.PcView; sleep 3; adb exec-out screencap -p > shots/pcs.png
+          adb shell am start -W -n $p/com.limelight.preferences.StreamSettings; sleep 3
+          for i in $(seq 25); do adb shell input swipe 300 1100 300 100 100; done; sleep 2; adb exec-out screencap -p > shots/settings.png
+          adb shell input keyevent HOME; sleep 2; adb shell input swipe 360 1000 360 200 200; sleep 3; adb exec-out screencap -p > shots/launcher.png
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: shots-${{ matrix.api }}
+          path: shots
+          retention-days: 1
