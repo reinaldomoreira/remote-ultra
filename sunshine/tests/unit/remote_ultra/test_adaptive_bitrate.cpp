@@ -44,10 +44,10 @@ namespace {
         replaced {replaced},
         encoder_bitrate {ceiling} {}
 
-    void run(std::chrono::seconds duration) {
+    void run(std::chrono::milliseconds duration) {
       lowest = highest = controller.bitrate();
       frames = lost_frames = 0;
-      for (int frame = 0; frame < duration.count() * FPS; ++frame) {
+      for (int frame = 0; frame < duration.count() * FPS / 1000; ++frame) {
         now += std::chrono::duration_cast<clock::duration>(1s) / FPS;
         send_frame();
         if (frame % (FPS / 10) == 0) {
@@ -315,6 +315,23 @@ TEST(AdaptiveBitrateTests, SettlesWhenTheReportsOfTheClientGoMissing) {
   }
 }
 
+TEST(AdaptiveBitrateTests, DoesNotTakeALinkThatWorsensInStepsForRandomLoss) {
+  for (const double queue_ms : {5.0, 10.0, 20.0, 40.0}) {
+    for (const int offset : {0, 300, 600}) {
+      link_t link {20'000};
+      link.queue_ms = queue_ms;
+      link.run(std::chrono::milliseconds {5000 + offset});
+      for (const int capacity : {17'000, 11'000, 7'000}) {
+        link.capacity = capacity;
+        link.run(1s);
+      }
+      link.run(7s);
+      link.run(20s);
+      EXPECT_LE(link.lost_share(), 0.05) << queue_ms << ' ' << offset;
+    }
+  }
+}
+
 TEST(AdaptiveBitrateTests, RestoresTheBitrateWhenCutsDoNotReduceTheLoss) {
   link_t link {20'000};
   link.loss = 0.15;
@@ -374,6 +391,12 @@ TEST(AdaptiveBitrateTests, DoesNotWaitForTheSecondWhenTheLinkCollapses) {
   const stats_t collapse {750'000, 300, 200, 300, 5, 18, 0, 0, 20ms};
   EXPECT_EQ(controller.update(clock::time_point {299ms}, collapse), std::nullopt);
   EXPECT_NE(controller.update(clock::time_point {300ms}, collapse), std::nullopt);
+}
+
+TEST(AdaptiveBitrateTests, CutsEnoughToReplaceTheEncoder) {
+  // The encoder sends more than its target, so a fifth less than that is close to the target
+  controller_t controller {20'000, {}};
+  EXPECT_EQ(controller.update(clock::time_point {1s}, {2'900'000, 1000, 20, 1000, 2, 60, 0, 0, 20ms}), 18'000);
 }
 
 TEST(AdaptiveBitrateTests, CutsFromTheRateThatWasSentAndNotFromTheTarget) {

@@ -30,10 +30,12 @@ namespace remote_ultra::adaptive_bitrate {
   constexpr std::size_t RTT_WINDOWS = 60;
 
   constexpr double CUT = 0.8;
+  // At least REPLACEMENT_STEP, or an encoder that has to be replaced would keep its bitrate
+  constexpr double SMALLEST_CUT = 0.9;
   // Delay without loss may have a cause that cutting doesn't cure, such as another device's traffic
   constexpr double DELAY_FLOOR = 0.5;
   constexpr double DELIVERED_SHARE = 0.9;
-  // An idle stream says little about the link, so it doesn't lose more than half at once
+  // An idle stream says little about the link, so cut from at least this share of the target
   constexpr double MIN_BASE = 0.5;
   // Until the encoder has the new bitrate and, a round trip later, the reports of the frames sent before it are in
   constexpr auto CUT_SETTLE = 600ms;
@@ -95,6 +97,12 @@ namespace remote_ultra::adaptive_bitrate {
     // A few requests may come from a slow decoder. Reports also go missing under random loss, but a round trip as short
     // as SOME_QUEUE leaves no room for congestion.
     const bool unreported = stats.rtt >= SOME_QUEUE && ((keyframe_requests >= COLLAPSE_LOST_FRAMES && keyframe_requests > frames_lost * 4) || invalidations > (frames_lost + 1) * repair_frames);
+    // Reports arrive late, so a window can hold more losses than packets
+    const double measured_loss = sent ? std::min(1.0, static_cast<double>(lost) / sent) : 0;
+    // More loss than before the cuts comes from the link
+    if (elapsed >= SHORT_WINDOW && measured_loss > std::max(MAX_LOSS, loss_before_cuts / SAME_LOSS)) {
+      ignore_loss_until = now;
+    }
     const bool ignore_loss = now < ignore_loss_until;
     const bool collapse = elapsed >= SHORT_WINDOW && (unreported || (!ignore_loss && frames_lost >= COLLAPSE_LOST_FRAMES && lost > sent * MAX_LOSS));
     if (elapsed < WINDOW && !collapse) {
@@ -102,8 +110,7 @@ namespace remote_ultra::adaptive_bitrate {
     }
 
     const auto kbps = (stats.encoded_bytes - previous.encoded_bytes) * 8 / std::chrono::duration<double, std::milli>(elapsed).count();
-    // Reports arrive late, so a window can hold more losses than packets
-    const double loss = std::max(unreported ? UNREPORTED_LOSS : 0, sent ? std::min(1.0, static_cast<double>(lost) / sent) : 0);
+    const double loss = std::max(unreported ? UNREPORTED_LOSS : 0, measured_loss);
     const bool growing = stats.rtt >= previous.rtt;
     window_start = now;
     previous = stats;
@@ -169,7 +176,7 @@ namespace remote_ultra::adaptive_bitrate {
     // From what was sent, not from the target: the encoder may still be at an earlier one, and the cuts would add up
     const double sent = std::max(kbps, target * MIN_BASE);
     const int before = target;
-    target = std::min(target, std::max(lowest, static_cast<int>(sent * std::min(CUT, (1 - loss) * DELIVERED_SHARE))));
+    target = std::min(target, std::max(lowest, static_cast<int>(std::min(kbps <= target * SETTLED ? target * SMALLEST_CUT : target, sent * std::min(CUT, (1 - loss) * DELIVERED_SHARE)))));
     if (target != before) {
       settling = true;
       no_cut_until = now + CUT_HOLD;
