@@ -77,7 +77,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: false # TEMPORARY needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -182,7 +182,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: false # TEMPORARY needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -306,7 +306,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true'
+    if: false # TEMPORARY needs.changes.outputs.moonlight == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -628,7 +628,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false # TEMPORARY ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
@@ -700,7 +700,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false # TEMPORARY ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:

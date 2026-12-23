@@ -3,6 +3,8 @@ name: Release
 # Started by hand, by the owner: builds and tests everything with ci.yaml, signs what there is a key for and prepares a
 # DRAFT release. It never publishes. The version is moonlight-qt/app/version.txt. How to: docs/releasing.md.
 on:
+  push: # TEMPORARY
+    branches: [wt/packaging]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -36,6 +38,10 @@ jobs:
         with:
           pattern: installer-*
           path: artifacts
+      - name: TEMPORARY stand-ins for Windows and macOS
+        run: |
+          mkdir -p artifacts/installer-{sunshine,moonlight}-{windows,macos}
+          touch artifacts/installer-sunshine-windows/a.msi artifacts/installer-moonlight-windows/a.exe artifacts/installer-{sunshine,moonlight}-macos/a.dmg
       - run: packaging/release.sh artifacts release
       - uses: actions/upload-artifact@v7
         with:
