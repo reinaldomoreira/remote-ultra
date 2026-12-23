@@ -1045,7 +1045,7 @@ settings below have no effect.}
         <td colspan="2">
             Let clients send files to the Downloads folder of the user signed in to this computer, and fetch the files
             copied here, while they stream. Received files never replace others; files stay on the disk until you delete
-            them, and one whose transfer stopped is removed after 7 days, when the next transfer starts.
+            them, and one whose transfer stopped is removed after 7 days, when the next file arrives.
             <br>
             Not available when the `keyboard` option is disabled.
         </td>

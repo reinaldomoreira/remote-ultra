@@ -130,4 +130,18 @@ describe('connection record', () => {
     expect(rows[1].text()).toContain(en.remote_ultra.connections_connected)
     expect(wrapper.text()).not.toContain('missing:')
   })
+
+  it('says when the access was already over', async () => {
+    const wrapper = await mountWith(ConnectionLog, () => ({
+      connections: [{ time: 1, name: 'Phone', address: '', level: 'full', event: 'changed', duration: -1 }],
+    }))
+    expect(wrapper.get('tbody tr').text()).toContain(en.remote_ultra.access_expired)
+  })
+
+  it('says when the device was switched off', async () => {
+    const wrapper = await mountWith(ConnectionLog, () => ({
+      connections: [{ time: 1, name: 'Phone', address: '', level: 'none', event: 'changed', duration: 0 }],
+    }))
+    expect(wrapper.get('tbody tr').text()).toContain(en.remote_ultra.access_none)
+  })
 })

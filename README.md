@@ -63,13 +63,15 @@ A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
 *Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
-During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, exchange files or quit. Use the arrow keys, Enter and Esc.
+During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, turn the microphone on,
+exchange files or quit. Use the arrow keys, Enter and Esc.
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
 
 ## Clipboard, keyboard and privacy
 
-- **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
+- **Clipboard:** text and images you copy on either side reach the other. With windows of two hosts open, what you copied on
+  one host does not reach the other host. On by default in the client's settings; up to 16 MB
   each; files have [their own way](#files). A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
   On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
   A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
@@ -105,7 +107,7 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 
 They arrive in the Downloads folder of the other side, marked as coming from another computer on Windows and macOS. A file
 never replaces another: it becomes `name (1)`. Progress and the result show over the stream, and the menu can cancel; what
-the host received by then stays in a hidden file for up to 7 days. After a lost connection the transfer goes on by itself;
+the host received by then stays in a hidden file, which the next file that arrives there after 7 days removes. After a lost connection the transfer goes on by itself;
 if you closed the stream, send or save the same file again within 7 days and it continues where it stopped. Closing the
 stream can take a while if the file being sent is on a network drive that stopped answering.
 
@@ -208,6 +210,9 @@ It is a debug build, for tests only: a computer allowed to debug the phone can c
 when you are done, and its logs name your computers and their addresses, so do not publish them.
 
 ## More
+
+The texts we added are in English and Brazilian Portuguese; in other languages they appear in English, as the menu and
+messages over the desktop client's stream and the host's tray menu and *Pair a Device* window always do.
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
 Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).

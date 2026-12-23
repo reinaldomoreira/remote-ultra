@@ -43,6 +43,7 @@
 #include "remote_ultra/monitors.h"
 #include "remote_ultra/pairing_source.h"
 #include "remote_ultra/reachability.h"
+#include "remote_ultra/state_file.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
 #include "stream.h"
@@ -313,6 +314,7 @@ namespace nvhttp {
    * @return True when it was written.
    */
   bool save_state() {
+    const std::scoped_lock lock {remote_ultra::state_file::mutex};
     pt::ptree root;
 
     if (fs::exists(config::nvhttp.file_state)) {
@@ -351,7 +353,7 @@ namespace nvhttp {
     root.add_child("root.named_devices"s, named_cert_nodes);
 
     try {
-      pt::write_json(config::nvhttp.file_state, root);
+      remote_ultra::state_file::write(config::nvhttp.file_state, root);
     } catch (std::exception &e) {
       BOOST_LOG(error) << "Couldn't write "sv << config::nvhttp.file_state << ": "sv << e.what();
       return false;
@@ -393,7 +395,9 @@ namespace nvhttp {
     }
     const auto now = remote_ultra::access::now().utc;
     const auto &grant = client.grant;
-    remote_ultra::connection_log::add(config::nvhttp.file_state, {now, event, client.name, client.uuid, address, grant.level, grant.expires_at == 0 ? 0 : grant.expires_at - now});
+    const auto level = client.enabled ? grant.level : remote_ultra::access::level_e::none;
+    const auto left = grant.expires_at > now ? grant.expires_at - now : remote_ultra::connection_log::access_over;
+    remote_ultra::connection_log::add(config::nvhttp.file_state, {now, event, client.name, client.uuid, address, level, client.enabled && grant.expires_at != 0 ? left : 0});
   }
 
   /**
@@ -2128,8 +2132,11 @@ namespace nvhttp {
     std::lock_guard lock {client_auth_mutex()};
     for (auto &named_cert : client_root.named_devices) {
       if (named_cert.uuid == uuid) {
-        named_cert.enabled = enabled;
+        const bool switched = std::exchange(named_cert.enabled, enabled) != enabled;
         rebuild_client_cert_chain();
+        if (switched) {
+          record_access(remote_ultra::connection_log::event_e::changed, named_cert);
+        }
         return save_state();
       }
     }
