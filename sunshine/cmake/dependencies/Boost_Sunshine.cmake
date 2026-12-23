@@ -31,6 +31,7 @@ if(NOT Boost_FOUND)
     # more components required for compiling boost targets
     list(APPEND BOOST_COMPONENTS
             asio
+            beast
             crc
             format
             process

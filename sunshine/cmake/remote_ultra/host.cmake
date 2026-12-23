@@ -22,6 +22,13 @@ list(APPEND SUNSHINE_TARGET_FILES ${_remote_ultra_sources})
 
 include(${CMAKE_MODULE_PATH}/remote_ultra/identity.cmake)
 
+# The authorities of the system, for the connection to the mailbox
+if(WIN32)
+    list(APPEND SUNSHINE_EXTERNAL_LIBRARIES crypt32)
+elseif(APPLE)
+    list(APPEND SUNSHINE_EXTERNAL_LIBRARIES "-framework Security")
+endif()
+
 # Qt comes with the tray, so code that uses it goes under `#if SUNSHINE_TRAY`.
 # AUTOMOC is off: no Q_OBJECT, connect to lambdas instead.
 if(SUNSHINE_ENABLE_TRAY)
@@ -44,15 +51,20 @@ if(SUNSHINE_ENABLE_TRAY)
     endif()
 endif()
 
+# The address of the mailbox, for the only file that uses it. Deferred as below.
+set(_remote_ultra_dirs "${CMAKE_SOURCE_DIR}")
+if(BUILD_TESTS)
+    list(APPEND _remote_ultra_dirs "${CMAKE_SOURCE_DIR}/tests")
+endif()
+cmake_language(DEFER CALL set_source_files_properties "${CMAKE_SOURCE_DIR}/src/remote_ultra/mailbox_client.cpp"
+        DIRECTORY ${_remote_ultra_dirs}
+        PROPERTIES COMPILE_DEFINITIONS "REMOTE_ULTRA_MAILBOX=\"${_brand_mailbox}\"")
+
 # The version carries the commit: defined for every file, it would make the compiler cache miss on each new one.
 list(FILTER SUNSHINE_DEFINITIONS EXCLUDE REGEX "^PROJECT_VERSION(_COMMIT)?=")
-set(_remote_ultra_version_dirs "${CMAKE_SOURCE_DIR}")
-if(BUILD_TESTS)
-    list(APPEND _remote_ultra_version_dirs "${CMAKE_SOURCE_DIR}/tests")
-endif()
 # Deferred: the tests directory is added after this file runs.
 cmake_language(DEFER CALL set_source_files_properties
         "${CMAKE_SOURCE_DIR}/src/main.cpp" "${CMAKE_SOURCE_DIR}/src/confighttp.cpp" "${CMAKE_SOURCE_DIR}/src/updates.cpp"
-        DIRECTORY ${_remote_ultra_version_dirs}
+        DIRECTORY ${_remote_ultra_dirs}
         PROPERTIES COMPILE_DEFINITIONS
         "PROJECT_VERSION=\"${PROJECT_VERSION}\";PROJECT_VERSION_COMMIT=\"${GITHUB_COMMIT}\"")
