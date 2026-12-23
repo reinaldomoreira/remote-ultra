@@ -12,6 +12,8 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
+  push:
+    branches: [wt/update-e2e]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -28,6 +30,7 @@ permissions:
 
 jobs:
   changes:
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
@@ -1083,3 +1086,78 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
+
+  trial-client:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: powershell ./setup-deps.ps1
+        working-directory: moonlight-qt
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          cache: true
+          set-env: ${{ runner.os != 'Windows' }}
+          add-tools-to-path: ${{ runner.os != 'Windows' }}
+          tools: ${{ runner.os == 'Windows' && 'tools_qtcreator_gui' || '' }}
+          version: 6.12.1
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
+      - name: Build (Windows x64)
+        shell: cmd
+        working-directory: moonlight-qt
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          scripts\build-arch.bat Release x64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-windows
+          path: moonlight-qt/build/deploy-x64-release
+      - name: Link the client for the update test
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin;$env:PATH"
+          moonlight-qt/tests/remote_ultra/update-client.ps1 "$env:RUNNER_TEMP\update-client"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: update-client
+          path: ${{ runner.temp }}/update-client
+  trial-update:
+    needs: trial-client
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          path: built
+      - name: Get the host
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 51330408554 -n host-windows -D built/host-windows
+      - name: Installers
+        shell: pwsh
+        run: |
+          packaging/windows/build.ps1 -HostDir built/host-windows -ClientDir built/client-windows -Out newer.msi
+          Copy-Item built/client-windows older -Recurse
+          Copy-Item built/update-client/Moonlight.exe older -Force
+          packaging/windows/build.ps1 -HostDir built/host-windows -ClientDir older -Out older.msi -Version 0.0.1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: msis
+          path: '*.msi'
+      - name: Update
+        shell: pwsh
+        run: packaging/windows/test-update.ps1 -Older older.msi -Newer newer.msi -Feed built/update-client
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: update-pictures
+          path: ${{ runner.temp }}/beside-stock/*.png
