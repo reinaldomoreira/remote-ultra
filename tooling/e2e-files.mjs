@@ -5,7 +5,7 @@
 // The host's files come from the real clipboard. On Windows the large file is really dropped on the client's window;
 // everything else starts from the record that a stream leaves for the one that continues it, so neither the drop on macOS
 // and Linux nor the menu's *Send copied files* and *Save copied files* are tested.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { request } from 'node:https';
@@ -137,6 +137,8 @@ async function filesTest(rig, { megabytes }) {
   };
   const received = () => readdirSync(folder).filter((name) => name.normalize().startsWith(tag)).map((name) => name.normalize());
 
+  // An idle screen repeats few frames, which would hide a slowdown. macOS: only what moves by itself.
+  const motion = windows && spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('motion.ps1', import.meta.url)), String(process.pid)], { stdio: ['ignore', 'ignore', 'inherit'] });
   let launcher;
   let streams = 0;
   let lastPid;
@@ -216,6 +218,7 @@ async function filesTest(rig, { megabytes }) {
       return received().includes(name);
     });
     check(started() > sessions, `${name}: the stream never ended`);
+    check(arrived() === undefined, `${name} left an unfinished file`);
     check(least >= (kept ?? 0), `${name} started over after the interruption`);
     await compare(original, name);
     await sleep(2000);
@@ -297,6 +300,7 @@ async function filesTest(rig, { megabytes }) {
     check(!received().includes(`${tag} guest.txt`), 'a view-only guest sent a file');
     return problems;
   } finally {
+    if (motion) motion.kill();
     await close().catch(() => {}); // or a transfer would go on after the cleaning
     for (const name of readdirSync(folder)) {
       if (!old.has(name) && (name.normalize().startsWith(tag) || /\.ru-part(\.lock)?$/.test(name))) rmSync(join(folder, name), { force: true });

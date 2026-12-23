@@ -33,7 +33,6 @@
 #define IDLE_CONNECTION_S 3 // longer than any pause between two chunks; the host closes after 5
 #define MAX_LIST_BYTES (4 * 1024 * 1024)
 #define MAX_LISTED_FILES 1000
-#define FORBIDDEN_KEPT_MS 15000 // a stream that the host ended is noticed here within 10 seconds
 
 #define MIN_BITS_PER_SECOND (2 * 1000 * 1000)
 #define MAX_BITS_PER_SECOND (1000 * 1000 * 1000)
@@ -298,10 +297,11 @@ void FileWorker::cancel()
     }
 }
 
+// shortcut: m_MaybeSent isn't passed on, so a file whose last answer was lost with the stream arrives twice
 QStringList FileWorker::pending() const
 {
     QStringList pending;
-    if (m_ForbiddenTime.isValid() && !m_ForbiddenTime.hasExpired(FORBIDDEN_KEPT_MS)) {
+    if (m_ForbiddenTime.isValid() && m_ForbiddenTime.elapsed() < m_ForbiddenKeptMs) {
         pending = m_Forbidden;
     }
     if (m_ListAll) {

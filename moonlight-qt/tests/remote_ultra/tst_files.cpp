@@ -731,6 +731,17 @@ private slots:
         QVERIFY(!QFile::exists(t.saved("other.txt")));
     }
 
+    void refusedWorkIsForgottenWithTime()
+    {
+        Transfer t;
+        t.worker->m_ForbiddenKeptMs = 0;
+        t.before = [&](const FakeHost::Request&) { return FakeHost::answer("403 Forbidden", HEADER); };
+        t.worker->resume({ "send:" + t.source("sent.txt", content()) });
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("The host no longer allows file transfer"));
+        QCOMPARE(t.worker->pending(), QStringList());
+    }
+
     void nextProcessListsWhatThisOneDidNot()
     {
         Transfer t;

@@ -78,6 +78,7 @@ public:
 
     // Changed only by the tests
     int m_RetryMs = 5000;
+    int m_ForbiddenKeptMs = 15000; // a stream that the host ended is noticed here within 10 seconds
     std::function<qint64(const QString& directory)> m_AvailableBytes;
 
 signals:
