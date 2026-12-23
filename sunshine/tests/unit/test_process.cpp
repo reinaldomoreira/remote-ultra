@@ -27,6 +27,7 @@
 #endif
 
 // local includes
+#include <src/platform/common.h>
 #include <src/process.h>
 #include <src/utility.h>
 
@@ -701,6 +702,37 @@ TEST_F(ProcessRefreshTest, Refresh_ParsesFileOnFirstCall) {
   // Cleanup
   proc::proc = std::move(saved);
 }
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+TEST_F(ProcessRefreshTest, ParseLeavesTheHostsEnvironmentUnchanged) {
+  const fs::path apps_file = test_dir / "apps_env.json";
+  std::ofstream(apps_file) << R"({"env": {"SUNSHINE_TEST_APPS_ENV": "added", "PATH": "$(PATH):/apps-only"}, "apps": []})";
+  const std::string host_path = std::getenv("PATH");
+
+  const auto parsed = proc::parse(apps_file.string());
+
+  ASSERT_TRUE(parsed);
+  EXPECT_EQ(parsed->get_env().at("SUNSHINE_TEST_APPS_ENV").to_string(), "added");
+  EXPECT_EQ(parsed->get_env().at("PATH").to_string(), host_path + ":/apps-only");
+  EXPECT_EQ(std::getenv("SUNSHINE_TEST_APPS_ENV"), nullptr);
+  EXPECT_EQ(std::getenv("PATH"), host_path);
+}
+
+TEST_F(ProcessRefreshTest, RunsAProgramFoundOnlyInTheAppsPath) {
+  const fs::path program = test_dir / "sunshine-test-program";
+  std::ofstream(program) << "#!/bin/sh\nexit \"$1\"\n";
+  fs::permissions(program, fs::perms::owner_all);
+  boost::process::v1::environment env = boost::this_process::environment();
+  env["PATH"] += test_dir.string();
+
+  std::error_code ec;
+  auto child = platf::run_command("sunshine-test-program 7", test_dir.string(), env, nullptr, ec);
+
+  ASSERT_FALSE(ec) << ec.message();
+  child.wait();
+  EXPECT_EQ(child.exit_code(), 7);
+}
+#endif
 
 TEST_F(ProcessRefreshTest, Refresh_SkipsUnchangedFile) {
   const fs::path apps_file = test_dir / "apps_skip.json";
