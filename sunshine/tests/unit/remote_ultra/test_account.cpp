@@ -193,7 +193,12 @@ namespace {
       return credentials;
     }
 
-    crypto::creds_t host_credentials = crypto::gen_creds("Host", 2048);  ///< TLS certificate of the host.
+    static const crypto::creds_t &office() {
+      static const auto credentials = crypto::gen_creds("Office", 2048);
+      return credentials;
+    }
+
+    crypto::creds_t host_credentials = office();  ///< TLS certificate of the host.
     fs::path directory;  ///< Files of this test.
     remote_ultra::access::instant_t now {1'800'000'000, {}};  ///< The present.
     account_peers::mailbox_t mailbox;  ///< Mailbox.
@@ -497,6 +502,42 @@ namespace {
     EXPECT_EQ(account->status()["problems"], json::array());
   }
 
+  TEST_F(AccountTest, JoiningOverAnUnreadableFileUnpairsTheOldAccount) {
+    owner.add(client_t::make_client("Laptop", laptop()));
+    ASSERT_NO_FATAL_FAILURE(join());
+    std::ofstream {file(), std::ios::binary} << "{";
+    start();
+    EXPECT_TRUE(is_paired(laptop())) << "nothing is known about it";
+    owner = {};
+    ASSERT_NO_FATAL_FAILURE(join());
+    EXPECT_FALSE(is_paired(laptop()));
+    EXPECT_TRUE(is_paired(owner.credentials));
+  }
+
+  TEST_F(AccountTest, ClientsOfALostAccountAreUnpairedAtTheStart) {
+    nvhttp::test_support::add_client("Phone", phone().x509, true);
+    ASSERT_NO_FATAL_FAILURE(join());
+    fs::remove(file());
+    start();
+    EXPECT_FALSE(is_paired(owner.credentials));
+    EXPECT_TRUE(is_paired(phone()));
+  }
+
+  TEST_F(AccountTest, ListThatCannotBeStoredGetsNoAnswer) {
+    ASSERT_NO_FATAL_FAILURE(join());
+    fs::remove(file());
+    fs::create_directories(fs::path {file()} / "not empty");  // a folder can't be replaced by a file
+    owner.edit();
+    EXPECT_EQ(bring_list(), "nothing");
+    EXPECT_EQ(account->status()["list_version"], 2);
+    EXPECT_EQ(account->status()["problems"], json::array({"unsaved"}));
+
+    fs::remove_all(file());
+    EXPECT_EQ(bring_list(), "accepted");
+    EXPECT_EQ(account->status()["list_version"], 3);
+    EXPECT_EQ(account->status()["problems"], json::array());
+  }
+
   TEST_F(AccountTest, ChangedListInTheFileIsNotUsed) {
     ASSERT_NO_FATAL_FAILURE(join());
     auto text = content();
@@ -509,7 +550,7 @@ namespace {
 
   TEST_F(AccountTest, OnlyThisProgramCanReadTheFile) {
     ASSERT_NO_FATAL_FAILURE(join());
-    for (int version = 0; version < 2; ++version) {
+    for (int version = 0; version < 3; ++version) {
 #ifdef _WIN32
       DWORD size = 0;
       const auto path = fs::path {file()};
@@ -525,6 +566,9 @@ namespace {
 #else
       EXPECT_EQ(fs::status(file()).permissions(), fs::perms::owner_read | fs::perms::owner_write);
 #endif
+      if (version == 1) {
+        fs::remove(file());  // by someone who wanted to start again
+      }
       owner.edit();
       ASSERT_EQ(bring_list(), "accepted");
     }

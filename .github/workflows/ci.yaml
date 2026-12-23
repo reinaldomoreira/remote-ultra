@@ -324,10 +324,8 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: |
-          git fetch --depth 1 origin wt/account-mailbox
-          mkdir "$RUNNER_TEMP/live" && git -C .. archive FETCH_HEAD mailbox tooling | tar -x -C "$RUNNER_TEMP/live"
           mkfifo "$RUNNER_TEMP/in"; sleep 170 > "$RUNNER_TEMP/in" &
-          node "$RUNNER_TEMP/live/mailbox/node.mjs" --port 0 --answer-ms 200 < "$RUNNER_TEMP/in" > "$RUNNER_TEMP/out" &
+          node ../mailbox/node.mjs --port 0 --answer-ms 200 < "$RUNNER_TEMP/in" > "$RUNNER_TEMP/out" &
           sleep 3; cat "$RUNNER_TEMP/out"
           export REMOTE_ULTRA_MAILBOX="$(sed -n 's/listening on //p' "$RUNNER_TEMP/out")"
           cd build/tests && ./test_sunshine --gtest_filter='LiveMailbox.*'

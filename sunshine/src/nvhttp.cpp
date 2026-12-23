@@ -318,13 +318,13 @@ namespace nvhttp {
     const std::scoped_lock lock {remote_ultra::state_file::mutex};
     pt::ptree root;
 
-    if (fs::exists(config::nvhttp.file_state)) {
-      try {
+    try {
+      if (fs::exists(config::nvhttp.file_state)) {
         pt::read_json(config::nvhttp.file_state, root);
-      } catch (std::exception &e) {
-        BOOST_LOG(error) << "Couldn't read "sv << config::nvhttp.file_state << ": "sv << e.what();
-        return false;
       }
+    } catch (std::exception &e) {
+      BOOST_LOG(error) << "Couldn't read "sv << config::nvhttp.file_state << ": "sv << e.what();
+      return false;
     }
 
     root.erase("root"s);
@@ -2212,14 +2212,19 @@ namespace nvhttp {
 
   bool update_account_clients(const std::vector<remote_ultra::access::device_t> &pair, const std::function<bool(const remote_ultra::access::device_t &)> &unpair) {
     std::lock_guard lock {client_auth_mutex()};
+    static bool unsaved = false;  // whether the file misses an earlier change
     auto &clients = client_root.named_devices;
-    std::erase_if(clients, [&unpair](const named_cert_t &client) {
+    const auto removed = std::erase_if(clients, [&unpair](const named_cert_t &client) {
       if (!unpair(to_device(client))) {
         return false;
       }
       record_access(remote_ultra::connection_log::event_e::removed, client);
       return true;
     });
+
+    if (removed != 0) {
+      rebuild_client_cert_chain();  // before saving, which can take long
+    }
 
     const auto old_count = clients.size();
     for (const auto &device : pair) {
@@ -2228,14 +2233,16 @@ namespace nvhttp {
         const auto existing = crypto::x509(client.cert);
         return existing && X509_cmp(existing.get(), certificate.get()) == 0;
       });
-      if (certificate && !known) {
+      if (!known) {
         clients.push_back({device.name, device.uuid, device.cert, device.enabled, device.grant});
       }
     }
 
-    // Also when nothing changed here: an earlier change may not be in the file yet.
-    const bool saved = save_state();
-    if (saved) {
+    if (removed == 0 && clients.size() == old_count && !unsaved) {
+      return true;
+    }
+    unsaved = !save_state();
+    if (!unsaved) {
       std::for_each(clients.begin() + old_count, clients.end(), [](const named_cert_t &client) {
         record_access(remote_ultra::connection_log::event_e::approved, client);
       });
@@ -2243,7 +2250,7 @@ namespace nvhttp {
       clients.erase(clients.begin() + old_count, clients.end());
     }
     rebuild_client_cert_chain();
-    return saved;
+    return !unsaved;
   }
 
   /**

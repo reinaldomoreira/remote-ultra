@@ -6,6 +6,8 @@
 #include "../../tests_common.h"
 
 // standard includes
+#include <filesystem>
+#include <fstream>
 #include <future>
 
 // lib includes
@@ -20,6 +22,7 @@
 #include <src/crypto.h>
 #include <src/remote_ultra/account_format.h>
 #include <src/remote_ultra/mailbox_client.h>
+#include <src/utility.h>
 
 namespace {
   using namespace std::literals;
@@ -354,4 +357,42 @@ namespace {
     }
     EXPECT_EQ(wait(result).status, 0);
   }
+
+#ifdef __linux__
+  TEST_F(MailboxClientTest, TrustedCertificateCountsOnlyForItsName) {
+    const auto credentials = crypto::gen_creds("localhost", 2048);
+    const auto file = std::filesystem::path {SUNSHINE_TEST_BIN_DIR} / "mailbox-authority.pem";
+    std::ofstream {file} << credentials.x509;
+    setenv("SSL_CERT_FILE", file.c_str(), 1);
+    const auto restore = util::fail_guard([&file]() {
+      unsetenv("SSL_CERT_FILE");
+      std::filesystem::remove(file);
+    });
+    asio::ssl::context tls {asio::ssl::context::tls_server};
+    tls.use_certificate(asio::buffer(credentials.x509), asio::ssl::context::pem);
+    tls.use_private_key(asio::buffer(credentials.pkey), asio::ssl::context::pem);
+    for (const auto &[host, status] : {std::pair {"localhost", 200U}, std::pair {"127.0.0.1", 0U}}) {
+      auto where = origin(true);
+      where.host = host;
+      client_t client {where};
+      auto result = exchange_once(client);
+      asio::ssl::stream<socket_t> stream {accept(), tls};
+      beast::flat_buffer buffer;
+      const std::string response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+      request = {};
+      // Each step fails for the wrong name.
+      if (!run([&](auto handler) {
+            stream.async_handshake(asio::ssl::stream_base::server, handler);
+          }) &&
+          !run([&](auto handler) {
+            http::async_read(stream, buffer, request, handler);
+          })) {
+        run([&](auto handler) {
+          asio::async_write(stream, asio::buffer(response), handler);
+        });
+      }
+      EXPECT_EQ(wait(result).status, status) << host;
+    }
+  }
+#endif
 }  // namespace

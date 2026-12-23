@@ -43,7 +43,7 @@ namespace account_peers {
    */
   inline std::string sign(const std::string &key, const std::string &name, const std::string &message) {
     const auto text = "remote-ultra-" + name + "-v1" + '\0' + message;
-    const crypto::md_ctx_t ctx {EVP_MD_CTX_create()};
+    crypto::md_ctx_t ctx {EVP_MD_CTX_create()};
     std::string signature(64, '\0');
     auto size = signature.size();
     EXPECT_EQ(EVP_DigestSignInit(ctx.get(), nullptr, nullptr, nullptr, signing_key(key).get()), 1);
@@ -67,9 +67,9 @@ namespace account_peers {
   inline std::string seal_secret(const std::string &name, const std::string &secret, const std::string &to) {
     // An envelope has the same exchange but another key, so this repeats it.
     const auto ephemeral = crypto::rand(32);
-    const crypto::pkey_t own {EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, reinterpret_cast<const unsigned char *>(ephemeral.data()), 32)};
-    const crypto::pkey_t other {EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, nullptr, reinterpret_cast<const unsigned char *>(to.data()), 32)};
-    const crypto::pkey_ctx_t ctx {EVP_PKEY_CTX_new(own.get(), nullptr)};
+    crypto::pkey_t own {EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, reinterpret_cast<const unsigned char *>(ephemeral.data()), 32)};
+    crypto::pkey_t other {EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, nullptr, reinterpret_cast<const unsigned char *>(to.data()), 32)};
+    crypto::pkey_ctx_t ctx {EVP_PKEY_CTX_new(own.get(), nullptr)};
     std::string shared(32, '\0');
     auto size = shared.size();
     EXPECT_EQ(EVP_PKEY_derive_init(ctx.get()), 1);
@@ -78,7 +78,7 @@ namespace account_peers {
     const auto sender = format::public_key(ephemeral);
     const auto key = format::derive(shared, name, sender + to);
 
-    const crypto::cipher_ctx_t cipher {EVP_CIPHER_CTX_new()};
+    crypto::cipher_ctx_t cipher {EVP_CIPHER_CTX_new()};
     const std::string nonce(12, '\0');
     std::string sealed(secret.size() + 16, '\0');
     auto *const out = reinterpret_cast<unsigned char *>(sealed.data());
@@ -213,7 +213,12 @@ namespace account_peers {
       return envelope ? read_answer(private_key, host, id, *envelope)["code"].get<std::string>() : "nothing";
     }
 
-    const crypto::creds_t credentials = crypto::gen_creds("Trusted", 2048);  ///< TLS certificate.
+    static const crypto::creds_t &trusted() {
+      static const auto made = crypto::gen_creds("Trusted", 2048);
+      return made;
+    }
+
+    crypto::creds_t credentials = trusted();  ///< TLS certificate.
     std::string private_key = crypto::rand(32);  ///< Device key.
     std::string key = format::public_key(private_key);  ///< Its public half.
     std::string account_key = crypto::rand(32);  ///< Private account key.

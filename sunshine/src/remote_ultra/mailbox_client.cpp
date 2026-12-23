@@ -29,6 +29,7 @@
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/ssl/error.hpp>
 #include <boost/asio/ssl/host_name_verification.hpp>
 #include <boost/asio/ssl/stream.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -71,7 +72,7 @@ namespace remote_ultra::mailbox_client {
      * @param size Its bytes.
      */
     void trust(asio::ssl::context &tls, const unsigned char *der, long size) {
-      if (const crypto::x509_t x509 {d2i_X509(nullptr, &der, size)}) {
+      if (crypto::x509_t x509 {d2i_X509(nullptr, &der, size)}) {
         X509_STORE_add_cert(SSL_CTX_get_cert_store(tls.native_handle()), x509.get());
       }
     }
@@ -79,6 +80,8 @@ namespace remote_ultra::mailbox_client {
 
     /**
      * @brief Trust the authorities of the system. Windows and macOS don't have them where OpenSSL looks.
+     * @details shortcut: Windows downloads an authority when one of its own programs first needs it, so a new installation can miss
+     * the one of the mailbox; ask CertGetCertificateChain once the mailbox has an address.
      *
      * @param tls Who trusts them.
      */
@@ -103,6 +106,15 @@ namespace remote_ultra::mailbox_client {
 #else
       tls.set_default_verify_paths();
 #endif
+    }
+
+    void log_failure(const std::exception &e) {
+      const auto *const failure = dynamic_cast<const boost::system::system_error *>(&e);
+      if (failure && failure->code().category() == asio::error::get_ssl_category()) {
+        BOOST_LOG(warning) << "No secure connection to the mailbox: "sv << e.what();
+      } else {
+        BOOST_LOG(debug) << "Mailbox: "sv << e.what();
+      }
     }
 
     std::chrono::milliseconds with_random_part(std::chrono::milliseconds wait) {
@@ -226,7 +238,7 @@ namespace remote_ultra::mailbox_client {
             co_await serve(*listener, plain_t {context}, since, reason);
           }
         } catch (const std::exception &e) {
-          BOOST_LOG(debug) << "Mailbox: "sv << e.what();
+          log_failure(e);
         }
         listener->connected = false;
         listener->answering = false;
@@ -276,7 +288,7 @@ namespace remote_ultra::mailbox_client {
             response = co_await post(plain_t {context}, topic, message->envelope);
           }
         } catch (const std::exception &e) {
-          BOOST_LOG(debug) << "Mailbox: "sv << e.what();
+          log_failure(e);
         }
         message = next(&response);
       }
@@ -326,6 +338,8 @@ namespace remote_ultra::mailbox_client {
   client_t::~client_t() {
     connection->context.stop();
     thread.join();
+    // The last reference waits for a running name lookup, which nothing can interrupt.
+    std::thread {[last = std::move(connection)]() {}}.detach();
   }
 
   std::shared_ptr<const std::atomic<bool>> client_t::listen(std::string secret, handler_t handler) {

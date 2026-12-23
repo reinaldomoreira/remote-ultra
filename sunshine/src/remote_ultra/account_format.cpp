@@ -20,6 +20,7 @@
 
 // local includes
 #include "account_format.h"
+#include "files.h"
 
 using namespace std::literals;
 
@@ -77,9 +78,9 @@ namespace remote_ultra::account_format {
     }
 
     std::string agree(std::string_view mine, std::string_view theirs) {
-      const crypto::pkey_t own {EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, raw(mine), mine.size())};
-      const crypto::pkey_t other {EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, nullptr, raw(theirs), theirs.size())};
-      const crypto::pkey_ctx_t ctx {own ? EVP_PKEY_CTX_new(own.get(), nullptr) : nullptr};
+      crypto::pkey_t own {EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, raw(mine), mine.size())};
+      crypto::pkey_t other {EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, nullptr, raw(theirs), theirs.size())};
+      crypto::pkey_ctx_t ctx {own ? EVP_PKEY_CTX_new(own.get(), nullptr) : nullptr};
       std::string secret(key_size, '\0');
       auto size = secret.size();
       // Fails for a key of low order, which would give everybody the same secret.
@@ -90,14 +91,14 @@ namespace remote_ultra::account_format {
     }
 
     bool verify(std::string_view key, std::string_view signature, std::string_view name, std::string_view message) {
-      const crypto::pkey_t account {EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, raw(key), key.size())};
-      const crypto::md_ctx_t ctx {EVP_MD_CTX_create()};
+      crypto::pkey_t account {EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, raw(key), key.size())};
+      crypto::md_ctx_t ctx {EVP_MD_CTX_create()};
       const auto text = label(name).append(message);
       return account && signature.size() == signature_size && EVP_DigestVerifyInit(ctx.get(), nullptr, nullptr, nullptr, account.get()) == 1 && EVP_DigestVerify(ctx.get(), raw(signature), signature.size(), raw(text), text.size()) == 1;
     }
 
     std::string encrypt(std::string_view key, std::string_view nonce, std::string_view aad, std::string_view text) {
-      const crypto::cipher_ctx_t ctx {EVP_CIPHER_CTX_new()};
+      crypto::cipher_ctx_t ctx {EVP_CIPHER_CTX_new()};
       std::string sealed(text.size() + tag_size, '\0');
       int size = 0;
       int rest = 0;
@@ -114,7 +115,7 @@ namespace remote_ultra::account_format {
       if (sealed.size() < tag_size) {
         refuse("unreadable");
       }
-      const crypto::cipher_ctx_t ctx {EVP_CIPHER_CTX_new()};
+      crypto::cipher_ctx_t ctx {EVP_CIPHER_CTX_new()};
       std::string tag {sealed.substr(sealed.size() - tag_size)};
       sealed.remove_suffix(tag_size);
       std::string text(sealed.size() + tag_size, '\0');
@@ -153,43 +154,6 @@ namespace remote_ultra::account_format {
         return std::nullopt;
       }
       return field->get<std::int64_t>();
-    }
-
-    /**
-     * @brief Read the first character of a text.
-     *
-     * @param text Text, not empty.
-     * @return Its number of bytes and the character; 0 bytes when it is not UTF-8.
-     */
-    std::pair<std::size_t, char32_t> first_character(std::string_view text) {
-      const auto first = static_cast<unsigned char>(text.front());
-      std::size_t size = 0;
-      if (first < 0x80) {
-        return {1, first};
-      }
-      if (first >= 0xC2 && first < 0xE0) {
-        size = 2;
-      } else if (first >= 0xE0 && first < 0xF0) {
-        size = 3;
-      } else if (first >= 0xF0 && first < 0xF5) {
-        size = 4;
-      }
-      if (size == 0 || text.size() < size) {
-        return {0, 0};
-      }
-      char32_t character = first & (0x7F >> size);
-      for (const char next : text.substr(1, size - 1)) {
-        if ((next & 0xC0) != 0x80) {
-          return {0, 0};
-        }
-        character = character << 6 | (next & 0x3F);
-      }
-      constexpr std::array<char32_t, 5> smallest {0, 0, 0x80, 0x800, 0x10000};
-      const bool surrogate = character >= 0xD800 && character < 0xE000;
-      if (character < smallest[size] || character > 0x10FFFF || surrogate) {
-        return {0, 0};
-      }
-      return {size, character};
     }
 
     /**
@@ -369,7 +333,7 @@ namespace remote_ultra::account_format {
   }
 
   std::string public_key(std::string_view private_key) {
-    const crypto::pkey_t key {EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, raw(private_key), private_key.size())};
+    crypto::pkey_t key {EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, raw(private_key), private_key.size())};
     std::string result(key_size, '\0');
     auto size = result.size();
     require(key && EVP_PKEY_get_raw_public_key(key.get(), raw(result), &size) == 1);
@@ -488,7 +452,7 @@ namespace remote_ultra::account_format {
   std::string fit_name(std::string_view name) {
     std::string result;
     while (!name.empty()) {
-      const auto [size, character] = first_character(name);
+      const auto [character, size] = files::decode(name);
       if (size != 0 && !is_invisible(character)) {
         if (result.size() + size > max_name) {
           break;
@@ -561,9 +525,9 @@ namespace remote_ultra::account_format {
 
     // From the JSON, so that devices of unknown kinds count too.
     for (const auto *field : {"key", "certificate", "topic"}) {
-      std::set<std::string> values;
+      std::set<json> values;
       for (const auto &item : object.at("devices")) {
-        if (const auto value = item.find(field); value != item.end() && value->is_string() && !values.insert(value->get<std::string>()).second) {
+        if (const auto value = item.find(field); value != item.end() && !values.insert(*value).second) {
           refuse("malformed");
         }
       }

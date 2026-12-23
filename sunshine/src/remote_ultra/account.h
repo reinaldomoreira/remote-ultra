@@ -55,6 +55,11 @@ namespace remote_ultra::account {
      */
     explicit account_t(host_t host);
 
+    /**
+     * @brief End the account. A message that arrives from here on finds nothing to change.
+     */
+    ~account_t();
+
     account_t(const account_t &) = delete;
     account_t &operator=(const account_t &) = delete;
 
@@ -125,13 +130,15 @@ namespace remote_ultra::account {
     void adopt(attempt_t &attempt, const account_format::progress_t &list);
     void expire();
     void load();
-    void save(const membership_t &saved) const;
+    void save(const membership_t &saved);
+    void finish_joining();
     void listen();
     void stop_listening();
 
     std::mutex mutex;  ///< Protects the other members.
     std::optional<membership_t> membership;  ///< The account this host is in.
     std::shared_ptr<attempt_t> attempt;  ///< Current or last attempt to join.
+    bool unsaved = false;  ///< Whether the file misses the last change.
     bool unreadable = false;  ///< Whether there is a file that could not be read.
     std::shared_ptr<const std::atomic<bool>> listener;  ///< Keeps it listening at its own address.
     std::string recovery;  ///< Recovery key behind `recovery_listener`.

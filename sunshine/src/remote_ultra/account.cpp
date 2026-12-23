@@ -68,23 +68,27 @@ namespace remote_ultra::account {
 
     /**
      * @brief Change the paired devices and end the streams of those that are unpaired, also when saving fails.
+     * @details What the account paired and is not in its list goes too: a power cut or a lost file can leave it behind.
      *
      * @param changes What to change.
-     * @param leaves Whether to unpair everything that the account paired.
+     * @param list List of the account, or null outside one. Then nothing is paired.
      * @return Whether it was saved.
      */
-    bool apply(const format::changes_t &changes, bool leaves) {
+    bool apply(const format::changes_t &changes, const format::list_t *list) {
       std::vector<access::device_t> pair;
       for (const auto &device : changes.pair) {
-        if (auto x509 = format::certificate(device.certificate); x509 && !leaves) {
+        if (auto x509 = format::certificate(device.certificate); x509 && list) {
           pair.push_back({crypto::pem(x509), client_uuid(device.certificate), device.name, true, access::make_grant(access::level_e::full, 0)});
         }
       }
       std::vector<std::string> unpaired;
-      const bool saved = nvhttp::update_account_clients(pair, [&changes, &unpaired, leaves](const access::device_t &client) {
+      const bool saved = nvhttp::update_account_clients(pair, [&changes, &unpaired, list](const access::device_t &client) {
         const auto x509 = crypto::x509(client.cert);
         const auto der = x509 ? format::to_der(x509.get()) : std::string {};
-        const bool goes = std::ranges::contains(changes.unpair, format::sha256(der)) || (leaves && client.uuid == client_uuid(der));
+        const bool listed = list && std::ranges::any_of(list->devices, [&der](const format::device_t &device) {
+                              return device.kind == "client" && device.certificate == der;
+                            });
+        const bool goes = std::ranges::contains(changes.unpair, format::sha256(der)) || (!listed && client.uuid == client_uuid(der));
         if (goes) {
           unpaired.push_back(client.cert);
         }
@@ -228,8 +232,15 @@ namespace remote_ultra::account {
     }
   }
 
+  account_t::~account_t() {
+    const std::scoped_lock lock {mutex};
+    membership.reset();
+    attempt.reset();
+  }
+
   void account_t::load() {
     if (!fs::exists(host.file)) {
+      apply({}, nullptr);
       return;
     }
     boost::property_tree::ptree tree;
@@ -249,24 +260,34 @@ namespace remote_ultra::account {
       throw refusal_t {"bad_signature"};
     }
     membership = std::move(loaded);
-    if (!membership->applied && apply(format::host_changes(nullptr, list), false)) {
-      membership->applied = true;
-      try {
-        save(*membership);
-      } catch (const std::exception &e) {
-        BOOST_LOG(error) << "Couldn't save the account: "sv << e.what();  // repeated at the next start
-      }
+    const bool applied = membership->applied;
+    if (apply(applied ? format::changes_t {} : format::host_changes(nullptr, list), &list) && !applied) {
+      finish_joining();
     }
   }
 
-  void account_t::save(const membership_t &saved) const {
+  void account_t::finish_joining() {
+    membership->applied = true;
+    try {
+      save(*membership);
+    } catch (const std::exception &e) {
+      BOOST_LOG(error) << "Couldn't save the account: "sv << e.what();  // the next start pairs the clients again
+    }
+  }
+
+  void account_t::save(const membership_t &saved) {
+    unsaved = true;
     boost::property_tree::ptree tree;
     tree.put("private_key", format::to_hex(saved.member.private_key));
     tree.put("address_secret", format::to_hex(saved.address_secret));
     tree.put("list", format::to_base64(saved.member.list));
     tree.put("signature", format::to_hex(saved.signature));
     tree.put("applied", saved.applied);
+    if (!fs::exists(host.file)) {
+      create_private(host.file);
+    }
     state_file::write(host.file, tree);
+    unsaved = false;
   }
 
   void account_t::listen() {
@@ -297,6 +318,9 @@ namespace remote_ultra::account {
     auto problems = json::array();
     if (unreadable) {
       problems.push_back("unreadable");
+    }
+    if (membership && unsaved) {
+      problems.push_back("unsaved");
     }
     auto devices = json::array();
     std::int64_t version = 0;
@@ -456,19 +480,15 @@ namespace remote_ultra::account {
     };
     // The file first: a crash after it repeats the pairing, and none leaves clients that no account explains.
     try {
-      if (!erase(host.file)) {
-        throw std::runtime_error {"the old file stays"};
+      if (!apply({}, nullptr) || !erase(host.file)) {
+        throw std::runtime_error {"the old account stays"};
       }
-      create_private(host.file);
       save(adopted);
-      if (!apply(format::host_changes(nullptr, list), false)) {
+      if (!apply(format::host_changes(nullptr, list), &list)) {
         throw std::runtime_error {"the clients can't be paired"};
       }
-      adopted.applied = true;
-      save(adopted);
     } catch (const std::exception &e) {
       BOOST_LOG(error) << "Couldn't join the account: "sv << e.what();
-      apply({}, true);
       erase(host.file);
       joined.state = "failed";
       joined.reason = "not_saved";
@@ -476,6 +496,7 @@ namespace remote_ultra::account {
     }
     BOOST_LOG(info) << "Joined an account with "sv << list.devices.size() << " devices"sv;
     membership = std::move(adopted);
+    finish_joining();
     unreadable = false;
     attempt.reset();
     listen();
@@ -486,7 +507,7 @@ namespace remote_ultra::account {
     if (!membership && !unreadable) {
       throw refusal_t {"not_joined"};
     }
-    if (!apply({}, true) || !erase(host.file)) {
+    if (!apply({}, nullptr) || !erase(host.file)) {
       throw refusal_t {"not_saved"};
     }
     BOOST_LOG(info) << "Left the account"sv;
@@ -500,8 +521,12 @@ namespace remote_ultra::account {
     const auto after = format::read_list(verdict.list);
     const auto *own = after.find(format::public_key(membership->member.private_key));
     const bool leaves = !own || own->kind != "host";
+    auto changes = format::host_changes(&before, after);
+    if (!membership->applied) {
+      changes.pair = format::host_changes(nullptr, after).pair;
+    }
     // The clients first: a crash repeats the change instead of losing it.
-    if (!apply(format::host_changes(membership->applied ? &before : nullptr, after), leaves)) {
+    if (!apply(changes, leaves ? nullptr : &after)) {
       return false;
     }
     if (leaves) {
