@@ -245,12 +245,8 @@ export async function stream({
       ...(encoder && { encoder }),
       ...hostSettings,
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
-    writeFileSync(join(dir, 'portable.dat'), '');
     const brand = JSON.parse(readFileSync(join(root, 'packaging/brand.json'), 'utf8'));
-    const stockSettings = join(dir, settingsFile(null, process.platform));
-    const ourSettings = join(dir, settingsFile(brand, process.platform));
-    const settings = stockClient || pairWith ? stockSettings : ourSettings; // of the client that pairs
-    mkdirSync(dirname(settings));
+    const pairingSettings = settingsFile(stockClient || pairWith ? null : brand, process.platform); // of the client that pairs
 
     // Sunshine finds its assets relative to the working directory
     const inBuild = { cwd: dirname(hostExe) };
@@ -269,60 +265,70 @@ export async function stream({
       return result;
     }
 
-    const hidden = {
-      cwd: dir,
-      env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
+    const startIn = (home, name, args, exe = clientExe) => {
+      const hidden = {
+        cwd: home,
+        env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
+      };
+      // Only Windows has hidden desktops: elsewhere the client's window shows
+      return process.platform === 'win32'
+        ? start(name, 'powershell', [
+          '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), exe, ...args,
+        ], hidden)
+        : start(name, exe, args, hidden);
     };
-    // Only Windows has hidden desktops: elsewhere the client's window shows
-    const startClient = (name, args, exe = clientExe) => (process.platform === 'win32'
-      ? start(name, 'powershell', [
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), exe, ...args,
-      ], hidden)
-      : start(name, exe, args, hidden));
-    const pin = '4321';
-    let pairing;
-    for (;;) {
-      // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
-      // attempt: a client that already knows the host may miss it (see below).
-      writeFileSync(settings, '[General]\nrichpresence=false\nmdns=false\n');
-      pairing = startClient('pair', ['pair', address, '--pin', pin], resolve(pairWith ?? clientPath));
-      const pending = await until('the client asks to pair', 60, async () => {
-        if (gone(pairing)) throw new Error('the client stopped before pairing');
-        return (await api('GET', 'pin')).pairings[0];
-      });
-      const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name: 'e2e' });
-      if (answer.status) break;
-      if (!(stockClient || pairWith) || !hitsKeyBug(hostLog(), pin)) throw new Error('the client and the host disagree on the PIN');
-      console.log('pairing: again, the key had a zero byte');
-      await stop(pairing);
-    }
-    await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.length);
-    // The client saves the pairing, then waits on a dialog. Before pairing it saves an empty
-    // certificate, and until the backup is gone the save is incomplete: the next start would restore the backup.
-    await until('the client saves the pairing', 30, () => {
-      let saved;
-      try {
-        saved = readFileSync(settings, 'utf8');
-      } catch (error) {
-        if (error.code !== 'EBUSY') throw error; // Windows: the client is writing it right now
-        return false;
+    // Pairs a client that keeps its identity and settings in the folder `home`; `access` goes into the answer to its PIN
+    const pairClient = async (name, home, access = {}) => {
+      const settings = join(home, pairingSettings);
+      mkdirSync(dirname(settings), { recursive: true });
+      writeFileSync(join(home, 'portable.dat'), '');
+      const pin = '4321';
+      let pairing;
+      for (;;) {
+        // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
+        // attempt: a client that already knows the host may miss it (see below).
+        writeFileSync(settings, '[General]\nrichpresence=false\nmdns=false\n');
+        pairing = startIn(home, `pair-${name}`, ['pair', address, '--pin', pin], resolve(pairWith ?? clientPath));
+        const pending = await until('the client asks to pair', 60, async () => {
+          if (gone(pairing)) throw new Error('the client stopped before pairing');
+          return (await api('GET', 'pin')).pairings[0];
+        });
+        const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name, ...access });
+        if (answer.status) break;
+        if (!(stockClient || pairWith) || !hitsKeyBug(hostLog(), pin)) throw new Error('the client and the host disagree on the PIN');
+        console.log('pairing: again, the key had a zero byte');
+        await stop(pairing);
       }
-      return /srvcert=.*BEGIN CERTIFICATE-----\\n\w/.test(saved) && !saved.includes('hostsbackup');
-    });
-    await stop(pairing);
-    console.log('pairing: ok');
-    if (proxy) {
-      // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
-      writeFileSync(settings, readFileSync(settings, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
-    }
+      await until('the host lists the client', 20, async () => (await api('GET', 'clients/list')).named_certs?.some((client) => client.name === name));
+      // The client saves the pairing, then waits on a dialog. Before pairing it saves an empty
+      // certificate, and until the backup is gone the save is incomplete: the next start would restore the backup.
+      await until('the client saves the pairing', 30, () => {
+        let saved;
+        try {
+          saved = readFileSync(settings, 'utf8');
+        } catch (error) {
+          if (error.code !== 'EBUSY') throw error; // Windows: the client is writing it right now
+          return false;
+        }
+        return /srvcert=.*BEGIN CERTIFICATE-----\\n\w/.test(saved) && !saved.includes('hostsbackup');
+      });
+      await stop(pairing);
+      console.log('pairing: ok');
+      if (proxy) {
+        // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
+        writeFileSync(settings, readFileSync(settings, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
+      }
+      return (...args) => startIn(home, ...args);
+    };
+    const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await run({ dir, address, api, startClient, hostLog, gone });
+      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy });
       passed = true;
       return result;
     }
 
-    const paired = readFileSync(settings, 'utf8');
+    const paired = readFileSync(join(dir, pairingSettings), 'utf8');
     const streaming = startClient('stream', [
       'stream', address, 'Desktop', '--resolution', resolution, '--fps', String(fps), '--display-mode', 'windowed',
       '--video-codec', codec, '--video-decoder', decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
@@ -351,8 +357,8 @@ export async function stream({
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
     if (pairWith) {
       await stop(streaming); // it may still be writing
-      if (readFileSync(stockSettings, 'utf8') !== paired) throw new Error("the client changed stock Moonlight's settings");
-      if (!identity(paired) || identity(readFileSync(ourSettings, 'utf8')) !== identity(paired)) {
+      if (readFileSync(join(dir, pairingSettings), 'utf8') !== paired) throw new Error("the client changed stock Moonlight's settings");
+      if (!identity(paired) || identity(readFileSync(join(dir, settingsFile(brand, process.platform)), 'utf8')) !== identity(paired)) {
         throw new Error("the client did not take over stock Moonlight's key");
       }
       console.log('import: ok');

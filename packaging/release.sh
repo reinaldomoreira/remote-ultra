@@ -28,8 +28,7 @@ take() {
 }
 take 'installer-windows/*.msi' "$slug-$version-windows-x64.msi"
 take 'installer-moonlight-windows/*.exe' "$slug-$version-client-windows.exe" # for ARM64, until it has an .msi of its own
-take 'installer-sunshine-macos/*.dmg' "$slug-$version-host-macos-arm64.dmg"
-take 'installer-moonlight-macos/*.dmg' "$slug-$version-client-macos.dmg"
+take 'installer-macos/*.dmg' "$slug-$version-macos.dmg" # on Macs too old for the host, or with Intel, it is only the client
 take 'installer-linux/*.deb' "${slug}_${version}_amd64.deb"
 take 'installer-moonlight-linux/*.AppImage' "$slug-$version-client-linux-x86_64.AppImage"
 

@@ -3,11 +3,15 @@
 #include "remote_ultra/hostlock.h"
 #include "remote_ultra/launcher.h"
 #include "remote_ultra/reconnect.h"
+#include "remote_ultra/tlssettings.h"
 
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QSaveFile>
+#include <QSslSocket>
 #include <QStandardPaths>
+
+#include <openssl/evp.h>
 
 #include <memory>
 
@@ -62,6 +66,16 @@ static int printAttempt()
     return 0;
 }
 
+// The process that TestTlsSettings starts
+static int useTls(const char* mode)
+{
+    if (!strcmp(mode, "builtin")) {
+        TlsSettings::useBuiltin();
+    }
+    // Without a working OpenSSL, Qt takes the TLS of the system
+    return EVP_CIPHER_fetch(nullptr, "AES-128-GCM", nullptr) && QSslSocket::activeBackend() == "openssl" ? 0 : 1;
+}
+
 // The other app of TestClipboardSdl3: --copy or --copy-secret holds the text on the clipboard until it is killed,
 // --paste prints what is there
 static int useClipboard(QGuiApplication& app)
@@ -98,6 +112,8 @@ int main(int argc, char* argv[])
     qputenv("QT_QPA_PLATFORM", usesClipboard && qEnvironmentVariableIsSet("REMOTE_ULTRA_TEST_X11") ? "xcb" : "offscreen");
     // Without a console, as in CI, Qt on Windows would send the results to the debugger
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
+    // As the client does: without it, TLS may use the keychain of the machine
+    qputenv("QT_SSL_USE_TEMPORARY_KEYCHAIN", "1");
     QGuiApplication app(argc, argv);
 
     if (argc == 2 && !strcmp(argv[1], "--hold-lock")) {
@@ -108,6 +124,9 @@ int main(int argc, char* argv[])
     }
     if (argc == 3 && !strcmp(argv[1], "--print-launch")) {
         return printLaunch(argv[2]);
+    }
+    if (argc == 3 && !strcmp(argv[1], "--use-tls")) {
+        return useTls(argv[2]);
     }
     if (argc == 2 && !strcmp(argv[1], "--print-attempt")) {
         return printAttempt();

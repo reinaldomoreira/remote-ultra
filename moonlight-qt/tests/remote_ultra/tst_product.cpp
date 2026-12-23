@@ -64,17 +64,12 @@ private slots:
         QVERIFY(!Product::findWindowsHost(path, QString()).has_value());
     }
 
-    void macHostIsInsideTheApp()
+#ifdef Q_OS_DARWIN
+    void macHostIsUnavailableOutsideTheCombinedApp()
     {
-        const QString app = "Library/LoginItems/" + Brand::value("name") + " Host.app";
-        addFile("Client.app/Contents/" + app + "/Contents/MacOS/Sunshine");
-        QVERIFY(QDir(m_Dir.path()).mkpath("Alone.app/Contents/MacOS"));
-
-        const auto found = Product::findMacHost(m_Dir.filePath("Client.app/Contents/MacOS"));
-        QVERIFY(found.has_value());
-        QCOMPARE(found->arguments, QStringList { QDir::cleanPath(m_Dir.filePath("Client.app/Contents/" + app)) });
-        QVERIFY(!Product::findMacHost(m_Dir.filePath("Alone.app/Contents/MacOS")).has_value());
+        QVERIFY(!Product().hostInstalled());
     }
+#endif
 
     void linuxHostNeedsOurPackage()
     {

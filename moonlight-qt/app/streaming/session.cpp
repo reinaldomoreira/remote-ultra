@@ -3,6 +3,7 @@
 #include "streaming/streamutils.h"
 #include "backend/richpresencemanager.h"
 #include "remote_ultra/clipboardsync.h"
+#include "remote_ultra/internet.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -102,7 +103,7 @@ void Session::clStageFailed(int stage, int errorCode)
 
     // Perform the port test now, while we're on the async connection thread and not blocking the UI.
     unsigned int portFlags = LiGetPortFlagsFromStage(stage);
-    s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
+    s_ActiveSession->m_PortTestResults = Internet::testClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
 
     char failingPorts[128];
     LiStringifyPortFlags(portFlags, ", ", failingPorts, sizeof(failingPorts));
@@ -1322,6 +1323,8 @@ private:
                 !m_Session->m_App.isMonitor &&
                 m_Session->m_RelaunchArguments.isEmpty();
 
+        m_Session->stopFiles();
+
         // The video decoder must already be destroyed, since it could
         // try to interact with APIs that can only be called between
         // LiStartConnection() and LiStopConnection().
@@ -1337,7 +1340,7 @@ private:
 
             // Run the port test for unexpected terminations that have associated ports
             // before notifying the UI so sessionFinished() receives the result.
-            m_Session->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
+            m_Session->m_PortTestResults = Internet::testClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
         }
 
         // Notify the UI
@@ -2125,6 +2128,7 @@ void Session::exec()
     RichPresenceManager presence(*m_Preferences, m_App.name);
 
     ClipboardSync clipboard(m_Computer.data(), m_StreamConfig.remoteInputAesKey, m_Preferences->shareClipboard);
+    startFiles();
 
     // Toggle the stats overlay if requested by the user
     m_OverlayManager.setOverlayState(Overlay::OverlayDebug, m_Preferences->showPerformanceOverlay);
@@ -2427,6 +2431,9 @@ void Session::exec()
                 }
             }
 
+            // The new renderer has none of the overlays yet
+            m_OverlayManager.setOverlayTextUpdated(Overlay::OverlayStatusUpdate);
+
             // Request an IDR frame to complete the reset
             LiRequestIdrFrame();
 
@@ -2506,6 +2513,8 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+    stopMicrophone();
+
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
 

@@ -36,14 +36,22 @@ extern "C" {
 #include "src/input.h"
 #include "src/platform/virtualhid_input.h"
 #include "src/process.h"
+#include "src/remote_ultra/access.h"
+#include "src/stream.h"
 #include "src/utility.h"
 
 namespace stream {
   std::vector<bool> test_app_exit(const std::vector<bool> &monitors);
   std::optional<std::vector<std::uint16_t>> test_stop_messages(bool on_purpose);
+  std::shared_ptr<session_t> test_monitor_session(const std::string &cert);
+  void test_apply_access(session_t &session);
+  void test_pass_input(session_t &session, std::vector<std::uint8_t> packet);
+  std::shared_ptr<input::input_t> test_input(const session_t &session);
 }  // namespace stream
 
 namespace {
+  using remote_ultra::access::level_e;
+
   constexpr platf::gamepad_arrival_t xbox_arrival {LI_CTYPE_XBOX, 0, 0};  ///< Controller without motion sensors.
 
   /**
@@ -181,6 +189,40 @@ TEST_F(MonitorInputTest, KeepsSeparateTouchPortsForTwoMonitorsOfOneClient) {
   EXPECT_EQ(context_->mouse_viewport.offset_x, 0);
 }
 
+TEST_F(MonitorInputTest, KeepsThePreparedMouseForTheFirstPosition) {
+  auto mail = std::make_shared<safe::mail_raw_t>();
+  auto session = input::alloc(mail, "client");
+  mail->event<input::touch_port_t>(mail::touch_port)->raise(monitor_port(1920));
+  input::prepare_mouse(monitor_port(1920));
+  ASSERT_NE(context_->mouse, nullptr);
+  EXPECT_EQ(context_->mouse_viewport.offset_x, 1920);
+  const auto prepared = context_->mouse->device_id();
+
+  input::testing::send_absolute_mouse_packet(session, 100, 50, 1920, 1080);
+  EXPECT_EQ(context_->mouse->device_id(), prepared);
+  end_stream(session);
+}
+
+TEST_F(MonitorInputTest, KeepsTheMouseInUseWhenAnotherMonitorStarts) {
+  auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  input::prepare_mouse(monitor_port(0));
+  ASSERT_NE(context_->mouse, nullptr);
+  const auto in_use = context_->mouse->device_id();
+
+  auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  input::prepare_mouse(monitor_port(1920));
+  EXPECT_EQ(context_->mouse->device_id(), in_use);
+  EXPECT_EQ(context_->mouse_viewport.offset_x, 0);
+  end_stream(right);
+  end_stream(left);
+}
+
+TEST_F(MonitorInputTest, CreatesNoMouseWithoutAStream) {
+  input::prepare_mouse(monitor_port(1920));
+  EXPECT_EQ(context_->mouse, nullptr);
+  EXPECT_EQ(context_->mouse_viewport.offset_x, 0);
+}
+
 TEST_F(MonitorInputTest, ReusesTheStateOfAMonitorOnReconnect) {
   auto first = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
   EXPECT_EQ(input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left"), first);
@@ -271,6 +313,222 @@ TEST_F(MonitorInputTest, OnlyTheEndOfTheSessionInUseReleasesGamepadButtons) {
   EXPECT_TRUE(holds_a(left));
   end_stream(left);
   EXPECT_FALSE(holds_a(left));
+}
+
+/**
+ * @brief A running session of a guest, whose access each test changes.
+ */
+class GuestSessionTest: public MonitorInputTest {
+protected:
+  void SetUp() override {
+    MonitorInputTest::SetUp();
+    set_access(level_e::full);
+    session_ = stream::test_monitor_session("guest");
+    input_ = stream::test_input(*session_);
+  }
+
+  void TearDown() override {
+    stream::session::stop(*session_);
+    stream::session::join(*session_);
+    while (auto task = task_pool.pop()) {
+      (*task)->run();
+    }
+    session_.reset();
+    input_.reset();
+    remote_ultra::access::sync({});
+    MonitorInputTest::TearDown();
+  }
+
+  /**
+   * @brief Change the access of the guest and let its session notice.
+   *
+   * @param level New level.
+   */
+  void set_access(level_e level) const {
+    remote_ultra::access::sync({{"guest", "", "", level != level_e::none, {level}}});
+    if (session_) {
+      stream::test_apply_access(*session_);
+    }
+  }
+
+  /**
+   * @brief Send a controller packet as the control stream does, without processing it yet.
+   */
+  void send_controller() const {
+    NV_MULTI_CONTROLLER_PACKET packet {};
+    packet.header.size = util::endian::big<std::uint32_t>(sizeof(packet) - sizeof(packet.header.size));
+    packet.header.magic = util::endian::little<std::uint32_t>(MULTI_CONTROLLER_MAGIC_GEN5);
+    packet.activeGamepadMask = 1;
+    std::vector<std::uint8_t> bytes(sizeof(packet));
+    std::memcpy(bytes.data(), &packet, sizeof(packet));
+    stream::test_pass_input(*session_, std::move(bytes));
+  }
+
+  std::shared_ptr<stream::session_t> session_;  ///< Session of the guest.
+  std::shared_ptr<input::input_t> input_;  ///< Its input.
+};
+
+TEST_F(GuestSessionTest, GamepadAccessLetsTheControllerThrough) {
+  set_access(level_e::gamepad);
+  send_controller();
+  input::testing::process_queued_messages(input_);
+  EXPECT_GE(input::testing::gamepad_id(input_, 0), 0);
+}
+
+TEST_F(GuestSessionTest, ViewAccessDropsTheController) {
+  set_access(level_e::view);
+  send_controller();
+  input::testing::process_queued_messages(input_);
+  EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
+}
+
+TEST_F(GuestSessionTest, LoweredAccessDropsWhatIsQueued) {
+  send_controller();
+  set_access(level_e::view);
+  input::testing::process_queued_messages(input_);
+  EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
+}
+
+TEST_F(GuestSessionTest, LoweredAccessReleasesTheHeldKey) {
+  std::vector<input::testing::keyboard_event_t> events;
+  input::testing::set_keyboard_sink([&events](const auto &event) {
+    events.push_back(event);
+  });
+  const auto restore = util::fail_guard([]() {
+    input::testing::reset_keyboard_state();
+    input::testing::set_keyboard_sink({});
+  });
+  input::testing::reset_keyboard_state();
+  config::input.keyboard = true;
+  config::input.key_repeat_delay = std::chrono::milliseconds {0};
+  input::testing::send_keyboard_packet(input_, 'W', 0, 0, false);
+  events.clear();
+
+  set_access(level_e::gamepad);
+  ASSERT_EQ(events.size(), 1);
+  EXPECT_TRUE(events.front().release);
+}
+
+TEST_F(MonitorInputTest, EndingASessionLiftsTheFinger) {
+  auto session = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  auto *client = input::testing::client_context(session);
+  platf::touch_update(client, {0, 0, 1920, 1080}, {.eventType = LI_TOUCH_EVENT_DOWN, .pointerId = 7, .x = 0.5f, .y = 0.5f, .pressureOrDistance = 1.0f});
+  const auto &touches = platf::virtualhid::get_client_context(client).active_touches;
+  ASSERT_TRUE(touches.contains(7));
+  end_stream(session);
+  EXPECT_TRUE(touches.empty());
+}
+
+TEST_F(GuestSessionTest, LoweredAccessLiftsTheFinger) {
+  auto *client = input::testing::client_context(input_);
+  platf::touch_update(client, {0, 0, 1920, 1080}, {.eventType = LI_TOUCH_EVENT_DOWN, .pointerId = 7, .x = 0.5f, .y = 0.5f, .pressureOrDistance = 1.0f});
+  const auto &touches = platf::virtualhid::get_client_context(client).active_touches;
+  ASSERT_TRUE(touches.contains(7));
+  set_access(level_e::gamepad);
+  EXPECT_TRUE(touches.empty());
+}
+
+TEST_F(GuestSessionTest, AccessThatEndsEndsTheSession) {
+  EXPECT_EQ(stream::session::state(*session_), stream::session::state_e::RUNNING);
+  set_access(level_e::none);
+  EXPECT_NE(stream::session::state(*session_), stream::session::state_e::RUNNING);
+}
+
+TEST_F(GuestSessionTest, AccessThatEndsUnplugsTheGamepad) {
+  send_controller();
+  input::testing::process_queued_messages(input_);
+  ASSERT_GE(input::testing::gamepad_id(input_, 0), 0);
+  set_access(level_e::none);
+  EXPECT_EQ(input::testing::gamepad_id(input_, 0), -1);
+}
+
+TEST_F(GuestSessionTest, GuestWithLoweredAccessCanStillPlay) {
+  send_controller();  // its task still waits when the access drops
+  int scheduled = 0;
+  input::testing::set_input_task_sink([&scheduled](std::shared_ptr<input::input_t>) {
+    ++scheduled;
+  });
+  set_access(level_e::gamepad);
+  send_controller();
+  input::testing::set_input_task_sink([](std::shared_ptr<input::input_t>) {
+  });
+  EXPECT_EQ(scheduled, 1);
+  input::testing::process_queued_messages(input_);
+  EXPECT_GE(input::testing::gamepad_id(input_, 0), 0);
+}
+
+TEST_F(GuestSessionTest, LoweredAccessReleasesTheGamepadButton) {
+  send_buttons(input_, A_FLAG);
+  ASSERT_TRUE(holds_a(input_));
+  set_access(level_e::view);
+  EXPECT_FALSE(holds_a(input_));
+}
+
+TEST_F(GuestSessionTest, LoweredAccessReleasesTheMouseButton) {
+  input::testing::send_mouse_button_packet(input_, BUTTON_RIGHT, false);
+  ASSERT_NE(context_->mouse, nullptr);
+  ASSERT_TRUE(context_->mouse->last_submitted_event().pressed);
+  set_access(level_e::gamepad);
+  EXPECT_FALSE(context_->mouse->last_submitted_event().pressed);
+}
+
+TEST_F(GuestSessionTest, GuestWhoseAccessIsRaisedAgainCanStillPlay) {
+  send_buttons(input_, A_FLAG);
+  set_access(level_e::view);
+  ASSERT_FALSE(holds_a(input_));
+  set_access(level_e::full);
+  send_buttons(input_, A_FLAG);
+  EXPECT_TRUE(holds_a(input_));
+}
+
+TEST_F(GuestSessionTest, GuestWhoseAccessEndedCanPlayAfterANewApproval) {
+  send_buttons(input_, A_FLAG);
+  input::testing::send_mouse_button_packet(input_, BUTTON_RIGHT, false);
+  set_access(level_e::none);
+  EXPECT_FALSE(context_->mouse->last_submitted_event().pressed);
+  EXPECT_FALSE(holds_a(input_));
+
+  set_access(level_e::full);
+  auto next = input::alloc(std::make_shared<safe::mail_raw_t>(), "guest", "monitor");
+  send_buttons(next, A_FLAG);
+  EXPECT_TRUE(holds_a(next));
+  end_stream(next);
+}
+
+TEST_F(GuestSessionTest, LoweredAccessForgetsTheHeldModifier) {
+  std::vector<input::testing::keyboard_event_t> events;
+  input::testing::set_keyboard_sink([&events](const auto &event) {
+    events.push_back(event);
+  });
+  const auto restore = util::fail_guard([]() {
+    input::testing::reset_keyboard_state();
+    input::testing::set_keyboard_sink({});
+  });
+  input::testing::reset_keyboard_state();
+  config::input.keyboard = true;
+  config::input.key_repeat_delay = std::chrono::milliseconds {0};
+  constexpr std::uint16_t left_control = 0xA2;
+  input::testing::send_keyboard_packet(input_, left_control, MODIFIER_CTRL, 0, false);
+  set_access(level_e::gamepad);
+  set_access(level_e::full);
+  events.clear();
+
+  // The host no longer holds Control, so it has to press it for this key.
+  input::testing::send_keyboard_packet(input_, 'C', MODIFIER_CTRL, 0, false);
+  EXPECT_GT(events.size(), 1);
+}
+
+TEST_F(MonitorInputTest, EndingASessionDropsWhatIsQueued) {
+  auto session = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  NV_MULTI_CONTROLLER_PACKET packet {};
+  packet.header.size = util::endian::big<std::uint32_t>(sizeof(packet) - sizeof(packet.header.size));
+  packet.header.magic = util::endian::little<std::uint32_t>(MULTI_CONTROLLER_MAGIC_GEN5);
+  std::vector<std::uint8_t> bytes(sizeof(packet));
+  std::memcpy(bytes.data(), &packet, sizeof(packet));
+  input::passthrough(session, std::move(bytes));
+  ASSERT_EQ(input::testing::queued_input_packet_count(session), 1);
+  end_stream(session);
+  EXPECT_EQ(input::testing::queued_input_packet_count(session), 0);
 }
 
 TEST_F(MonitorInputTest, EndingOneSessionKeepsTheKeysHeldInAnother) {

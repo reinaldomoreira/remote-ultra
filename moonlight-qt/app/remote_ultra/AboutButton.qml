@@ -37,7 +37,8 @@ NavigableToolButton {
                       "\nhttps://github.com/moonlight-stream/moonlight-qt" +
                       "\nhttps://github.com/SunshineStream/Sunshine" +
                       "\n\n" + qsTr("Free software under the GNU General Public License, version 3. Source code:") +
-                      "\n" + Product.homepage
+                      "\n" + Product.homepage +
+                      "\n\n" + qsTr("Privacy:") + "\n" + Product.homepage + "/blob/main/PRIVACY.md"
             }
         }
 

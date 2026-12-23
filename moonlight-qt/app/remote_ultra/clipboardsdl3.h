@@ -14,6 +14,9 @@ public:
     // Whether this session can share its clipboard. Logs why not.
     static bool isSupported();
 
+    // The copied files, among other links. Empty where isSupported() is false.
+    static QList<QUrl> urls();
+
     // onChange: called on any thread when changeCount() may have grown
     explicit Sdl3Clipboard(std::function<void()> onChange);
     ~Sdl3Clipboard();

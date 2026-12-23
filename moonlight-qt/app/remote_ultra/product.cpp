@@ -1,5 +1,6 @@
 #include "product.h"
 #include "brand.h"
+#include "hosttoggle.h"
 
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -55,7 +56,7 @@ Product::Product(QObject* parent)
                             QSettings::NativeFormat);
     m_Host = findWindowsHost(service.value("ImagePath").toString(), programFiles());
 #elif defined(Q_OS_DARWIN)
-    m_Host = findMacHost(QCoreApplication::applicationDirPath());
+    m_HostInstalled = HostToggle::state() != HostToggle::State::Unavailable;
 #else
     const QString dir = QCoreApplication::applicationDirPath();
     if (dir.startsWith("/opt/")) { // spares everyone else the call
@@ -89,15 +90,6 @@ std::optional<Product::Host> Product::findWindowsHost(const QString& servicePath
     return Host { host, { "--shortcut" } };
 }
 
-std::optional<Product::Host> Product::findMacHost(const QString& clientDir)
-{
-    const QString host = QDir::cleanPath(clientDir + "/../Library/LoginItems/" + Brand::value("name") + " Host.app");
-    if (!QFileInfo(host).isDir()) {
-        return std::nullopt;
-    }
-    return Host { "/usr/bin/open", { host } };
-}
-
 std::optional<Product::Host> Product::findLinuxHost(const QString& clientDir, const QString& hostPath, const QString& unitPath)
 {
     // A unit in the user's folder comes first for systemd, and Sunshine's AppImage puts one there
@@ -115,8 +107,67 @@ QString Product::homepage() const
 
 bool Product::hostInstalled() const
 {
-    return m_Host.has_value();
+    return m_HostInstalled || m_Host.has_value();
 }
+
+#ifdef Q_OS_DARWIN
+void Product::openHost()
+{
+    // The user can also open the host without us, and must be able to stop it here. One from before an update does not count.
+    if (HostToggle::isRunning()) {
+        emit hostIsOn();
+        return;
+    }
+    switch (HostToggle::state()) {
+    case HostToggle::State::Off:
+        emit hostIsOff();
+        break;
+    case HostToggle::State::On:
+        emit hostIsOn();
+        break;
+    case HostToggle::State::NeedsApproval:
+        emit hostNeedsApproval();
+        break;
+    case HostToggle::State::Unavailable:
+        emit hostNotChanged();
+        break;
+    }
+}
+
+void Product::turnHostOn()
+{
+    if (m_OpeningHost) {
+        return;
+    }
+    // One that the user opened by hand is left alone: registering it for every login needs a yes
+    if (HostToggle::isRunning() || HostToggle::turnOn()) {
+        m_OpeningHost = true;
+        openPage(QDeadlineTimer(PAGE_TIMEOUT_MS));
+    }
+    else if (HostToggle::state() == HostToggle::State::NeedsApproval) {
+        emit hostNeedsApproval();
+    }
+    else {
+        emit hostNotChanged();
+    }
+}
+
+void Product::turnHostOff()
+{
+    m_OpeningHost = false; // stops waiting for the page
+    if (!HostToggle::turnOff()) {
+        emit hostNotChanged();
+    }
+}
+
+void Product::openHostApproval()
+{
+    HostToggle::openSettings();
+}
+#else
+void Product::turnHostOn() {}
+void Product::turnHostOff() {}
+void Product::openHostApproval() {}
 
 void Product::openHost()
 {
@@ -144,10 +195,14 @@ void Product::openHost()
     });
     process->start();
 }
+#endif
 
 // The browser would show an error while the host still starts
 void Product::openPage(QDeadlineTimer deadline)
 {
+    if (!m_OpeningHost) {
+        return;
+    }
     auto socket = new QTcpSocket(this);
     connect(socket, &QTcpSocket::stateChanged, this, [this, socket, deadline](QAbstractSocket::SocketState state) {
         if (state != QAbstractSocket::ConnectedState && state != QAbstractSocket::UnconnectedState) {
@@ -156,7 +211,12 @@ void Product::openPage(QDeadlineTimer deadline)
         socket->disconnect(this);
         socket->deleteLater();
 
-        if (state == QAbstractSocket::ConnectedState) {
+        bool isHost = state == QAbstractSocket::ConnectedState;
+#ifdef Q_OS_DARWIN
+        // Another program on the port, such as stock Sunshine, keeps ours from starting
+        isHost = isHost && HostToggle::isRunning();
+#endif
+        if (isHost) {
             m_OpeningHost = false;
             QDesktopServices::openUrl(QUrl(QString("https://" HOST_PAGE_ADDRESS ":%1").arg(HOST_PAGE_PORT)));
         }

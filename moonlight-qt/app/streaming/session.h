@@ -13,8 +13,10 @@
 #include "video/decoder.h"
 #include "audio/renderers/renderer.h"
 #include "video/overlaymanager.h"
+#include "remote_ultra/filetransfer.h"
 #include "remote_ultra/hostlock.h"
 #include "remote_ultra/menu.h"
+#include "remote_ultra/microphone.h"
 #include "remote_ultra/reconnect.h"
 
 #include <atomic>
@@ -190,6 +192,9 @@ private:
     bool shouldPlayAudio();
     void restoreWindow(int& x, int& y, int& width, int& height, Uint32& windowFlags);
     void saveWindow();
+    void startFiles();
+    void stopFiles();
+    void showFilesStatus();
     bool handleMenuEvent(const SDL_Event& event);
     void relaunch(const NvApp& app, int bitrateKbps);
     void pushQuitEvent();
@@ -204,6 +209,9 @@ private:
     bool isStatusOverlayTaken() const;
     void redrawOverlay();
     void refreshStatusOverlay();
+    QString microphoneLine() const;
+    void updateMicrophone();
+    void stopMicrophone();
     void finishHooks();
 
     enum class DecoderAvailability {
@@ -322,6 +330,16 @@ private:
     std::unique_ptr<AudioTurn> m_AudioTurn; // null: always our turn
     std::unique_ptr<HostLock> m_LaunchLock;
     std::unique_ptr<HostLock> m_WindowLock;
+    std::unique_ptr<Microphone> m_Microphone; // null on a stock host
+    QString m_MicrophoneText; // in the status overlay
+    std::atomic<bool> m_MicrophoneShown { false }; // that text is not empty
+    bool m_MicrophoneCutOff = false; // the stream ended with it on, and the user was not told yet
+    std::unique_ptr<FileTransfer> m_Files;
+    int m_FilesChanges = 0; // FileTransfer::Status::changes on the overlay
+    Uint32 m_FilesChangeTicks = 0;
+    QByteArray m_FilesText;
+    std::atomic<bool> m_FilesNotice { false }; // the status overlay is about files
+    int m_RelaunchAppId = 0;
     QStringList m_RelaunchArguments; // not empty: reopen the stream when this one ends
     QString m_ReconnectAttempt; // for the process that they start, empty if the user asked for it
 

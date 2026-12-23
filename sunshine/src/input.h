@@ -19,6 +19,7 @@
 
 namespace input {
   struct input_t;
+  struct touch_port_t;
 
   /**
    * @brief Write a debug log representation of the input packet.
@@ -35,6 +36,15 @@ namespace input {
    * @param source Mailbox identifying the ending transport. Without one, reset on the last disconnect.
    */
   void reset(const std::shared_ptr<input_t> &input, const safe::mail_t &source = {});
+
+  /**
+   * @brief Drop the queued input of a stream that continues and release what it holds.
+   *
+   * Call it on the thread that calls passthrough(): a packet between its two steps would leave the input dead.
+   *
+   * @param input Shared stream input state.
+   */
+  void release(const std::shared_ptr<input_t> &input);
 
   /**
    * @brief Destroy every retained virtual gamepad session, except those a streaming monitor session uses.
@@ -79,6 +89,13 @@ namespace input {
   void refresh_virtual_input();
 
   /**
+   * @brief Fit the virtual mouse to the streamed display before the client's first input.
+   *
+   * @param touch_port Geometry of the streamed display.
+   */
+  void prepare_mouse(const touch_port_t &touch_port);
+
+  /**
    * @brief Initialize stream input and create enabled keyboard and mouse devices for the first stream.
    *
    * Pair every allocation, including a resumed stream, with reset() on disconnect.
@@ -87,9 +104,10 @@ namespace input {
    * @param session_id Stable paired-client identity shared by launch and resume connections.
    * @param output_name Monitor the session is pinned to, or empty. Each monitor retains its own state, but all
    *                    sessions of one client share its gamepads.
+   * @param wake_screen Whether to move the pointer and back, so that a still screen is captured.
    * @return Shared input state bound to the stream mailbox.
    */
-  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name = {});
+  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name = {}, bool wake_screen = true);
 
 #ifdef SUNSHINE_TESTS
   namespace testing {

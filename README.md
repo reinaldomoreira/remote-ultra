@@ -8,9 +8,11 @@ Working name. Free, open-source remote desktop for games and work, built on fork
 ## First use
 
 There are no releases yet: use the [installers](#installers) of a `CI` run. They have no paid certificate, so the system
-warns about them. Download them only from this repository and never turn the protection off for the whole system.
+warns about them. Download them only from this repository, from a run of a merged pull request, and never turn the protection off for the whole system.
 They replace an installed stock Sunshine or Moonlight, except on Windows, where the one installer for both
 (*Remote Ultra*, a working name) installs next to them and [takes over their settings](#coming-from-sunshine-on-windows).
+The client's own `.exe`, for Windows on ARM, can't replace Moonlight, as its version number is lower: uninstall Moonlight, or
+an earlier test build, first. That deletes Moonlight's paired computers and preferences, unless you [save them](#coming-from-moonlight) before.
 
 1. **Install** Sunshine on the computer you want to control (the host) and Moonlight, which then calls itself
    *Remote Ultra*, on the one you will use (the client). On Windows one *Remote Ultra* is both: tick *Let this computer be controlled too* on the host.
@@ -19,8 +21,9 @@ They replace an installed stock Sunshine or Moonlight, except on Windows, where 
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
      Then click *Open Anyway* at the bottom of *System Settings > Privacy & Security* and confirm with your password.
      It asks once per installed version.
-3. **macOS host only:** allow Sunshine under *Screen Recording* and *Accessibility* in *Privacy & Security*, then restart it.
-   macOS may ask again after each update.
+3. **macOS host only:** allow it (*Sunshine*, or *Remote Ultra Host* in the [single app](#one-app-on-macos)) under *Screen
+   Recording* and *Accessibility* in *Privacy & Security*, then restart it. macOS may ask again after each update;
+   if the host is listed there but doesn't work, remove it from the list and allow it again.
 4. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://localhost:47990/pin` instead.
@@ -28,7 +31,22 @@ They replace an installed stock Sunshine or Moonlight, except on Windows, where 
 ## This computer
 
 With our host installed on the same computer, *This computer* at the top of the client starts it and opens its settings page.
-So far the button exists on Windows only.
+So far the button exists on Windows, in the single app for macOS and in the Linux package with both.
+
+## One app on macOS
+
+A `CI` run that builds host and client for macOS also has `installer-macos`: one app, *Remote Ultra*, with both. Drag it to
+*Applications* first; from the `.dmg` it can't turn the host on. The host inside it needs Apple Silicon and macOS 15. On other
+Macs the app only connects to other computers, and *This computer* is hidden.
+
+- **Let this Mac be controlled:** choose *This computer* and confirm. The host starts at once and after every login, until you
+  turn it off in the same place. It is off until you do this. If you turned it off under *Login Items* in *System
+  Settings*, only you can allow it again there.
+- **After an update,** the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
+- **With Sunshine:** it uses the same settings and paired devices, `~/.config/sunshine`. Only one of the two can run: while
+  Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then choose *This computer* again.
+- **To remove it,** turn the host off before you delete the app, or it keeps running until you log out. Then remove *Remote
+  Ultra Host* from *Screen Recording* and *Accessibility*. The settings and paired devices stay in `~/.config/sunshine`.
 
 ## Several monitors
 
@@ -45,19 +63,81 @@ A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
 *Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
-During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality or quit. Use the arrow keys, Enter and Esc.
+During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, exchange files or quit. Use the arrow keys, Enter and Esc.
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
 
 ## Clipboard, keyboard and privacy
 
 - **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
-  each, no files. A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+  each; files have [their own way](#files). A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+  On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
+  A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
+- **Typing on the phone:** the Android app takes accents, emoji and corrected words from the on-screen keyboard and asks it
+  not to learn from them. A bar above it has Esc, Tab, Ctrl, Alt, Shift, Win (Cmd on a Mac), arrows, Del and F1 to F12: tap a
+  modifier for one key, tap again to lock it. Brazilian ABNT2 keyboards work. On a Linux host and on a stock one, symbols
+  assume a US layout there; accents and emoji reach only the Linux apps that accept Ctrl+Shift+U codes, and in others, such as
+  a terminal, they type the code and Enter.
+- **Microphone:** in the stream menu (Ctrl+Alt+Shift+O), *Turn microphone on* sends this computer's microphone to a
+  remote-ultra host, and the overlay says so while it is on. It is off at the start of every stream, also after a
+  reconnection, and only one window per host can use it. In the host's apps, pick the virtual microphone that the overlay
+  names as the input. The host needs one:
+  - Windows: *Steam Streaming Microphone*. If Steam is installed, turning the microphone on for the first time installs its
+    driver ([install_steam_audio_drivers](sunshine/docs/configuration.md#install_steam_audio_drivers)). Without Steam,
+    install [VB-CABLE](https://vb-audio.com/Cable/) and pick *CABLE Output*.
+  - macOS: install [BlackHole 2ch](https://existential.audio/blackhole/).
+  - Linux: nothing to install; *Remote-Ultra-Microphone* exists while the microphone is on.
+
+  The device can't be the one the host streams its own sound from, or you would hear yourself.
+  A host that [refuses the client's keyboard](sunshine/docs/configuration.md#keyboard) also refuses its microphone.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.
+
+## Files
+
+- **To the host:** drop files on the stream's window, or copy them and choose *Send copied files* in the stream's menu
+  (Ctrl+Alt+Shift+O). While the stream holds the mouse, Ctrl+Alt+Shift+Z frees it for dropping. On a Linux client, *Send
+  copied files* needs SDL3, as the clipboard does.
+- **From the host:** copy files there and choose *Save copied files*.
+
+They arrive in the Downloads folder of the other side, marked as coming from another computer on Windows and macOS. A file
+never replaces another: it becomes `name (1)`. Progress and the result show over the stream, and the menu can cancel; what
+the host received by then stays in a hidden file for up to 7 days. After a lost connection the transfer goes on by itself;
+if you closed the stream, send or save the same file again within 7 days and it continues where it stopped. Closing the
+stream can take a while if the file being sent is on a network drive that stopped answering.
+
+Refused: folders, names that Windows can't have, and saving more than 1000 files at once. The receiving disk always keeps
+1 GB free. Both sides need remote-ultra; the Android app can't exchange files yet. A Linux host in a Wayland session or without a system tray
+receives files but can't offer them.
+
+## Guests
+
+When a device pairs, the host asks whose it is. Your own gets full control, with no end. A guest gets one of these, for
+2 hours unless you choose otherwise:
+
+| Access | May |
+|---|---|
+| **View only** | See and hear a stream |
+| **Gamepad only** | Also play with a gamepad. It is not a hard barrier: Steam and Game Bar accept a gamepad on the desktop too |
+| **Full control** | Do anything you can, including approving other devices |
+
+- With view or gamepad access, a guest joins what is running, or opens a monitor or the desktop (unless you set global
+  commands, which run with it). They can't start games or apps that run commands, use the clipboard or their
+  microphone, send or fetch files, create virtual monitors, close a game or change your screens, but quitting closes the
+  plain desktop once nobody streams it. A monitor nobody else is watching can stay black until something moves on it.
+- You approve a guest once; until their time ends they can connect again without asking, even while you are away.
+- *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
+  even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.
+- When a guest's time ends, their stream closes and our desktop client tells them why. In other clients, and for a host
+  with a certificate from a public authority, the computer looks unpaired. Renew the time there; they don't need to pair again.
+- While a guest streams, your own connection can't mute the host's speakers or apply its display settings.
+- Stock Sunshine shows guests as disabled devices, because it would give them full control. If you ran it with the same
+  state file, check each disabled device before you enable it again.
+- Guests connect on your network or VPN ([remote access](docs/remote-access.md)). Their Moonlight needs no changes, but it
+  says nothing when a view-only guest presses a key.
 
 ## Coming from Sunshine or Moonlight
 
@@ -69,6 +149,10 @@ copies those of the stock program, or of an older build of ours, once, and never
 The first time our client starts, it copies the paired computers, this computer's key and the preferences of Moonlight.
 
 - Both then share one key: a host sees them as the same device, and removing it there disconnects both.
+- On Windows, uninstalling Moonlight deletes them. To keep them, run this in a Command Prompt before you uninstall it, and open
+  the file it makes on your desktop before you start our client for the first time:
+  `reg export "HKCU\Software\Moonlight Game Streaming Project" "%USERPROFILE%\Desktop\moonlight.reg"`.
+  The file holds this computer's key: delete it afterwards.
 - A portable copy only looks for Moonlight's settings in its own folder. Those of the Flatpak and Snap versions are not found.
 - To copy again, close our client, delete its settings and start it: `HKEY_CURRENT_USER\Software\Remote Ultra` on Windows,
   `~/.config/Remote Ultra` on Linux; on macOS run `defaults delete "io.github.reinaldomoreira.remoteultra.Remote Ultra"`.
@@ -94,7 +178,7 @@ If the whole installation failed, delete `config` too before the next one, or th
 ## Installers
 
 Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
-`.msi` and `.exe` for Windows, `.dmg` for macOS, `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
+`.msi` and `.exe` for Windows, `.dmg` for macOS (host and client apart, or [both in one app](#one-app-on-macos)), `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
 
 A run that builds both also has `installer-windows`, one `.msi` (x64) with host and client. To add or remove the host later,
 open *Apps*, *Remote Ultra*, *Modify*. Silent: `msiexec /i <file> /qn HOST=1`, or `ADDLOCAL=Host` instead of `HOST=1` if the same version is installed without it. An uninstall keeps your settings and pairings.
@@ -103,12 +187,20 @@ It also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client.
 *Remote Ultra*, to the menu; its right-click menu starts the host. It replaces an installed Sunshine and keeps its
 settings and paired devices. After an update, the host that is running stays the old one until you log in again.
 
-`installer-android` holds a test build of the Android app, *Remote Ultra*. So far it does what stock Moonlight does and
-installs beside it. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
+`installer-android` holds a test build of the Android app, *Remote Ultra*. It does what stock Moonlight does and
+installs beside it. With our host, the monitors have their own section in the app list. The Back action or the small bar
+at the left edge opens a menu over the stream: change monitor, show the quality, open the keyboard or the bar of
+extra keys, reset the zoom, disconnect. With a
+keyboard it is Ctrl+Alt+Shift+O, also the way for a mouse that the stream has captured. Ctrl+Alt+Shift+Z releases the mouse,
+touch and the hardware keyboard, while text from the on-screen keyboard and the extra keys still reach the host. Fingers have
+[gestures and zoom](docs/remote-access.md#gestures-on-a-phone). A lost stream opens again by itself, and so does one you
+left by switching app, if you come back within 10 minutes. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
 It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host
-when you are done, and its logs contain stream keys, so do not publish them.
+when you are done, and its logs name your computers and their addresses, so do not publish them.
 
 ## More
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
+Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).
+[Code signing policy](docs/signing.md).
 What comes next: [ROADMAP.md](ROADMAP.md). How to work in this repository: [AGENTS.md](AGENTS.md). License: GPL-3.0, as the upstreams.

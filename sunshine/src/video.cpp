@@ -2085,8 +2085,13 @@ namespace video {
 
     while (capture_ctx_queue->running()) {
       bool artificial_reinit = false;
+      std::shared_ptr<platf::img_t> latest_img;  // for sessions that join while the screen is still
 
-      auto push_captured_image_callback = [&capture_ctxs, &capture_ctx_queue, &switches, &encoder, worker, &applied_display_generation, &artificial_reinit](std::shared_ptr<platf::img_t> &&img, bool frame_captured) {
+      auto push_captured_image_callback = [&capture_ctxs, &capture_ctx_queue, &switches, &encoder, worker, &applied_display_generation, &artificial_reinit, &latest_img](std::shared_ptr<platf::img_t> &&img, bool frame_captured) {
+        if (frame_captured) {
+          latest_img = img;
+        }
+
         KITTY_WHILE_LOOP(auto capture_ctx = std::begin(capture_ctxs), capture_ctx != std::end(capture_ctxs), {
           if (!capture_ctx->images->running()) {
             capture_ctx = capture_ctxs.erase(capture_ctx);
@@ -2108,6 +2113,9 @@ namespace video {
 
         while (capture_ctx_queue->peek()) {
           capture_ctxs.emplace_back(std::move(*capture_ctx_queue->pop()));
+          if (latest_img) {
+            capture_ctxs.back().images->raise(latest_img);
+          }
         }
 
         if (switches.poll().generation != applied_display_generation) {
@@ -2132,6 +2140,7 @@ namespace video {
             reinit_event.raise(true);
 
             // Some classes of images contain references to the display --> display won't delete unless img is deleted
+            latest_img.reset();
             for (auto &img : imgs) {
               img.reset();
             }
@@ -3004,6 +3013,7 @@ namespace video {
       }
     }
 
+    const auto start_time = std::chrono::steady_clock::now();
     while (true) {
       bool requested_idr_frame = false;
 
@@ -3042,6 +3052,9 @@ namespace video {
       if (!requested_idr_frame || images->peek()) {
         if (auto img = images->pop(max_frametime)) {
           frame_timestamp = img->frame_timestamp;
+          if (frame_timestamp && *frame_timestamp < start_time) {
+            frame_timestamp.reset();  // The screen may have been still for long before this session joined.
+          }
           latest_img = std::move(img);
           convert_image = true;
         } else if (!images->running()) {
@@ -3241,7 +3254,9 @@ namespace video {
     }
 
     // absolute mouse coordinates require that the dimensions of the screen are known
-    ctx.touch_port_events->raise(make_port(disp, ctx.config));
+    const auto touch_port = make_port(disp, ctx.config);
+    ctx.touch_port_events->raise(touch_port);
+    input::prepare_mouse(touch_port);
 
     // Update client with our current HDR display state
     auto hdr_info = std::make_unique<hdr_info_raw_t>(false);
@@ -3571,7 +3586,9 @@ namespace video {
       }
 
       // absolute mouse coordinates require that the dimensions of the screen are known
-      touch_port_event->raise(make_port(display.get(), config));
+      const auto touch_port = make_port(display.get(), config);
+      touch_port_event->raise(touch_port);
+      input::prepare_mouse(touch_port);
 
       // Update client with our current HDR display state
       auto hdr_info = std::make_unique<hdr_info_raw_t>(false);

@@ -2527,6 +2527,16 @@ namespace input {
     });
   }
 
+  void release(const std::shared_ptr<input_t> &input) {
+    std::lock_guard lock {retained_input_state().mutex};
+    // The connection stays, but what it queued goes, and what follows is processed after the reset.
+    if (switch_input_connection(*input, input->active_mail)) {
+      dispatch_input_task([input]() {
+        reset_input_state(input);
+      });
+    }
+  }
+
   void terminate_gamepads() {
     retained_input_map_t inputs;
     std::set<std::shared_ptr<gamepad_set_t>> in_use;
@@ -2626,10 +2636,18 @@ namespace input {
     });
   }
 
+  void prepare_mouse(const touch_port_t &touch_port) {
+    dispatch_input_task([touch_port]() {
+      if (platf_input && touch_port) {
+        platf::virtualhid::get_input_context(platf_input).prepare_mouse(platform_touch_port(touch_port));
+      }
+    });
+  }
+
   /**
    * @brief Allocate and initialize platform input state for a stream.
    */
-  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name) {
+  std::shared_ptr<input_t> alloc(safe::mail_t mail, std::string session_id, const std::string &output_name, const bool wake_screen) {
     auto key = output_name.empty() ? session_id : session_id + '\n' + output_name;
     std::shared_ptr<input_t> input;
     bool resumed = false;
@@ -2673,6 +2691,10 @@ namespace input {
           rebind_input(input, mail);
         }
       });
+    }
+
+    if (!wake_screen) {
+      return input;
     }
 
     // Workaround to ensure new frames will be captured when a client connects
