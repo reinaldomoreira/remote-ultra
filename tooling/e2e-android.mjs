@@ -35,7 +35,7 @@ export function framesShown(timestats) {
 export function pixel(raw) {
   const [width, height] = [raw.readUInt32LE(0), raw.readUInt32LE(4)];
   const start = 16 + 4 * (width * (height >> 2) + (width >> 2));
-  return [...raw.subarray(start, start + 3)];
+  return [0, 1, 2].map((i) => raw[start + i]); // undefined, never a match, in a picture cut short
 }
 
 const adb = (...args) => execFileSync('adb', args, { timeout: 60_000, maxBuffer: 64 << 20 });
@@ -91,7 +91,8 @@ async function main() {
       await tap('the address field', 60, ({ id }) => id.endsWith('/hostTextView'));
       shell(`input text 10.0.2.2:${address.split(':')[1]}`); // this machine, seen from the emulator
       shell('input keyevent ENTER');
-      await sleep(5000); // leaving this screen earlier would drop the new host
+      // Leaving this screen earlier would drop the new host
+      await until('the phone adds the host', 60, () => !/ResumedActivity.*AddComputerManually/.test(shell('dumpsys activity activities')));
       shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
       await tap('the host', 60, ({ text }) => text === HOST_NAME);
       const { text } = await find('the PIN', 60, (node) => /PIN on the target PC: \d{4}/.test(node.text));

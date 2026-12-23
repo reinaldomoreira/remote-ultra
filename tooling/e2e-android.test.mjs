@@ -27,3 +27,10 @@ test('pixel reads the color a quarter into the picture', () => {
   raw.set([32, 96, 192, 255], 16 + 4 * (4 + 1));
   assert.deepEqual(pixel(raw), [32, 96, 192]);
 });
+
+test('pixel has no color for a picture cut short', () => {
+  const raw = Buffer.alloc(16);
+  raw.writeUInt32LE(4, 0);
+  raw.writeUInt32LE(4, 4);
+  assert.deepEqual(pixel(raw), [undefined, undefined, undefined]);
+});

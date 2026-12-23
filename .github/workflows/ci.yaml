@@ -1,6 +1,6 @@
 name: CI
 
-# PR checks, path-scoped: a PR builds only the fork it touches. `.github/workflows/merge.yaml` verifies that
+# PR checks, path-scoped: a PR builds only the fork it touches, and the Linux host for a change to the phone test. `.github/workflows/merge.yaml` verifies that
 # the `CI` workflow run succeeded on the PR head before merging.
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
@@ -705,7 +705,7 @@ jobs:
 
   stream-android: # stock Moonlight on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream-android == 'true' }}
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
