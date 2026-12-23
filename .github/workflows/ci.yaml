@@ -12,8 +12,6 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
-  push: # TEMPORARY
-    branches: [wt/client-windows]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -29,46 +27,6 @@ permissions:
   pull-requests: read # dorny/paths-filter lists the PR's files
 
 jobs:
-  windows-screens: # TEMPORARY
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@v8
-        with:
-          name: host-windows
-          path: built/host-windows
-          run-id: 51330408554
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: client-windows
-          path: built/client-windows
-          run-id: 51330408554
-          github-token: ${{ github.token }}
-      - name: Two more screens
-        shell: pwsh
-        run: |
-          $s = Get-AuthenticodeSignature built/host-windows/drivers/virtual-display/MttVDD.cat
-          if ($s.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'signer' }
-          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
-          $store.Open('ReadWrite'); $store.Add($s.SignerCertificate); $store.Close()
-          built/host-windows/tools/remote_ultra_vdd.exe install --silent
-      - shell: bash
-        run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
-      - if: always()
-        shell: bash
-        run: mkdir logs-all && cp -r "$(cygpath "$TEMP")"/remote-ultra-e2e-* logs-all/ || true
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: logs-windows
-          path: logs-*
-          retention-days: 1
-
   changes:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
@@ -121,8 +79,8 @@ jobs:
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/nat-lab/run.sh
 
   sunshine-windows:
-    if: false
     needs: changes
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -240,8 +198,8 @@ jobs:
           tests/remote_ultra/beside-stock.ps1 -Stock "$env:RUNNER_TEMP/stock.msi" -Ours build/cpack_artifacts/Sunshine.msi
 
   sunshine-macos:
-    if: false
     needs: changes
+    if: needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -319,8 +277,8 @@ jobs:
           retention-days: 7
 
   sunshine-linux:
-    if: false
     needs: changes
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -380,8 +338,8 @@ jobs:
         run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
 
   moonlight:
-    if: false
     needs: changes
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -495,8 +453,8 @@ jobs:
           retention-days: 7
 
   moonlight-linux:
-    if: false
     needs: changes
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -622,7 +580,6 @@ jobs:
 
   # One .deb with host and client, for a PR that builds both.
   package-linux:
-    if: false
     needs: [changes, sunshine-linux, moonlight-linux]
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
@@ -666,8 +623,8 @@ jobs:
             --host /usr/bin/sunshine --client "/usr/bin/$(jq -r .slug packaging/brand.json)"
 
   android:
-    if: false
     needs: changes
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -725,9 +682,9 @@ jobs:
 
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
-    if: false
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -843,8 +800,8 @@ jobs:
 
   # The same on macOS.
   stream-macos:
-    if: false
     needs: [changes, sunshine-macos, moonlight]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -940,7 +897,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -949,88 +906,101 @@ jobs:
         with:
           node-version: 22
       - uses: actions/download-artifact@v8
+        if: needs.sunshine-linux.result == 'success'
         with:
           name: installer-sunshine-linux
           path: built
-          run-id: 51341408327
-          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
+        if: needs.moonlight-linux.result == 'success'
         with:
           name: installer-moonlight-linux
           path: built
-          run-id: 51375609540
-          github-token: ${{ github.token }}
-      - run: chmod +x built/*.AppImage && sudo apt-get update
-      - name: The client's windows, one per monitor
-        timeout-minutes: 25
+      - name: Unpack the programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: 787b0dcbd42ae90620e76fb8d77d7c441ba6473a91c2d7fc3a0fc2466f992437
         run: |
-          sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg wev seatd xserver-xorg-core xserver-xorg-video-dummy \
-            openbox xdotool x11-apps x11-utils x11-xserver-utils pulseaudio pulseaudio-utils > /dev/null
-          # The host's screen: two monitors, each of its own color, and the mouse and keyboard that the host creates
-          cat > sway.conf <<'EOF'
-          output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
-          output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
-          EOF
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/windows"
+          mkdir stock
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --output stock/host.deb
+          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "Moonlight-$MOONLIGHT-x86_64.AppImage" --output stock/client.AppImage
+          printf '%s *%s\n' "$SUNSHINE_SHA256" stock/host.deb "$MOONLIGHT_SHA256" stock/client.AppImage | sha256sum -c
+          for image in stock/*.AppImage built/*.AppImage; do
+            [ -f "$image" ] || continue
+            chmod +x "$image"
+            (cd "$(dirname "$image")" && "./$(basename "$image")" --appimage-extract > /dev/null)
+          done
+          sudo apt-get update
+      - name: Stream
+        env:
+          BUILT_HOST: ${{ needs.sunshine-linux.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight-linux.result == 'success' }}
+        run: |
+          stream() {
+            echo "== $1 -> $2"
+            # Both hosts install to the same place, so the one to test replaces the other
+            sudo apt-get install -y --allow-downgrades ./"$1"/*.deb > /dev/null
+            xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
+              --host /usr/bin/sunshine --client "$2/squashfs-root/AppRun" "${@:3}"
+          }
+          if $BUILT_HOST; then stream built stock --stock-client; fi
+          if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb xclip xterm trayer > /dev/null
+          # The terminal beside the client's window keeps the screen moving. The host reads the clipboard only with a system tray
+          xvfb-run -a -s '-screen 0 1600x720x24' bash -c '
+            xterm -geometry 40x40+1290+0 -e "while sleep 0.02; do date +%N; done" &
+            trayer &
+            sleep 2
+            node tooling/e2e-files.mjs --host /usr/bin/sunshine --client built/squashfs-root/AppRun'
+      - name: Join a stream of a still screen
+        if: needs.sunshine-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg > /dev/null
+          # The host's screen is a Wayland session that shows a picture, the clients' an X server, so that nothing moves on
+          # the first. Twice the stream's 60 Hz makes the host send only what changes
+          echo "output HEADLESS-1 mode --custom 1280x720@120Hz bg $PWD/sunshine/docs/images/applications.png fill" > sway.conf
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
           mkdir -m 700 "$XDG_RUNTIME_DIR"
-          sudo chmod 666 /dev/uinput
-          sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
-          timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
-          LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1 WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman \
-            sway -c sway.conf > sway.log 2>&1 &
+          WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
           export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
           timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
-          SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
-          export SWAYSOCK
-          # The client's screen: an X server with two monitors, which must not take the host's mouse and keyboard
-          cat > xorg.conf <<'EOF'
-          Section "ServerFlags"
-            Option "AutoAddDevices" "false"
-          EndSection
-          Section "Device"
-            Identifier "dummy"
-            Driver "dummy"
-            VideoRam 65536
-          EndSection
-          Section "Monitor"
-            Identifier "monitor"
-            HorizSync 5-1000
-            VertRefresh 5-200
-          EndSection
-          Section "Screen"
-            Identifier "screen"
-            Device "dummy"
-            Monitor "monitor"
-            DefaultDepth 24
-            SubSection "Display"
-              Depth 24
-              Modes "1920x1080"
-              Virtual 3840 1080
-            EndSubSection
-          EndSection
-          EOF
-          export DISPLAY=:90
-          sudo /usr/lib/xorg/Xorg $DISPLAY -config "$PWD/xorg.conf" -logfile "$PWD/xorg.log" -noreset -novtswitch -sharevts -ac > /dev/null 2>&1 &
-          timeout 30 sh -c 'until xrandr > /dev/null 2>&1; do sleep 0.2; done'
-          xrandr --addmode DUMMY1 1920x1080
-          xrandr --output DUMMY0 --mode 1920x1080 --pos 0x0 --output DUMMY1 --mode 1920x1080 --pos 1920x0
-          openbox > openbox.log 2>&1 &
-          # The host's apps play a tone into `speakers`, the clients into another device
+          client=(built/squashfs-root/AppRun)
+          [ -f "${client[0]}" ] || client=(stock/squashfs-root/AppRun --stock-client)
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join --host /usr/bin/sunshine --client "${client[@]}"
+      - name: Stream with the microphone
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb pulseaudio pulseaudio-utils x11-utils xdotool > /dev/null
+          # No hardware: apps play into `speakers`, which the host streams, and record a tone that never goes there
           pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix \
-            --load='module-null-sink sink_name=client' --load='module-null-sink sink_name=speakers' --load='module-sine sink=speakers frequency=400'
-          pactl set-default-sink client
-          for i in 1 2 3 4; do date; node tooling/e2e-windows.mjs --host /usr/bin/sunshine --client built/*.AppImage; done; date
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: stream-linux
-          path: |
-            /tmp/remote-ultra-e2e-*
-            xorg.log
-          retention-days: 7
+            --load='module-null-sink sink_name=speakers' --load='module-null-sink sink_name=tone' \
+            --load='module-remap-source master=tone.monitor source_name=tone-microphone' \
+            --load='module-sine sink=tone frequency=400'
+          pactl set-default-sink speakers
+          pactl set-default-source tone-microphone
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs \
+            --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+      - name: Logs
+        if: failure()
+        run: |
+          for log in sway.log /tmp/remote-ultra-e2e-*/*.out; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
+
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
-    if: false
     needs: [changes, sunshine-linux, android]
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
