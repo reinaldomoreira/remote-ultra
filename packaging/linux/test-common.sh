@@ -37,6 +37,11 @@ check_host() {
   wait || true
 }
 
+# The host loads the library while it runs, and only logs an error without it
+check_discovery() {
+  [[ $(ldconfig -p) == *libavahi-client.so.3* ]] && command -v avahi-daemon > /dev/null || fail 'the host can not be found on the network'
+}
+
 # With stock Sunshine installed: a setting, a login and a paired device, and a setting of stock Moonlight
 prepare_stock() {
   as_tester mkdir -p "$config" "$stock_client"
