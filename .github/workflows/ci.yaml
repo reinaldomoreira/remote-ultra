@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push: # TEMPORARY
-    branches: [wt/macos-app]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -74,7 +72,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -268,7 +266,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -320,6 +318,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: windows
+            qt_version: 6.12.1
           - os: macos
             qt_version: 6.11.3
     runs-on: ${{ matrix.os == 'windows' && (vars.WINDOWS_RUNNER || 'windows-2025') || (vars.MACOS_RUNNER || 'macos-26') }}
@@ -547,7 +547,7 @@ jobs:
 
   android:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -594,7 +594,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
     timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
@@ -726,57 +726,10 @@ jobs:
         run: |
           client=Moonlight.app/Contents/MacOS/Moonlight
           node tooling/perf.mjs --stock-host stock/Sunshine.app/Contents/MacOS/Sunshine --stock-client "stock/$client" --client "built/$client"
-      # Here because this job already has both programs.
-      - name: Join them in one app
-        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
-        timeout-minutes: 10
-        run: |
-          packaging/macos/build-dmg.sh built/Moonlight.app built/Sunshine.app app.dmg
-          tooling/check-dmg.sh app.dmg
-      - name: Turn the host inside it on and off
-        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted'
-        timeout-minutes: 10
-        run: packaging/macos/test-host-toggle.sh app.dmg
-      - name: TEMPORARY the real button
-        if: ${{ !cancelled() }}
-        timeout-minutes: 6
-        run: |
-          set +e
-          name="$(jq -r .name packaging/brand.json)"; mkdir shots; mkdir "$RUNNER_TEMP/i"
-          hdiutil attach app.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/i" > /dev/null; ditto "$RUNNER_TEMP/i/$name.app" "/Applications/$name.app"
-          open "/Applications/$name.app"; sleep 15; screencapture -x shots/1.png
-          ax() { perl -e 'alarm 40; exec @ARGV' osascript -e "tell application \"System Events\" to tell process \"Moonlight\"" -e "$1" -e "end tell" 2>&1 | tr ',' '\n' | head -${2:-15}; }
-          ax 'get entire contents of window 1' 80
-          press() { ax "set frontmost to true
-            repeat with e in (entire contents of window 1)
-              try
-                if (description of e is \"$1\") or (name of e is \"$1\") then
-                  perform action \"AXPress\" of e
-                  return \"pressed\"
-                end if
-              end try
-            end repeat"; }
-          press 'This computer'; sleep 3; screencapture -x shots/2.png; ax 'get entire contents of window 1' 80
-          press 'Yes'; sleep 25; screencapture -x shots/3.png; launchctl print "gui/$(id -u)" | grep -i remoteultra
-          press 'This computer'; sleep 3; screencapture -x shots/4.png
-          press 'Turn off'; sleep 6; screencapture -x shots/5.png; launchctl print "gui/$(id -u)" | grep -i remoteultra
-          find "/Applications/$name.app" -name 'libcrypto*' | while read -r f; do echo "$f"; strings "$f" | grep -E 'OPENSSLDIR|MODULESDIR'; done
-          grep -iE 'qml|warn' /tmp/Moonlight-*.log /tmp/Remote*.log | head -20
-          true
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with: { name: tmp-shots, path: shots, retention-days: 1 }
-      - uses: actions/upload-artifact@v7
-        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
-        with:
-          name: installer-macos
-          path: app.dmg
-          retention-days: 7
-          if-no-files-found: error
       - name: Logs
         if: failure()
         run: |
-          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
+          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,Moonlight-*.log}; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
@@ -785,7 +738,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:

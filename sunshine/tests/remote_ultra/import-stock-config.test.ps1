@@ -95,6 +95,47 @@ try {
     Assert ([IO.File]::ReadAllText("$root\from-linked\config\sunshine.conf") -eq 'credentials_file = credentials/credentials_file-not-created-yet.json') 'a file that stock has yet to create'
     [IO.Directory]::Delete("$linked\config\link")
 
+    # Stock is found by its service, or in Program Files, which this test moves.
+    if (Get-Service SunshineService -ErrorAction SilentlyContinue) { Write-Host 'skipped, as stock Sunshine is installed: who can change the source' }
+    else {
+        $programFiles = $env:ProgramW6432
+        $env:ProgramW6432 = "$root\programs"
+        $found = "$root\programs\Sunshine"
+        $outside = "$root\outside"
+        Write-File "$outside\key.pem" 'key'
+        Write-File "$found\config\sunshine.conf" "pkey = $outside\key.pem"
+        function Import-Found([string]$Target) {
+            $script:output = powershell -NoProfile -ExecutionPolicy Bypass -File $script -Target $Target
+            Write-Host "  $output"
+            $LASTEXITCODE
+        }
+        try {
+            Write-Host 'copies what only administrators can change'
+            Assert ((Import-Found "$root\from-found") -eq 0) 'exit code'
+            Assert ([IO.File]::Exists("$root\from-found\config\credentials\pkey-key.pem")) 'files'
+
+            function Test-Refusal([string]$Path) {
+                Write-Host "refuses what others can change: $Path"
+                $refused = "$root\refused"
+                Assert ((Import-Found $refused) -eq 1) 'exit code'
+                Assert "$output".Contains("can change $Path.") 'reason'
+                Assert (-not (Test-Path "$refused\config*")) 'nothing copied'
+                Assert ("$output" -match 'as administrator: (.+)$') 'command'
+                cmd /c $Matches[1] | Out-Null
+                Assert ($LASTEXITCODE -eq 0 -and [IO.File]::Exists("$refused\config\sunshine.conf")) 'the command copies'
+                [IO.Directory]::Delete($refused, $true)
+            }
+            foreach ($path in "$root\programs", $found, "$found\config", "$found\config\sunshine.conf", $outside, "$outside\key.pem") {
+                icacls $path /grant '*S-1-5-11:(M)' | Out-Null
+                Test-Refusal $path
+                icacls $path /remove:g '*S-1-5-11' | Out-Null
+            }
+            icacls "$found\config\sunshine.conf" /setowner '*S-1-5-32-545' | Out-Null
+            if ($LASTEXITCODE) { Write-Host 'skipped, as it needs an administrator: a file that belongs to others' }
+            else { Test-Refusal "$found\config\sunshine.conf" }
+        } finally { $env:ProgramW6432 = $programFiles }
+    }
+
     Write-Host 'has nothing to do without stock Sunshine'
     Assert ((Import "$root\alone" "$root\missing") -eq 0) 'exit code'
     Assert (-not (Test-Path "$root\alone\config")) 'no folder'
