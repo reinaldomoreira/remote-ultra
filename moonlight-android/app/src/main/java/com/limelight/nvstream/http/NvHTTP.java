@@ -671,13 +671,13 @@ public class NvHTTP {
             byte[] respBytes = resp.bytes();
 
             if (verbose && !isServerInfo) {
-                LimeLog.info(completeUrl + " -> " + new String(respBytes, StandardCharsets.UTF_8));
+                LimeLog.info(path + " -> " + new String(respBytes, StandardCharsets.UTF_8));
             }
 
             return respBytes;
         } catch (IOException e) {
             if (verbose && !isServerInfo) {
-                LimeLog.warning(completeUrl + " -> " + e.getMessage());
+                LimeLog.warning(path + " -> " + e.getMessage());
                 e.printStackTrace();
             }
 
@@ -696,13 +696,13 @@ public class NvHTTP {
             resp.close();
 
             if (verbose && !path.equals("serverinfo")) {
-                LimeLog.info(getCompleteUrl(baseUrl, path, query)+" -> "+respString);
+                LimeLog.info(path+" -> "+respString);
             }
 
             return respString;
         } catch (IOException e) {
             if (verbose && !path.equals("serverinfo")) {
-                LimeLog.warning(getCompleteUrl(baseUrl, path, query)+" -> "+e.getMessage());
+                LimeLog.warning(path+" -> "+e.getMessage());
                 e.printStackTrace();
             }
             

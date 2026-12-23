@@ -20,6 +20,8 @@
     <string name="remote_ultra_quality_reduced">Reduced by the network</string>
     <string name="remote_ultra_clipboard_title">Share clipboard with the host PC</string>
     <string name="remote_ultra_clipboard_summary">While you stream, text and images you copy on either side reach the other, also what this device had copied before. Passwords that Android marks as sensitive stay on this device. Needs Android 9 or newer and a Remote Ultra host.</string>
+    <string name="remote_ultra_contact_internet_title">Contact servers on the internet</string>
+    <string name="remote_ultra_contact_internet_summary">When off, only your own computers are contacted. The app then can\'t look up the address for connecting to them from outside, or test for blocked connections.</string>
     <string name="remote_ultra_reopening_title">Reconnecting</string>
     <string name="remote_ultra_reopening">Looking for %1$s…</string>
     <string name="remote_ultra_app_ended">%1$s is no longer running on %2$s.</string>

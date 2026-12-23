@@ -357,6 +357,12 @@ async function main() {
       launcher();
     });
     await staysClosed('after the host ended it', () => api('POST', 'apps/close', {}));
+    await desktop();
+    home();
+    await until('Android ends the app in the background', 20, () => shell(`am kill ${opt.package}; pidof ${opt.package} || true`).trim() === '');
+    launcher();
+    await find('the entry Desktop after that', 30, is('Desktop'));
+    console.log('phone: the list came back after Android ended the app');
   };
 
   const seconds = Number(opt.seconds);

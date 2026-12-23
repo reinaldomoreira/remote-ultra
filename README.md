@@ -72,7 +72,7 @@ keyboard it is Ctrl+Alt+Shift+O, also the way for a mouse that the stream has ca
 [gestures and zoom](docs/remote-access.md#gestures-on-a-phone). A lost stream opens again
 by itself, also when you come back to the app. Each run signs it with a new key: uninstall the previous one first, which also forgets its paired hosts.
 It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host
-when you are done, and its logs contain stream keys, so do not publish them.
+when you are done, and its logs name your computers and their addresses, so do not publish them.
 
 ## More
 

@@ -639,7 +639,8 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
     @Override
     public void receiveAbsListView(AbsListView listView) {
-        listView.setAdapter(new MonitorSections((GridView) listView, appGridAdapter));
+        // Null when Android restores this screen after it ended the app: the grid is made again once there is one
+        listView.setAdapter(appGridAdapter == null ? null : new MonitorSections((GridView) listView, appGridAdapter));
         listView.setOnItemClickListener(new OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> arg0, View arg1, int pos,

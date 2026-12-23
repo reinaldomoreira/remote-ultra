@@ -30,6 +30,7 @@ import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.remote_ultra.GameHooks;
+import com.limelight.remote_ultra.Internet;
 import com.limelight.remote_ultra.Monitors;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
@@ -2337,7 +2338,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
+        final int portTestResult = Internet.testClientConnectivity(this, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
@@ -2382,7 +2383,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER,443, portFlags);
+        final int portTestResult = Internet.testClientConnectivity(this, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
