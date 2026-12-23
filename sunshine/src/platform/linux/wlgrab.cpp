@@ -457,6 +457,8 @@ namespace wl {
      * @return Final capture status when callbacks stop capture or the display needs reinitialization.
      */
     int dummy_img(platf::img_t *img) override {
+      // A stream that starts before the first capture sends this image, and its memory may hold an older one
+      std::fill_n(img->data, height * img->row_pitch, 0);
       return 0;
     }
 
@@ -751,8 +753,7 @@ namespace wl {
       img->height = height;
       img->pixel_pitch = 4;
       img->row_pitch = img->pixel_pitch * width;
-      // Zeroed: a stream that starts before the first capture sends this image, and the memory may hold an older one
-      img->data = new std::uint8_t[height * img->row_pitch]();
+      img->data = new std::uint8_t[height * img->row_pitch];
 
       return img;
     }

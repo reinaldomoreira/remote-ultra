@@ -266,10 +266,6 @@ namespace cuda {
     auto format = cudaCreateChannelDesc<uchar4>();
     CU_CHECK_OPT(cudaMallocArray(&tex.array, &format, pitch, height, cudaArrayDefault), "Couldn't allocate cuda array");
 
-    // A stream that starts before the first capture sends this image, and the memory may hold an older one
-    const std::vector<std::uint8_t> black(static_cast<std::size_t>(pitch) * height);
-    CU_CHECK_OPT(cudaMemcpy2DToArray(tex.array, 0, 0, black.data(), pitch, pitch, height, cudaMemcpyHostToDevice), "Couldn't clear cuda array");
-
     cudaResourceDesc res {};
     res.resType = cudaResourceTypeArray;
     res.res.array.array = tex.array;
@@ -289,6 +285,12 @@ namespace cuda {
     CU_CHECK_OPT(cudaCreateTextureObject(&tex.texture.linear, &res, &desc, nullptr), "Couldn't create cuda texture that uses linear interpolation");
 
     return tex;
+  }
+
+  int tex_t::clear(int height, int pitch) {
+    const std::vector<std::uint8_t> black(static_cast<std::size_t>(pitch) * height);
+    CU_CHECK(cudaMemcpy2DToArray(array, 0, 0, black.data(), pitch, pitch, height, cudaMemcpyHostToDevice), "Couldn't clear cuda array");
+    return 0;
   }
 
   tex_t::tex_t():
