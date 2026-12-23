@@ -23,7 +23,6 @@ import { CLIENT, HOST, settingsFile, stream, until, videoStats } from './e2e-str
 const OUTAGE_SECONDS = 15;
 const SAMPLE_SECONDS = 8;
 const STALL_SECONDS = 90; // without a byte more: the interruption, the stream's return and the host's answer fit in twice
-const MIN_MBPS = 5; // of a transfer that weighs on the stream
 const MAX_WAIT_MS = 5; // that a transfer may add to a packet of the stream, on average: MAX_RTT_GROWTH_MS in fileworker.cpp
 const PART = /^\.[0-9a-f]{64}\.ru-part$/;
 
@@ -39,7 +38,7 @@ export function transferProblems(name, { before, during, after }, asked) {
   const wait = Math.max(before.waitMs, after.waitMs);
   return [
     ...(fps >= asked / 3 ? [] : [`${name}: only ${fps} frames per second without the transfer, too few to compare with`]),
-    ...(during.transferMbps >= MIN_MBPS ? [] : [`${name}: the transfer ran at ${during.transferMbps} Mbit/s, too slow to weigh on the stream`]),
+    ...(during.transferMbps >= 5 ? [] : [`${name}: the transfer ran at ${during.transferMbps} Mbit/s, too slow to weigh on the stream`]),
     ...(during.fps >= 0.85 * fps ? [] : [`${name}: ${during.fps} frames per second during the transfer, ${fps} without`]),
     ...(during.lostPercent <= lost + 2 ? [] : [`${name}: ${during.lostPercent}% of the frames lost during the transfer, ${lost}% without`]),
     ...(during.waitMs <= wait + MAX_WAIT_MS ? [] : [`${name}: the stream's packets took ${during.waitMs} ms during the transfer, ${wait} ms without`]),
@@ -229,7 +228,7 @@ async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
     let least = kept ?? 0;
     let most = least;
     let grew = performance.now();
-    await until(`${name} arrives after the interruption`, Math.max(240, megabytes * 8 / MIN_MBPS), () => {
+    await until(`${name} arrives after the interruption`, Math.max(240, megabytes * 0.8), () => {
       const size = arrived();
       if (size !== undefined) least = Math.min(least, size);
       if (size > most) [most, grew] = [size, performance.now()];

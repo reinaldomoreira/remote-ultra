@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 
 export const LISTEN = '127.0.0.2';
 const HOST = '127.0.0.1';
+const PIECE = 16 << 10; // TCP arrives bit by bit, not in the large blocks that this proxy reads
 const QUEUE_MS = 200; // a UDP packet that would wait longer for its turn is dropped, as a full router queue does
 
 // Offsets from the base port, as in the host's nvhttp.h, rtsp.h and stream.h
@@ -93,7 +94,12 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
       const host = connect({ host: HOST, port, allowHalfOpen: true });
       const join = (from, to, way) => {
         sockets.add(from);
-        from.on('data', (data) => way.send(data.length, () => to.destroyed || to.write(data), { reliable: true }));
+        from.on('data', (data) => {
+          for (let i = 0; i < data.length; i += PIECE) {
+            const piece = data.subarray(i, i + PIECE);
+            way.send(piece.length, () => to.destroyed || to.write(piece), { reliable: true });
+          }
+        });
         from.on('end', () => way.send(0, () => to.end(), { reliable: true }));
         from.on('error', () => to.destroy());
         from.on('close', () => sockets.delete(from));
