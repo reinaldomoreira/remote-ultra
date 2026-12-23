@@ -15,6 +15,7 @@
   #include <utility>
 
   // local includes
+  #include "desktop_texts.h"
   #include "interfaces.h"
   #include "src/logging.h"
   #include "src/network.h"
@@ -42,7 +43,19 @@
 using namespace std::literals;
 
 namespace remote_ultra::pairing {
+  using desktop_texts::translated;
+
   namespace {
+    /**
+     * @brief Get a text of the window in the user's language.
+     *
+     * @param english The text in English.
+     * @return The text to show.
+     */
+    QString text(const char *english) {
+      return QString::fromUtf8(translated(english));
+    }
+
     /**
      * @brief The pairing window.
      */
@@ -55,11 +68,11 @@ namespace remote_ultra::pairing {
        */
       explicit dialog_t(std::function<bool()> is_streaming):
           is_streaming_ {std::move(is_streaming)} {
-        setWindowTitle(QStringLiteral("Pair a Device"));
+        setWindowTitle(text("Pair a Device"));
         // Closing the last window would otherwise end the tray's event loop, and the host with it.
         setAttribute(Qt::WA_QuitOnClose, false);
 
-        auto *help = new QLabel(QStringLiteral(
+        auto *help = new QLabel(text(
           "Start pairing on the other device, choose it here and type the PIN it shows.\n"
           "Any device on the network can send a request under any name: check the address."
         ));
@@ -67,15 +80,15 @@ namespace remote_ultra::pairing {
         help->setWordWrap(true);
 
         requests_->setObjectName(QStringLiteral("requests"));
-        requests_->setAccessibleName(QStringLiteral("Devices asking to pair"));
-        requests_->setHeaderLabels({QStringLiteral("Device name (not verified)"), QStringLiteral("Address")});
+        requests_->setAccessibleName(text("Devices asking to pair"));
+        requests_->setHeaderLabels({text("Device name (not verified)"), text("Address")});
         requests_->setRootIsDecorated(false);
         requests_->setUniformRowHeights(true);
         requests_->header()->setStretchLastSection(false);
         requests_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         requests_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
 
-        auto *pin_label = new QLabel(QStringLiteral("PIN:"));
+        auto *pin_label = new QLabel(text("PIN:"));
         pin_label->setBuddy(pin_);
         pin_->setObjectName(QStringLiteral("pin"));
         pin_->setMaxLength(4);
@@ -87,21 +100,21 @@ namespace remote_ultra::pairing {
         reject_->setAutoDefault(false);
 
         who_->setObjectName(QStringLiteral("who"));
-        who_->setAccessibleName(QStringLiteral("Who is pairing"));
-        who_->addItems({QStringLiteral("Whose device is it?"), QStringLiteral("My device: full control, always"), QStringLiteral("A guest")});
+        who_->setAccessibleName(text("Who is pairing"));
+        who_->addItems({text("Whose device is it?"), text("My device: full control, always"), text("A guest")});
         level_->setObjectName(QStringLiteral("level"));
-        level_->setAccessibleName(QStringLiteral("What the guest may do"));
-        level_->addItem(QStringLiteral("View only"), QVariant::fromValue(static_cast<int>(access::level_e::view)));
+        level_->setAccessibleName(text("What the guest may do"));
+        level_->addItem(text("View only"), QVariant::fromValue(static_cast<int>(access::level_e::view)));
   #ifndef __APPLE__  // no gamepads there
-        level_->addItem(QStringLiteral("Gamepad only"), QVariant::fromValue(static_cast<int>(access::level_e::gamepad)));
+        level_->addItem(text("Gamepad only"), QVariant::fromValue(static_cast<int>(access::level_e::gamepad)));
   #endif
-        level_->addItem(QStringLiteral("Full control"), QVariant::fromValue(static_cast<int>(access::level_e::full)));
+        level_->addItem(text("Full control"), QVariant::fromValue(static_cast<int>(access::level_e::full)));
         duration_->setObjectName(QStringLiteral("duration"));
-        duration_->setAccessibleName(QStringLiteral("How long the guest has access"));
-        duration_->addItem(QStringLiteral("For 2 hours"), 2 * 60 * 60);
-        duration_->addItem(QStringLiteral("For 1 day"), 24 * 60 * 60);
-        duration_->addItem(QStringLiteral("For 1 week"), 7 * 24 * 60 * 60);
-        duration_->addItem(QStringLiteral("Until I remove it"), 0);
+        duration_->setAccessibleName(text("How long the guest has access"));
+        duration_->addItem(text("For 2 hours"), 2 * 60 * 60);
+        duration_->addItem(text("For 1 day"), 24 * 60 * 60);
+        duration_->addItem(text("For 1 week"), 7 * 24 * 60 * 60);
+        duration_->addItem(text("Until I remove it"), 0);
         warning_->setObjectName(QStringLiteral("warning"));
         warning_->setTextFormat(Qt::PlainText);
         warning_->setWordWrap(true);
@@ -152,7 +165,7 @@ namespace remote_ultra::pairing {
         });
         connect(reject_, &QPushButton::clicked, this, [this]() {
           const bool rejected = nvhttp::cancel_pairing(selected());
-          status_->setText(rejected ? QStringLiteral("Request rejected.") : QStringLiteral("The request had already ended."));
+          status_->setText(rejected ? text("Request rejected.") : text("The request had already ended."));
           refresh();
         });
         connect(&refresh_timer_, &QTimer::timeout, this, [this]() {
@@ -231,7 +244,7 @@ namespace remote_ultra::pairing {
             found += QString::fromStdString(net::addr_to_normalized_string(address));
           }
         }
-        addresses_->setText(QStringLiteral("Address of this computer: %1").arg(found.join(QStringLiteral(", "))));
+        addresses_->setText(text("Address of this computer: %1").arg(found.join(QStringLiteral(", "))));
         addresses_->setVisible(!found.isEmpty());
       }
 
@@ -264,8 +277,8 @@ namespace remote_ultra::pairing {
         const auto level = static_cast<access::level_e>(level_->currentData().toInt());
         warning_->setVisible(is_guest && level != access::level_e::view);
         warning_->setText(
-          level == access::level_e::full ? QStringLiteral("This person can do anything you can, including approving other devices.") :
-                                           QStringLiteral("A gamepad can also reach the desktop where Steam or Game Bar accept one.")
+          level == access::level_e::full ? text("This person can do anything you can, including approving other devices.") :
+                                           text("A gamepad can also reach the desktop where Steam or Game Bar accept one.")
         );
       }
 
@@ -277,7 +290,7 @@ namespace remote_ultra::pairing {
           streaming_ = streaming;
           pin_->clear();
           status_->setText(
-            streaming ? QStringLiteral("Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI (\"Open Sunshine\" in the tray menu).") :
+            streaming ? text("Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI (\"Open Sunshine\" in the tray menu).") :
                         QString {}
           );
           update_controls();
@@ -354,7 +367,7 @@ namespace remote_ultra::pairing {
           );
         }).detach();
         pairing_ = true;
-        status_->setText(QStringLiteral("Pairing..."));
+        status_->setText(text("Pairing..."));
         pin_->clear();
         forget_choice();
         update_controls();
@@ -369,8 +382,8 @@ namespace remote_ultra::pairing {
       void finish(const std::string &name, const bool paired) {
         pairing_ = false;
         status_->setText(
-          paired ? QStringLiteral("%1 is paired.").arg(QString::fromStdString(name)) :
-                   QStringLiteral("Not paired. The PIN was wrong or the device stopped answering. Start pairing again on the device.")
+          paired ? text("%1 is paired.").arg(QString::fromStdString(name)) :
+                   text("Not paired. The PIN was wrong or the device stopped answering. Start pairing again on the device.")
         );
         refresh();
         update_controls();
@@ -386,8 +399,8 @@ namespace remote_ultra::pairing {
       QLabel *warning_ = new QLabel;  ///< What the chosen level also allows.
       QTreeWidget *requests_ = new QTreeWidget;  ///< Requests waiting for approval.
       QLineEdit *pin_ = new QLineEdit;  ///< PIN shown by the device.
-      QPushButton *pair_ = new QPushButton(QStringLiteral("Pair"));  ///< Sends the PIN.
-      QPushButton *reject_ = new QPushButton(QStringLiteral("Reject"));  ///< Cancels the request.
+      QPushButton *pair_ = new QPushButton(text("Pair"));  ///< Sends the PIN.
+      QPushButton *reject_ = new QPushButton(text("Reject"));  ///< Cancels the request.
       QLabel *status_ = new QLabel;  ///< Result of the last action.
       QTimer refresh_timer_ {this};  ///< Refreshes the list while visible.
       std::vector<nvhttp::pending_pairing_t> pending_;  ///< Requests on screen.
@@ -418,7 +431,7 @@ namespace remote_ultra::pairing {
       }
     }
     clean = clean.simplified().left(max_length).trimmed();
-    return clean.isEmpty() ? "Unnamed device"s : clean.toStdString();
+    return clean.isEmpty() ? translated("Unnamed device") : clean.toStdString();
   }
 
   std::unique_ptr<QDialog> make_dialog(std::function<bool()> is_streaming) {
