@@ -6,6 +6,10 @@
 #include "../../tests_common.h"
 
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
+  // standard includes
+  #include <cstdlib>
+  #include <string>
+
   // lib includes
   #include <QBuffer>
   #include <QColorSpace>
@@ -124,5 +128,27 @@ TEST(ClipboardDesktopTest, ComposedImageHasNoColorProfileOrText) {
 
 TEST(ClipboardDesktopTest, UndecodableImageIsNotComposed) {
   EXPECT_FALSE(compose({png_type, "\x89PNG"}));
+}
+
+/**
+ * @brief Runs its tests in a new process. Not a BaseTest: that one captures the output, which death tests do as well.
+ */
+class ClipboardDesktopProcessTest: public testing::Test {
+protected:
+  void SetUp() override {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+  }
+
+  void TearDown() override {
+    GTEST_FLAG_SET(death_test_style, saved_style_);
+  }
+
+private:
+  std::string saved_style_ = GTEST_FLAG_GET(death_test_style);
+};
+
+TEST_F(ClipboardDesktopProcessTest, WriteWithoutADesktopIsRefused) {
+  // Other tests create a Qt application in this process.
+  EXPECT_EXIT(std::_Exit(desktop_write({text_type, "text"}) ? 1 : 0), testing::ExitedWithCode(0), "");
 }
 #endif
