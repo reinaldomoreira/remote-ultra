@@ -550,6 +550,7 @@ namespace {
     ASSERT_NO_FATAL_FAILURE(join_and_limit());
     fs::remove(file());
     start();
+    nvhttp::test_support::reload_client_state();
     ASSERT_NO_FATAL_FAILURE(expect_closed());
     ASSERT_NO_FATAL_FAILURE(join_again());
     ASSERT_NO_FATAL_FAILURE(expect_limits());
@@ -581,6 +582,17 @@ namespace {
     ASSERT_NO_FATAL_FAILURE(expect_closed());
     ASSERT_NO_FATAL_FAILURE(join_again());
     ASSERT_NO_FATAL_FAILURE(expect_limits());
+  }
+
+  TEST_F(AccountTest, JoiningOverAnUnreadableFileClosesWhatWasEnabledAfterAFailedLeave) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    account->leave();
+    std::ofstream {file(), std::ios::binary} << "{";
+    start();
+    ASSERT_TRUE(nvhttp::set_client_enabled(uuid_of(laptop()), true));
+    owner = {};
+    ASSERT_NO_FATAL_FAILURE(join());
+    EXPECT_FALSE(nvhttp::is_client_allowed(laptop().x509));
   }
 
   TEST_F(AccountTest, LimitsSurviveACrashWhileJoiningAgain) {
@@ -649,6 +661,36 @@ namespace {
     ASSERT_TRUE(nvhttp::set_client_enabled(uuid_of(laptop()), false));
     ASSERT_NO_FATAL_FAILURE(join_again());
     EXPECT_FALSE(nvhttp::find_client(laptop().x509)->enabled);
+  }
+
+  TEST_F(AccountTest, DamagedMemoryOfTheSwitchKeepsTheDeviceOff) {
+    owner.add(client_t::make_client("Laptop", laptop()));
+    ASSERT_NO_FATAL_FAILURE(join());
+    ASSERT_TRUE(nvhttp::set_client_access(uuid_of(laptop()), level_e::view, std::nullopt));
+    account->leave();
+    ASSERT_NO_FATAL_FAILURE(change(config::nvhttp.file_state, R"("before_leaving": "true")", R"("before_leaving": "maybe")"));
+    nvhttp::test_support::reload_client_state();
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    ASSERT_TRUE(is_paired(laptop()));
+    EXPECT_FALSE(nvhttp::is_client_allowed(laptop().x509));
+  }
+
+  TEST_F(AccountTest, LimitedDevicePairedByPinStaysAsItIsAfterLeaving) {
+    nvhttp::test_support::add_client("Phone", phone().x509, true);
+    ASSERT_TRUE(nvhttp::set_client_access(uuid_of(phone()), level_e::view, std::nullopt));
+    owner.add(client_t::make_client("Phone", phone()));
+    ASSERT_NO_FATAL_FAILURE(join());
+    account->leave();
+    EXPECT_TRUE(nvhttp::is_client_allowed(phone().x509));
+    EXPECT_EQ(nvhttp::find_client(phone().x509)->grant.level, level_e::view);
+  }
+
+  TEST_F(AccountTest, LimitedDeviceRemovedWhileTheHostWasAwayIsUnpairedOnJoining) {
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    account->leave();
+    owner.remove("Laptop");
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    EXPECT_FALSE(is_paired(laptop()));
   }
 
   TEST_F(AccountTest, LimitedDeviceRemovedFromTheAccountIsUnpaired) {

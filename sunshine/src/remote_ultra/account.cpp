@@ -517,7 +517,7 @@ namespace remote_ultra::account {
     };
     // The file first: a crash after it repeats the pairing, and none leaves clients that no account explains.
     try {
-      if (!apply({}, nullptr) || !erase(host.file)) {
+      if (!apply({}, nullptr, unreadable) || !erase(host.file)) {
         throw std::runtime_error {"the old account stays"};
       }
       save(adopted);
