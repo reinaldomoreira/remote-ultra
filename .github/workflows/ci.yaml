@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push: # TEMPORARY
-    branches: ['wt/host-env']
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -81,7 +79,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -198,14 +196,9 @@ jobs:
           if ($LASTEXITCODE -or (Get-FileHash "$env:RUNNER_TEMP/stock.msi").Hash -ne $env:SUNSHINE_SHA256) { throw 'Not the stock installer we expect' }
           tests/remote_ultra/beside-stock.ps1 -Stock "$env:RUNNER_TEMP/stock.msi" -Ours build/cpack_artifacts/Sunshine.msi
 
-  exit-loop: # TEMPORARY
-    if: false
-    needs: sunshine-windows
-    uses: ./.github/workflows/exit-loop.yaml
-
   sunshine-macos:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -339,21 +332,10 @@ jobs:
         run: |
           sudo modprobe vgem # KWin's OpenGL needs a DRM device
           bash tests/unit/remote_ultra/kwin-session.sh
-      - name: TEMPORARY, the environment of a running host, then the new tests without the fix
-        if: ${{ !cancelled() }}
-        run: |
-          d=$(mktemp -d); gcc -shared -fPIC -o "$d/envlog.so" ../tooling/exit-loop/envlog.c -ldl; cp "$(readlink -f build/sunshine)" "$d/host"
-          echo '{"env":{"NEW_FOR_APPS":"1","PATH":"$(PATH):$(HOME)/.local/bin"},"apps":[]}' > "$d/apps.json"; echo "file_apps = $d/apps.json" > "$d/sunshine.conf"
-          HOME=$d LD_PRELOAD=$d/envlog.so xvfb-run -a timeout 15 "$d/host" "$d/sunshine.conf" > "$d/log" 2>&1 || true
-          echo "== late changes of the environment"; grep '^ENV' "$d/log" | sort | uniq -c; tail -n 3 "$d/log"
-          t() { (cd build/tests && ./test_sunshine --gtest_filter='ProcessRefreshTest.*:ProcessTest.*' 2>&1 | grep -E '^\[ +(OK|FAILED|PASSED) |error|Failure' | tail -40); }
-          t; git fetch -q --depth=20 origin wt/host-env; git checkout -q dfa3494585ffba29870b801d6128d8fe4adbd57c -- src/process.cpp src/platform/linux/misc.cpp
-          cmake --build build --target test_sunshine -j"$(nproc)" > "$d/again.log" 2>&1 || grep -A5 error "$d/again.log" | head -30
-          echo "== without the fix"; t
 
   moonlight:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -468,7 +450,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -594,7 +576,6 @@ jobs:
 
   # One .deb with host and client, for a PR that builds both.
   package-linux:
-    if: false # TEMPORARY
     needs: [changes, sunshine-linux, moonlight-linux]
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
@@ -639,7 +620,7 @@ jobs:
 
   android:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -699,7 +680,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -816,7 +797,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -912,7 +893,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1015,7 +996,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: false # TEMPORARY
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
