@@ -30,6 +30,9 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04 # never one of our own runners: what leaves here is installed by others
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # reads the protection of the environment
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
