@@ -267,6 +267,7 @@ namespace input {
     }
 
     platf::gamepad_state_t gamepad_state {};  ///< Gamepad state.
+    std::weak_ptr<input_t> last_input;  ///< Session that last changed this gamepad, whose end releases it.
 
     thread_pool_util::ThreadPool::task_id_t back_timeout_id {};  ///< Back timeout ID.
 
@@ -1486,6 +1487,9 @@ namespace input {
     }
 
     gamepad.id = id;
+    gamepad.gamepad_state = {};
+    gamepad.back_button_state = button_state_e::NONE;
+    gamepad.last_input.reset();
     return id;
   }
 
@@ -1673,6 +1677,9 @@ namespace input {
       from_clamped_netfloat(packet->pressure, 0.0f, 1.0f),
     };
 
+    if (gamepad.last_input.expired()) {
+      gamepad.last_input = input;
+    }
     platf::gamepad_touch(platf_input, touch);
   }
 
@@ -1760,6 +1767,9 @@ namespace input {
     if (!(packet->activeGamepadMask & (1 << packet->controllerNumber))) {
       // A new connection can clear an unused slot to remove a retained gamepad.
       if (gamepad.id >= 0) {
+        // Its Home press must not reach the gamepad plugged in next.
+        task_pool.cancel(gamepad.back_timeout_id);
+        gamepad.back_timeout_id = nullptr;
         ::input::free_gamepad(platf_input, gamepad.id);
         gamepad.id = -1;
       }
@@ -1845,10 +1855,13 @@ namespace input {
     const auto fields = [](const platf::gamepad_state_t &state) {
       return std::tie(state.buttonFlags, state.lt, state.rt, state.lsX, state.lsY, state.rsX, state.rsY);
     };
-    if (input->gamepad_set->feedback_queue != input->feedback_queue && fields(gamepad_state) != fields(gamepad.gamepad_state)) {
-      rebind_gamepads(input);
-      if (gamepad.id < 0) {
-        return;
+    if (fields(gamepad_state) != fields(gamepad.gamepad_state)) {
+      gamepad.last_input = input;
+      if (input->gamepad_set->feedback_queue != input->feedback_queue) {
+        rebind_gamepads(input);
+        if (gamepad.id < 0) {
+          return;
+        }
       }
     }
 
@@ -2438,6 +2451,11 @@ namespace input {
   void reset_gamepads(const std::shared_ptr<input_t> &input) {
     for (int client_index = 0; client_index < input->gamepads.size(); ++client_index) {
       auto &gamepad = input->gamepads[client_index];
+      // Another session of this client may be playing with the shared gamepads.
+      if (const auto owner = gamepad.last_input.lock(); owner && owner != input) {
+        continue;
+      }
+      gamepad.last_input.reset();
       if (gamepad.back_timeout_id) {
         task_pool.cancel(gamepad.back_timeout_id);
         gamepad.back_timeout_id = nullptr;
@@ -2475,10 +2493,7 @@ namespace input {
     input->alt_keys = {};
 
     platf::virtualhid::get_client_context(input->client_context.get()).cancel_pointers(input->touch_port);
-    // Another session of this client may be playing with the shared gamepads.
-    if (input->gamepad_set->feedback_queue == input->feedback_queue) {
-      reset_gamepads(input);
-    }
+    reset_gamepads(input);
 
     std::lock_guard queue_lock {input->input_queue_lock};
     --input->pending_resets;
