@@ -14,6 +14,7 @@
 // platform includes
 #ifdef __APPLE__
   #include "platform/macos/misc.h"
+  #include "remote_ultra/macos/gamepads.h"
   #include "remote_ultra/macos/host_hooks.h"
   #include "remote_ultra/macos/stock.h"
 
@@ -314,6 +315,8 @@ int main(int argc, char *argv[]) {
   if (remote_ultra::stock::blocks_start()) {
     return 0;  // not a failure, or launchd would start us again and again
   }
+
+  remote_ultra::gamepads::turn_off();
 #endif
 
   // Adding guard here first as it also performs recovery after crash,
@@ -529,10 +532,6 @@ int main(int argc, char *argv[]) {
 
   if (tray_is_enabled && config::sunshine.system_tray) {
     BOOST_LOG(info) << "Starting system tray"sv;
-#ifdef __APPLE__
-    system_tray::prepare_tray_virtualhid_license();
-    system_tray::prepare_tray_virtualhid_driver();
-#endif
 #ifdef _WIN32
     // TODO: Windows has a weird bug where when running as a service and on the first Windows boot,
     // the tray icon would not appear even though Sunshine is running correctly otherwise.

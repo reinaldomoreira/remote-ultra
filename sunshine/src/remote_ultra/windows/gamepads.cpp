@@ -105,8 +105,7 @@ namespace remote_ultra::gamepads {
         return GetOverlappedResult(driver.get(), &io, &size, TRUE) != FALSE;
       };
 
-      // A gamepad may not be ready at once. One that fails for this long is gone.
-      for (int failures = 0; failures < 20 && !stopped.stop_requested();) {
+      while (!stopped.stop_requested()) {
         output_t output {};
         bool heard;
         if (ds4) {
@@ -122,10 +121,9 @@ namespace remote_ultra::gamepads {
         }
 
         if (!heard) {
-          ++failures;
+          // The gamepad may not be ready yet.
           WaitForSingleObject(wake.get(), 100);
         } else if (!stopped.stop_requested()) {
-          failures = 0;
           BOOST_LOG(debug) << "Gamepad output: large motor "sv << (int) output.large_motor << ", small motor "sv << (int) output.small_motor;
           notify(output);
         }

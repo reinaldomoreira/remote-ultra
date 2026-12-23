@@ -585,7 +585,7 @@ settings below have no effect.}
     <tr>
         <td>Description</td>
         <td colspan="2">
-            Whether to allow controller input from the client.
+            Whether to allow controller input from the client. Always off on macOS, which has no gamepads.
         </td>
     </tr>
     <tr>
@@ -608,16 +608,15 @@ settings below have no effect.}
     <tr>
         <td>Description</td>
         <td colspan="2">
-            The virtual gamepad driver of Windows and macOS hosts. On Windows it is ViGEmBus, which you install yourself:
-            settings that name another driver use it too, and the log says so.
+            The virtual gamepad driver of Windows hosts: ViGEmBus, which you install yourself. Settings
+            that name another driver use it too, and the log says so. Without effect on macOS, which has no gamepads.
             @warning{ViGEmBus supports only Xbox 360 and DualShock 4 emulation and gets no more updates.}
-            @note{On macOS, an unset value uses Virtual HID Broker.}
         </td>
     </tr>
     <tr>
         <td>Default</td>
         <td colspan="2">@code{}
-            vigembus on Windows, not set on macOS
+            vigembus
             @endcode</td>
     </tr>
     <tr>
@@ -627,17 +626,13 @@ settings below have no effect.}
             @endcode</td>
     </tr>
     <tr>
-        <td rowspan="3">Choices</td>
-        <td>virtualhid</td>
-        <td>macOS only: use Virtual HID Broker for gamepads. An active paid license is required.</td>
-    </tr>
-    <tr>
+        <td rowspan="2">Choices</td>
         <td>vigembus</td>
-        <td>Windows only: use ViGEmBus for gamepads.</td>
+        <td>Use ViGEmBus for gamepads.</td>
     </tr>
     <tr>
         <td>none</td>
-        <td>Disable virtual gamepads on Windows and macOS without changing keyboard or mouse input. Suppress the notices about them.</td>
+        <td>Disable virtual gamepads without changing keyboard or mouse input. Suppress the notices about them.</td>
     </tr>
 </table>
 
@@ -837,6 +832,7 @@ settings below have no effect.}
             Whether to allow keyboard input from the client.
             When enabled, Sunshine creates the virtual keyboard when the first stream starts
             and releases it when the last stream disconnects.
+            When disabled, clients also can't use the clipboard, exchange files or send their microphone.
         </td>
     </tr>
     <tr>

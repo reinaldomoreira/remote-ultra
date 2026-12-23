@@ -1168,7 +1168,8 @@ namespace platf {
         logical_width = viewport.logical_width;
         logical_height = viewport.logical_height;
 
-        layout_transform = viewport.transform;
+        layout_viewport = viewport;
+        layout_revision = enumeration.layout_revision;
 
         switch (card.get_panel_orientation(plane->plane_id)) {
           case DRM_MODE_ROTATE_0:
@@ -1735,8 +1736,7 @@ namespace platf {
           }
         }
 
-        // Without a logical size the compositor was not reachable when capture started, and starting again would not end
-        if (logical_width > 0 && remote_ultra::desktop_layout::turned(output_name, layout_transform)) {
+        if (remote_ultra::desktop_layout::outdated(layout_viewport, layout_revision)) {
           return capture_e::reinit;
         }
 
@@ -1817,7 +1817,8 @@ namespace platf {
       int img_height;  ///< Img height.
       int img_offset_x;  ///< Img offset x.
       int img_offset_y;  ///< Img offset y.
-      int layout_transform;  ///< How the compositor turned the monitor when capture started.
+      touch_port_t layout_viewport;  ///< The monitor in the compositor's layout when capture started.
+      unsigned layout_revision;  ///< Revision of that layout.
 
       kms::empty_plane_timer_t empty_plane_timer {250ms};  ///< Reinitializes capture once the captured plane stays empty.
 
@@ -2401,6 +2402,7 @@ namespace platf {
       enumeration.cards.emplace_back(entry.path().string(), std::move(crtc_to_monitor));
     }
 
+    enumeration.layout_revision = remote_ultra::desktop_layout::revision();
     std::vector<touch_port_t> compositor_viewports;
     if (!wl::init()) {
       const auto monitors = wl::monitors();

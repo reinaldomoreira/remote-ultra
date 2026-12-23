@@ -1,5 +1,16 @@
 /** What a device may do, from the least to the most. */
-export const accessLevels = ['view', 'gamepad', 'full']
+const accessLevels = ['view', 'gamepad', 'full']
+
+/**
+ * @brief List the levels to offer: a Mac host has no gamepads, but a device may already have that level.
+ *
+ * @param {string} platform Host platform.
+ * @param {string} [current] Level of the device.
+ * @return {string[]} Levels, from the least to the most.
+ */
+export function offeredLevels(platform, current) {
+  return accessLevels.filter(level => level !== 'gamepad' || platform !== 'macos' || current === level)
+}
 
 /** How long access can last. No end is 0, as in the API. */
 export const durations = [

@@ -12,7 +12,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **0.2** Repeatable latency measurement; set the target from the first results. *[Partial: with host and client on one Windows PC (RX 7900 XTX), 1080p60, 1440p at 60, 120 and 144 fps, and 4K (scaled up from 1440p) at 60 and 120 fps all reached the requested rate without network loss; two machines not measured, no target]*
 - **0.3** Unsigned installers from CI; Linux build and tests in CI. *[Built]*
 - **0.4** Encryption on the local network: off by default upstream. Measure its cost and turn it on by default if the cost is low. *[Partial: still off by default. At 150 Mbps on one busy Windows PC (host and client together) it added 0.35 ms per frame (95% bounds 0.11 to 0.59), against a limit of 0.2: inconclusive, to repeat on an idle one]*
-- **0.5** Virtual gamepads without a paid driver. Windows hosts use ViGEmBus: free, only Xbox 360 and DualShock 4, no more updates; the user installs it. On macOS the only driver upstream supports needs a paid license, which conflicts with "free and open". *[Partial: Windows decided and built; macOS open]*
+- **0.5** Virtual gamepads without a paid driver. Windows hosts use ViGEmBus: free, only Xbox 360 and DualShock 4, no more updates; the user installs it. macOS hosts have no gamepads in this version: the only driver upstream supports needs a paid license. *[Built]*
 
 ## Phase 1: Multiple monitors
 

@@ -234,6 +234,9 @@ public:
 
     void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress());
 
+    // In remote_ultra/accounthosts.cpp
+    bool addAccountHost(const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses);
+
     QString generatePinString();
 
     void pairHost(QSharedPointer<NvComputer> computer, QString pin);

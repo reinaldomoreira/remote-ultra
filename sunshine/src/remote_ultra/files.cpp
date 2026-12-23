@@ -590,34 +590,6 @@ namespace remote_ultra::files {
     }
 
     /**
-     * @brief Read one character of a UTF-8 text.
-     *
-     * @param text Text that starts with the character.
-     * @return Its code point and length in bytes; the length is 0 when it is malformed.
-     */
-    std::pair<char32_t, std::size_t> decode(std::string_view text) {
-      const auto first = static_cast<unsigned char>(text[0]);
-      if (first < 0x80) {
-        return {first, 1};
-      }
-      const std::size_t length = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 :
-                                                                     2;
-      if (first < 0xC0 || first > 0xF7 || text.size() < length) {
-        return {0, 0};
-      }
-      char32_t point = first & (0x7F >> length);
-      for (const char next : text.substr(1, length - 1)) {
-        if ((next & 0xC0) != 0x80) {
-          return {0, 0};
-        }
-        point = point << 6 | (next & 0x3F);
-      }
-      constexpr std::array<char32_t, 5> smallest {0, 0, 0x80, 0x800, 0x10000};
-      const bool valid = point >= smallest[length] && point <= 0x10FFFF && (point < 0xD800 || point > 0xDFFF);
-      return {point, valid ? length : 0};
-    }
-
-    /**
      * @brief Check for a name that Windows gives to a device, whatever its extension.
      *
      * @param name Name to check, in capitals.
@@ -638,6 +610,28 @@ namespace remote_ultra::files {
       return std::ranges::contains(ports, name.substr(3));
     }
   }  // namespace
+
+  std::pair<char32_t, std::size_t> decode(std::string_view text) {
+    const auto first = static_cast<unsigned char>(text[0]);
+    if (first < 0x80) {
+      return {first, 1};
+    }
+    const std::size_t length = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 :
+                                                                   2;
+    if (first < 0xC0 || first > 0xF7 || text.size() < length) {
+      return {0, 0};
+    }
+    char32_t point = first & (0x7F >> length);
+    for (const char next : text.substr(1, length - 1)) {
+      if ((next & 0xC0) != 0x80) {
+        return {0, 0};
+      }
+      point = point << 6 | (next & 0x3F);
+    }
+    constexpr std::array<char32_t, 5> smallest {0, 0, 0x80, 0x800, 0x10000};
+    const bool valid = point >= smallest[length] && point <= 0x10FFFF && (point < 0xD800 || point > 0xDFFF);
+    return {point, valid ? length : 0};
+  }
 
   std::optional<std::string> clean_name(std::string_view name) {
     name.remove_prefix(name.find_last_of("/\\") + 1);
