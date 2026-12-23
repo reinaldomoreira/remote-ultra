@@ -80,30 +80,10 @@ jobs:
           node tooling/upstream.mjs check
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/nat-lab/run.sh
 
-  vigem-trial: # TEMPORARY
-    strategy:
-      fail-fast: false
-      matrix: { os: [windows-2022, windows-2025] }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - shell: pwsh
-        run: |
-          $setup = "$env:RUNNER_TEMP\ViGEmBus.exe"
-          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile $setup
-          if ((Get-FileHash $setup).Hash -ne '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A') { throw 'Not the pinned ViGEmBus' }
-          $l = "$env:RUNNER_TEMP\i.log"
-          $p = Start-Process $setup -Wait -PassThru -ArgumentList "/exenoui /qn /norestart /L*v `"$l`""; "setup $($p.ExitCode)"
-          "log: $(Test-Path $l)"
-          Get-Content $l -ErrorAction SilentlyContinue | Select-String -Pattern 'value 3|error|fail|condition' | Select-Object -First 60
-          "--- msi"; $m = Get-ChildItem $env:TEMP, $env:APPDATA, $env:LOCALAPPDATA, $env:ProgramData, $env:RUNNER_TEMP -Recurse -Filter *.msi -ErrorAction SilentlyContinue | Where-Object FullName -match 'gem|nefarius'; $m.FullName
-          "--- tail"; Get-Content $l -Tail 60 -ErrorAction SilentlyContinue
-          Get-PnpDevice | Where-Object FriendlyName -match 'gamepad' | Format-List *
-          exit 0
   sunshine-windows:
     needs: changes
-    if: false && (needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true') # TEMPORARY
-    runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }} # ViGEmBus refuses Windows Server 2022
     timeout-minutes: 90
     defaults:
       run:
