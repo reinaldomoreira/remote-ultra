@@ -206,8 +206,8 @@ void ClipboardWorker::start()
     m_Nam = new QNetworkAccessManager(this);
     m_Nam->setProxy(QNetworkProxy::NoProxy);
 
-    // Same check as NvHTTP: only the certificate pinned when pairing is accepted. A host with none is one
-    // whose certificate comes from a CA, for which every error counts.
+    // Only the certificate pinned when pairing is accepted. A host with none is one whose certificate comes
+    // from a CA, for which every error counts.
     connect(m_Nam, &QNetworkAccessManager::sslErrors, this, [this](QNetworkReply* reply, const QList<QSslError>& errors) {
         if (m_ServerCert.isNull()) {
             return;

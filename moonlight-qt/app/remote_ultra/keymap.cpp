@@ -93,8 +93,8 @@ bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, b
     }
 
     const bool gui = key.scancode == SDL_SCANCODE_LGUI || key.scancode == SDL_SCANCODE_RGUI;
-    // Capture may end while the host holds the key down
-    const bool wasSent = gui && !pressed && m_HeldGui.remove(key.scancode);
+    // Capture may end while the host holds the key down. A new press means that the last release was never seen here.
+    const bool wasSent = gui && m_HeldGui.remove(key.scancode) && !pressed;
 
     // Without capture, this computer handles the GUI keys itself
     if (!systemKeysCaptured) {

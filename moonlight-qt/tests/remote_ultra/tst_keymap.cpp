@@ -150,6 +150,14 @@ private slots:
         QCOMPARE(press(map, SDL_SCANCODE_LGUI, 0, 0, false, false), swallowed);
     }
 
+    void missedGuiReleaseDoesNotLeakTheNextOne()
+    {
+        KeyMap map(Os::Windows, Os::Windows, true, false);
+        press(map, SDL_SCANCODE_LGUI, KMOD_LGUI);
+        QCOMPARE(press(map, SDL_SCANCODE_LGUI, KMOD_LGUI, 0, true, false), swallowed);
+        QCOMPARE(press(map, SDL_SCANCODE_LGUI, 0, 0, false, false), swallowed);
+    }
+
     void uncapturedCtrlStillBecomesCommand()
     {
         KeyMap map(Os::Windows, Os::MacOS, true, false);
