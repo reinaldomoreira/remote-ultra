@@ -58,6 +58,7 @@
 #include "platform/common.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/account.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/first_run.h"
 #include "remote_ultra/linux/clipboard_portal.h"
@@ -2816,6 +2817,7 @@ namespace confighttp {
         send_response(response, remote_ultra::reachability::status());
       }
     };
+    remote_ultra::account::add_routes(server);
 
     // static/dynamic resources
     server.resource[web_ui_route("^/images/sunshine.ico$")]["GET"] = getFaviconImage;

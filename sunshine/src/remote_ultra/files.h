@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // local includes
@@ -43,6 +44,14 @@ namespace remote_ultra::files {
       return std::filesystem::space(folder).available;
     };
   };
+
+  /**
+   * @brief Read one character of a UTF-8 text.
+   *
+   * @param text Text that starts with the character.
+   * @return Its code point and length in bytes; the length is 0 when it is malformed.
+   */
+  std::pair<char32_t, std::size_t> decode(std::string_view text);
 
   /**
    * @brief Turn the name a client sent into one that is safe on every system.
