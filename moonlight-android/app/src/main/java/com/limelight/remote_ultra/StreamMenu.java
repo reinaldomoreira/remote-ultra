@@ -100,7 +100,7 @@ public class StreamMenu {
     }
 
     /** In picture-in-picture nothing of ours may cover the small picture. */
-    public void onPictureInPicture(boolean active) {
+    void onPictureInPicture(boolean active) {
         inPictureInPicture = active;
         if (layer != null) {
             layer.setVisibility(active ? View.GONE : View.VISIBLE);

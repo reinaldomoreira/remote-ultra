@@ -699,7 +699,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void adjustUiStateForPip(boolean isPip) {
-        remoteUltra.menu.onPictureInPicture(isPip);
+        remoteUltra.onPictureInPicture(isPip);
 
         if (isPip) {
             isHidingOverlays = true;
@@ -1217,6 +1217,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         setMetaKeyCaptureState(grab);
 
         grabbedInput = grab;
+        remoteUltra.gestures.cancel(); // ungrabbed input never sees the finger go up
     }
 
     private final Runnable toggleGrab = new Runnable() {

@@ -1,16 +1,18 @@
 // Moonlight for Android in an emulator against a host on this machine: pairs, checks the app list, streams, counts the
 // frames Android showed and compares the colour of the picture. For CI (Linux with KVM); starts neither emulator nor screen.
-//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--clipboard-peer <file>]
+//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--clipboard-peer <file>] [--gestures]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
 // `--switch-to`, for our own app: `--entry` and it are monitors. Opens the first beside a running Desktop, changes to the
 // other from the stream menu and tries the rest of the menu.
 // `--clipboard-peer` also tests the clipboard, with that app as the other one on the phone (e2e-android-clipboard.mjs).
+// `--gestures` also checks what fingers do on the host; see e2e-android-gestures.mjs.
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { checkClipboard } from './e2e-android-clipboard.mjs';
+import { checkGestures } from './e2e-android-gestures.mjs';
 import { hostReport, stream, until } from './e2e-stream.mjs';
 
 const HOST_NAME = 'e2e-host';
@@ -63,6 +65,7 @@ async function main() {
       'switch-to': { type: 'string' },
       'switch-color': { type: 'string' },
       'clipboard-peer': { type: 'string' },
+      gestures: { type: 'boolean', default: false },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -80,9 +83,10 @@ async function main() {
   shell('logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
   shell('settings put secure show_ime_with_hard_keyboard 1'); // the emulator has one
   // What a CI machine can encode, decode and draw at once; warnings would cover the picture
-  shell(`d=/data/data/${opt.package}; mkdir -p $d/shared_prefs
-    echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/><boolean name="checkbox_enable_pip" value="true"/></map>' > $d/shared_prefs/${opt.package}_preferences.xml
+  const settings = (more = '') => shell(`d=/data/data/${opt.package}; mkdir -p $d/shared_prefs
+    echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/><boolean name="checkbox_enable_pip" value="true"/>${more}</map>' > $d/shared_prefs/${opt.package}_preferences.xml
     chown -R $(stat -c %u:%g $d) $d/shared_prefs; restorecon -R $d`);
+  settings();
 
   // The screen, once something on it matches; `uiautomator` fails while the screen changes
   const dump = () => {
@@ -222,6 +226,7 @@ async function main() {
     host: opt.host, encoder: 'software', hostSettings: {
       sunshine_name: HOST_NAME,
       ...(opt['clipboard-peer'] && { keyboard: 'enabled' }), // the host shares no clipboard with clients that may not type
+      ...(opt.gestures && { mouse: 'enabled' }),
     },
     run: async ({ address, api, hostLog }) => {
       shell(`am start -W -n ${opt.package}/com.limelight.preferences.AddComputerManually`);
@@ -246,11 +251,21 @@ async function main() {
 
       for (const entry of opt.entries.split(',')) await find(`the entry ${entry}`, 60, ({ text }) => text.startsWith(entry));
       console.log('phone: lists', opt.entries);
-      if (opt['switch-to']) await openBesideDesktop(hostLog);
-      const sentBefore = hostReport(hostLog()).sent;
-      if (!opt['switch-to']) await tap(`the entry ${opt.entry}`, 20, ({ text }) => text.startsWith(opt.entry));
-      await until('the host sends video', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
-      await sleep(5000); // the app's window opens
+      const opened = async (sentBefore) => {
+        await until('the host sends video', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
+        await sleep(5000); // the app's window opens
+      };
+      const open = async () => {
+        const sentBefore = hostReport(hostLog()).sent;
+        await tap(`the entry ${opt.entry}`, 60, starts(opt.entry));
+        await opened(sentBefore);
+      };
+      if (opt['switch-to']) {
+        await openBesideDesktop(hostLog);
+        await opened(hostReport(hostLog()).sent);
+      } else {
+        await open();
+      }
       shell('dumpsys SurfaceFlinger --timestats -clear -enable');
       const start = { at: Date.now(), sent: hostReport(hostLog()).sent };
       await sleep(seconds * 1000);
@@ -264,6 +279,23 @@ async function main() {
       if (!isColor(measured.color, opt.color)) problems.push(`the picture is ${measured.color}, not ${opt.color}`);
       if (problems.length) throw new Error(problems.join('; '));
       const checkAgain = opt['clipboard-peer'] && await checkClipboard({ shell, packageName: opt.package });
+      if (opt.gestures) {
+        await checkGestures({
+          adb, shell, hostLog,
+          reopen: async (more) => {
+            shell(`am force-stop ${opt.package}`);
+            settings(more);
+            await sleep(3000); // the host notices, or its frames would count as the next stream's
+            shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+            await tap('the host', 60, isHost);
+            await open();
+          },
+          resetZoom: async () => {
+            await openMenu();
+            await tap('Reset zoom', 20, is('Reset zoom'));
+          },
+        });
+      }
       if (opt['switch-to']) await tryMenu(hostLog, checkAgain);
       return measured;
     },

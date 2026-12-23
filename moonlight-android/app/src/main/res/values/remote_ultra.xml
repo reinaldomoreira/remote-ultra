@@ -12,6 +12,7 @@
     <string name="remote_ultra_show_quality">Show quality</string>
     <string name="remote_ultra_hide_quality">Hide quality</string>
     <string name="remote_ultra_show_keyboard">Show keyboard</string>
+    <string name="remote_ultra_reset_zoom">Reset zoom</string>
     <string name="remote_ultra_disconnect">Disconnect</string>
     <!-- For example: 1080p, 60 fps, Good -->
     <string name="remote_ultra_quality">%1$s, %2$d fps, %3$s</string>
