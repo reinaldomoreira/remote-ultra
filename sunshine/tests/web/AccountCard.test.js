@@ -48,6 +48,7 @@ async function show(account) {
  * @param {string} text Its text.
  */
 async function press(text) {
+  button(text).element.focus()
   await button(text).trigger('click')
   await flushPromises()
 }
@@ -108,6 +109,7 @@ describe('joining an account', () => {
     expect(wrapper.text()).toContain(texts.account_idle)
     await wrapper.get('#account-code').setValue('7kqm')
     host = joining('looking')
+    wrapper.get('[type="submit"]').element.focus()
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(posts()[0][0]).toBe('./api/account/join')
@@ -236,6 +238,7 @@ describe('computer in an account', () => {
     await press(texts.account_leave_button)
     await press(en._common.cancel)
     expect(posts()).toHaveLength(0)
+    expect(wrapper.find('li').exists()).toBe(true)
     expect(document.activeElement.textContent).toBe(texts.account_joined)
   })
 
@@ -245,6 +248,7 @@ describe('computer in an account', () => {
     await press(texts.account_leave_button)
     await press(texts.account_leave_button)
     expect(wrapper.get('[role="alert"]').text()).toBe(texts[`account_error_${text}`])
+    expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 
   it('asks again after the account removed the computer meanwhile', async () => {
@@ -281,6 +285,48 @@ describe('requests', () => {
     fetch.mockRejectedValueOnce(new TypeError('no network'))
     await press(en._common.cancel)
     expect(wrapper.get('[role="alert"]').text()).toBe(texts.account_error_failed)
+  })
+
+  it('that failed are forgotten when the account goes on', async () => {
+    await show(joining('looking'))
+    fetch.mockRejectedValueOnce(new TypeError('no network'))
+    await press(en._common.cancel)
+    host = joining('compare', { digits: '012345' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
+  })
+
+  it('that changed something but lost their answer are no error', async () => {
+    await show(inside)
+    await press(texts.account_leave_button)
+    host = outside
+    fetch.mockRejectedValueOnce(new TypeError('no network'))
+    await press(texts.account_leave_button)
+    expect(wrapper.find('form').exists()).toBe(true)
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
+  })
+
+  it('keep the question until they end', async () => {
+    await show(inside)
+    await press(texts.account_leave_button)
+    let late
+    fetch.mockReturnValueOnce(new Promise(resolve => { late = resolve }))
+    await press(texts.account_leave_button)
+    await press(en._common.cancel)
+    expect(wrapper.text()).toContain(texts.account_leave)
+    expect(button(texts.account_leave_button).attributes('aria-disabled')).toBe('true')
+    host = outside
+    late(answer({ status: true }))
+    await flushPromises()
+    expect(wrapper.find('form').exists()).toBe(true)
+  })
+
+  it('end by themselves', async () => {
+    await show(joining('looking'))
+    await press(en._common.cancel)
+    for (const [, options] of fetch.mock.calls) {
+      expect(options.signal).toBeInstanceOf(AbortSignal)
+    }
   })
 
   it('are not sent twice by a second click', async () => {

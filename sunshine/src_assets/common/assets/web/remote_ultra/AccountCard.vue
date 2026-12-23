@@ -14,13 +14,13 @@ const code = ref('')
 const error = ref('')
 const unanswered = ref(false)
 const leaving = ref(false)
+const busy = ref(false)
 const card = ref(null)
 const title = ref(null)
 const codeField = ref(null)
 
 let timer
 let latest = 0
-let busy = false
 let unmounted = false
 
 /** What the card shows: `idle`, `looking`, `compare`, `waiting`, `failed`, `joined`, `unreadable` or `leave`. */
@@ -37,6 +37,8 @@ const view = computed(() => {
   }
   return leaving.value ? 'leave' : joined ? 'joined' : 'unreadable'
 })
+/** Not `disabled`, which would take the focus from the button that was pressed. */
+const whileBusy = computed(() => ({ class: { disabled: busy.value }, 'aria-disabled': busy.value }))
 const isJoining = computed(() => ['looking', 'compare', 'waiting'].includes(view.value))
 
 /**
@@ -99,10 +101,11 @@ async function load() {
  * @param {object} [body] What to send.
  */
 async function act(action, body = {}) {
-  if (busy) {
+  if (busy.value) {
     return
   }
-  busy = true
+  busy.value = true
+  const before = view.value
   error.value = ''
   // An answer from before the change must not come after it.
   clearTimeout(timer)
@@ -124,9 +127,29 @@ async function act(action, body = {}) {
     console.error('Could not change the account', e)
     error.value = 'failed'
   }
-  busy = false
   if (!unmounted) {
     await load()
+  }
+  // The answer got lost, but the change was made.
+  if (error.value === 'failed' && view.value !== before) {
+    error.value = ''
+  }
+  // A refused one has already unpaired the devices.
+  if (action === 'leave' && error.value) {
+    emit('changed')
+  }
+  busy.value = false
+}
+
+/**
+ * @brief Ask whether to leave, or stop asking.
+ *
+ * @param {boolean} value Whether to ask.
+ */
+function askToLeave(value) {
+  if (!busy.value) {
+    error.value = ''
+    leaving.value = value
   }
 }
 
@@ -138,7 +161,7 @@ function onVisibilityChange() {
     if (!isJoining.value) {
       clearTimeout(timer)
     }
-  } else if (view.value && !busy) {
+  } else if (view.value && !busy.value) {
     load()
   }
 }
@@ -146,6 +169,9 @@ function onVisibilityChange() {
 watch(view, async (now, before) => {
   if (now !== 'leave') {
     leaving.value = false
+  }
+  if (!busy.value) {
+    error.value = ''
   }
   // Somebody who is using another part of the page stays there.
   const active = document.activeElement
@@ -191,7 +217,7 @@ onBeforeUnmount(() => {
         </template>
         <template v-if="view === 'joined'">
           <p id="account-connection">{{ $t(`remote_ultra.account_${account.connected ? 'connected' : 'disconnected'}`) }}</p>
-          <div class="alert alert-warning" v-for="problem in problems.filter(name => account.problems.includes(name))" :key="problem">
+          <div class="alert alert-warning text-body" v-for="problem in problems.filter(name => account.problems.includes(name))" :key="problem">
             {{ $t(`remote_ultra.account_problem_${problem}`) }}
           </div>
         </template>
@@ -204,7 +230,7 @@ onBeforeUnmount(() => {
                  ref="codeField" v-model="code" placeholder="7KQM-4XWT-9RBC-2HNP-VD5E"
                  autocomplete="off" autocapitalize="characters" spellcheck="false"
                  :aria-invalid="error === 'bad_code'" aria-describedby="account-code-desc">
-          <button type="submit" class="btn btn-primary">{{ $t('remote_ultra.account_join') }}</button>
+          <button type="submit" v-bind="whileBusy" class="btn btn-primary">{{ $t('remote_ultra.account_join') }}</button>
         </div>
         <div class="form-text" id="account-code-desc">{{ $t('remote_ultra.account_code_desc') }}</div>
       </form>
@@ -221,15 +247,15 @@ onBeforeUnmount(() => {
       </template>
 
       <div class="d-flex flex-wrap gap-2">
-        <button type="button" class="btn btn-primary" v-if="view === 'compare'" @click="act('join/confirm')">{{ $t('remote_ultra.account_same') }}</button>
-        <button type="button" class="btn btn-secondary" v-if="isJoining" @click="act('join/cancel')">
+        <button type="button" v-bind="whileBusy" class="btn btn-primary" v-if="view === 'compare'" @click="act('join/confirm')">{{ $t('remote_ultra.account_same') }}</button>
+        <button type="button" v-bind="whileBusy" class="btn btn-secondary" v-if="isJoining" @click="act('join/cancel')">
           {{ $t(view === 'compare' ? 'remote_ultra.account_not_same' : '_common.cancel') }}
         </button>
-        <button type="button" class="btn btn-primary" v-if="view === 'failed'" @click="act('join/cancel')">{{ $t('remote_ultra.account_retry') }}</button>
-        <button type="button" class="btn btn-danger" v-if="view === 'joined' || view === 'unreadable'" @click="error = ''; leaving = true">{{ $t('remote_ultra.account_leave_button') }}</button>
+        <button type="button" v-bind="whileBusy" class="btn btn-primary" v-if="view === 'failed'" @click="act('join/cancel')">{{ $t('remote_ultra.account_retry') }}</button>
+        <button type="button" v-bind="whileBusy" class="btn btn-danger" v-if="view === 'joined' || view === 'unreadable'" @click="askToLeave(true)">{{ $t('remote_ultra.account_leave_button') }}</button>
         <template v-if="view === 'leave'">
-          <button type="button" class="btn btn-secondary" @click="error = ''; leaving = false">{{ $t('_common.cancel') }}</button>
-          <button type="button" class="btn btn-danger" @click="act('leave')">{{ $t('remote_ultra.account_leave_button') }}</button>
+          <button type="button" v-bind="whileBusy" class="btn btn-secondary" @click="askToLeave(false)">{{ $t('_common.cancel') }}</button>
+          <button type="button" v-bind="whileBusy" class="btn btn-danger" @click="act('leave')">{{ $t('remote_ultra.account_leave_button') }}</button>
         </template>
       </div>
 

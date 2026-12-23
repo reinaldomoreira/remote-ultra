@@ -6,6 +6,7 @@ vi.mock('../../src_assets/common/assets/web/Navbar.vue', () => ({
 }))
 
 import Troubleshooting from '../../src_assets/common/assets/web/Troubleshooting.vue'
+import AccountCard from '../../src_assets/common/assets/web/remote_ultra/AccountCard.vue'
 import createSunshineI18n from '../../src_assets/common/assets/web/locale.js'
 import en from '../../src_assets/common/assets/web/public/assets/locale/en.json'
 
@@ -78,6 +79,15 @@ afterEach(() => {
 })
 
 describe('paired devices', () => {
+  it('are read again when the account changed them', async () => {
+    const wrapper = await mountTroubleshooting()
+    fetch.mockClear()
+    wrapper.getComponent(AccountCard).vm.$emit('changed')
+    await flushPromises()
+    expect(fetch.mock.calls.filter(([url]) => url === './api/clients/list')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('says when a change was not saved and reads the connections again', async () => {
     const wrapper = await mountTroubleshooting()
     const host = fetch.getMockImplementation()
