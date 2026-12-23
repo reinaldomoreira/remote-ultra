@@ -6,6 +6,7 @@
 
 #include <Limelight.h>
 #include <opus_multistream.h>
+#include "backend/nvcomputer.h"
 #include "settings/streamingpreferences.h"
 #include "input/input.h"
 #include "video/decoder.h"
@@ -99,7 +100,7 @@ class Session : public QObject
     friend class AsyncConnectionStartThread;
 
 public:
-    explicit Session(NvComputer* computer, NvApp& app, StreamingPreferences *preferences = nullptr);
+    explicit Session(QSharedPointer<NvComputer> computer, NvApp& app, StreamingPreferences *preferences = nullptr);
     virtual ~Session();
 
     Q_INVOKABLE bool initialize(QQuickWindow* qtWindow);
@@ -139,13 +140,14 @@ signals:
 
     void sessionFinished(int portTestResult);
 
-    // Emitted after sessionFinished() when the session is ready to be destroyed
-    void readyForDeletion();
-
     void launchWarningsChanged();
 
 private:
     void exec();
+
+    void handleConnectionTerminated(int errorCode);
+
+    void dispatchDeferredCleanup();
 
     bool startConnectionAsync();
 
@@ -248,7 +250,7 @@ private:
     STREAM_CONFIGURATION m_StreamConfig;
     DECODER_RENDERER_CALLBACKS m_VideoCallbacks;
     AUDIO_RENDERER_CALLBACKS m_AudioCallbacks;
-    NvComputer* m_Computer;
+    QSharedPointer<NvComputer> m_Computer;
     NvApp m_App;
     SDL_Window* m_Window;
     IVideoDecoder* m_VideoDecoder;
@@ -257,6 +259,7 @@ private:
     Uint32 m_FullScreenFlag;
     QQuickWindow* m_QtWindow;
     bool m_UnexpectedTermination;
+    int m_TerminationErrorCode;
     SdlInputHandler* m_InputHandler;
     int m_MouseEmulationRefCount;
     int m_FlushingWindowEventsRef;
