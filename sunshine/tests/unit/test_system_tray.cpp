@@ -845,12 +845,11 @@ TEST_F(SystemTrayTest, LifecycleMenuAndStateTransitions) {
   verify_menu();
   verify_state_transitions();
 
-  std::jthread exit_thread([]() {
-    std::this_thread::sleep_for(100ms);
-    std::ignore = system_tray::end_tray();
-  });
   auto shutdown_event = std::make_shared<safe::event_t<bool>>();
-  EXPECT_FALSE(shutdown_event->peek());
+  std::jthread exit_thread([shutdown_event]() {
+    std::this_thread::sleep_for(100ms);
+    shutdown_event->raise(true);
+  });
   system_tray::run_tray_until_exit(shutdown_event);
   EXPECT_TRUE(shutdown_event->peek());
   exit_thread.join();

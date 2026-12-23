@@ -901,6 +901,8 @@ namespace system_tray {
     });
     while (process_tray_events() == 0);
     shutdown_event->raise(true);
+    tray_stopper.join();
+    std::ignore = tray_loop(0);  // The exit may have been queued too late for the loop
   }
 
   int end_tray() {

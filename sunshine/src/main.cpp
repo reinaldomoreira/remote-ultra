@@ -409,7 +409,7 @@ int main(int argc, char *argv[]) {
     };
     force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
 
-    // Break out of the main loop. Must come last, and the clean-up belongs to main(), which may return while this thread still runs.
+    // Break out of the main loop. Must come last: main() may return while this thread still runs.
     shutdown_event->raise(true);
   });
 
@@ -423,7 +423,7 @@ int main(int argc, char *argv[]) {
     };
     force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
 
-    // Break out of the main loop. Must come last, and the clean-up belongs to main(), which may return while this thread still runs.
+    // Break out of the main loop. Must come last: main() may return while this thread still runs.
     shutdown_event->raise(true);
   });
 
