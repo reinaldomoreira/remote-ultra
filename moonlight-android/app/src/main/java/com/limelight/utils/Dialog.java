@@ -40,6 +40,19 @@ public class Dialog implements Runnable {
         }
     }
 
+    /** Leaves those of a stream that already took over from this activity. */
+    public static void closeDialogs(Activity activity)
+    {
+        synchronized (rundownDialogs) {
+            for (Dialog d : new ArrayList<>(rundownDialogs)) {
+                if (d.activity == activity) {
+                    d.alert.dismiss();
+                    rundownDialogs.remove(d);
+                }
+            }
+        }
+    }
+
     public static void displayDialog(final Activity activity, String title, String message, final boolean endAfterDismiss)
     {
         activity.runOnUiThread(new Dialog(activity, title, message, new Runnable() {

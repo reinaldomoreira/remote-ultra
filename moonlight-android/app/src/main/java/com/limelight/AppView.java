@@ -645,6 +645,9 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
             public void onItemClick(AdapterView<?> arg0, View arg1, int pos,
                                     long id) {
                 AppObject app = (AppObject) arg0.getItemAtPosition(pos);
+                if (app == null) {
+                    return; // the grid lets keys press a heading
+                }
 
                 // Only open the context menu if something is running, otherwise start it
                 if (lastRunningAppId != 0 && !Monitors.opensBesideRunningApp(app.app)) {

@@ -1,12 +1,14 @@
 package com.limelight.remote_ultra;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.preference.PreferenceManager;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.TextView;
 
@@ -21,11 +23,12 @@ import org.xmlpull.v1.XmlPullParserException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * The menu over the stream and its quality line. The menu is a dialog: while it is open Android itself gives it every
- * key and frees the mouse, and nothing reaches the host. Closed, only the handle takes touches.
+ * The menu over the stream and its quality line. The menu is a dialog: while it is open Android itself gives it the keys,
+ * touches and mouse, and frees a captured mouse. Closed, only the handle takes touches.
  */
 public class StreamMenu {
     private static final String PREF_QUALITY = "remote_ultra_quality";
@@ -90,7 +93,9 @@ public class StreamMenu {
     void onWindowFocusChanged(boolean hasFocus) {
         if (hasFocus && keyboardWanted) {
             keyboardWanted = false;
-            layer.post(hooks.game::toggleKeyboard); // after Android moved the input to the stream too
+            // After Android moved the input to the stream too
+            layer.post(() -> ((InputMethodManager) hooks.game.getSystemService(Context.INPUT_METHOD_SERVICE))
+                    .showSoftInput(hooks.streamView, 0));
         }
     }
 
@@ -157,14 +162,27 @@ public class StreamMenu {
     }
 
     private void switchTo(NvApp monitor) {
-        Intent intent = new Intent(hooks.game.getIntent()).setFlags(0)
+        Intent intent = new Intent(hooks.game.getIntent())
                 .putExtra(Game.EXTRA_APP_NAME, monitor.getAppName())
                 .putExtra(Game.EXTRA_APP_ID, monitor.getAppId())
                 .putExtra(Game.EXTRA_APP_HDR, monitor.isHdrSupported());
         Monitors.putExtras(intent, monitor);
+        restart(intent);
+    }
+
+    /** The app list opened a stream while this one runs, which happens in picture-in-picture. */
+    public void onNewIntent(Intent intent) {
+        Intent old = hooks.game.getIntent();
+        if (intent.getIntExtra(Game.EXTRA_APP_ID, 0) != old.getIntExtra(Game.EXTRA_APP_ID, 0) ||
+                !Objects.equals(intent.getStringExtra(Game.EXTRA_PC_UUID), old.getStringExtra(Game.EXTRA_PC_UUID))) {
+            restart(intent);
+        }
+    }
+
+    private void restart(Intent intent) {
         // Finished first: there is one Game at a time, and a running one would only be brought to the front
         hooks.game.finish();
-        hooks.game.startActivity(intent);
+        hooks.game.startActivity(new Intent(intent).setFlags(0));
     }
 
     private void loadMonitors() {

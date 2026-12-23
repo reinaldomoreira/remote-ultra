@@ -770,6 +770,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        remoteUltra.menu.onNewIntent(intent);
+    }
+
+    @Override
     public void onBackPressed() {
         if (!remoteUltra.menu.open()) {
             super.onBackPressed();
@@ -1124,7 +1130,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         super.onStop();
 
         SpinnerDialog.closeDialogs(this);
-        Dialog.closeDialogs();
+        Dialog.closeDialogs(this);
 
         if (virtualController != null) {
             virtualController.hide();
@@ -1275,7 +1281,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                     // Stream menu, as in the desktop client
                     case KeyEvent.KEYCODE_O:
-                        remoteUltra.menu.open();
+                        runOnUiThread(remoteUltra.menu::open);
                         break;
 
                     // Quit

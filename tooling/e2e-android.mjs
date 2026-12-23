@@ -108,6 +108,8 @@ async function main() {
     if (y(starts(opt['switch-to'])) !== rows[1]) throw new Error('the monitors are not side by side');
     console.log('phone: monitors in their own section');
 
+    shell('input keyevent DPAD_UP ENTER'); // on a heading, where nothing may happen
+    await screen('the monitors', 20, is('Monitors'));
     const sentBefore = hostReport(hostLog()).sent;
     await tap('Desktop', 20, is('Desktop'));
     await until('the host sends the desktop', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
@@ -149,7 +151,7 @@ async function main() {
     before = clicks();
     shell('input keyevent BACK');
     await tap('Show quality', 30, is('Show quality'));
-    const { text } = await find('the quality', 60, ({ text }) => /^360p, \d+ fps, (Good|Reduced by the network)$/.test(text));
+    const { text } = await find('the quality', 60, ({ text }) => /^360p, [1-9]\d* fps, (Good|Reduced by the network)$/.test(text));
     console.log('phone:', text);
     if (Number(shell('getprop ro.build.version.sdk')) >= 33) {
       shell('input keycombination CTRL_LEFT ALT_LEFT SHIFT_LEFT O');
@@ -184,6 +186,11 @@ async function main() {
     shell('input keyevent HOME');
     await until('the handle hides in picture-in-picture', 30, () => layer() === 'G');
     console.log('phone: nothing over the picture in picture-in-picture');
+
+    shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
+    await tap(opt['switch-to'], 30, starts(opt['switch-to']));
+    await until(`the picture of ${opt['switch-to']} after picture-in-picture`, 60, () => isColor(color(), opt['switch-color']));
+    console.log('phone: opens the other monitor while one is in picture-in-picture');
   };
 
   const seconds = Number(opt.seconds);
