@@ -596,9 +596,12 @@ int main(int argc, char *argv[]) {
   if (update_worker.joinable()) {
     update_worker.join();
   }
+  // The virtual monitors go as soon as no session runs: a request that the other threads still handle can take longer
+  // than the forced shutdown allows.
+  rtspThread.join();
+  remote_ultra::virtual_display::shutdown();
   httpThread.join();
   configThread.join();
-  rtspThread.join();
 
   task_pool.stop();
   task_pool.join();
