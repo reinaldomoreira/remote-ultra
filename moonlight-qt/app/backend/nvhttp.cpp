@@ -547,6 +547,9 @@ NvHTTP::openConnection(QUrl url,
     // Add our client certificate
     request.setSslConfiguration(IdentityManager::get()->getSslConfig());
 
+    // Never sign in to a host with the credentials of the system's user, which Qt does by default
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     // Disable HTTP/2 (GFE 3.22 doesn't like it) and Qt 6 enables it by default
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
