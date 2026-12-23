@@ -91,6 +91,7 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 
 Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest), a free driver; the host doesn't bring it. It creates
 Xbox 360 and DualShock 4 gamepads, whatever gamepad you hold, and gets no more updates. Keyboard and mouse work without it.
+If you install it during a stream, connect the gamepad again afterwards.
 
 ## Clipboard, keyboard and privacy
 

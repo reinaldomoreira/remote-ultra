@@ -226,7 +226,7 @@ namespace platf {
       VIGEM_ERROR status = vigem_connect(probe_client.get());
       if (!VIGEM_SUCCESS(status)) {
         if (search.failed(std::chrono::steady_clock::now())) {
-          BOOST_LOG(warning) << "ViGEmBus is not installed or running, so its limited Xbox 360 and DualShock 4 gamepad support is unavailable. Get it from https://github.com/nefarius/ViGEmBus/releases/latest"sv;
+          BOOST_LOG(warning) << "ViGEmBus is not installed or running, so its limited Xbox 360 and DualShock 4 gamepad support is unavailable. Get it from https://github.com/nefarius/ViGEmBus/releases/latest ["sv << util::hex(status).to_string_view() << ']';
         }
         return -1;
       } else {
@@ -435,17 +435,10 @@ namespace platf {
      * @brief Detach all virtual gamepads and disconnect from the ViGEm client.
      */
     ~vigem_t() {
-      if (client) {
-        for (auto &gamepad : gamepads) {
-          if (gamepad.gp && vigem_target_is_attached(gamepad.gp.get())) {
-            auto status = vigem_target_remove(client.get(), gamepad.gp.get());
-            if (!VIGEM_SUCCESS(status)) {
-              BOOST_LOG(warning) << "Couldn't detach gamepad from ViGEm ["sv << util::hex(status).to_string_view() << ']';
-            }
-          }
+      for (int nr = 0; nr < static_cast<int>(gamepads.size()); ++nr) {
+        if (gamepads[nr].gp) {
+          free_target(nr);
         }
-
-        vigem_disconnect(client.get());
       }
     }
 
