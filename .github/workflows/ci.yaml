@@ -11,47 +11,7 @@ permissions:
   pull-requests: read
   actions: read
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        source: [ours, upstream]
-    runs-on: windows-2025
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        if: matrix.source == 'ours'
-        with:
-          submodules: recursive
-      - uses: actions/checkout@v7
-        if: matrix.source == 'upstream'
-        with:
-          repository: moonlight-stream/moonlight-qt
-          ref: 552bc3b59a2c9afd863a13d564da19d5f2827192
-          submodules: recursive
-          path: moonlight-qt
-      - run: powershell ./setup-deps.ps1
-        working-directory: moonlight-qt
-      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
-        with:
-          cache: true
-          set-env: false
-          add-tools-to-path: false
-          tools: tools_qtcreator_gui
-          version: 6.12.1
-          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
-      - name: Build
-        shell: cmd
-        working-directory: moonlight-qt
-        run: |
-          set "PATH=${{ runner.workspace }}\Qt\6.12.1\msvc2022_64\bin;%PATH%"
-          scripts\build-arch.bat Release x64
-      - uses: actions/upload-artifact@v7
-        with:
-          name: build-${{ matrix.source }}
-          path: moonlight-qt/build/deploy-x64-release
-          retention-days: 7
-  swaps:
+  compare:
     strategy:
       fail-fast: false
       matrix:
@@ -68,9 +28,15 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v8
         with:
-          name: client-windows
+          name: build-ours
           path: ours
-          run-id: 51361081408
+          run-id: 51377639176
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-upstream
+          path: upstream
+          run-id: 51377639176
           github-token: ${{ github.token }}
       - name: Download the stock releases
         env:
@@ -85,25 +51,12 @@ jobs:
           printf '%s *%s\n' "$SUNSHINE_SHA256" host.zip "$MOONLIGHT_SHA256" client.zip | sha256sum -c
           7z x -ostock-host host.zip > /dev/null
           7z x -ostock client.zip > /dev/null
-      - name: Swap libraries
-        run: |
-          ls -l stock/*.dll ours/*.dll | awk '{print $5, $9}'
-          ffmpeg='avcodec* avutil* swscale* swresample* dav1d*' sdl='SDL2.dll SDL3.dll SDL2_ttf.dll libusb*'
-          swap() { # <base> <libraries of> <result> <patterns>
-            cp -r "$1" "$3"
-            for p in $4; do for f in "$2"/$p; do [ -f "$f" ] && { [ -f "$1/$(basename "$f")" ] || echo "new in $3: $f"; cp "$f" "$3/"; }; done; done; true
-          }
-          swap ours stock ours-ffmpeg-stock "$ffmpeg"
-          swap ours stock ours-sdl-stock "$sdl"
-          swap stock ours stock-ffmpeg-ours "$ffmpeg"
-          swap stock ours stock-sdl-ours "$sdl"
       - name: Compare
         run: |
           nproc; wmic cpu get name || true
-          node tooling/client-speed.mjs --host stock-host/Sunshine/sunshine.exe --rounds 16 --variants '[
+          node tooling/client-speed.mjs --host stock-host/Sunshine/sunshine.exe --rounds 20 --variants '[
             {"name":"stock","client":"stock/Moonlight.exe","stock":true},
             {"name":"ours","client":"ours/Moonlight.exe"},
-            {"name":"ours-ffmpeg-stock","client":"ours-ffmpeg-stock/Moonlight.exe"},
-            {"name":"ours-sdl-stock","client":"ours-sdl-stock/Moonlight.exe"},
-            {"name":"stock-ffmpeg-ours","client":"stock-ffmpeg-ours/Moonlight.exe","stock":true},
-            {"name":"stock-sdl-ours","client":"stock-sdl-ours/Moonlight.exe","stock":true}]'
+            {"name":"ours-nearest","client":"ours/Moonlight.exe","env":{"CS_NEAREST":"1"}},
+            {"name":"upstream","client":"upstream/Moonlight.exe","stock":true},
+            {"name":"stock-again","client":"stock/Moonlight.exe","stock":true}]'
