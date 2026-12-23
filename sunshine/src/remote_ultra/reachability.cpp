@@ -159,6 +159,12 @@ namespace remote_ultra::reachability {
     return std::nullopt;
   }
 
+  std::string stable_client(const char *lan_client) {
+    const auto gateway = interfaces::default_gateway(true);
+    const auto stable = gateway ? stable_ipv6(interfaces::addresses(), gateway->to_v6().scope_id()) : std::nullopt;
+    return stable ? stable->to_string() : lan_client;
+  }
+
   bool is_internet_peer(const ip::address &peer_address, const ip::address &local_address, const std::vector<interfaces::address_t> &addresses, const std::vector<ip::address> &gateways) {
     const auto peer = net::normalize_address(peer_address);
     const auto local = net::normalize_address(local_address);
@@ -320,9 +326,7 @@ namespace remote_ultra::reachability {
       [](const mapping_t &mapping, pcp::port_t port) {
         return UPNP_DeletePortMapping(mapping.control_url.c_str(), mapping.service_type.c_str(), std::to_string(port.number).c_str(), port.udp ? "UDP" : "TCP", nullptr);
       },
-      [](const pinhole_t &pinhole) {
-        return UPNP_DeletePinhole(pinhole.control_url.c_str(), pinhole.service_type.c_str(), pinhole.id.c_str());
-      }
+      &close_pinhole
     };
   }
 
@@ -382,8 +386,10 @@ namespace remote_ultra::reachability {
       return;
     }
     const auto [it, inserted] = owned_pinholes.try_emplace(to_port(port, proto), pinhole);
-    if (!inserted && it->second != pinhole) {
-      commands.delete_pinhole(it->second);
+    if (!inserted) {
+      if (it->second != pinhole) {
+        commands.delete_pinhole(it->second);
+      }
       it->second = std::move(pinhole);
     }
   }
