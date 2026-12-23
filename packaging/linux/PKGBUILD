@@ -1,0 +1,108 @@
+# Maintainer: @publisher@ <@homepage@>
+# Host and client for Arch Linux. The host is built from the source, the client is the release's AppImage, unpacked.
+# build-arch.sh fills in the @names@.
+
+pkgname=@slug@
+pkgver=@version@
+pkgrel=1
+pkgdesc='Remote desktop for games and work, based on Sunshine and Moonlight'
+arch=('x86_64')
+url='@homepage@'
+license=('GPL-3.0-only')
+install=sunshine.install
+# The host's, then what the AppImage leaves to the system
+depends=(
+  'avahi'
+  'curl'
+  'gcc-libs'
+  'hicolor-icon-theme'
+  'libcap'
+  'libdrm'
+  'libevdev'
+  'libpipewire'
+  'libpulse'
+  'libva'
+  'libx11'
+  'libxcb'
+  'libxfixes'
+  'libxrandr'
+  'libxtst'
+  'mesa'
+  'miniupnpc'
+  'numactl'
+  'openssl'
+  'opus'
+  'qt6-base'
+  'qt6-svg'
+  'udev'
+  'vulkan-icd-loader'
+  'wayland'
+  'which'
+
+  'alsa-lib'
+  'fontconfig'
+  'freetype2'
+  'libglvnd'
+)
+makedepends=(
+  'boost'
+  'cmake'
+  'git'
+  'jq'
+  'ninja'
+  'nodejs'
+  'npm'
+  'python-jinja'
+  'shaderc'
+)
+optdepends=(
+  'cuda: encoding on an NVIDIA card, if installed before the package is built'
+)
+conflicts=('sunshine')
+# The client's files are used as they are
+options=('!strip' '!debug')
+
+_commit=@commit@
+_client=@client@
+source=(
+  "$pkgname::git+${_repository:-$url}#commit=$_commit"
+  "$url/releases/download/v$pkgver/$_client"
+)
+noextract=("$_client")
+sha256sums=(
+  'SKIP'
+  '@client_sha256@'
+)
+
+prepare() {
+  cd "$pkgname"
+  git submodule update --init --recursive --depth 1 sunshine/third-party
+}
+
+build() {
+  export BRANCH=release BUILD_VERSION="$pkgver" COMMIT="$_commit"
+  export CFLAGS="${CFLAGS/-Werror=format-security/}"
+  export CXXFLAGS="${CXXFLAGS/-Werror=format-security/}"
+
+  local cuda=OFF gcc
+  if pacman -Qi cuda &> /dev/null; then
+    cuda=ON
+    # Its variables are missing until the next login, and it needs its own version of gcc
+    gcc=$(LC_ALL=C pacman -Qi cuda | grep -Pom1 '^Depends On\s*:.*\bgcc\K[0-9]+\b' || true)
+    export CUDA_PATH=/opt/cuda NVCC_CCBIN="/usr/bin/g++${gcc:+-$gcc}"
+  fi
+  cmake -S "$pkgname/sunshine" -B build -G Ninja -Wno-dev \
+    -D BUILD_DOCS=OFF \
+    -D BUILD_TESTS=OFF \
+    -D CMAKE_BUILD_TYPE=Release \
+    -D CMAKE_INSTALL_PREFIX=/usr \
+    -D SUNSHINE_ASSETS_DIR=share/sunshine \
+    -D SUNSHINE_EXECUTABLE_PATH=/usr/bin/sunshine \
+    -D SUNSHINE_ENABLE_CUDA=$cuda
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  "$pkgname/packaging/linux/add-client.sh" "$pkgdir" "$_client"
+}
