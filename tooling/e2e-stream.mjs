@@ -191,7 +191,11 @@ export async function stream({
   const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
   const children = [];
 
+  let host;
+  let hostStopped;
   const start = (name, exe, args, options) => {
+    // What ran beside a host that stopped may go on, and nobody would stop a client it starts now
+    if (host && gone(host)) throw new Error('the host is gone');
     const log = openSync(join(dir, `${name}.out`), 'a');
     const child = spawn(exe, args, { ...options, stdio: ['ignore', log, log] });
     closeSync(log);
@@ -231,7 +235,6 @@ export async function stream({
   const report = () => hostReport(hostLog());
 
   let passed = false;
-  let host;
   let proxy;
   try {
     if (badNetwork) proxy = await startProxy(conditions);
@@ -264,7 +267,8 @@ export async function stream({
     const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
     host = start('host', hostExe, [conf], inBuild);
-    const hostStopped = new Promise((_, fail) => {
+    hostStopped = new Promise((_, fail) => {
+      host.once('error', fail);
       host.once('exit', (code, signal) => fail(new Error(`the host stopped with ${exitReason(code, signal)}`)));
     });
     const waiting = new AbortController();
@@ -368,7 +372,6 @@ export async function stream({
     const before = report();
     await sleep(1000);
     const after = report();
-    if (gone(host)) await hostStopped;
     if (gone(streaming)) throw new Error('the client stopped during the stream');
     await api('POST', 'apps/close', {});
     const stats = await until('the client reports its statistics', 30, () => videoStats(clientLogs()));
@@ -407,18 +410,25 @@ export async function stream({
     }
     passed = true;
     return { ...after, ...stats, hostLog: hostLog() };
+  } catch (error) {
+    // A host that dies shows first as a refused connection, a client that stops or a timeout
+    if (host) await Promise.race([hostStopped, sleep(1000)]);
+    throw error;
   } finally {
     // The client first, so the host ends the session and undoes what it changed for it
     for (const child of children) if (child !== host) await stop(child);
     if (host && !gone(host)) {
       await api('POST', 'apps/close', {}).catch(() => {});
       await sleep(2000);
-      await stop(host);
     }
+    const crashed = passed && host && gone(host); // closing the app closes the encoders, which can crash it too
+    if (crashed) passed = false;
+    if (host) await stop(host);
     proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     else console.error(`logs kept in ${dir}`);
+    if (crashed) await hostStopped;
   }
 }
 
