@@ -222,8 +222,9 @@ namespace {
     send(*listener, frame);
     EXPECT_EQ(read(*listener), frame);
     // The connection can end while the frame is on its way.
+    const auto too_large = frame + "x";
     run([&](auto handler) {
-      listener->async_write(asio::buffer(frame + "x"), handler);
+      listener->async_write(asio::buffer(too_large), handler);
     });
     EXPECT_FALSE(read(*listener));
     listener = accept_listener();

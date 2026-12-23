@@ -350,7 +350,7 @@ namespace remote_ultra::clipboard::wayland {
     };
 
     std::mutex active_mutex;
-    std::shared_ptr<connection_t> active;  ///< The connection in use.
+    auto &active = *new std::shared_ptr<connection_t>;  ///< The connection in use. Never destroyed: its thread may outlive main().
   }  // namespace
 
   std::optional<std::string> read_pipe(const int fd, const std::size_t limit) {
