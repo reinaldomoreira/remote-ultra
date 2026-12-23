@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An app of its own, with its own user: the other app of the clipboard test, tooling/e2e-android-clipboard.mjs -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Translucent, so that the stream behind it goes on without the focus -->
+        <activity
+            android:name="com.limelight.remote_ultra.ClipboardPeer"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver
+            android:name="com.limelight.remote_ultra.ClipboardPeer$Copier"
+            android:exported="true" />
+        <provider
+            android:name="com.limelight.remote_ultra.ClipboardPeer$Photos"
+            android:authorities="com.limelight.remote_ultra.peer"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

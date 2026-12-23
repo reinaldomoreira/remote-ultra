@@ -17,4 +17,6 @@
     <string name="remote_ultra_quality">%1$s, %2$d fps, %3$s</string>
     <string name="remote_ultra_quality_good">Good</string>
     <string name="remote_ultra_quality_reduced">Reduced by the network</string>
+    <string name="remote_ultra_clipboard_title">Share clipboard with the host PC</string>
+    <string name="remote_ultra_clipboard_summary">While you stream, text and images you copy on either side reach the other, also what this device had copied before. Passwords that Android marks as sensitive stay on this device. Needs Android 9 or newer and a Remote Ultra host.</string>
 </resources>
