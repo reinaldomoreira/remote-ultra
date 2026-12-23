@@ -34,7 +34,7 @@ jobs:
         run: |
           ./scripts/linux_build.sh --step=deps --skip-cuda
           sudo apt-get install -y qt6-base-dev qt6-declarative-dev libqt6svg6-dev qml6-module-qtquick-controls qml6-module-qtquick-templates \
-            qml6-module-qtquick-layouts qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev \
+            qml6-module-qtquick-layouts qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick libavcodec-dev libavformat-dev libqt6websockets6-dev libavfilter-dev libavutil-dev \
             libswscale-dev libplacebo-dev libopus-dev libva-dev libvdpau-dev libexpat1-dev libsdl2-ttf-dev libssl-dev libx11-dev libxcursor-dev \
             libxext-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev libxkbcommon-dev libpulse-dev libasound2-dev xvfb xclip xterm trayer sway swaybg \
             pulseaudio pulseaudio-utils x11-utils xdotool
@@ -108,7 +108,7 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1'
         run: |
-          xvfb-run -a ./test_sunshine --gtest_filter='-SystemTrayVisualTest.*' 2>&1 | grep -E '^\[  (FAILED|PASSED)|tests ran|Failure|^\[ +RUN' | tail -n 150
+          xvfb-run -a ./test_sunshine --gtest_filter='-SystemTrayVisualTest.*' 2>&1 | grep -E '^\[  (FAILED|PASSED)|tests ran|Failure|^ +(Which|Expected)|^\[ +RUN' | tail -n 150
           xvfb-run -a ./test_sunshine --gtest_repeat=300 --gtest_brief=1 --gtest_filter='ThreadSafeQueue.*:MonitorInputTest.EndingASession*' 2>&1 | grep -E 'PASSED|FAILED' | sort | uniq -c
       - name: Virtual microphone
         if: ${{ !cancelled() }}
