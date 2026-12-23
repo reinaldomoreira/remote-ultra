@@ -376,6 +376,27 @@ TEST(AdaptiveBitrateTests, KeepsIgnoringRandomLossThatVariesAtLowBitrates) {
   }
 }
 
+TEST(AdaptiveBitrateTests, StaysAtALowBitrateUnderRandomLossThatTakesMostFrames) {
+  for (const int ceiling : {10'000, 20'000, 60'000}) {
+    for (const double loss : {0.2, 0.3}) {
+      link_t link {ceiling};
+      link.path_ms = 10;
+      link.loss = loss;
+      link.run(10s);
+      int changes = 0;
+      int lost_frames = 0;
+      for (int step = 0; step < 600; ++step) {
+        const int before = link.controller.bitrate();
+        link.run(100ms);
+        changes += link.controller.bitrate() != before;
+        lost_frames += link.lost_frames;
+      }
+      EXPECT_LE(changes, 12) << ceiling << ' ' << loss;
+      EXPECT_LE(lost_frames, 60 * FPS * 0.3) << ceiling << ' ' << loss;
+    }
+  }
+}
+
 TEST(AdaptiveBitrateTests, NoticesASlowLinkWhileIgnoringRandomLoss) {
   for (const int ceiling : {10'000, 20'000, 60'000}) {
     link_t link {ceiling};
@@ -386,7 +407,7 @@ TEST(AdaptiveBitrateTests, NoticesASlowLinkWhileIgnoringRandomLoss) {
     ASSERT_EQ(link.controller.bitrate(), ceiling);
     link.capacity = link.wire_rate() * 0.8;
     link.run(40s);
-    EXPECT_LE(link.lost_share(), 0.5) << ceiling;
+    EXPECT_LE(link.lost_share(), 0.15) << ceiling;
   }
 }
 

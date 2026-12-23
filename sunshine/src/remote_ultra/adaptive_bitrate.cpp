@@ -75,6 +75,7 @@ namespace remote_ultra::adaptive_bitrate {
       clean_needed {CLEAN_WINDOWS},
       no_cut_until {now},
       probe_until {now},
+      no_restore_until {now},
       ignore_loss_until {now} {
   }
 
@@ -105,6 +106,8 @@ namespace remote_ultra::adaptive_bitrate {
     const bool most_frames_lost = frames_lost > (stats.frames_sent - previous.frames_sent) * MAX_IGNORED_LOST_FRAMES;
     if (elapsed >= WINDOW && most_frames_lost) {
       ignore_loss_until = now;
+      // The bitrate from before the cuts would lose them again
+      no_restore_until = now + RANDOM_LOSS_IGNORED;
     }
     const bool ignore_loss = now < ignore_loss_until;
     const bool collapse = elapsed >= SHORT_WINDOW && (unreported || (!ignore_loss && frames_lost >= COLLAPSE_LOST_FRAMES && lost > sent * MAX_LOSS));
@@ -141,7 +144,7 @@ namespace remote_ultra::adaptive_bitrate {
     const bool settled = kbps <= target * SETTLED;
     const bool more_loss = lossy && loss > MAX_LOSS && settled;
     if ((lossy || delayed) && (now >= no_cut_until || more_loss)) {
-      if (lossy && !slow && !unreported && settled && !most_frames_lost && cuts >= RANDOM_LOSS_CUTS && loss >= loss_before_cuts * SAME_LOSS) {
+      if (lossy && !slow && !unreported && settled && !most_frames_lost && now >= no_restore_until && cuts >= RANDOM_LOSS_CUTS && loss >= loss_before_cuts * SAME_LOSS) {
         target = target_before_cuts;
         cuts = 0;
         ignore_loss_until = now + RANDOM_LOSS_IGNORED;

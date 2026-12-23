@@ -90,6 +90,7 @@ namespace remote_ultra::adaptive_bitrate {
 
     clock::time_point no_cut_until;
     clock::time_point probe_until;  // a queue or loss before this comes from the last raise
+    clock::time_point no_restore_until;
     clock::time_point ignore_loss_until;
   };
 
