@@ -650,7 +650,7 @@ namespace confighttp {
   bool authenticate(const resp_https_t &response, const req_https_t &request) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
 
-    if (const auto ip_type = net::from_address(address); ip_type > http::origin_web_ui_allowed) {
+    if (const auto ip_type = net::from_address(address); ip_type > http::origin_web_ui_allowed || (http::origin_web_ui_allowed == net::LAN && remote_ultra::reachability::is_carrier_neighbor(request->remote_endpoint().address(), request->local_endpoint().address()))) {
       BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
       response->write(SimpleWeb::StatusCode::client_error_forbidden);
       return false;
@@ -1521,8 +1521,13 @@ namespace confighttp {
       nlohmann::json output_tree;
       const nlohmann::json input_tree = nlohmann::json::parse(ss);
       const std::string uuid = input_tree.value("uuid", "");
+      const std::string cert = nvhttp::get_cert_by_uuid(uuid);
       const bool removed = nvhttp::unpair_client(uuid);
       output_tree["status"] = removed;
+
+      if (removed && !cert.empty()) {
+        rtsp_stream::terminate_sessions_by_cert(cert);
+      }
 
       if (removed && nvhttp::get_all_clients().empty()) {
         proc::proc.terminate();
@@ -1555,6 +1560,8 @@ namespace confighttp {
     print_req(request);
 
     nvhttp::erase_all_clients();
+    // Monitor sessions outlive the app
+    rtsp_stream::terminate_sessions();
     proc::proc.terminate();
 
     nlohmann::json output_tree;

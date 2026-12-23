@@ -14,6 +14,7 @@
 #include <boost/asio/ip/udp.hpp>
 
 // local includes
+#include <src/config.h>
 #include <src/network.h>
 
 namespace {
@@ -59,6 +60,26 @@ TEST(NetworkClassificationTest, ClassifiesMappedIpv4AddressesWithoutChangingSubs
 }
 
 struct MdnsInstanceNameTest: BaseTest, testing::WithParamInterface<std::tuple<std::string, std::string>> {};
+
+TEST(NetworkClassificationTest, EncryptsForPeersThatMayBeOnTheInternet) {
+  const auto lan_mode = config::stream.lan_encryption_mode;
+  const auto wan_mode = config::stream.wan_encryption_mode;
+  config::stream.lan_encryption_mode = config::ENCRYPTION_MODE_NEVER;
+  config::stream.wan_encryption_mode = config::ENCRYPTION_MODE_OPPORTUNISTIC;
+
+  const auto mode = [](const char *peer, const char *local) {
+    return net::encryption_mode_for_address(boost::asio::ip::make_address(peer), boost::asio::ip::make_address(local));
+  };
+  EXPECT_EQ(mode("127.0.0.1", "127.0.0.1"), config::ENCRYPTION_MODE_NEVER);
+  EXPECT_EQ(mode("203.0.113.7", "192.0.2.1"), config::ENCRYPTION_MODE_OPPORTUNISTIC);
+  EXPECT_EQ(mode("100.127.255.254", "192.0.2.1"), config::ENCRYPTION_MODE_OPPORTUNISTIC);
+
+  config::stream.lan_encryption_mode = config::ENCRYPTION_MODE_MANDATORY;
+  EXPECT_EQ(mode("100.127.255.254", "192.0.2.1"), config::ENCRYPTION_MODE_MANDATORY);
+
+  config::stream.lan_encryption_mode = lan_mode;
+  config::stream.wan_encryption_mode = wan_mode;
+}
 
 TEST_P(MdnsInstanceNameTest, Run) {
   auto [input, expected] = GetParam();

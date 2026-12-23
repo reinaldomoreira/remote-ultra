@@ -1,7 +1,9 @@
 #include "runner.h"
+#include "remote_ultra/clipboardworker.h"
 #include "remote_ultra/hostlock.h"
 #include "remote_ultra/reconnect.h"
 
+#include <QClipboard>
 #include <QGuiApplication>
 #include <QStandardPaths>
 
@@ -33,10 +35,40 @@ static int printAttempt()
     return 0;
 }
 
+// The other app of TestClipboardSdl3: --copy or --copy-secret holds the text on the clipboard until it is killed,
+// --paste prints what is there
+static int useClipboard(QGuiApplication& app)
+{
+    const QString mode = app.arguments().at(1);
+    if (mode == "--paste") {
+        const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+        const QImage image = qvariant_cast<QImage>(mime->imageData());
+        const QByteArray text = image.isNull() ? mime->text().toUtf8() : QByteArray::number(image.width()) + " wide";
+        fwrite(text.constData(), 1, size_t(text.size()), stdout);
+        return 0;
+    }
+
+    auto mime = new QMimeData;
+    if (mode == "--copy-image") {
+        QImage image(app.arguments().at(2).toInt(), 1, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        mime->setImageData(image);
+    }
+    else {
+        mime->setText(app.arguments().at(2));
+    }
+    if (mode == "--copy-secret") {
+        mime->setData("x-kde-passwordManagerHint", "secret");
+    }
+    QGuiApplication::clipboard()->setMimeData(mime);
+    return app.exec();
+}
+
 int main(int argc, char* argv[])
 {
-    // Never touch the real screen or clipboard of the machine that runs the tests
-    qputenv("QT_QPA_PLATFORM", "offscreen");
+    // Never touch the real screen or clipboard of the machine that runs the tests, unless it is a throwaway one
+    const bool usesClipboard = argc >= 2 && (!strncmp(argv[1], "--copy", 6) || !strcmp(argv[1], "--paste"));
+    qputenv("QT_QPA_PLATFORM", usesClipboard && qEnvironmentVariableIsSet("REMOTE_ULTRA_TEST_X11") ? "xcb" : "offscreen");
     // Without a console, as in CI, Qt on Windows would send the results to the debugger
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
     QGuiApplication app(argc, argv);
@@ -46,6 +78,10 @@ int main(int argc, char* argv[])
     }
     if (argc == 2 && !strcmp(argv[1], "--print-attempt")) {
         return printAttempt();
+    }
+
+    if (usesClipboard) {
+        return useClipboard(app);
     }
 
     int failures = 0;

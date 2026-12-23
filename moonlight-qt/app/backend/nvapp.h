@@ -16,7 +16,8 @@ public:
                 isAppCollectorGame == other.isAppCollectorGame &&
                 hidden == other.hidden &&
                 directLaunch == other.directLaunch &&
-                isMonitor == other.isMonitor;
+                isMonitor == other.isMonitor &&
+                isVirtualMonitor == other.isVirtualMonitor;
     }
 
     bool operator!=(const NvApp& other) const
@@ -47,6 +48,7 @@ public:
     bool hidden = false;
     bool directLaunch = false;
     bool isMonitor = false;
+    bool isVirtualMonitor = false; // opening it creates the monitor on the host; isMonitor is set too
 };
 
 Q_DECLARE_METATYPE(NvApp)

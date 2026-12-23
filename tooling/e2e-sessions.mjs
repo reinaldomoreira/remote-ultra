@@ -108,8 +108,7 @@ async function monitorsTest(rig, { seconds, codec }) {
   const { output, open, close, framesPerSecond } = tools(rig, codec);
 
   const listing = startClient('list', ['list', address, '--csv']);
-  await until('the client lists the apps', 60, () => gone(listing) || /^"Desktop",.*[\r\n]/m.test(output('list')));
-  listing.kill(); // on its first run, the client may hang at exit, with the box art still loading
+  await until('the client lists the apps', 60, () => gone(listing));
   const found = monitors(output('list'));
   console.log('monitors:', found);
   if (found.length < 2) throw new Error('this test needs two monitors');

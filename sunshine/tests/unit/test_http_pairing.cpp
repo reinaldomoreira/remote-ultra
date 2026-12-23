@@ -481,10 +481,11 @@ namespace {
      * @brief Read the response body from the local pairing endpoint.
      *
      * @param target Request target including query parameters.
+     * @param headers Extra request headers.
      * @return XML response body.
      */
-    std::string request(const std::string_view target) {
-      return client_->request("GET", std::string {target})->content.string();
+    std::string request(const std::string_view target, const SimpleWeb::CaseInsensitiveMultimap &headers = {}) {
+      return client_->request("GET", std::string {target}, std::string_view {}, headers)->content.string();
     }
 
     /**
@@ -520,6 +521,12 @@ TEST_F(PairingHttpHandlerTest, ImmediateRequestsReturnExpectedStatus) {
   std::string pairing_id;
   ASSERT_EQ(insert_pair_session(pending_session("out-of-order", "Client", "192.0.2.10"), pairing_id), pair_session_insert_e::ADDED);
   EXPECT_NE(request("/pair?uniqueid=out-of-order&clientchallenge=00"sv).find("Out of order"), std::string::npos);
+}
+
+TEST_F(PairingHttpHandlerTest, RefusesWebPages) {
+  const auto response = request(server_certificate_target("web-page"), {{"Origin", "http://example.com"}});
+  EXPECT_NE(response.find("status_code=\"403\""), std::string::npos);
+  EXPECT_TRUE(get_pending_pairings().empty());
 }
 
 /**

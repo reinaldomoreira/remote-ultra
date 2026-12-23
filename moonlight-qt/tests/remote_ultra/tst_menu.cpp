@@ -221,6 +221,18 @@ private slots:
         QVERIFY(!menu.isOpen());
     }
 
+    void onlyQuitIsLeftWhenTheStreamCannotReopen()
+    {
+        StreamMenu menu(MONITORS, "Monitor 1", 30000, false);
+        menu.handleEvent(combo());
+        QCOMPARE(menu.text(), QString("> Quit"));
+
+        const auto result = press(menu, { SDLK_RETURN });
+
+        QCOMPARE(result.action, Action::Quit);
+        QVERIFY(!menu.isOpen());
+    }
+
     void relaunch_data()
     {
         QTest::addColumn<QStringList>("current");

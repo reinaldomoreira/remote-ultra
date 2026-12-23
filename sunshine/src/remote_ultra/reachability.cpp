@@ -217,17 +217,42 @@ namespace remote_ultra::reachability {
     });
   }
 
+  bool is_carrier_neighbor(const ip::address &peer_address, const ip::address &local_address, const std::vector<interfaces::address_t> &addresses, const std::vector<ip::address> &gateways) {
+    const auto is_shared = [](const ip::address &address) {
+      return address.is_v4() && contains("100.64.0.0/10", address.to_v4());
+    };
+    const auto peer = net::normalize_address(peer_address);
+    const auto local = net::normalize_address(local_address);
+    if (!is_shared(peer)) {
+      return false;
+    }
+    // A provider leads to the internet through this range. A VPN such as NetBird uses it without being the way out,
+    // and Tailscale can be the way out, but always has a /32.
+    const bool provider = std::ranges::any_of(gateways, is_shared);
+    return std::ranges::none_of(addresses, [&](const auto &own) {
+      return own.address == peer || (own.address == local && is_shared(local) && (own.prefix == 32 || !provider));
+    });
+  }
+
   namespace {
-    bool is_internet_peer(const ip::address &peer, const ip::address &local) {
+    std::vector<ip::address> default_gateways() {
       std::vector<ip::address> gateways;
       for (const bool ipv6 : {false, true}) {
         if (const auto gateway = interfaces::default_gateway(ipv6)) {
           gateways.push_back(*gateway);
         }
       }
-      return reachability::is_internet_peer(peer, local, interfaces::addresses(), gateways);
+      return gateways;
     }
   }  // namespace
+
+  bool is_internet_peer(const ip::address &peer, const ip::address &local) {
+    return is_internet_peer(peer, local, interfaces::addresses(), default_gateways());
+  }
+
+  bool is_carrier_neighbor(const ip::address &peer, const ip::address &local) {
+    return is_carrier_neighbor(peer, local, interfaces::addresses(), default_gateways());
+  }
 
   bool refuse_pairing(const ip::address &peer, const ip::address &local, boost::property_tree::ptree &tree) {
     if (config::nvhttp.pair_from_internet || !is_internet_peer(peer, local)) {

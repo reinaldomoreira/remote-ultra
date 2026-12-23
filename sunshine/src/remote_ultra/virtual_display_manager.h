@@ -39,7 +39,7 @@ namespace remote_ultra::virtual_display {
     std::function<std::unique_ptr<backend_t>()> make_backend;  ///< Creates the backend, or returns null.
     std::function<settings_t()> settings;  ///< Returns the current settings.
     std::function<void(std::chrono::milliseconds, std::function<void()>)> later;  ///< Runs a function after a delay, never inline.
-    std::function<void()> settle_displays;  ///< Finishes display changes that would later undo a new monitor.
+    std::function<bool()> settle_displays;  ///< Finishes display changes that would later undo a new monitor; returns whether there were any.
   };
 
   /**
@@ -86,6 +86,13 @@ namespace remote_ultra::virtual_display {
     bool in_use() const;
 
     /**
+     * @brief Implementation of virtual_display::selectors().
+     *
+     * @return One selector per monitor.
+     */
+    std::vector<std::string> selectors();
+
+    /**
      * @brief Remove every monitor and the backend.
      */
     void shutdown();
@@ -105,6 +112,7 @@ namespace remote_ultra::virtual_display {
     backend_t *backend();
     slots_t::iterator find(std::uint64_t lease);
     std::expected<slots_t::iterator, std::string> acquire(const std::string &client, request_t request);
+    void set_primary(slot_t &slot);
     void erase(slots_t::iterator slot);
     void remove(slots_t::iterator slot);
     void lock_if_used();
@@ -152,6 +160,13 @@ namespace remote_ultra::virtual_display {
    * @return Whether one does. Never waits.
    */
   bool in_use();
+
+  /**
+   * @brief List the live virtual monitors. Waits for one that is being created.
+   *
+   * @return Their selectors, which name them on the capture side.
+   */
+  std::vector<std::string> selectors();
 
   /**
    * @brief Remove every monitor; call it on exit, once nothing else runs.

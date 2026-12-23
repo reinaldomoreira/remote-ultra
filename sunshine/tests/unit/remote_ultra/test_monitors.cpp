@@ -82,7 +82,7 @@ TEST(RemoteUltraMonitorsTest, IdSkipsTakenIds) {
 
 TEST(RemoteUltraMonitorsTest, MonitorReportedTwiceIsListedOnce) {
   const monitor_t other {"{other}", "LG", 2560, 0, 1920, 1080, false};
-  EXPECT_TRUE(entries({PRIMARY, PRIMARY}, {}).empty());
+  EXPECT_EQ(entries({PRIMARY, PRIMARY}, {}).size(), 1);
 
   const auto list = entries({PRIMARY, PRIMARY, other}, {});
   ASSERT_EQ(list.size(), 2);
@@ -90,8 +90,67 @@ TEST(RemoteUltraMonitorsTest, MonitorReportedTwiceIsListedOnce) {
   EXPECT_EQ(list[1].device_id, "{other}");
 }
 
-TEST(RemoteUltraMonitorsTest, SingleMonitorGivesNoEntries) {
-  EXPECT_TRUE(entries({PRIMARY}, {}).empty());
+TEST(RemoteUltraMonitorsTest, SingleMonitorIsNotOfferedToAClientThatNeverOpenedIt) {
+  EXPECT_TRUE(offered(entries({PRIMARY}, {}), [](const auto &) {
+                return false;
+              }).empty());
+}
+
+TEST(RemoteUltraMonitorsTest, SingleMonitorStaysForTheClientThatOpenedItUnderTheSameId) {
+  const auto before = entries({PRIMARY, {"{other}", "LG", 2560, 0, 1920, 1080, false}}, {});
+  const auto left = offered(entries({PRIMARY}, {}), [](const auto &device_id) {
+    return device_id == "{main}";
+  });
+  ASSERT_EQ(left.size(), 1);
+  EXPECT_EQ(left[0].appid, before[0].appid);
+}
+
+TEST(RemoteUltraMonitorsTest, SeveralMonitorsAreOfferedToEveryClient) {
+  const auto list = offered({{1, "Monitor 1", "a"}, {2, "Monitor 2", "b"}}, [](const auto &) {
+    return false;
+  });
+  EXPECT_EQ(list.size(), 2);
+}
+
+TEST(RemoteUltraOpenedMonitorsTest, MonitorIsRememberedUntilAWhileAfterItsLastSession) {
+  opened_t::clock_t::time_point now {};
+  const auto opened = std::make_shared<opened_t>([&now] {
+    return now;
+  });
+  auto first = opened->hold("client", "{main}");
+  auto second = opened->hold("client", "{main}");
+  first.reset();
+  now += std::chrono::hours {1};
+  EXPECT_TRUE(opened->has("client", "{main}"));
+
+  second.reset();
+  now += std::chrono::minutes {4};
+  EXPECT_TRUE(opened->has("client", "{main}"));
+  now += std::chrono::minutes {1};
+  EXPECT_FALSE(opened->has("client", "{main}"));
+}
+
+TEST(RemoteUltraOpenedMonitorsTest, OtherClientsAndMonitorsAreNotRemembered) {
+  const auto opened = std::make_shared<opened_t>();
+  const auto lease = opened->hold("client", "{main}");
+  EXPECT_FALSE(opened->has("other", "{main}"));
+  EXPECT_FALSE(opened->has("client", "{other}"));
+}
+
+TEST(RemoteUltraMonitorsTest, VirtualMonitorsAreLeftOutByDeviceIdOrDisplayName) {
+  display_device::EnumeratedDevice real;
+  real.m_device_id = "{real}";
+  real.m_display_name = "1";
+  real.m_info.emplace();
+  auto by_id = real;
+  by_id.m_device_id = "{virtual}";
+  auto by_name = real;
+  by_name.m_device_id = "{another}";
+  by_name.m_display_name = "7";
+
+  const auto monitors = active({by_id, real, by_name}, {"{virtual}", "7"});
+  ASSERT_EQ(monitors.size(), 1);
+  EXPECT_EQ(monitors[0].device_id, "{real}");
 }
 
 TEST(RemoteUltraMonitorsTest, InactiveDevicesAreLeftOut) {
@@ -105,7 +164,7 @@ TEST(RemoteUltraMonitorsTest, InactiveDevicesAreLeftOut) {
   display_device::EnumeratedDevice off;
   off.m_device_id = "{off}";
 
-  const auto monitors = active({off, on});
+  const auto monitors = active({off, on}, {});
   ASSERT_EQ(monitors.size(), 1);
   EXPECT_EQ(monitors[0].device_id, "{on}");
   EXPECT_EQ(monitors[0].name, "Dell");
@@ -126,26 +185,4 @@ TEST(RemoteUltraMonitorsTest, AppListMarksMonitors) {
     "<root><App><IsHdrSupported>1</IsHdrSupported><AppTitle>Monitor 1: A &amp; B</AppTitle>"
     "<ID>42</ID><RemoteUltraMonitor>1</RemoteUltraMonitor></App></root>"
   )) << xml.str();
-}
-
-TEST(RemoteUltraLaunchPlanTest, AppIsRejectedWhileAnotherRuns) {
-  EXPECT_FALSE(plan_launch(false, 7, 1).accept);
-}
-
-TEST(RemoteUltraLaunchPlanTest, FirstAppConfiguresTheDisplay) {
-  const auto plan = plan_launch(false, 0, 0);
-  EXPECT_TRUE(plan.accept);
-  EXPECT_TRUE(plan.configure_display);
-}
-
-TEST(RemoteUltraLaunchPlanTest, JoiningAnAppKeepsTheDisplay) {
-  EXPECT_FALSE(plan_launch(false, 0, 1).configure_display);
-}
-
-TEST(RemoteUltraLaunchPlanTest, MonitorJoinsARunningAppWithoutConfiguringTheDisplay) {
-  for (const int app_sessions : {0, 1}) {
-    const auto plan = plan_launch(true, 7, app_sessions);
-    EXPECT_TRUE(plan.accept);
-    EXPECT_FALSE(plan.configure_display);
-  }
 }

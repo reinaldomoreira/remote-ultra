@@ -117,6 +117,56 @@ private slots:
         QVERIFY(item->image.isNull());
     }
 
+    void offeredFormatsFollowTheSameRules_data()
+    {
+        QTest::addColumn<QMap<QString, QByteArray>>("offer");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QByteArray>("png");
+        QTest::addColumn<QStringList>("fetched");
+
+        using Offer = QMap<QString, QByteArray>;
+        const QStringList none;
+        QTest::newRow("text wins over image")
+            << Offer {{ "UTF8_STRING", "h\xc3\xa9" }, { "image/png", "png" }} << QString::fromUtf8("h\xc3\xa9") << QByteArray() << QStringList { "UTF8_STRING" };
+        QTest::newRow("image") << Offer {{ "image/png", "png" }} << QString() << QByteArray("png") << QStringList { "image/png" };
+        QTest::newRow("ours") << Offer {{ ClipboardData::MARKER_FORMAT, "1" }, { "text/plain", "text" }} << QString() << QByteArray() << none;
+        QTest::newRow("password") << Offer {{ "x-kde-passwordManagerHint", "secret" }, { "text/plain", "text" }}
+                                  << QString() << QByteArray() << QStringList { "x-kde-passwordManagerHint" };
+        QTest::newRow("unreadable hint") << Offer {{ "x-kde-passwordManagerHint", "" }, { "text/plain", "text" }}
+                                         << QString() << QByteArray() << QStringList { "x-kde-passwordManagerHint" };
+        QTest::newRow("files") << Offer {{ "text/uri-list", "https://a.b\r\nfile:///tmp/a" }, { "text/plain", "/tmp/a" }}
+                               << QString() << QByteArray() << QStringList { "text/uri-list" };
+        QTest::newRow("html alone") << Offer {{ "text/html", "<b>text</b>" }} << QString() << QByteArray() << none;
+    }
+
+    void offeredFormatsFollowTheSameRules()
+    {
+        using Offer = QMap<QString, QByteArray>;
+        QFETCH(Offer, offer);
+        QStringList fetched;
+        const auto item = ClipboardData::fromFormats(offer.keys(), [&](const char* format) {
+            fetched.append(format);
+            return offer.value(format);
+        }).value_or(ClipboardItem());
+        QTEST(item.text, "text");
+        QTEST(item.png, "png");
+        QTEST(fetched, "fetched");
+    }
+
+    void rawPngIsSentAsIs()
+    {
+        ClipboardItem item;
+        item.png = png(3, 2);
+        QCOMPARE(ClipboardData::encode(item).value_or(QByteArray()), item.png);
+    }
+
+    void rawImageThatIsNoPngIsNotSent()
+    {
+        ClipboardItem item;
+        item.png = "not a PNG, but long enough for its header";
+        QVERIFY(!ClipboardData::encode(item));
+    }
+
     void imageAloneIsShared()
     {
         QMimeData mime;

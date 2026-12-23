@@ -34,7 +34,6 @@
 #include "logging.h"
 #include "platform/common.h"
 #include "process.h"
-#include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -347,8 +346,9 @@ namespace proc {
     // them becoming zombies. This must be synchronized carefully with
     // calls to bp::wait() and platf::process_group_running() which both
     // invoke waitpid() under the hood.
-    auto reaper = util::fail_guard([]() {
-      while (waitpid(-1, nullptr, WNOHANG) > 0);
+    // poll() runs this many times a second, which would steal the exit status of children that others wait for.
+    auto reaper = util::fail_guard([cleanup]() {
+      while (cleanup && waitpid(-1, nullptr, WNOHANG) > 0);
     });
 #endif
 
@@ -440,7 +440,7 @@ namespace proc {
 #endif
 
       // The last session reverts it if doing it now would drop the virtual monitors of the others.
-      if (!stream::session::any_running() || !remote_ultra::virtual_display::in_use()) {
+      if (!stream::session::virtual_monitor_streamed()) {
         display_device::revert_configuration();
       }
     }

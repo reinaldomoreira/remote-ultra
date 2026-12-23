@@ -93,6 +93,20 @@ namespace stream {
      */
     bool any_running();
     /**
+     * @brief Check whether changing the display configuration could drop a virtual monitor of a running session.
+     *
+     * @return Whether it could. Never waits.
+     */
+    bool virtual_monitor_streamed();
+#ifdef SUNSHINE_TESTS
+    /**
+     * @brief Make virtual_monitor_streamed() see a virtual monitor without creating one.
+     *
+     * @param exists Whether to pretend; false restores the real answer.
+     */
+    void pretend_virtual_monitor_for_testing(bool exists);
+#endif
+    /**
      * @brief Platform handle returned from stream setup.
      *
      * @param session Active streaming or pairing session for the request.

@@ -13,7 +13,9 @@
 
 // standard includes
 #include <array>
+#include <filesystem>
 #include <format>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,6 +29,8 @@ extern "C" {
 // local includes
 #include <src/audio.h>
 #include <src/config.h>
+#include <src/crypto.h>
+#include <src/nvhttp.h>
 #include <src/rtsp.h>
 #include <src/video.h>
 
@@ -64,6 +68,7 @@ TEST(RtspHeaderTest, ConstAccessorsPreserveTheSerializedHeader) {
 
 namespace rtsp_stream {
   class rtsp_server_t;
+  extern rtsp_server_t server;
 
   /**
    * @brief Release a parsed RTSP message and its allocation.
@@ -327,4 +332,102 @@ TEST(RtspAnnounceTest, PinnedSessionCarriesItsMonitorToTheVideoConfig) {
   rtsp_stream::cmd_announce(nullptr, server_socket, session, std::move(request));
 
   EXPECT_TRUE(log_checker::line_contains("test_sunshine.log", "Session pinned to monitor [{pinned-test-monitor}]"));
+}
+
+/**
+ * @brief Fixture with a paired client that already launched a stream.
+ */
+class RtspRevokedClientTest: public BaseTest {
+protected:
+  void SetUp() override {
+    BaseTest::SetUp();
+    original_state_file = config::nvhttp.file_state;
+    original_encryption = config::stream.lan_encryption_mode;
+    state_file = std::filesystem::path {SUNSHINE_TEST_BIN_DIR} / "rtsp_revoked_client_state.json";
+    config::nvhttp.file_state = state_file.string();
+    // Its own refusal must not hide the one under test
+    config::stream.lan_encryption_mode = config::ENCRYPTION_MODE_NEVER;
+    nvhttp::test_support::reset_client_state();
+    uuid = nvhttp::test_support::add_client("guest", guest.x509, true);
+    ASSERT_FALSE(uuid.empty());
+    launched->client_cert = guest.x509;
+    launched->gcm_key.resize(16);
+    launched->iv.resize(16);
+  }
+
+  void TearDown() override {
+    nvhttp::test_support::reset_client_state();
+    config::nvhttp.file_state = original_state_file;
+    config::stream.lan_encryption_mode = original_encryption;
+    std::error_code ec;
+    std::filesystem::remove(state_file, ec);
+    BaseTest::TearDown();
+  }
+
+  /**
+   * @brief Send ANNOUNCE for the launched stream, as on a connection opened before the client was removed.
+   *
+   * @return Response of the host.
+   */
+  std::string announce() {
+    using boost::asio::ip::tcp;
+    const std::string sdp =
+      "a=x-nv-audio.surround.numChannels:2\r\n"
+      "a=x-nv-audio.surround.channelMask:3\r\n"
+      "a=x-nv-audio.surround.AudioQuality:0\r\n"
+      "a=x-nv-video[0].packetSize:1024\r\n"
+      "a=x-nv-video[0].clientViewportWd:1280\r\n"
+      "a=x-nv-video[0].clientViewportHt:720\r\n"
+      "a=x-nv-video[0].maxFPS:60\r\n"
+      "a=x-nv-vqos[0].bw.maximumBitrateKbps:3000\r\n"
+      "a=x-nv-video[0].videoEncoderSlicesPerFrame:1\r\n"
+      "a=x-nv-video[0].maxNumReferenceFrames:1\r\n";
+    auto message = std::format("ANNOUNCE rtsp://localhost RTSP/1.0\r\nCSeq: 42\r\nContent-Length: {}\r\n\r\n{}", sdp.size(), sdp);
+    rtsp_stream::msg_t request {new RTSP_MESSAGE {}};
+    EXPECT_EQ(parseRtspMessage(request.get(), message.data(), message.size()), RTSP_ERROR_SUCCESS);
+
+    boost::asio::io_context io;
+    tcp::acceptor acceptor {io, {boost::asio::ip::address_v4::loopback(), 0}};
+    tcp::socket client {io};
+    client.connect(acceptor.local_endpoint());
+    auto server_socket = acceptor.accept();
+    rtsp_stream::cmd_announce(&rtsp_stream::server, server_socket, *launched, std::move(request));
+    server_socket.shutdown(tcp::socket::shutdown_send);
+
+    std::string response;
+    boost::system::error_code read_error;
+    boost::asio::read(client, boost::asio::dynamic_buffer(response), read_error);
+    EXPECT_EQ(read_error, boost::asio::error::eof);
+    return response;
+  }
+
+  const crypto::creds_t guest = crypto::gen_creds("Guest", 2048);  ///< Credentials of the client.
+  std::string uuid;  ///< Paired record of the client.
+  std::shared_ptr<rtsp_stream::launch_session_t> launched = std::make_shared<rtsp_stream::launch_session_t>();  ///< Stream it launched.
+
+private:
+  std::filesystem::path state_file;  ///< Private paired-client state.
+  std::string original_state_file;  ///< State file restored after each test.
+  int original_encryption;  ///< Encryption policy restored after each test.
+};
+
+TEST_F(RtspRevokedClientTest, AnnounceAfterDisablingIsRefused) {
+  ASSERT_TRUE(nvhttp::set_client_enabled(uuid, false));
+  EXPECT_TRUE(announce().starts_with("RTSP/1.0 403 "));
+  EXPECT_EQ(rtsp_stream::session_count(), 0);
+}
+
+TEST_F(RtspRevokedClientTest, AnnounceAfterUnpairingIsRefused) {
+  ASSERT_TRUE(nvhttp::unpair_client(uuid));
+  EXPECT_TRUE(announce().starts_with("RTSP/1.0 403 "));
+  EXPECT_EQ(rtsp_stream::session_count(), 0);
+}
+
+TEST_F(RtspRevokedClientTest, EndingAClientsSessionsDropsOnlyItsPendingLaunch) {
+  const std::weak_ptr pending {launched};
+  rtsp_stream::launch_session_raise(std::move(launched));
+  rtsp_stream::terminate_sessions_by_cert("another client");
+  EXPECT_FALSE(pending.expired());
+  rtsp_stream::terminate_sessions_by_cert(guest.x509);
+  EXPECT_TRUE(pending.expired());
 }

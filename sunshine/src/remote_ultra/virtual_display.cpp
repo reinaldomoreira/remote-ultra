@@ -45,7 +45,7 @@ namespace remote_ultra::virtual_display {
     }
 
     bool same_monitor(const request_t &a, const request_t &b) {
-      return a.width == b.width && a.height == b.height && a.refresh_mhz == b.refresh_mhz && a.hdr == b.hdr && a.primary == b.primary;
+      return a.width == b.width && a.height == b.height && a.refresh_mhz == b.refresh_mhz && a.hdr == b.hdr;
     }
 
     std::uint64_t client_id(const std::string &client) {
@@ -116,13 +116,20 @@ namespace remote_ultra::virtual_display {
       return !slot.held && slot.client == client;
     };
 
+    // Later it would restore a layout without this monitor; doing it now may have dropped an idle one.
+    const bool reverted = env_.settle_displays();
+
     if (const auto slot = std::ranges::find_if(slots_, [&](const slot_t &candidate) {
           return idle(candidate) && same_monitor(candidate.request, request);
         });
-        slot != slots_.end()) {
+        !reverted && slot != slots_.end()) {
       // A new number makes the pending removal miss.
       slot->lease = ++last_lease_;
       slot->held = true;
+      if (request.primary && !slot->request.primary) {
+        set_primary(*slot);
+        slot->monitor->make_primary();
+      }
       return slot;
     }
 
@@ -144,7 +151,6 @@ namespace remote_ultra::virtual_display {
       ++request.id;
     }
 
-    env_.settle_displays();
     auto monitor = backend_->create(request);
     if (!monitor) {
       if (slots_.empty()) {
@@ -155,11 +161,20 @@ namespace remote_ultra::virtual_display {
 
     BOOST_LOG(info) << "Created virtual monitor ["sv << (*monitor)->selector() << "] "sv << request.width << 'x' << request.height << '@' << request.refresh_mhz / 1000;
     slots_.push_back({.lease = ++last_lease_, .client = client, .request = request, .monitor = std::move(*monitor), .held = true});
+    if (request.primary) {
+      set_primary(slots_.back());
+    }
     in_use_ = true;
     if (const auto slot = find(replaced); slot != slots_.end()) {
       erase(slot);
     }
     return std::prev(slots_.end());
+  }
+
+  void manager_t::set_primary(slot_t &slot) {
+    for (auto &other : slots_) {
+      other.request.primary = &other == &slot;
+    }
   }
 
   void manager_t::lock_if_used() {
@@ -219,7 +234,7 @@ namespace remote_ultra::virtual_display {
       heir = std::ranges::find_if(slots_, &slot_t::held);
     }
     if (heir != slots_.end()) {
-      heir->request.primary = true;
+      set_primary(*heir);
       heir->monitor->make_primary();
     }
   }
@@ -333,6 +348,15 @@ namespace remote_ultra::virtual_display {
     return in_use_;
   }
 
+  std::vector<std::string> manager_t::selectors() {
+    std::scoped_lock lock {mutex_};
+    std::vector<std::string> selectors;
+    for (const auto &slot : slots_) {
+      selectors.push_back(slot.monitor->selector());
+    }
+    return selectors;
+  }
+
   void manager_t::shutdown() {
     std::scoped_lock lock {mutex_};
     while (!slots_.empty()) {
@@ -371,7 +395,8 @@ namespace remote_ultra::virtual_display {
     app.put("IsHdrSupported", video::active_hevc_mode >= 3 ? 1 : 0);
     app.put("AppTitle", "Virtual monitor");
     app.put("ID", ENTRY_APPID);
-    app.put("RemoteUltraMonitor", 1);
+    // Not 1, a real monitor: opening it creates one, so the client leaves it out of "Open All Monitors"
+    app.put("RemoteUltraMonitor", 2);
     apps.push_back({"App", app});
   }
 
@@ -381,6 +406,10 @@ namespace remote_ultra::virtual_display {
 
   bool in_use() {
     return manager().in_use();
+  }
+
+  std::vector<std::string> selectors() {
+    return manager().selectors();
   }
 
   void shutdown() {

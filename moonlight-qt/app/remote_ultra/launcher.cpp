@@ -16,11 +16,6 @@ QStringList Launcher::monitorOptions(bool exclusiveFullscreen)
     return options;
 }
 
-QStringList Launcher::arguments(const QString& hostUuid, const QString& app, bool exclusiveFullscreen)
-{
-    return QStringList("stream") + monitorOptions(exclusiveFullscreen) + QStringList({ "--", hostUuid, app });
-}
-
 QString Launcher::program()
 {
     const QString path = QCoreApplication::applicationFilePath();

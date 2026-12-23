@@ -17,12 +17,20 @@
 #include <display_device/settings_manager_interface.h>
 
 // local includes
+#include <src/config.h>
 #include <src/display_device.h>
 #include <src/process.h>
 #include <src/rtsp.h>
+#include <src/stream.h>
 
 namespace stream::session {
   extern std::atomic_uint running_sessions;
+  extern std::atomic_int running_app_sessions;
+  bool disconnect_reverts_display(bool is_monitor);
+}  // namespace stream::session
+
+namespace nvhttp {
+  bool may_configure_display(const rtsp_stream::launch_session_t &session);
 }
 
 namespace {
@@ -76,6 +84,9 @@ namespace {
 
     void TearDown() override {
       stream::session::running_sessions = 0;
+      stream::session::running_app_sessions = 0;
+      stream::session::pretend_virtual_monitor_for_testing(false);
+      config::video.dd.config_revert_on_disconnect = revert_on_disconnect;
       proc::proc.terminate();
       display_device::test_reset_display_device();
       proc::proc = std::move(saved);
@@ -83,6 +94,7 @@ namespace {
 
     std::atomic_int reverts {0};
     proc::proc_t saved;
+    const bool revert_on_disconnect {config::video.dd.config_revert_on_disconnect};
   };
 }  // namespace
 
@@ -95,4 +107,45 @@ TEST_F(AppExitRevertTest, AppExitRestoresTheDisplaysWhileOnlyPhysicalMonitorsAre
   stream::session::running_sessions = 1;
   proc::proc.terminate();
   EXPECT_EQ(reverts, 1);
+}
+
+TEST_F(AppExitRevertTest, AppExitKeepsTheVirtualMonitorsOfOtherSessions) {
+  stream::session::running_sessions = 1;
+  stream::session::pretend_virtual_monitor_for_testing(true);
+  proc::proc.terminate();
+  EXPECT_EQ(reverts, 0);
+}
+
+TEST_F(AppExitRevertTest, FirstAppLaunchConfiguresTheDisplays) {
+  EXPECT_TRUE(nvhttp::may_configure_display({}));
+}
+
+TEST_F(AppExitRevertTest, MonitorLaunchKeepsTheDisplays) {
+  rtsp_stream::launch_session_t session {};
+  session.is_monitor = true;
+  EXPECT_FALSE(nvhttp::may_configure_display(session));
+}
+
+TEST_F(AppExitRevertTest, JoiningAnAppKeepsTheDisplays) {
+  stream::session::running_app_sessions = 1;
+  EXPECT_FALSE(nvhttp::may_configure_display({}));
+}
+
+TEST_F(AppExitRevertTest, AppLaunchKeepsTheVirtualMonitorsOfOtherSessions) {
+  stream::session::running_sessions = 1;
+  stream::session::pretend_virtual_monitor_for_testing(true);
+  EXPECT_FALSE(nvhttp::may_configure_display({}));
+}
+
+TEST_F(AppExitRevertTest, AppDisconnectKeepsTheVirtualMonitorsOfOtherSessions) {
+  config::video.dd.config_revert_on_disconnect = true;
+  stream::session::running_sessions = 1;
+  stream::session::pretend_virtual_monitor_for_testing(true);
+  EXPECT_FALSE(stream::session::disconnect_reverts_display(false));
+}
+
+TEST_F(AppExitRevertTest, LastMonitorDisconnectRestoresWhatTheAppLeftApplied) {
+  config::video.dd.config_revert_on_disconnect = true;
+  stream::session::pretend_virtual_monitor_for_testing(true);
+  EXPECT_TRUE(stream::session::disconnect_reverts_display(true));
 }
