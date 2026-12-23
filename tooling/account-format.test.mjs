@@ -81,16 +81,18 @@ test('lists', () => {
   each(files.list.changes, ({ before, after, pair, unpair }, name) =>
     assert.deepEqual(account.hostChanges(before === null ? null : account.readList(Buffer.from(before)), account.readList(Buffer.from(after))), { pair, unpair }, name));
   each(files.list.may_merge, (row, name) => assert.equal(account.mayMerge({ key: row.key, privateKey: hex(row.private), words: row.words }, Buffer.from(row.list), hex(row.signature)), row.expect, name));
-  each(files.list.merge, ({ mine, theirs, ask, drop, expect }, name) => {
+  each(files.list.merge, ({ mine, theirs, ask, stays, expect }, name) => {
     const both = [mine, theirs].map((list) => account.readList(Buffer.from(list)));
     assert.deepEqual(account.mergeAsks(...both), ask, name);
     if (!expect) return;
-    const merge = () => account.mergeLists(...both, drop);
+    const merge = () => account.mergeLists(...both, stays);
     if (expect.error) return assert.throws(merge, { message: expect.error }, name);
     const merged = merge();
     const keys = (entries) => entries.map((entry) => entry.key).sort();
     assert.deepEqual({ ...merged, devices: keys(merged.devices), removed: keys(merged.removed), links: merged.links.length },
       { version: expect.version, signer: expect.signer, links: expect.links, devices: expect.devices.toSorted(), removed: expect.removed.toSorted() }, name);
+    const own = both[0].devices.filter((device) => expect.devices.includes(device.key));
+    assert.deepEqual(merged.devices.filter((device) => own.some((entry) => entry.key === device.key)), own, name);
     assert.ok(!expect.first_link || merged.links[0].from === expect.first_link, name);
   });
 });
