@@ -1126,3 +1126,34 @@ jobs:
           path: bundle
       - run: tar -xzf bundle/bundle.tgz
       - run: bash tooling/temporary-kde.sh
+
+  temporary-before:
+    needs: changes
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: sunshine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - *release-version
+      - run: git fetch --depth 1 origin main && git checkout FETCH_HEAD -- src/platform/linux/pipewire.cpp
+      - name: Install dependencies
+        timeout-minutes: 30
+        run: ./scripts/linux_build.sh --step=deps
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: sunshine-linux
+          compiler: gcc-14
+      - name: Configure
+        run: |
+          ./scripts/linux_build.sh --step=cmake
+          ./scripts/linux_build.sh --step=validation
+      - name: Build
+        run: ./scripts/linux_build.sh --step=build
+      - run: |
+          sudo modprobe vgem
+          bash tests/unit/remote_ultra/kwin-session.sh
