@@ -54,6 +54,7 @@
 #define SER_MATCHHOSTSHORTCUTS "matchhostshortcuts"
 #define SER_SENDCHARACTERS "sendcharacters"
 #define SER_CONTACTINTERNET "contactinternet"
+#define SER_CHECKFORUPDATES "checkforupdates"
 #define SER_LANGUAGE "language"
 #define SER_RENDERER "renderer"
 
@@ -161,6 +162,7 @@ void StreamingPreferences::reload()
     matchHostShortcuts = settings.value(SER_MATCHHOSTSHORTCUTS, true).toBool();
     sendCharacters = settings.value(SER_SENDCHARACTERS, false).toBool();
     contactInternet = settings.value(SER_CONTACTINTERNET, true).toBool();
+    checkForUpdates = settings.value(SER_CHECKFORUPDATES, true).toBool();
     enableHdr = settings.value(SER_HDR, false).toBool();
     captureSysKeysMode = static_cast<CaptureSysKeysMode>(settings.value(SER_CAPTURESYSKEYS,
                                                          static_cast<int>(CaptureSysKeysMode::CSK_OFF)).toInt());
@@ -376,6 +378,7 @@ void StreamingPreferences::save()
     settings.setValue(SER_MATCHHOSTSHORTCUTS, matchHostShortcuts);
     settings.setValue(SER_SENDCHARACTERS, sendCharacters);
     settings.setValue(SER_CONTACTINTERNET, contactInternet);
+    settings.setValue(SER_CHECKFORUPDATES, checkForUpdates);
 }
 
 int StreamingPreferences::getDefaultBitrate(int width, int height, int fps, bool yuv444)

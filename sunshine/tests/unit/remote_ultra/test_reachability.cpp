@@ -403,6 +403,16 @@ TEST_F(RemoteUltraReachabilityConfig, RedactsTheServerInfoOnlyForTheInternet) {
   }
 }
 
+TEST_F(RemoteUltraReachabilityConfig, TellsOnlyThisComputerAboutStreams) {
+  for (const auto &[peer, told] : {std::pair {"127.0.0.1", true}, std::pair {"::ffff:127.0.0.1", true}, std::pair {"192.168.1.20", false}}) {
+    boost::property_tree::ptree tree;
+    add_streaming(ip::make_address(peer), [] {
+      return 2;
+    }, tree);
+    EXPECT_EQ(tree.get("root.RuStreaming", 0), told ? 1 : 0) << peer;
+  }
+}
+
 TEST_F(RemoteUltraReachabilityConfig, LeavesTheManualAddressToTheCaller) {
   config::nvhttp.external_ip = "198.51.100.1";
   boost::property_tree::ptree tree;

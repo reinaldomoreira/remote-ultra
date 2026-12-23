@@ -3,74 +3,10 @@
 #   pwsh beside-stock.ps1 -Stock <stock's .msi> -Ours <our .msi>
 param([Parameter(Mandatory)][string]$Stock, [Parameter(Mandatory)][string]$Ours)
 $ErrorActionPreference = 'Stop'
-if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only for a throwaway machine' }
-
-$brand = Get-Content "$PSScriptRoot\..\..\..\packaging\brand.json" -Raw | ConvertFrom-Json
-$stockService = 'SunshineService'
-$ourService = $brand.windowsService
-$stockDir = "$env:ProgramFiles\Sunshine"
-$ourDir = "$env:ProgramFiles\$($brand.name)"
-$work = Join-Path $env:RUNNER_TEMP 'beside-stock'
-New-Item -ItemType Directory $work | Out-Null
-
-function Assert($Condition, [string]$What) { if (-not $Condition) { throw "FAILED: $What" }; Write-Host "  ok: $What" }
-function Wait-For([string]$What, [scriptblock]$Test) {
-    $deadline = (Get-Date).AddSeconds(90)
-    while (-not (& $Test)) {
-        if ((Get-Date) -gt $deadline) { throw "FAILED: $What (no result after 90 seconds)" }
-        Start-Sleep 1
-    }
-    Write-Host "  ok: $What"
-}
-function Invoke-Msi([string]$Action, [string]$Msi) {
-    $p = Start-Process msiexec -Wait -PassThru -ArgumentList "$Action `"$(Convert-Path $Msi)`" /qn /norestart /l*v `"$work\msi.log`""
-    if ($p.ExitCode -notin 0, 3010) { Get-Content "$work\msi.log" -Tail 60; throw "msiexec $Action exited with $($p.ExitCode)" }
-}
-function Get-State([string]$Name) { (Get-Service $Name -ErrorAction SilentlyContinue).Status }
-# Not the logs, which every start replaces
-function Get-Hashes([string]$Dir) {
-    (Get-ChildItem "$Dir\config" -Recurse -File -Force | Where-Object Name -NotMatch '\.log' | Sort-Object FullName | Get-FileHash |
-        ForEach-Object { "$($_.Path) $($_.Hash)" }) -join "`n"
-}
-# What the paired client sees: whether it is paired, the host's identity and its certificate
-function Get-HostInfo {
-    $js = @'
-const [,, dir] = process.argv, fs = require('fs');
-const req = require('https').get({ host: '127.0.0.1', port: 47984, path: '/serverinfo?uniqueid=0123456789ABCDEF', timeout: 5000,
-  key: fs.readFileSync(dir + '/client.key'), cert: fs.readFileSync(dir + '/client.pem'), rejectUnauthorized: false }, (res) => {
-  const cert = res.socket.getPeerCertificate().fingerprint256;
-  let text = '';
-  res.on('data', (part) => { text += part; });
-  res.on('end', () => console.log(`${/<PairStatus>(\d)/.exec(text)?.[1]} ${/<uniqueid>([^<]*)/.exec(text)?.[1]} ${cert}`));
-});
-req.on('timeout', () => req.destroy(new Error('no answer')));
-req.on('error', () => process.exit(1));
-'@
-    Set-Content "$work\info.cjs" $js
-    node "$work\info.cjs" $work
-}
-function Get-RunningHost { (Get-Process sunshine -ErrorAction SilentlyContinue).Path }
+. "$PSScriptRoot\stock.ps1"
 
 try {
-    Write-Host 'Stock Sunshine with a paired client'
-    Invoke-Msi '/i' $Stock
-    Wait-For 'stock runs' { Test-Path "$stockDir\config\credentials\cacert.pem" }
-    Stop-Service $stockService
-    & "$stockDir\sunshine.exe" --creds tester (New-Guid) | Out-Null
-    $key = [Security.Cryptography.RSA]::Create(2048)
-    $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=NVIDIA GameStream Client', $key, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1)
-    $certificate = $request.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddDays(1)).ExportCertificatePem() + "`n"
-    Set-Content "$work\client.key" $key.ExportPkcs8PrivateKeyPem()
-    Set-Content "$work\client.pem" $certificate
-    $state = Get-Content "$stockDir\config\sunshine_state.json" -Raw | ConvertFrom-Json -AsHashtable
-    $state.root = @{
-        uniqueid = (New-Guid).ToString().ToUpper()
-        named_devices = @(@{ name = 'laptop'; cert = $certificate; uuid = (New-Guid).ToString().ToUpper(); enabled = 'true' })
-    }
-    [IO.File]::WriteAllText("$stockDir\config\sunshine_state.json", ($state | ConvertTo-Json -Depth 9))
-    Add-Content "$stockDir\config\sunshine.conf" 'sunshine_name = Living room'
-    Start-Service $stockService
-    Wait-For 'stock knows the client' { "$(Get-HostInfo)".StartsWith('1 ') }
+    Install-PairedStock $Stock
     $info = Get-HostInfo
     $files = Get-Hashes $stockDir
 
@@ -85,6 +21,8 @@ try {
     Assert ((Get-Content "$ourDir\config\sunshine.conf" -Raw) -match 'Living room') 'the settings are copied'
     $acl = icacls "$ourDir\config\credentials\cakey.pem"
     Assert (-not ($acl -match 'Users|Everyone|Authenticated')) 'only administrators can read the key'
+    $acl = icacls "$ourDir\config\sunshine_state.json"
+    Assert (-not ($acl -match 'Users|Everyone|Authenticated')) "and the web password's hash"
 
     Write-Host 'Our host instead of stock'
     Set-Service $stockService -StartupType Disabled
@@ -132,10 +70,6 @@ try {
     sc.exe delete $stockService | Out-Null
     Write-Host 'All passed'
 } catch {
-    foreach ($log in "$ourDir\config\sunshine.log", "$stockDir\config\sunshine.log") {
-        Write-Host "== $log"
-        Get-Content $log -Tail 40 -ErrorAction SilentlyContinue
-    }
-    Get-Service $stockService, $ourService -ErrorAction SilentlyContinue | Format-Table | Out-String | Write-Host
+    Show-Logs
     throw
 }

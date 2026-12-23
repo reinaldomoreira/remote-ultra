@@ -8,14 +8,18 @@ name: CI
 # steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml, ci-linux.yml and ci-web.yml,
 # moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml,
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
-# The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
+# release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
+  workflow_call: # release.yaml: everything, on GitHub's own runners only
+    inputs:
+      release:
+        type: boolean
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -24,15 +28,17 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
-      moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || steps.filter.outputs.android }}
-      stream: ${{ steps.filter.outputs.stream }}
-      microphone: ${{ steps.filter.outputs.microphone }}
-      stream-android: ${{ steps.filter.outputs.stream-android }}
+      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
+      stream: ${{ inputs.release || steps.filter.outputs.stream }}
+      microphone: ${{ inputs.release || steps.filter.outputs.microphone }}
+      stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
+      packaging: ${{ steps.filter.outputs.packaging }}
+      packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,12 +75,12 @@ jobs:
         run: |
           node --test "tooling/*.test.mjs"
           node tooling/upstream.mjs check
-          shellcheck -S warning .githooks/*
+          shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
-    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2022' }}
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -84,6 +90,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - &release-version
+        name: Give the host the exact version
+        if: inputs.release # other builds add the commit to it
+        shell: bash
+        working-directory: .
+        run: printf '%s\n' BRANCH=release "BUILD_VERSION=$(cat moonlight-qt/app/version.txt)" "COMMIT=$GITHUB_SHA" >> "$GITHUB_ENV"
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
           msystem: ucrt64
@@ -132,11 +144,8 @@ jobs:
         env:
           SUNSHINE_CONFIGURE_TRAY_ICONS: '1' # otherwise the only other test that starts the real tray skips itself
         run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
-      - name: Package for the stream test
-        run: |
-          mkdir build/host
-          strip -o build/host/sunshine.exe build/sunshine.exe
-          cp -rL build/assets build/host/
+      - name: Package for the stream test and the common installer
+        run: cmake --install build --strip --prefix build/host
       - uses: actions/upload-artifact@v7
         with:
           name: host-windows
@@ -190,7 +199,7 @@ jobs:
   sunshine-macos:
     needs: changes
     if: needs.changes.outputs.sunshine == 'true'
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0' # the minimum the prebuilt macOS dependencies need
@@ -201,6 +210,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - *release-version
       - name: Install dependencies
         timeout-minutes: 10
         run: brew install --force boost cmake node pkgconf miniupnpc openssl@4 opus qtbase qtsvg
@@ -267,8 +277,8 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true'
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -277,6 +287,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+      - *release-version
       - name: Install dependencies
         timeout-minutes: 30
         run: ./scripts/linux_build.sh --step=deps
@@ -324,7 +335,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -333,7 +344,7 @@ jobs:
             qt_version: 6.12.1
           - os: macos
             qt_version: 6.11.3
-    runs-on: ${{ matrix.os == 'windows' && (vars.WINDOWS_RUNNER || 'windows-2025') || (vars.MACOS_RUNNER || 'macos-26') }}
+    runs-on: ${{ matrix.os == 'windows' && (!inputs.release && vars.WINDOWS_RUNNER || 'windows-2025') || (!inputs.release && vars.MACOS_RUNNER || 'macos-26') }}
     timeout-minutes: 90
     defaults:
       run:
@@ -374,6 +385,13 @@ jobs:
         run: |
           set "PATH=%QT_PATH%;%PATH%"
           scripts\build-arch.bat Release x64
+      - name: Make installers for the updater's test
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: |
+          $folder = "$env:RUNNER_TEMP\updater-installers"
+          tests/remote_ultra/updater-installers.ps1 $folder
+          "REMOTE_ULTRA_TEST_INSTALLERS=$folder" >> $env:GITHUB_ENV
       - name: Test (Windows x64)
         if: runner.os == 'Windows'
         shell: cmd
@@ -432,7 +450,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -556,10 +574,54 @@ jobs:
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
+  # One .deb with host and client, for a PR that builds both.
+  package-linux:
+    needs: [changes, sunshine-linux, moonlight-linux]
+    runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*-linux
+          path: built
+          merge-multiple: true
+      - name: Build the package
+        run: |
+          version=$(cat moonlight-qt/app/version.txt)
+          ${{ inputs.release || false }} || version+="~${GITHUB_SHA::7}" # sorts before the release
+          packaging/linux/build-deb.sh built/*.deb built/*.AppImage 0.0.1 older
+          packaging/linux/build-deb.sh built/*.deb built/*.AppImage "$version" package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-linux
+          path: package/*.deb
+          retention-days: 7
+          if-no-files-found: error
+      - name: Install, upgrade and remove
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21
+        run: |
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --output stock.deb
+          echo "$SUNSHINE_SHA256 *stock.deb" | sha256sum -c
+          packaging/linux/test-deb.sh older/*.deb package/*.deb stock.deb
+      - name: Stream with the installed programs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./package/*.deb > /dev/null
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
+            --host /usr/bin/sunshine --client "/usr/bin/$(jq -r .slug packaging/brand.json)"
+
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
       run:
@@ -585,11 +647,24 @@ jobs:
         # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
-          assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+          assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+      - uses: actions/upload-artifact@v7
+        if: inputs.release
+        with:
+          name: installer-android-unsigned
+          path: moonlight-android/app/build/outputs/apk/nonRoot/release/*.apk
+          retention-days: 7
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: installer-android
           path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-test-app
+          path: moonlight-android/app/build/outputs/apk/androidTest/nonRoot/debug/*.apk
           retention-days: 7
           if-no-files-found: error
       - name: Reports
@@ -605,9 +680,11 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
-    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
-    timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
+    runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
+    env:
+      BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
+    timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
         shell: bash
@@ -655,6 +732,9 @@ jobs:
           if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host --pair-with "$stock_client"; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
+        run: node tooling/e2e-files.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Speed against stock
         env:
           BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
@@ -667,10 +747,49 @@ jobs:
           # Nothing built: stock against itself, so that a change of the script still runs
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
           node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
+      - name: Build the common installer
+        if: env.BOTH_BUILT == 'true'
+        shell: pwsh
+        run: |
+          $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
+          packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
+          packaging/windows/build.ps1 @dirs -Out "installer/$((Get-Content packaging/brand.json | ConvertFrom-Json).slug).msi"
+      - uses: actions/upload-artifact@v7
+        if: env.BOTH_BUILT == 'true'
+        with:
+          name: installer-windows
+          path: installer/*.msi
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/download-artifact@v8
+        if: env.BOTH_BUILT == 'true'
+        with:
+          name: installer-sunshine-windows
+          path: host-only
+      # Last: it installs ours and stock.
+      - name: Install, change, upgrade and remove
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: ee2a1b56ec83010f4f8a275bb71892a7dc7a3bc874dfaebe706b74d5d10831bd
+        run: |
+          gh release download $env:SUNSHINE --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output stock-host.msi
+          gh release download "v$env:MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "MoonlightSetup-$env:MOONLIGHT.exe" --output stock-client.exe
+          if ((Get-FileHash stock-host.msi).Hash -ne $env:SUNSHINE_SHA256 -or (Get-FileHash stock-client.exe).Hash -ne $env:MOONLIGHT_SHA256) {
+            throw 'Not the stock installers we expect'
+          }
+          packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
+            -StockHost stock-host.msi -StockClient stock-client.exe
       - name: Logs
         if: failure()
         run: |
-          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/*.out; do
+          for log in "$(cygpath "$TEMP")"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
+            [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
@@ -679,8 +798,8 @@ jobs:
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
-    timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
+    runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
+    timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -730,6 +849,13 @@ jobs:
           if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/Moonlight.app/Contents/MacOS/Moonlight; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        env:
+          VULKAN_IS_SLOW: '1' # as above
+        run: |
+          sudo ifconfig lo0 alias 127.0.0.2
+          node tooling/e2e-files.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
       - name: Speed against stock
         if: needs.moonlight.result == 'success' # the stock host gives ours no numbers to compare with, see perf.mjs
         env:
@@ -737,6 +863,24 @@ jobs:
         run: |
           client=Moonlight.app/Contents/MacOS/Moonlight
           node tooling/perf.mjs --stock-host stock/Sunshine.app/Contents/MacOS/Sunshine --stock-client "stock/$client" --client "built/$client"
+      # Here because this job already has both programs.
+      - name: Join them in one app
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        timeout-minutes: 10
+        run: |
+          packaging/macos/build-dmg.sh built/Moonlight.app built/Sunshine.app app.dmg
+          tooling/check-dmg.sh app.dmg
+      - name: Turn the host inside it on and off
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted'
+        timeout-minutes: 10
+        run: packaging/macos/test-host-toggle.sh app.dmg
+      - uses: actions/upload-artifact@v7
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        with:
+          name: installer-macos
+          path: app.dmg
+          retention-days: 7
+          if-no-files-found: error
       - name: Logs
         if: failure()
         run: |
@@ -750,8 +894,8 @@ jobs:
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -802,6 +946,16 @@ jobs:
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
           if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Files during a stream
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb xclip xterm trayer > /dev/null
+          # The terminal beside the client's window keeps the screen moving. The host reads the clipboard only with a system tray
+          xvfb-run -a -s '-screen 0 1600x720x24' bash -c '
+            xterm -geometry 40x40+1290+0 -e "while sleep 0.02; do date +%N; done" &
+            trayer &
+            sleep 2
+            node tooling/e2e-files.mjs --host /usr/bin/sunshine --client built/squashfs-root/AppRun'
       - name: Join a stream of a still screen
         if: needs.sunshine-linux.result == 'success'
         run: |
@@ -843,8 +997,8 @@ jobs:
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
     if: needs.changes.outputs.stream-android == 'true'
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -862,6 +1016,10 @@ jobs:
         with:
           name: installer-android
           path: app
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-test-app
+          path: test-app
       - name: Install the programs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -871,7 +1029,7 @@ jobs:
           gh release download "$MOONLIGHT" --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
           echo "$MOONLIGHT_SHA256 *moonlight.apk" | sha256sum -c
           sudo apt-get update
-          sudo apt-get install -y ./host/*.deb sway swaybg
+          sudo apt-get install -y ./host/*.deb sway swaybg wl-clipboard seatd wev
       - uses: ./.github/actions/android-emulator
         with:
           api: ${{ matrix.api }}
@@ -881,10 +1039,17 @@ jobs:
           cat > sway.conf <<'EOF'
           output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
           output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
+          for_window [app_id="wev"] floating enable, border none, resize set 320 180, move absolute position 1760 270
+          input type:keyboard xkb_layout br
           EOF
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
           mkdir -m 700 "$XDG_RUNTIME_DIR"
-          WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          # For the mouse and keyboard that the host creates: sway reads real devices only through a seat
+          sudo chmod 666 /dev/uinput
+          sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
+          timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
+          export LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1
+          WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
           export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
           timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
           phone() {
@@ -894,13 +1059,21 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: phone-${{ matrix.api }}
+          path: /tmp/remote-ultra-phone-*
+          retention-days: 7
       - name: Logs
         if: failure()
         run: |
-          tail -n 40 sway.log "$RUNNER_TEMP/emulator.log" || true
+          tail -n 40 sway.log seatd.log "$RUNNER_TEMP/emulator.log" || true
           adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
           adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime MediaCodec | tail -n 100 || true
+          adb logcat -d -b crash | tail -n 150 || true
+          adb logcat -d -s ActivityTaskManager:I ActivityManager:I WindowManager:W | tail -n 60 || true
           for log in /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
