@@ -50,7 +50,7 @@ if(BUILD_TESTS)
 endif()
 # Deferred: the tests directory is added after this file runs.
 cmake_language(DEFER CALL set_source_files_properties
-        "${CMAKE_SOURCE_DIR}/src/main.cpp" "${CMAKE_SOURCE_DIR}/src/confighttp.cpp"
+        "${CMAKE_SOURCE_DIR}/src/main.cpp" "${CMAKE_SOURCE_DIR}/src/confighttp.cpp" "${CMAKE_SOURCE_DIR}/src/updates.cpp"
         DIRECTORY ${_remote_ultra_version_dirs}
         PROPERTIES COMPILE_DEFINITIONS
         "PROJECT_VERSION=\"${PROJECT_VERSION}\";PROJECT_VERSION_COMMIT=\"${GITHUB_COMMIT}\"")
