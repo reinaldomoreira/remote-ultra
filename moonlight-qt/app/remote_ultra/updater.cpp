@@ -90,6 +90,9 @@ Updater::Updater(const Config& config, QObject* parent)
 
 void Updater::registerType()
 {
+    if (Launcher::isLaunchedProcess()) {
+        markStreaming(true); // these windows only stream, and use the files of the app until they close
+    }
     qmlRegisterSingletonType<Updater>("Updater", 1, 0, "Updater",
                                       [](QQmlEngine*, QJSEngine*) -> QObject* {
                                           return new Updater();

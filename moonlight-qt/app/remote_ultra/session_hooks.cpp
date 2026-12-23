@@ -280,7 +280,7 @@ void Session::pushQuitEvent()
 
 void Session::finishHooks()
 {
-    Updater::markStreaming(false);
+    Updater::markStreaming(Launcher::isLaunchedProcess());
     m_AudioTurn.reset();
     m_LaunchLock.reset();
     m_WindowLock.reset();
