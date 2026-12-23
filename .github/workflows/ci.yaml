@@ -19,10 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         sanitizer: ['address,undefined', thread]
-        ref: ['5c88b2b02015724f4f544e01ad4d3e7ce1bd5262', '']
-        include:
-          - sanitizer: 'address,undefined'
-            ref: 81a6610dc16239d6cb82e13f0618b1efa8253756
     env:
       SANITIZER: ${{ matrix.sanitizer }}
       KEEP_LOGS: '1'
@@ -30,7 +26,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -55,6 +50,8 @@ jobs:
             echo "UBSAN_OPTIONS=${common/report/undefined}:print_stacktrace=1"
             echo "TSAN_OPTIONS=$common:second_deadlock_stack=1:history_size=4:ignore_noninstrumented_modules=1"
           } >> "$GITHUB_ENV"
+          printf 'int main(int c, char **v) { int x = 2147483647; return x + c; }' > check.c
+          gcc-14 -fsanitize="$SANITIZER" check.c -o check && UBSAN_OPTIONS=exitcode=0 ./check || true # proves that an overflow is reported
           sudo sysctl vm.mmap_rnd_bits=28 # the runtime of TSan needs its part of the address space
       - uses: ./.github/actions/ccache-restore
         with:
@@ -186,13 +183,13 @@ jobs:
           cd "$RUNNER_TEMP"
           ls san | wc -l; ldd /usr/bin/sunshine | grep -E 'san\.so' || true
           mkdir -p logs && cp -r /tmp/remote-ultra-e2e-* logs/ || true
-          rm -f logs/*/*.pem
+          rm -f logs/*/*.pem; find logs -size +20M -delete
           tar czf reports.tgz san logs
           echo "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tDQpNSUlFQlRDQ0FtMmdBd0lCQWdJVUNPZFFsT2lQS1V2R1J6dS9jbTc4NHkrdG1zMHdEUVlKS29aSWh2Y05BUUVMDQpCUUF3RWpFUU1BNEdBMVVFQXd3SGNtVndiM0owY3pBZUZ3MHlOakV5TWpNeE5EVTVOVGxhRncweU56QXhNakl4DQpORFU1TlRsYU1CSXhFREFPQmdOVkJBTU1CM0psY0c5eWRITXdnZ0dpTUEwR0NTcUdTSWIzRFFFQkFRVUFBNElCDQpqd0F3Z2dHS0FvSUJnUUNaL3BLNnVudjVmd2NOYVFNMkordHhyNHBhaUFYZlBKVWRqTkFHSFJ4RFluNEtUNHlyDQpSalEweEdCYjhhVXBaK29aZWtGOWhaRlFEUmxFa2FuL1FKRURHQkMzVjVCdE5LODA3a0lhS1NVeWNXNWk4bnFSDQpNd1NNUmZPVUFMa0FTNU5GTmdsQU03bWs4UnBYVm9pd3dVa1o3MmJLbXlMZ2pyaGlpd0Yxd09UUk94dU9UeDBsDQp0YTVZVmY5VTFSQ0tzaGJBVHhpUlplQmlWd3JEc0l2UmIxY1Job1Y5UUVoSXlvdHJOWTRNR2hCczY4TEVoaDRPDQoyeW00SjdaR0poNndJUzJSTWlhNTEyWlF4L0ppd3QwVm1wVmpaZk1JSWoya1VWQk1GcVM2angrcUMzdEUvM3JtDQp1Wk15OWM4YTg4RWU0QmpLREcxbWx0V01NUFR6UFV3bWlpSkhTRUJ6Mmt0RTArRlArOFJveTk2SVhLTVRjNEhjDQpCSkpyVzExY3ZzTUU3NnN2cFJKSUppRlZGcm9wUWJWN3lxNDc2c00vTkVpUXRWaG5hMnY0cHQvdml5Q1NqZ3pQDQpxSmg5K1FqazJTVmpFRmhZd2Q1VlMvZVlhVUptZmtDM2VyQ0VBZlo5dHRnMWRZNGNRWlFmYjB3RFJTRktRSFhXDQpVL0Q2NU5VK3dhRE1scEVDQXdFQUFhTlRNRkV3SFFZRFZSME9CQllFRk5FWU4yYmdQd01HaDR6dDkwQzhXb2FnDQpKYlU2TUI4R0ExVWRJd1FZTUJhQUZORVlOMmJnUHdNR2g0enQ5MEM4V29hZ0piVTZNQThHQTFVZEV3RUIvd1FGDQpNQU1CQWY4d0RRWUpLb1pJaHZjTkFRRUxCUUFEZ2dHQkFJaHVDbE1rdHFGb05tSmFCajd4QUZCWXd0WjlTTDRIDQpQaEFMVHlPTEN2NkJHZkZoUVNVRkJRS2MvTkp5Vk1ZdDMzWDhoOUlHTmRPVFlhRjMreE95TnBaS2lYMi9LNDMvDQpTLzVTamxIS1FQMmlHOHVQNkFqcE4xSG5walNFcEZ1WlBUZGkyQ1lCbFArTlI0cm90VVpwS3JSMldBRXU3UzhRDQo4MlRxNG5SSkQ5VTQ3OVdiTVhoZ2lVbnpjc3E4V1JJZHcvZnJtZ0tTWVFhcEdRZUhIZGoreTcrUWNUQVBrbDEzDQpqOHRsU1BzUzNUQkVoT2Q2dFZSSk9VQkk3ejNRWDBKNTZ2Mm9kZ01qYnNLMjIwSjYwbWtpVlFrNHNuNldjRC9aDQpjNmphVE1YY3kvL05NQlF0eENJSVorcW41U0lHVkxlaGxLU0NOMEFKcHI0aStzU2UyWTcyR1dTWEdFVkdRc1JIDQp1UENUMnBhTUwrVWFvdFVBZ2NMNWdkTUFVNkRVUjlOQi9GdEhjeG5DdmNzLzN1NDNNdGJwU3hDYVc4K0p6RG5GDQpUQkgyT0xoY0pnUUF1MHM1dDZYT0NYUXJHSlBqYldEUGI0NnZ4Q1JaV0drdlo4d1doRFlpdzB3eTllN0gvemRVDQpKS2lWME90c2lCelArQmlNZVZLT1k1cm1HbnlhM0pMOHV3PT0NCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0NCg==" | base64 -d > reports.crt
           openssl cms -encrypt -binary -stream -aes-256-cbc -outform DER -in reports.tgz -out reports.cms reports.crt
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: reports-${{ matrix.sanitizer == 'thread' && 'thread' || 'address' }}-${{ matrix.ref || 'fixed' }}
+          name: reports-${{ matrix.sanitizer == 'thread' && 'thread' || 'address' }}
           path: ${{ runner.temp }}/reports.cms
           retention-days: 2

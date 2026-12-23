@@ -585,7 +585,7 @@ settings below have no effect.}
     <tr>
         <td>Description</td>
         <td colspan="2">
-            Whether to allow controller input from the client.
+            Whether to allow controller input from the client. Always off on macOS, which has no gamepads.
         </td>
     </tr>
     <tr>
@@ -608,42 +608,31 @@ settings below have no effect.}
     <tr>
         <td>Description</td>
         <td colspan="2">
-            Controls which virtual gamepad backend Sunshine may use on Windows and macOS. On Windows, the Web UI and
-            startup notification request a choice while this option is not set. If Sunshine detects an active Virtual
-            HID Broker license on Windows, it automatically sets this option to `all` when it is missing.
-            @warning{ViGEmBus has limited gamepad features, supports only Xbox 360 and DualShock 4 emulation, and has
-            reached end of life. Selecting `vigembus` also suppresses Virtual HID Broker startup notifications.}
-            @note{`all` and `vigembus` apply only to Windows. On macOS, an unset value uses Virtual HID Broker.}
+            The virtual gamepad driver of Windows hosts: ViGEmBus, which you install yourself. Settings
+            that name another driver use it too, and the log says so. Without effect on macOS, which has no gamepads.
+            @warning{ViGEmBus supports only Xbox 360 and DualShock 4 emulation and gets no more updates.}
         </td>
     </tr>
     <tr>
         <td>Default</td>
         <td colspan="2">@code{}
-            not set
+            vigembus
             @endcode</td>
     </tr>
     <tr>
         <td>Example</td>
         <td colspan="2">@code{}
-            gamepad_driver = all
+            gamepad_driver = none
             @endcode</td>
     </tr>
     <tr>
-        <td rowspan="4">Choices</td>
-        <td>all</td>
-        <td>Windows only: prefer Virtual HID Broker when it is available and licensed, with ViGEmBus as a limited fallback.</td>
-    </tr>
-    <tr>
-        <td>virtualhid</td>
-        <td>Use Virtual HID Broker for gamepads. An active paid license is required; Windows ViGEmBus fallback is disabled.</td>
-    </tr>
-    <tr>
+        <td rowspan="2">Choices</td>
         <td>vigembus</td>
-        <td>Windows only: use ViGEmBus for gamepads and hide Virtual HID Broker status and licensing details.</td>
+        <td>Use ViGEmBus for gamepads.</td>
     </tr>
     <tr>
         <td>none</td>
-        <td>Disable virtual gamepads on Windows and macOS without changing keyboard or mouse input. Suppress broker and driver choice notices.</td>
+        <td>Disable virtual gamepads without changing keyboard or mouse input. Suppress the notices about them.</td>
     </tr>
 </table>
 
@@ -658,7 +647,8 @@ settings below have no effect.}
             across brands and connection types. When a model cannot be matched, Sunshine uses the
             reported controller family. For an unknown family, Sunshine can select a PlayStation-style
             controller from motion or touchpad support. The default is an Xbox-style controller.
-            @note{When gamepad_driver is `vigembus` on Windows, only auto, x360, and ds4 are available.}
+            @note{On Windows, only auto, x360, and ds4 are available, and auto ignores the model: PlayStation controllers,
+            and unknown ones or a Switch Pro with motion sensors or a touchpad, become a DualShock 4. All others become an Xbox 360 controller.}
         </td>
     </tr>
     <tr>
@@ -842,6 +832,7 @@ settings below have no effect.}
             Whether to allow keyboard input from the client.
             When enabled, Sunshine creates the virtual keyboard when the first stream starts
             and releases it when the last stream disconnects.
+            When disabled, clients also can't use the clipboard, exchange files or send their microphone.
         </td>
     </tr>
     <tr>

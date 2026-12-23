@@ -70,13 +70,20 @@ rm -rf "$app/Contents/PlugIns/sqldrivers"
 xattr -cr "$app"
 sign_contents "$host"
 # The hardened runtime also without a certificate: without it, any program could load its code into the host and use its
-# permissions to record the screen. Its check of libraries has to go then, as it rejects ad-hoc signatures.
+# permissions to record the screen. Its check of libraries has to go then: it wants the same team on all of them, and only
+# certificates from Apple name one.
 cp "$here/../../sunshine/src_assets/macos/entitlements.plist" "$work/host.plist"
-[ -n "${SIGNING_IDENTITY:-}" ] ||
-  plutil -insert 'com\.apple\.security\.cs\.disable-library-validation' -bool true "$work/host.plist"
+cp "$here/../../moonlight-qt/app/Moonlight.entitlements" "$work/app.plist"
+cp /usr/bin/true "$work/team"
+sign "$work/team"
+if codesign --display --verbose=2 "$work/team" 2>&1 | grep '^TeamIdentifier=not set' > /dev/null; then
+  for file in host app; do
+    plutil -insert 'com\.apple\.security\.cs\.disable-library-validation' -bool true "$work/$file.plist"
+  done
+fi
 sign --options runtime --entitlements "$work/host.plist" "$host"
 sign_contents "$app"
-sign "$app"
+sign --entitlements "$work/app.plist" "$app"
 
 # hdiutil sometimes fails with "Resource busy": try twice
 image() { hdiutil create -volname "$name" -srcfolder "$work/dmg" -format UDZO -ov "$3"; }

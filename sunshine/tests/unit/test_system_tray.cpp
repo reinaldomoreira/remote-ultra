@@ -81,7 +81,7 @@ namespace {
   }
   #endif
 
-  #ifdef _WIN32
+  #if 0  // the paid gamepad driver is in no build of ours
   /**
    * @brief Verify the persistent Virtual HID Broker benefits submenu.
    *
@@ -133,7 +133,7 @@ namespace {
     EXPECT_STREQ(tray_data.menu[2].text, "-");
     EXPECT_EQ(tray_data.menu[2].cb, nullptr);
 
-  #if defined(_WIN32) || defined(__APPLE__)
+  #if 0  // the paid gamepad driver is in no build of ours
     EXPECT_STREQ(tray_data.menu[3].text, "Virtual HID Broker");
     ASSERT_NE(tray_data.menu[3].submenu, nullptr);
     EXPECT_STREQ(tray_data.menu[3].submenu[0].text, "Status: Checking");
@@ -184,11 +184,21 @@ namespace {
     EXPECT_STREQ(tray_data.menu[3].submenu[2].text, "PayPal");
     EXPECT_EQ(tray_data.menu[3].submenu[3].text, nullptr);
     EXPECT_STREQ(tray_data.menu[4].text, "-");
+    #ifdef _WIN32
+    EXPECT_STREQ(tray_data.menu[5].text, "Reset Display Device Config");
+    EXPECT_NE(tray_data.menu[5].cb, nullptr);
+    EXPECT_STREQ(tray_data.menu[6].text, "Restart");
+    EXPECT_NE(tray_data.menu[6].cb, nullptr);
+    EXPECT_STREQ(tray_data.menu[7].text, "Quit");
+    EXPECT_NE(tray_data.menu[7].cb, nullptr);
+    EXPECT_EQ(tray_data.menu[8].text, nullptr);
+    #else
     EXPECT_STREQ(tray_data.menu[5].text, "Restart");
     EXPECT_NE(tray_data.menu[5].cb, nullptr);
     EXPECT_STREQ(tray_data.menu[6].text, "Quit");
     EXPECT_NE(tray_data.menu[6].cb, nullptr);
     EXPECT_EQ(tray_data.menu[7].text, nullptr);
+    #endif
   #endif
   }
 
@@ -454,7 +464,7 @@ TEST_F(SystemTrayTest, LeftClickUsesNativeMacOSMenu) {
  */
 TEST_F(SystemTrayTest, UsesMonochromeMacOSMenuBarArtwork) {
   const auto &tray_data = system_tray::tray_data_for_testing();
-  ASSERT_EQ(tray_data.iconPathCount, 5);
+  ASSERT_EQ(tray_data.iconPathCount, 4);
   EXPECT_EQ(std::filesystem::path {tray_data.allIconPaths[0]}.filename(), "macos-tray-sunshine.svg");
   EXPECT_EQ(std::filesystem::path {tray_data.allIconPaths[1]}.filename(), "sunshine-locked.svg");
   EXPECT_EQ(std::filesystem::path {tray_data.allIconPaths[2]}.filename(), "macos-tray-playing.svg");
@@ -464,7 +474,7 @@ TEST_F(SystemTrayTest, UsesMonochromeMacOSMenuBarArtwork) {
 }
   #endif
 
-  #if defined(_WIN32) || defined(__APPLE__)
+  #if 0  // the paid gamepad driver is in no build of ours
 TEST_F(SystemTrayTest, DisabledControllerSuppressesVirtualHidNotifications) {
   config::input.controller = false;
   lvh::LicenseStatus license;
@@ -493,7 +503,20 @@ TEST_F(SystemTrayTest, ResolvesDevelopmentTrayIconsFromExecutableDirectory) {
   EXPECT_TRUE(std::filesystem::path {sunshine_icon}.is_absolute());
   EXPECT_TRUE(std::filesystem::exists(sunshine_icon));
   EXPECT_EQ(system_tray::resource_path_for_testing("test_assets/web/images/logo-sunshine.svg"), sunshine_icon);
+}
 
+TEST_F(SystemTrayTest, ResolvesEveryTrayIconPath) {
+  system_tray::resolve_tray_icon_paths_for_testing();
+
+  const auto &tray_data = system_tray::tray_data_for_testing();
+  for (int index = 0; index < tray_data.iconPathCount; ++index) {
+    EXPECT_TRUE(std::filesystem::path {tray_data.allIconPaths[index]}.is_absolute()) << tray_data.allIconPaths[index];
+  }
+  EXPECT_EQ(tray_data.icon, tray_data.allIconPaths[0]);
+}
+
+    #if 0  // the paid gamepad driver is in no build of ours
+TEST_F(SystemTrayTest, ResolvesTheIconOfTheBroker) {
   const auto *virtualhid_icon = system_tray::resource_path_for_testing("test_assets/web/images/logo-libvirtualhid.svg");
   ASSERT_NE(virtualhid_icon, nullptr);
   EXPECT_TRUE(std::filesystem::path {virtualhid_icon}.is_absolute());
@@ -695,9 +718,10 @@ INSTANTIATE_TEST_SUITE_P(
     std::tuple {lvh::LicenseState::invalid, "Invalid", "The license on this machine is invalid", true}
   )
 );
+    #endif
   #endif
 
-  #ifdef __APPLE__
+  #if 0  // the paid gamepad driver is in no build of ours
 TEST_F(SystemTrayTest, NotifiesWhenMacBrokerVersionIsUnsupported) {
   const auto supported_versions = std::format(">= {}", LIBVIRTUALHID_MACOS_MINIMUM_VERSION);
   system_tray::update_tray_virtualhid_driver(true, "2026.829.2338", false, supported_versions);  // NOSONAR(cpp:S1313): not an IP address
@@ -937,11 +961,7 @@ TEST_F(SystemTrayVisualTest, CapturesIconTooltipNotificationsAndMenu) {
   }
 
   const auto &tray_data = system_tray::tray_data_for_testing();
-    #if defined(_WIN32) || defined(__APPLE__)
-  ASSERT_EQ(tray_data.iconPathCount, 5);
-    #else
   ASSERT_EQ(tray_data.iconPathCount, 4);
-    #endif
   for (int icon_index = 0; icon_index < tray_data.iconPathCount; ++icon_index) {
     ASSERT_NE(tray_data.allIconPaths[icon_index], nullptr);
     ASSERT_TRUE(std::filesystem::is_regular_file(tray_data.allIconPaths[icon_index]))

@@ -72,7 +72,7 @@
       </div>
     </div>
     <!-- Virtual gamepad broker and license -->
-    <div class="card my-4 virtual-gamepad-card" v-if="platform === 'windows' || platform === 'macos'">
+    <div class="card my-4 virtual-gamepad-card" v-if="platform === 'windows'">
       <div class="card-body">
         <header class="virtual-gamepad-hero">
           <div class="virtual-gamepad-heading-icon" aria-hidden="true">
@@ -135,7 +135,7 @@
           <div class="virtual-gamepad-section-heading">
             <div>
               <h3 class="h4 mb-1">{{ $t('troubleshooting.virtual_gamepad_drivers') }}</h3>
-              <p class="mb-0">{{ $t('troubleshooting.virtual_gamepad_drivers_desc') }}</p>
+              <p class="mb-0" v-if="platform !== 'windows'">{{ $t('troubleshooting.virtual_gamepad_drivers_desc') }}</p>
             </div>
             <button class="btn btn-outline-secondary driver-refresh-button"
                     type="button"
@@ -460,7 +460,7 @@
         <li v-for="client in clients" :key="client.uuid" class="list-group-item d-flex align-items-center">
           <div class="flex-grow-1">
             {{ client.name !== "" ? client.name : $t('troubleshooting.unpair_single_unknown') }}
-            <DeviceAccess :client="client" @changed="refreshClients"></DeviceAccess>
+            <DeviceAccess :client="client" :platform="platform" @changed="refreshClients"></DeviceAccess>
           </div>
           <div class="form-check form-switch ms-2 mb-0">
             <input class="form-check-input" type="checkbox" role="switch"
@@ -528,6 +528,7 @@
 
 <script>
     import Navbar from './Navbar.vue'
+    import { gamepadDriver } from './remote_ultra/gamepads.js'
     import ConnectionLog from './remote_ultra/ConnectionLog.vue'
     import DeviceAccess from './remote_ultra/DeviceAccess.vue'
     import { apiFetch } from './fetch_utils'
@@ -671,7 +672,7 @@
         },
 
         showVirtualhidBenefits() {
-          return this.platform === 'windows' && this.gamepadDriver !== 'none' && !(this.virtualhid.installed && this.virtualhidLicense.licensed);
+          return this.platform === 'windows' && this.gamepadDriver !== 'none' && this.gamepadDriver !== 'vigembus' && !(this.virtualhid.installed && this.virtualhidLicense.licensed);
         },
 
         virtualInputDescriptionKey() {
@@ -685,7 +686,7 @@
             return 'troubleshooting.virtual_gamepad_unset_desc';
           }
           if (this.gamepadDriver === 'vigembus') {
-            return 'troubleshooting.virtual_gamepad_vigembus_desc';
+            return 'troubleshooting.virtual_gamepad_windows_desc';
           }
           if (this.virtualhid.installed && this.virtualhidLicense.licensed) {
             return this.gamepadDriver === 'all' ?
@@ -822,10 +823,10 @@
           .then((r) => r.json())
           .then((r) => {
             this.platform = r.platform;
-            this.gamepadDriver = r.gamepad_driver || '';
+            this.gamepadDriver = gamepadDriver(r.platform, r.gamepad_driver);
             this.refreshPermissions();
             // The Windows broker also backs relative mouse input when gamepads are disabled.
-            if (this.platform === 'windows' || this.platform === 'macos') {
+            if (this.platform === 'windows') {
               // Only the refresh button asks GitHub for the latest release.
               this.refreshVirtualInputStatus();
             }

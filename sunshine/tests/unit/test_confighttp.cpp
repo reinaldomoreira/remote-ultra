@@ -1064,6 +1064,8 @@ TEST_F(ConfigHttpTest, PortalTokenResetUsesSessionResolverAndPreservesOtherDeskt
   const auto other_token = test_web_dir / "portal_token.gnome";
   std::ofstream(active_token) << "kde-token";
   std::ofstream(other_token) << "gnome-token";
+  const auto clipboard_answer = test_web_dir / "portal_clipboard";
+  std::ofstream(clipboard_answer) << "refused";
   confighttp::set_portal_token_path_provider_for_testing([this]() {
     return portal::get_saved_token_path_for_testing(test_web_dir, "KDE");
   });
@@ -1076,6 +1078,7 @@ TEST_F(ConfigHttpTest, PortalTokenResetUsesSessionResolverAndPreservesOtherDeskt
   ASSERT_EQ(response->status_code, "200 OK");
   EXPECT_TRUE(nlohmann::json::parse(response->content.string()).at("status").get<bool>());
   EXPECT_FALSE(std::filesystem::exists(active_token));
+  EXPECT_FALSE(std::filesystem::exists(clipboard_answer));
   ASSERT_TRUE(std::filesystem::exists(other_token));
   std::ifstream remaining_token(other_token);
   std::string value;
@@ -1712,6 +1715,26 @@ TEST_F(WebUiProductionRoutesTest, WelcomeBasePathRedirectsToPrefixedWelcomeWitho
   expect_redirect("/welcome/apps", "/welcome/welcome", false);
   expect_page("/welcome/welcome", "/welcome/");
   expect_redirect("/pin", "/welcome", false);
+}
+
+// The account is for authenticated users only, and there is none while no mailbox is known.
+TEST_F(WebUiProductionRoutesTest, AccountIsUnavailableWithoutAMailbox) {
+  ASSERT_NO_FATAL_FAILURE(start_production_server(""));
+  EXPECT_EQ(get("/api/account", false)->status_code, "401 Unauthorized");
+  EXPECT_EQ(nlohmann::json::parse(get("/api/account")->content.string()), nlohmann::json({{"status", true}, {"available", false}}));
+
+  SimpleWeb::CaseInsensitiveMultimap headers {{"Content-Type", "application/json"}};
+  for (const auto *const path : {"/api/account/join", "/api/account/join/confirm", "/api/account/join/cancel", "/api/account/leave"}) {
+    EXPECT_EQ(production_client->request("POST", path, "{}", headers)->status_code, "401 Unauthorized") << path;
+  }
+  headers.emplace("Authorization", create_auth_header("testuser", "testpass"));
+  for (const auto *const path : {"/api/account/join", "/api/account/join/confirm", "/api/account/join/cancel", "/api/account/leave"}) {
+    const auto response = production_client->request("POST", path, "{}", headers);
+    EXPECT_EQ(response->status_code, "400 Bad Request") << path;
+    EXPECT_EQ(nlohmann::json::parse(response->content.string())["error"], "unavailable") << path;
+  }
+  headers.emplace("Origin", "https://elsewhere.example");
+  EXPECT_EQ(nlohmann::json::parse(production_client->request("POST", "/api/account/leave", "{}", headers)->content.string()).value("error", ""), "Missing CSRF token");
 }
 
 // Only authenticated users may view display names, including behind a reverse proxy.

@@ -33,6 +33,7 @@
 #include "src/config.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/remote_ultra/linux/desktop_layout.h"
 #include "src/round_robin.h"
 #include "src/utility.h"
 #include "src/video.h"
@@ -1167,7 +1168,14 @@ namespace platf {
         logical_width = viewport.logical_width;
         logical_height = viewport.logical_height;
 
+        layout_viewport = viewport;
+        layout_revision = enumeration.layout_revision;
+
         switch (card.get_panel_orientation(plane->plane_id)) {
+          case DRM_MODE_ROTATE_0:
+            // The compositor turned the picture for the panel. When the plane turns it instead, the picture is upright.
+            transform = viewport.transform;
+            break;
           case DRM_MODE_ROTATE_270:
             BOOST_LOG(debug) << "Detected panel orientation at 90, swapping width and height.";
             width = viewport.height;
@@ -1728,6 +1736,10 @@ namespace platf {
           }
         }
 
+        if (remote_ultra::desktop_layout::outdated(layout_viewport, layout_revision)) {
+          return capture_e::reinit;
+        }
+
         plane_t plane {drmModeGetPlane(card.fd.el, plane_id)};
         frame_timestamp = std::chrono::steady_clock::now();
         if (const auto vblank = std::exchange(vblank_capture.timestamp, std::nullopt)) {
@@ -1805,6 +1817,8 @@ namespace platf {
       int img_height;  ///< Img height.
       int img_offset_x;  ///< Img offset x.
       int img_offset_y;  ///< Img offset y.
+      touch_port_t layout_viewport;  ///< The monitor in the compositor's layout when capture started.
+      unsigned layout_revision;  ///< Revision of that layout.
 
       kms::empty_plane_timer_t empty_plane_timer {250ms};  ///< Reinitializes capture once the captured plane stays empty.
 
@@ -2144,6 +2158,7 @@ namespace platf {
         img->reset();
 
         if (const auto status = refresh(fb_fd.data(), &img->sd, img->frame_timestamp); status != capture_e::ok) {
+          img->sd.fds.fill(-1);  // fb_fd closes them
           return status;
         }
 
@@ -2250,6 +2265,7 @@ namespace platf {
             monitor_descriptor.viewport.offset_y = monitor->viewport.offset_y;
             monitor_descriptor.viewport.logical_width = monitor->viewport.logical_width;
             monitor_descriptor.viewport.logical_height = monitor->viewport.logical_height;
+            monitor_descriptor.viewport.transform = monitor->viewport.transform;
 
             // A sanity check, it's guesswork after all.
             if (
@@ -2386,6 +2402,7 @@ namespace platf {
       enumeration.cards.emplace_back(entry.path().string(), std::move(crtc_to_monitor));
     }
 
+    enumeration.layout_revision = remote_ultra::desktop_layout::revision();
     std::vector<touch_port_t> compositor_viewports;
     if (!wl::init()) {
       const auto monitors = wl::monitors();

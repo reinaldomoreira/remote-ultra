@@ -35,6 +35,7 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/account.h"
 #include "remote_ultra/clipboard.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/files.h"
@@ -317,13 +318,13 @@ namespace nvhttp {
     const std::scoped_lock lock {remote_ultra::state_file::mutex};
     pt::ptree root;
 
-    if (fs::exists(config::nvhttp.file_state)) {
-      try {
+    try {
+      if (fs::exists(config::nvhttp.file_state)) {
         pt::read_json(config::nvhttp.file_state, root);
-      } catch (std::exception &e) {
-        BOOST_LOG(error) << "Couldn't read "sv << config::nvhttp.file_state << ": "sv << e.what();
-        return false;
       }
+    } catch (std::exception &e) {
+      BOOST_LOG(error) << "Couldn't read "sv << config::nvhttp.file_state << ": "sv << e.what();
+      return false;
     }
 
     root.erase("root"s);
@@ -2094,6 +2095,7 @@ namespace nvhttp {
     const auto clipboard = remote_ultra::clipboard::mount(https_server);
     const auto microphone = remote_ultra::microphone::mount(https_server);
     const auto files = remote_ultra::files::mount(https_server);
+    const auto account = remote_ultra::account::start();
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);
@@ -2206,6 +2208,46 @@ namespace nvhttp {
       return std::nullopt;
     }
     return to_device(*client);
+  }
+
+  bool update_account_clients(const std::vector<remote_ultra::access::device_t> &pair, const std::function<bool(const remote_ultra::access::device_t &)> &unpair) {
+    std::lock_guard lock {client_auth_mutex()};
+    auto &clients = client_root.named_devices;
+    const auto removed = std::erase_if(clients, [&unpair](const named_cert_t &client) {
+      if (!unpair(to_device(client))) {
+        return false;
+      }
+      record_access(remote_ultra::connection_log::event_e::removed, client);
+      return true;
+    });
+
+    if (removed != 0) {
+      rebuild_client_cert_chain();  // before saving, which can take long
+    }
+
+    const auto old_count = clients.size();
+    for (const auto &device : pair) {
+      const auto certificate = crypto::x509(device.cert);
+      const bool known = std::ranges::any_of(clients, [&certificate](const named_cert_t &client) {
+        const auto existing = crypto::x509(client.cert);
+        return existing && X509_cmp(existing.get(), certificate.get()) == 0;
+      });
+      if (!known) {
+        clients.push_back({device.name, device.uuid, device.cert, device.enabled, device.grant});
+      }
+    }
+
+    // Also when nothing changed here: an earlier change may not be in the file yet.
+    const bool saved = save_state();
+    if (saved) {
+      std::for_each(clients.begin() + old_count, clients.end(), [](const named_cert_t &client) {
+        record_access(remote_ultra::connection_log::event_e::approved, client);
+      });
+    } else {
+      clients.erase(clients.begin() + old_count, clients.end());
+    }
+    rebuild_client_cert_chain();
+    return saved;
   }
 
   /**

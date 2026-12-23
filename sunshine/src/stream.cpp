@@ -1322,11 +1322,22 @@ namespace stream {
       input::release(session->input);
       input::terminate_gamepads(session->client_cert);
     } else if (level < previous) {
-      input::release(session->input);
+      input::release(session->input, level < remote_ultra::access::level_e::gamepad);
     }
     if (session->state == session::state_e::RUNNING && remote_ultra::virtual_display::privacy_lost()) {
       BOOST_LOG(info) << "Ending a stream: privacy mode is on and the last virtual monitor is gone"sv;
       session::end(*session);
+    }
+  }
+
+  /**
+   * @brief Unplug the gamepads kept from an earlier stream of a client that may not use them any more.
+   *
+   * @param session Session that starts; the control stream must not know it yet.
+   */
+  void unplug_refused_gamepads(const session_t &session) {
+    if (session.access_level < remote_ultra::access::level_e::gamepad) {
+      input::release(session.input, true);
     }
   }
 
@@ -1971,7 +1982,6 @@ namespace stream {
       frame_network_latency_logger.first_point_now();
 
       auto *session = packet->channel_data;
-      std::this_thread::sleep_for(20ms);  // TEMPORARY: a slow sender
       auto lowseq = session->video.lowseq;
 
       std::string_view payload {(char *) packet->data(), packet->data_size()};
@@ -2294,7 +2304,6 @@ namespace stream {
 
       TUPLE_2D_REF(channel_data, packet_data, *packet);
       auto *session = channel_data;
-      std::this_thread::sleep_for(8ms);  // TEMPORARY: a slow sender
 
       auto sequenceNumber = session->audio.sequenceNumber;
       auto timestamp = session->audio.timestamp;
@@ -2766,6 +2775,7 @@ namespace stream {
 
       const auto addr = boost::asio::ip::make_address(addr_string);
       session.input = input::alloc(session.mail, session.input_session_id, session.is_monitor ? session.config.monitor.output_name : std::string {}, session.access_level == remote_ultra::access::level_e::full || !any_running());
+      unplug_refused_gamepads(session);
       session.control.expected_peer_address = addr_string;
       BOOST_LOG(debug) << "Expecting incoming session connections from "sv << addr_string;
 
@@ -2918,6 +2928,7 @@ namespace stream {
     session->access_level = session->permission->level();
     session->is_monitor = true;
     session->input = input::alloc(session->mail, cert, "monitor");
+    unplug_refused_gamepads(*session);
     session->videoThread = std::jthread {[]() {
     }};
     session->audioThread = std::jthread {[]() {

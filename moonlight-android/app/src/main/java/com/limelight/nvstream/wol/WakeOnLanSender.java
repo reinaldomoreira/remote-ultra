@@ -41,6 +41,10 @@ public class WakeOnLanSender {
 
         // Try the dynamic ports
         for (int port : DYNAMIC_PORTS_TO_TRY) {
+            // remote_ultra: DatagramPacket refuses it, and not with an IOException
+            if ((port - 47989) + httpPort > 65535) {
+                continue;
+            }
             try {
                 DatagramPacket dp = new DatagramPacket(payload, payload.length);
                 dp.setAddress(address);

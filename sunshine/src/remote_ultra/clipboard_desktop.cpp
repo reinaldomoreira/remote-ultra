@@ -32,6 +32,7 @@
     #include <ole2.h>
   #elif !defined(__APPLE__)
     // local includes
+    #include "linux/clipboard_portal.h"
     #include "linux/clipboard_wayland.h"
     #include "src/logging.h"
   #endif
@@ -193,12 +194,20 @@ namespace remote_ultra::clipboard {
   bool desktop_start(std::function<void(content_t)> on_change, std::function<bool()> is_active) {
   #if !defined(_WIN32) && !defined(__APPLE__)
     // First: Qt may run under Xwayland, which only sees this clipboard at times.
-    if (const auto session = wayland::start(on_change, is_active); session != wayland::session_e::none) {
-      const bool is_shared = session == wayland::session_e::shared;
-      if (!is_shared) {
-        BOOST_LOG(warning) << "The clipboard is not shared: this Wayland session (GNOME, for one) lacks a data-control protocol";
-      }
-      return is_shared;
+    switch (wayland::start(on_change, is_active)) {
+      using enum wayland::session_e;
+      case shared:
+        return true;
+      case unsupported:
+        return portal::start(std::move(on_change), std::move(is_active));
+      case unresponsive:
+        // Once: clients keep asking.
+        if (static bool is_logged = false; !std::exchange(is_logged, true)) {
+          BOOST_LOG(warning) << "The clipboard is not shared: the Wayland session does not answer";
+        }
+        return false;
+      case none:
+        break;
     }
   #endif
     static std::shared_future<bool> started;  // Only the web server's thread gets here.
@@ -249,7 +258,7 @@ namespace remote_ultra::clipboard {
 
   bool desktop_write(content_t content) {
   #if !defined(_WIN32) && !defined(__APPLE__)
-    if (wayland::write(content)) {
+    if (wayland::write(content) || portal::write(content)) {
       return true;
     }
   #endif
