@@ -99,6 +99,7 @@ packaging-windows: # the Windows installer with host and client, and the update 
   - 'tooling/secure-desktop.ps1'
   - 'tooling/hidden-stream.ps1'
   - 'tooling/close-hidden.ps1'
+  - 'tooling/displays.ps1'
   - 'sunshine/tools/sunshinesvc.cpp' # these: capture, input and the service on the sign-in and lock screens
   - 'sunshine/src/platform/windows/**'
   - 'sunshine/src/remote_ultra/windows/**'

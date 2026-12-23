@@ -199,7 +199,9 @@ export async function stream({
   const children = [];
 
   let host;
-  let hostStopped = new Promise(() => {}); // a service has no process to watch
+  let hostFailed;
+  const hostStopped = new Promise((_, fail) => { hostFailed = fail; }); // never with a service: it has no process to watch
+  hostStopped.catch(() => {}); // seen by whatever waits for it
   let hostKilled = false;
   const start = (name, exe, args, options) => {
     // What ran beside a host that stopped may go on, and nobody would stop a client it starts now
@@ -280,24 +282,37 @@ export async function stream({
     const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
     const waiting = new AbortController();
-    if (service) {
-      serviceCommand('Restart-Service', service);
-    } else {
+    const startHost = () => {
       host = start('host', hostExe, [conf], inBuild);
-      hostStopped = new Promise((_, fail) => {
-        host.once('error', fail);
-        host.once('exit', (code, signal) => {
-          waiting.abort(); // it also stops at the end of every run
-          if (!hostKilled) fail(new Error(`the host stopped with ${exitReason(code, signal)}`));
-        });
+      hostKilled = false;
+      host.once('error', hostFailed);
+      host.once('exit', (code, signal) => {
+        waiting.abort(); // it also stops at the end of every run
+        if (!hostKilled) hostFailed(new Error(`the host stopped with ${exitReason(code, signal)}`));
       });
-      hostStopped.catch(() => {}); // seen by whatever waits for it
-    }
-    await until('the host answers', 60, async () => {
-      if (host && gone(host)) throw new Error('the host stopped at startup');
-      return api('GET', 'clients/list').catch(() => null);
-    });
-    console.log('host: running');
+    };
+    const hostAnswers = async () => {
+      await until('the host answers', 60, async () => {
+        if (host && gone(host)) throw new Error('the host stopped at startup');
+        return api('GET', 'clients/list').catch(() => null);
+      });
+      console.log('host: running');
+    };
+    if (service) serviceCommand('Restart-Service', service);
+    else startHost();
+    await hostAnswers();
+    // Kills the host as a crash would, and starts it again. Its service does that by itself.
+    const crashHost = async () => {
+      if (service) {
+        serviceCommand('Stop-Process -Force -Name', 'sunshine');
+      } else {
+        killHost();
+        await until('the host is gone', 12, () => gone(host));
+        host = undefined;
+        startHost();
+      }
+      await hostAnswers();
+    };
 
     if (!clientPath) {
       const result = await Promise.race([hostStopped, run({ address, api, hostLog })]);
@@ -305,10 +320,10 @@ export async function stream({
       return result;
     }
 
-    const startIn = (home, name, args, exe = clientExe) => {
+    const startIn = (home, name, args, exe = clientExe, env = {}) => {
       const hidden = {
         cwd: home,
-        env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
+        env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv, ...env },
       };
       // Only Windows has hidden desktops: elsewhere the client's window shows
       return process.platform === 'win32'
@@ -317,8 +332,9 @@ export async function stream({
         ], hidden)
         : start(name, exe, args, hidden);
     };
-    // Pairs a client that keeps its identity and settings in the folder `home`; `access` goes into the answer to its PIN
-    const pairClient = async (name, home, access = {}) => {
+    // Pairs a client that keeps its identity and settings in the folder `home`; `access` goes into the answer to its PIN,
+    // `env` into its environment when it streams
+    const pairClient = async (name, home, access = {}, env = {}) => {
       const settings = join(home, pairingSettings);
       mkdirSync(dirname(settings), { recursive: true });
       writeFileSync(join(home, 'portable.dat'), '');
@@ -358,12 +374,12 @@ export async function stream({
         // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
         writeFileSync(settings, readFileSync(settings, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
       }
-      return (...args) => startIn(home, ...args);
+      return (streamName, args) => startIn(home, streamName, args, clientExe, env);
     };
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await Promise.race([hostStopped, run({ dir, address, api, killHost, startClient, pairClient, hostLog, gone, proxy })]);
+      const result = await Promise.race([hostStopped, run({ dir, address, api, killHost, crashHost, startClient, pairClient, hostLog, gone, proxy })]);
       passed = true;
       return result;
     }
