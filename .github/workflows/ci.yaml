@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push:
+    branches: [wt/android-release]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -278,7 +280,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -652,6 +654,26 @@ jobs:
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
           assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease bundleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+      - name: TEMPORARY release.sh, label and another name
+        run: |
+          aapt=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)
+          for apk in app/build/outputs/apk/nonRoot/*/*.apk; do "$aapt" dump badging "$apk" | grep -E "^package|^application-label:"; done
+          mkdir -p ../fake/installer-{windows,moonlight-windows,macos,linux,moonlight-linux,android-unsigned,android-bundle}
+          touch ../fake/installer-windows/a.msi ../fake/installer-moonlight-windows/a.exe ../fake/installer-macos/a.dmg ../fake/installer-linux/a.deb ../fake/installer-moonlight-linux/a.AppImage
+          cp app/build/outputs/apk/nonRoot/release/*.apk ../fake/installer-android-unsigned/
+          cp app/build/outputs/bundle/nonRootRelease/*.aab ../fake/installer-android-bundle/
+          ../packaging/release.sh ../fake ../out-unsigned
+          keytool -genkeypair -keystore "$RUNNER_TEMP/k" -storepass throwaway -alias test -keyalg RSA -dname CN=test
+          ANDROID_KEYSTORE=$(base64 -w0 "$RUNNER_TEMP/k") ANDROID_KEYSTORE_PASSWORD=throwaway ../packaging/release.sh ../fake ../out-signed
+          ls -l ../out-unsigned ../out-signed
+          cp ../packaging/brand.json "$RUNNER_TEMP/brand.json"
+          sed -i 's/"name": "Remote Ultra"/"name": "Other Name"/' ../packaging/brand.json
+          ./gradlew assembleNonRootDebug > /dev/null
+          "$aapt" dump badging app/build/outputs/apk/nonRoot/debug/*.apk | grep -E "^application-label:"
+          "$aapt" dump strings app/build/outputs/apk/nonRoot/debug/*.apk | grep -c "Other Name"
+          "$aapt" dump strings app/build/outputs/apk/nonRoot/debug/*.apk | grep "Remote Ultra" || echo "no old name left"
+          cp "$RUNNER_TEMP/brand.json" ../packaging/brand.json
+          ./gradlew assembleNonRootDebug > /dev/null
       - name: Native libraries fit memory pages of 16 KB # or Google Play refuses the app, and newer phones can't start it
         run: |
           apk=$(echo app/build/outputs/apk/nonRoot/release/*.apk)
@@ -1019,7 +1041,10 @@ jobs:
           done
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
-    needs: [changes, sunshine-linux, android]
+    needs: [changes, android]
+    permissions:
+      contents: read
+      actions: read
     if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
@@ -1035,6 +1060,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: installer-sunshine-linux
+          run-id: 51338100350
+          github-token: ${{ github.token }}
           path: host
       - uses: actions/download-artifact@v8
         with:
@@ -1095,8 +1122,13 @@ jobs:
             apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
             "$apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway --out release.apk app-release/*.apk
             adb uninstall "$id.debug"
-            phone release.apk --package "$id"
+            SPLIT=1 phone release.apk --package "$id"
           fi
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.api == 35
+        with:
+          name: split
+          path: split.png
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

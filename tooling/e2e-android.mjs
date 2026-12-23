@@ -501,6 +501,42 @@ async function main() {
       if (problems.length) throw new Error(problems.join('; '));
       const ours = opt.package !== 'com.limelight';
       if (ours) await changeDisplay(hostLog);
+      else { // TEMPORARY: stock lacks the fix
+        const before = sessions(hostLog());
+        shell('wm density 320');
+        await sleep(8000);
+        const { sent } = hostReport(hostLog());
+        await sleep(3000);
+        console.log('TEMPORARY stock after density: sent', hostReport(hostLog()).sent - sent, 'sessions', sessions(hostLog()) - before, 'in front', streaming());
+        shell('wm density reset');
+      }
+      if (process.env.SPLIT) { // TEMPORARY
+        try {
+          shell('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton');
+          await sleep(3000);
+          await openMenu();
+          await tap('Show extra keys', 20, is('Show extra keys'));
+          const where = (what) => {
+            const all = dump();
+            console.log('TEMPORARY', what, 'Ctrl', JSON.stringify(all.find(is('Ctrl'))), shell('dumpsys window | grep -iE "mCurrentFocus|type=navigationBars" | sort -u | head -8'));
+          };
+          where('full screen');
+          const task = /taskId=(\d+)[^]*?com\.limelight\.Game/.exec(shell('am stack list'))?.[1] ?? /Task\{\S+ #(\d+)[^\n]*\n[^]*?com\.limelight\.Game/.exec(shell('dumpsys activity activities'))?.[1];
+          console.log('TEMPORARY tasks', shell('am stack list'));
+          console.log('TEMPORARY help', shell('dumpsys activity service SystemUIService WMShell help 2>&1 | grep -iA12 split || true'));
+          const ids = [...shell('am stack list').matchAll(/taskId=(\d+): (\S+)/g)];
+          const game = ids.find(([, , name]) => name.includes('limelight.Game'))?.[1] ?? task;
+          console.log('TEMPORARY game task', game, shell(`dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage ${game} 1 2>&1; settings put system accelerometer_rotation 0; settings put system user_rotation 0`));
+          await sleep(6000);
+          console.log('TEMPORARY split', shell('am stack list'), shell('dumpsys activity activities | grep -iE "Resumed|windowingMode=multi|mode=multi" | head'));
+          shell('input tap 360 1000');
+          await sleep(2000);
+          where('split');
+          writeFileSync('split.png', adb('exec-out', 'screencap', '-p'));
+        } catch (error) {
+          console.log('TEMPORARY split failed', error.message);
+        }
+      }
       let checkAgain;
       if (opt['test-app']) {
         await checkGestures({
