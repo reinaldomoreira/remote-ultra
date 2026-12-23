@@ -972,6 +972,8 @@ jobs:
           export DISPLAY=:90
           sudo /usr/lib/xorg/Xorg $DISPLAY -config "$PWD/xorg.conf" -logfile "$PWD/xorg.log" -noreset -novtswitch -sharevts -ac > /dev/null 2>&1 &
           timeout 30 sh -c 'until xrandr > /dev/null 2>&1; do sleep 0.2; done'
+          xrandr | grep -v '^   [0-9]' # TEMP
+          xrandr --addmode DUMMY1 1920x1080
           xrandr --output DUMMY0 --mode 1920x1080 --pos 0x0 --output DUMMY1 --mode 1920x1080 --pos 1920x0
           openbox > openbox.log 2>&1 &
           # The host's apps play a tone into `speakers`, the clients into another device
