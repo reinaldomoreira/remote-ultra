@@ -1,5 +1,5 @@
 <!-- The one Windows installer (x64): the client in <folder>\client and, if chosen, the host in <folder>. build.ps1 builds it.
-     Silent: msiexec /i <file> /qn [HOST=1] [REPLACE_STOCK=1] -->
+     Silent: msiexec /i <file> /qn [HOST=1] [REPLACE_STOCK=1]. REOPEN=1 starts the client at the end, for its updater. -->
 
 <!-- Whether a new installation includes the host. The only place that says so: 0 or 1. -->
 <?define HostByDefault = "0" ?>
@@ -21,6 +21,7 @@
     <Property Id="HOST" Secure="yes" />
     <?endif?>
     <Property Id="REPLACE_STOCK" Secure="yes" />
+    <Property Id="REOPEN" Secure="yes" />
     <!-- The start types of both services: #2 automatic, #3 manual, #4 disabled. Secure, as the search runs only once. -->
     <Property Id="HOST_START" Secure="yes">
       <RegistrySearch Id="HostStart" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\$(Service)" Name="Start" Type="raw" />
@@ -92,26 +93,27 @@
     <StandardDirectory Id="ProgramMenuFolder" />
 
     <!-- WixQuietExec shows no window and puts the output into the installer's log. -->
-    <?define Setup = "&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]scripts\sunshine-setup.ps1&quot; -Silent -Action" ?>
     <CustomAction Id="StockInUse" Error="Stock Sunshine is installed and can't run beside this host. Add REPLACE_STOCK=1 to turn it off and copy its settings and pairings." />
     <CustomAction Id="RestoreStock" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="rollback" Impersonate="no" Return="ignore" />
     <CustomAction Id="StopStock" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="ignore" />
     <CustomAction Id="DisableStock" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="check" />
-    <CustomAction Id="SetUpHost" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="SetUpHost" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="KeepHostType" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="CleanUpHost" DllEntry="WixQuietExec64" BinaryRef="Wix4UtilCA_X64" Execute="deferred" Impersonate="no" Return="ignore" />
     <SetProperty Id="RestoreStock" Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;&quot;[System64Folder]sc.exe&quot; config SunshineService start= [STOCK] &amp; &quot;[System64Folder]net.exe&quot; start SunshineService&quot;" Before="RestoreStock" Sequence="execute" />
     <SetProperty Id="StopStock" Value="&quot;[System64Folder]net.exe&quot; stop SunshineService" Before="StopStock" Sequence="execute" />
     <SetProperty Id="DisableStock" Value="&quot;[System64Folder]sc.exe&quot; config SunshineService start= disabled" Before="DisableStock" Sequence="execute" />
-    <SetProperty Id="SetUpHost" Value="$(Setup) install" Before="SetUpHost" Sequence="execute" />
+    <SetProperty Id="SetUpHost" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]scripts\sunshine-setup.ps1&quot; -Silent -Action install" Before="SetUpHost" Sequence="execute" />
     <SetProperty Id="KeepHostType" Value="&quot;[System64Folder]sc.exe&quot; config $(Service) start= [HOST_TYPE]" Before="KeepHostType" Sequence="execute" />
     <!-- A silent upgrade could not install the driver again: Windows would have to ask about its publisher. -->
     <SetProperty Action="KeepDriver" Id="KEEPDRIVER" Value="-KeepVirtualDisplay" After="CostFinalize" Sequence="execute" Condition="UPGRADINGPRODUCTCODE" />
-    <SetProperty Id="CleanUpHost" Value="$(Setup) uninstall [KEEPDRIVER]" Before="CleanUpHost" Sequence="execute" />
+    <SetProperty Id="CleanUpHost" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]scripts\sunshine-setup.ps1&quot; -Silent -Action uninstall [KEEPDRIVER]" Before="CleanUpHost" Sequence="execute" />
     <!-- Session 0, where all of this runs, can't show the question about the driver's publisher: ask again as the user.
          The path comes from the working directory, as a quote in it would break the command. -->
     <CustomAction Id="InstallDriver" Directory="INSTALLFOLDER" Execute="immediate" Return="ignore"
                   ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -WindowStyle Hidden -NoProfile -Command &quot;Start-Process -Wait -Verb RunAs -FilePath (Join-Path $PWD.ProviderPath 'tools\remote_ultra_vdd.exe') -ArgumentList install&quot;" />
+    <!-- Immediate: with the rights of whoever started the installer, not with its own. -->
+    <CustomAction Id="Reopen" FileRef="ClientExe" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
 
     <InstallExecuteSequence>
       <!-- Announced in the dialog; without one, somebody has to say so. -->
@@ -124,6 +126,7 @@
       <Custom Action="SetUpHost" Before="InstallServices" Condition="&amp;Host=3" />
       <Custom Action="KeepHostType" After="InstallServices" Condition="HOST_TYPE AND &amp;Host=3" />
       <Custom Action="InstallDriver" After="InstallFinalize" Condition="&amp;Host=3 AND UILevel=5" />
+      <Custom Action="Reopen" After="InstallDriver" Condition="REOPEN=&quot;1&quot; AND &amp;Client=3" />
     </InstallExecuteSequence>
 
     <UI Id="AppUI">
