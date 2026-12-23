@@ -472,7 +472,8 @@ namespace remote_ultra::files {
     answer_t get(const user_t &user, const request_t &request, const SimpleWeb::CaseInsensitiveMultimap &query) {
       const auto index = number(field(query, "index"));
       const auto offset = number(field(query, "offset"));
-      if (!index || !offset) {
+      const auto length = query.contains("length") ? number(field(query, "length")) : max_chunk;
+      if (!index || !offset || !length || *length == 0 || *length > max_chunk) {
         return {status_e::client_error_bad_request};
       }
       const auto found = find(request, field(query, "offer"), *index);
@@ -494,7 +495,7 @@ namespace remote_ultra::files {
         if (!is_same()) {
           return;
         }
-        std::string body(std::min<std::uintmax_t>(max_chunk, file.size - *offset), '\0');
+        std::string body(std::min(*length, file.size - *offset), '\0');
         std::ifstream input {file.path, std::ios::binary};
         input.seekg(static_cast<std::streamoff>(*offset));
         if (input.read(body.data(), static_cast<std::streamsize>(body.size())) && is_same()) {

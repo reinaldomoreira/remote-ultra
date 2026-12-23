@@ -601,6 +601,13 @@ TEST_F(FilesTest, LongFileIsSentInPieces) {
   EXPECT_EQ(fetch(offer, max_chunk).body, "end");
 }
 
+TEST_F(FilesTest, PieceIsNoLongerThanAskedFor) {
+  copy_file("abcdef");
+  const std::string query = "?offer=" + list()["offer"].get<std::string>() + "&index=0&offset=";
+  EXPECT_EQ(get(query + "1&length=2").body, "bc");
+  EXPECT_EQ(get(query + "4&length=262144").body, "ef");
+}
+
 TEST_F(FilesTest, UnknownOfferIsGoneWithoutReadingTheClipboard) {
   const auto answer = fetch("0");
   EXPECT_EQ(answer.status, "410");
@@ -652,7 +659,7 @@ TEST_F(FilesTest, OfferOfAnotherStreamIsGone) {
 TEST_F(FilesTest, BadRequestsForAnOfferAreRefused) {
   copy_file("abc");
   const std::string offer = list()["offer"];
-  for (const auto *const query : {"&index=1&offset=0", "&index=-1&offset=0", "&index=0&offset=3", "&index=0", "&offset=0", "&index=0&offset=1x"}) {
+  for (const auto *const query : {"&index=1&offset=0", "&index=-1&offset=0", "&index=0&offset=3", "&index=0", "&offset=0", "&index=0&offset=1x", "&index=0&offset=0&length=0", "&index=0&offset=0&length=262145", "&index=0&offset=0&length=", "&index=0&offset=0&length=-1"}) {
     EXPECT_EQ(get("?offer=" + offer + query).status, "400") << query;
   }
 }
