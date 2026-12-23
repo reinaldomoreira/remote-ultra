@@ -112,7 +112,9 @@ private slots:
         QUdpSocket host;
         QVERIFY(host.bind(QHostAddress::LocalHost));
         QVERIFY(Reconnect::canSend(QHostAddress::LocalHost, host.localPort()));
-        QVERIFY(!Reconnect::canSend(QHostAddress::LocalHost, 0)); // no system sends to port 0
+#ifndef Q_OS_WIN32 // Windows sends to port 0
+        QVERIFY(!Reconnect::canSend(QHostAddress::LocalHost, 0));
+#endif
     }
 
     void newProcessNeedsADisplayToOpenOn()
