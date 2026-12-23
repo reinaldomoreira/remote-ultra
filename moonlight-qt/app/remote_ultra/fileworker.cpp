@@ -28,7 +28,7 @@
 #define PART_DAYS 7
 
 #define REQUEST_TIMEOUT_MS 30000
-#define IDLE_CONNECTION_S 5 // longer than any pause between two chunks
+#define IDLE_CONNECTION_S 3 // longer than any pause between two chunks; the host closes after 5
 #define MAX_LIST_BYTES (4 * 1024 * 1024)
 #define MAX_LISTED_FILES 1000
 
