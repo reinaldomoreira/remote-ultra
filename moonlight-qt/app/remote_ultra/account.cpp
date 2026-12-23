@@ -1061,6 +1061,9 @@ void Account::showCode()
     }
     m_Showing.reset();
     setJoin({ { "state", "connecting" } });
+    if (!m_Busy) {
+        return; // whoever heard of it has left
+    }
     gather([this]() {
         if (m_Join["state"] != "connecting") {
             finish("cancelled");
