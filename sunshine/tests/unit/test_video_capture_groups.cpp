@@ -204,9 +204,9 @@ TEST(VideoCaptureGroupTest, SeparatesMonitorsOfTheSameEncoder) {
   };
   video::encoder_t encoder {};
   auto unpinned = groups.ref(&encoder);
-  auto left = groups.ref(&encoder, "left");
-  auto right = groups.ref(&encoder, "right");
-  auto left_again = groups.ref(&encoder, "left");
+  auto left = groups.ref(&encoder, 1);
+  auto right = groups.ref(&encoder, 2);
+  auto left_again = groups.ref(&encoder, 1);
   EXPECT_EQ(starts, 3);
   EXPECT_NE(left.get(), right.get());
   EXPECT_NE(left.get(), unpinned.get());
@@ -260,10 +260,10 @@ namespace {
     }
 
     /**
-     * @brief Group a new session joins.
+     * @brief Place of a new session, which it holds while it streams.
      */
-    std::string join(const std::string &output_name) {
-      return video::capture_group_output(claims, &encoder, platf::mem_type_e::system, output_name, source);
+    video::capture_group_t join(const std::string &output_name) {
+      return video::select_capture_group(claims, &encoder, platf::mem_type_e::system, output_name, source);
     }
 
     /**
@@ -271,10 +271,10 @@ namespace {
      *
      * @return Display the worker captures.
      */
-    std::string run_worker(const std::string &output_name, std::vector<std::string> &names, int &index, std::optional<int> hotkey = {}) {
+    std::string run_worker(int worker, std::vector<std::string> &names, int &index, std::optional<int> hotkey = {}) {
       std::uint64_t applied = 0;
       const video::display_switch_state_t::request_t request {hotkey ? 1u : 0u, hotkey};
-      stays_on = video::update_display(claims, &encoder, platf::mem_type_e::system, output_name, request, names, index, applied, source);
+      stays_on = video::update_display(claims, &encoder, platf::mem_type_e::system, worker, request, names, index, applied, source);
       return names[index];
     }
 
@@ -306,125 +306,202 @@ namespace {
 TEST_F(CaptureDisplaysTest, UnpinnedSessionStartsOnTheConfiguredMonitorOrTheFirstOne) {
   std::vector<std::string> names;
   int index = -1;
-  EXPECT_EQ(run_worker("", names, index), "D1");
+  EXPECT_EQ(run_worker(join("").worker, names, index), "D1");
 
   config::video.output_name = "id-2";
   names.clear();
   index = -1;
-  EXPECT_EQ(run_worker("", names, index), "D2");
+  EXPECT_EQ(run_worker(join("").worker, names, index), "D2");
 }
 
 TEST_F(CaptureDisplaysTest, UnpinnedSessionSharesThePinnedWorkerOfTheConfiguredMonitor) {
   config::video.output_name = "id-2";
-  EXPECT_EQ(join("id-2"), "id-2");
-  EXPECT_EQ(join(""), "id-2");
+  const auto pinned = join("id-2");
+  const auto desktop = join("");
+  EXPECT_EQ(desktop.worker, pinned.worker);
+  EXPECT_FALSE(desktop.monitor);
 }
 
-TEST_F(CaptureDisplaysTest, UnpinnedSessionSharesThePinnedWorkerOfTheDefaultMonitor) {
-  EXPECT_EQ(join("id-1"), "id-1");
-  EXPECT_EQ(join(""), "id-1");
-  EXPECT_EQ(join("id-2"), "id-2");
+TEST_F(CaptureDisplaysTest, EachPinnedMonitorGetsItsOwnWorker) {
+  const auto first = join("id-1");
+  const auto second = join("id-2");
+  EXPECT_NE(first.worker, second.worker);
+  EXPECT_EQ(join("id-1").worker, first.worker);
+  EXPECT_EQ(join("").worker, first.worker);
 }
 
-TEST_F(CaptureDisplaysTest, DefaultMonitorThatDisappearsIsWaitedFor) {
+TEST_F(CaptureDisplaysTest, PinnedMonitorThatDisappearsIsWaitedFor) {
   std::vector<std::string> names;
   int index = -1;
-  const auto group = join("id-1");
-  ASSERT_EQ(run_worker(group, names, index), "D1");
+  const auto pinned = join("id-1");
+  ASSERT_EQ(run_worker(pinned.worker, names, index), "D1");
 
   outputs.erase("id-1");
   available = {"D2"};
-  EXPECT_EQ(run_worker(group, names, index), "");
+  EXPECT_EQ(run_worker(pinned.worker, names, index), "");
   EXPECT_EQ(stays_on, "id-1");
+  EXPECT_EQ(join("id-1").worker, pinned.worker);
 
   outputs["id-1"] = "D7";
   available = {"D2", "D7"};
-  EXPECT_EQ(run_worker(group, names, index), "D7");
+  EXPECT_EQ(run_worker(pinned.worker, names, index), "D7");
 }
 
 TEST_F(CaptureDisplaysTest, MonitorSharedWithAnEarlierUnpinnedSessionIsWaitedFor) {
   std::vector<std::string> names;
   int index = -1;
-  ASSERT_EQ(join(""), "");
-  ASSERT_EQ(run_worker("", names, index), "D1");
-  ASSERT_EQ(join("id-1"), "");
+  const auto desktop = join("");
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
+  const auto pinned = join("id-1");
+  ASSERT_EQ(pinned.worker, desktop.worker);
 
   outputs.erase("id-1");
   available = {"D2"};
-  EXPECT_EQ(run_worker("", names, index), "");
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "");
   EXPECT_EQ(stays_on, "id-1");
-  EXPECT_EQ(join("id-1"), "");
-
-  outputs["id-1"] = "D7";
-  available = {"D2", "D7"};
-  EXPECT_EQ(run_worker("", names, index), "D7");
 }
 
-TEST_F(CaptureDisplaysTest, MonitorSharedWithAnUnpinnedSessionIgnoresSwitches) {
+TEST_F(CaptureDisplaysTest, UnpinnedSessionMovesOnWhenTheMonitorDisappearsAfterThePinnedOneLeft) {
+  auto pinned = join("id-1");
+  const auto desktop = join("");
+  ASSERT_EQ(desktop.worker, pinned.worker);
   std::vector<std::string> names;
   int index = -1;
-  ASSERT_EQ(run_worker("", names, index), "D1");
-  ASSERT_EQ(join("id-1"), "");
-  EXPECT_EQ(run_worker("", names, index, 1), "D1");
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
+
+  pinned = {};
+  outputs.erase("id-1");
+  available = {"D2"};
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "D2");
+  EXPECT_EQ(stays_on, "");
+}
+
+TEST_F(CaptureDisplaysTest, UnpinnedSessionMovesOnWhenThePinnedOneLeavesWhileTheMonitorIsMissing) {
+  const auto desktop = join("");
+  std::vector<std::string> names;
+  int index = -1;
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
+  auto pinned = join("id-1");
+  ASSERT_EQ(pinned.worker, desktop.worker);
+  outputs.erase("id-1");
+  available = {"D2"};
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "");
+
+  pinned = {};
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "D2");
+}
+
+TEST_F(CaptureDisplaysTest, SwitchesWorkAgainWhenThePinnedSessionLeaves) {
+  auto pinned = join("id-1");
+  const auto desktop = join("");
+  std::vector<std::string> names;
+  int index = -1;
+  ASSERT_EQ(run_worker(desktop.worker, names, index, 1), "D1");
+
+  pinned = {};
+  EXPECT_EQ(run_worker(desktop.worker, names, index, 1), "D2");
+}
+
+TEST_F(CaptureDisplaysTest, MonitorIsKeptWhileAnotherSessionAskedForIt) {
+  auto first = join("id-1");
+  const auto second = join("id-1");
+  first = {};
+  EXPECT_EQ(claims.monitor(&encoder, second.worker), "id-1");
+}
+
+TEST_F(CaptureDisplaysTest, PinnedSessionGetsANewWorkerAfterTheFormerOneMovedOn) {
+  auto pinned = join("id-1");
+  const auto desktop = join("");
+  std::vector<std::string> names;
+  int index = -1;
+  pinned = {};
+  ASSERT_EQ(run_worker(desktop.worker, names, index, 1), "D2");
+
+  pinned = join("id-1");
+  EXPECT_NE(pinned.worker, desktop.worker);
+  EXPECT_EQ(run_worker(desktop.worker, names, index, 0), "D2");
 }
 
 TEST_F(CaptureDisplaysTest, SelectionIsRepeatedWhenASessionJoinsDuringTheRefresh) {
+  const auto desktop = join("");
   std::vector<std::string> names;
   int index = -1;
-  ASSERT_EQ(run_worker("", names, index), "D1");
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
   std::uint64_t applied = 0;
-  ASSERT_EQ(join("id-1"), "");
-  EXPECT_FALSE(claims.select(&encoder, "", "", {1, 1}, names, index, applied));
+  const auto pinned = join("id-1");
+  EXPECT_FALSE(claims.select(&encoder, desktop.worker, "", {1, 1}, names, index, applied));
   EXPECT_EQ(index, 0);
   EXPECT_EQ(applied, 0);
 }
 
-TEST_F(CaptureDisplaysTest, DefaultMonitorGetsItsOwnWorkerWhileTheUnpinnedOneShowsAnother) {
-  std::vector<std::string> names;
-  int index = -1;
-  join("");
-  ASSERT_EQ(run_worker("", names, index, 1), "D2");
-  EXPECT_EQ(join("id-1"), "id-1");
+#if defined(_WIN32) || defined(__APPLE__)
+TEST_F(CaptureDisplaysTest, PinnedSessionSharesAnUnpinnedWorkerThatIsStillStarting) {
+  const auto desktop = join("");
+  EXPECT_EQ(join("id-1").worker, desktop.worker);
 }
+#endif
 
-TEST_F(CaptureDisplaysTest, MonitorTheUnpinnedWorkerSwitchedToSharesThatWorker) {
+TEST_F(CaptureDisplaysTest, PinnedMonitorGetsItsOwnWorkerWhileTheUnpinnedOneShowsAnother) {
   std::vector<std::string> names;
   int index = -1;
-  join("");
-  ASSERT_EQ(run_worker("", names, index, 1), "D2");
-  EXPECT_EQ(join("id-2"), "");
+  const auto desktop = join("");
+  ASSERT_EQ(run_worker(desktop.worker, names, index, 1), "D2");
+  EXPECT_NE(join("id-1").worker, desktop.worker);
+  EXPECT_EQ(join("id-2").worker, desktop.worker);
 }
 
 TEST_F(CaptureDisplaysTest, UnpinnedSessionSharesThePinnedWorkerOfTheOnlyMonitorLeft) {
-  ASSERT_EQ(join("id-2"), "id-2");
+  const auto pinned = join("id-2");
   available = {"D2"};
-  EXPECT_EQ(join(""), "id-2");
+  EXPECT_EQ(join("").worker, pinned.worker);
 }
 
 TEST_F(CaptureDisplaysTest, SwitchToAPinnedMonitorIsRefused) {
   std::vector<std::string> names;
   int index = -1;
-  ASSERT_EQ(join("id-2"), "id-2");
-  join("");
-  EXPECT_EQ(run_worker("", names, index), "D1");
-  EXPECT_EQ(run_worker("", names, index, 1), "D1");
+  const auto pinned = join("id-2");
+  const auto desktop = join("");
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "D1");
+  EXPECT_EQ(run_worker(desktop.worker, names, index, 1), "D1");
 }
 
 TEST_F(CaptureDisplaysTest, UnpinnedWorkerThatLostItsMonitorAvoidsPinnedOnes) {
   available = {"D1", "D2", "D3"};
   std::vector<std::string> names;
   int index = -1;
-  ASSERT_EQ(join("id-2"), "id-2");
-  ASSERT_EQ(run_worker("", names, index), "D1");
+  const auto pinned = join("id-2");
+  const auto desktop = join("");
+  ASSERT_EQ(run_worker(desktop.worker, names, index), "D1");
   available = {"D2", "D3"};
-  EXPECT_EQ(run_worker("", names, index), "D3");
+  EXPECT_EQ(run_worker(desktop.worker, names, index), "D3");
 }
 
 TEST_F(CaptureDisplaysTest, OtherEncodersNeverShareAWorker) {
   video::encoder_t other {};
-  ASSERT_EQ(join("id-2"), "id-2");
+  const auto pinned = join("id-2");
   available = {"D2"};
-  EXPECT_EQ(video::capture_group_output(claims, &other, platf::mem_type_e::system, "", source), "");
+  const auto group = video::select_capture_group(claims, &other, platf::mem_type_e::system, "", source);
+  EXPECT_TRUE(claims.find(&other, ""));
+  EXPECT_EQ(claims.monitor(&other, group.worker), "");
+}
+
+TEST_F(CaptureDisplaysTest, SwitchesAreFollowedOnlyWhileListening) {
+  video::display_switch_state_t state;
+  auto mailbox = std::make_shared<safe::mail_raw_t>();
+  const auto open = [&mailbox]() {
+    return mailbox->event<int>("monitor");
+  };
+  video::display_switch_listener_t pinned {state, open};
+  {
+    video::display_switch_listener_t desktop {state, open};
+    desktop.listen();
+    open()->raise(1);
+    EXPECT_FALSE(pinned.poll().index);
+    EXPECT_EQ(desktop.poll().index, 1);
+  }
+  // No listener is left, so the old switch is forgotten
+  pinned.listen();
+  EXPECT_FALSE(pinned.poll().index);
 }
 
 TEST_F(CaptureDisplaysTest, StoppedGroupReleasesItsMonitor) {
@@ -436,7 +513,8 @@ TEST_F(CaptureDisplaysTest, StoppedGroupReleasesItsMonitor) {
     },
     &claims,
   };
-  auto worker = groups.ref(&encoder, join("id-2"));
+  const auto group = join("id-2");
+  auto worker = groups.ref(&encoder, group.worker);
   EXPECT_TRUE(claims.held_by_pinned("D2"));
   worker = {};
   EXPECT_FALSE(claims.held_by_pinned("D2"));
@@ -445,10 +523,11 @@ TEST_F(CaptureDisplaysTest, StoppedGroupReleasesItsMonitor) {
 TEST_F(CaptureDisplaysTest, PinnedWorkerFollowsItsMonitorToANewDisplayName) {
   std::vector<std::string> names;
   int index = -1;
-  EXPECT_EQ(run_worker("id-2", names, index), "D2");
+  const auto pinned = join("id-2");
+  EXPECT_EQ(run_worker(pinned.worker, names, index), "D2");
   outputs["id-2"] = "D5";
   available = {"D1", "D5"};
-  EXPECT_EQ(run_worker("id-2", names, index), "D5");
+  EXPECT_EQ(run_worker(pinned.worker, names, index), "D5");
 }
 
 TEST_F(CaptureDisplaysTest, MissingPinnedMonitorNeverOpensAnotherDisplay) {
@@ -459,8 +538,8 @@ TEST_F(CaptureDisplaysTest, MissingPinnedMonitorNeverOpensAnotherDisplay) {
   outputs.erase("id-2");
   available = {"D1"};
 
-  EXPECT_EQ(join("id-2"), "id-2");
-  EXPECT_FALSE(video::open_display(platf::mem_type_e::system, run_worker("id-2", names, index), config, source));
+  const auto pinned = join("id-2");
+  EXPECT_FALSE(video::open_display(platf::mem_type_e::system, run_worker(pinned.worker, names, index), config, source));
   EXPECT_TRUE(opened.empty());
 
   config.output_name.clear();
