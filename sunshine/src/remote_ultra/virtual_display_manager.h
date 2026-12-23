@@ -86,6 +86,13 @@ namespace remote_ultra::virtual_display {
     bool in_use() const;
 
     /**
+     * @brief Implementation of virtual_display::leased().
+     *
+     * @return Whether a session holds a monitor.
+     */
+    bool leased();
+
+    /**
      * @brief Implementation of virtual_display::selectors().
      *
      * @return One selector per monitor.
@@ -160,6 +167,14 @@ namespace remote_ultra::virtual_display {
    * @return Whether one does. Never waits.
    */
   bool in_use();
+
+  /**
+   * @brief Check whether a session has a virtual monitor, also before its stream starts. Unlike in_use(), it leaves
+   *        out monitors that only wait for their client to return. Waits for one that is being created.
+   *
+   * @return Whether one does.
+   */
+  bool leased();
 
   /**
    * @brief List the live virtual monitors. Waits for one that is being created.

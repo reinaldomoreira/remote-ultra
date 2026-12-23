@@ -1444,7 +1444,7 @@ namespace nvhttp {
    * @return False beside other app sessions, or when the settings could turn off a virtual monitor in use.
    */
   bool may_configure_display(const rtsp_stream::launch_session_t &session) {
-    return !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed();
+    return !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed() && !remote_ultra::virtual_display::leased();
   }
 
   /**

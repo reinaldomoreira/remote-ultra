@@ -33,7 +33,7 @@ Ctrl+Alt+Shift+F1 to F12 until it reconnects without the window open.
 
 A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that can create one: macOS, Linux with KDE
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
-*Open All Monitors* leaves it out.
+*Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
 During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality or quit. Use the arrow keys, Enter and Esc.
 

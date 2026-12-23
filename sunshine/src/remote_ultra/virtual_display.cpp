@@ -348,6 +348,11 @@ namespace remote_ultra::virtual_display {
     return in_use_;
   }
 
+  bool manager_t::leased() {
+    std::scoped_lock lock {mutex_};
+    return std::ranges::any_of(slots_, &slot_t::held);
+  }
+
   std::vector<std::string> manager_t::selectors() {
     std::scoped_lock lock {mutex_};
     std::vector<std::string> selectors;
@@ -406,6 +411,10 @@ namespace remote_ultra::virtual_display {
 
   bool in_use() {
     return manager().in_use();
+  }
+
+  bool leased() {
+    return manager().leased();
   }
 
   std::vector<std::string> selectors() {
