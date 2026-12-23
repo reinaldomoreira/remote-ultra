@@ -30,6 +30,8 @@ static int state(void) {
     [displays addObject:@{
       @"id": @(ids[i]),
       @"vendor": @(CGDisplayVendorNumber(ids[i])),
+      @"model": @(CGDisplayModelNumber(ids[i])),
+      @"mm": @(CGDisplayScreenSize(ids[i]).width),
       @"main": @((BOOL) CGDisplayIsMain(ids[i])),
       @"asleep": @((BOOL) CGDisplayIsAsleep(ids[i])),
       @"mirrored": @((BOOL) CGDisplayIsInMirrorSet(ids[i])),
@@ -120,24 +122,32 @@ static int color(BOOL of_window, uint32_t number) {
   return 0;
 }
 
-static int disable(CGDirectDisplayID display) {
+static CGError set_enabled(CGDirectDisplayID display, bool enabled) {
   // Private; what the tools that "disconnect" a display use
   void *library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
   CGError (*enable)(CGDisplayConfigRef, CGDirectDisplayID, bool) = library ? dlsym(library, "SLSConfigureDisplayEnabled") : NULL;
   if (!enable) {
-    return fail(@"this macOS can't disconnect displays");
+    return kCGErrorNotImplemented;
   }
   CGDisplayConfigRef config;
   CGError error = CGBeginDisplayConfiguration(&config);
-  if (!error) error = enable(config, display, false);
-  if (!error) error = CGCompleteDisplayConfiguration(config, kCGConfigureForAppOnly);
+  if (!error) error = enable(config, display, enabled);
+  return error ? error : CGCompleteDisplayConfiguration(config, kCGConfigureForAppOnly);
+}
+
+static int disable(CGDirectDisplayID display) {
+  const CGError error = set_enabled(display, false);
   if (error) {
     return fail([NSString stringWithFormat:@"disconnecting failed: %d", error]);
   }
-  printf("done\n");
-  fflush(stdout);
-  [[NSRunLoop mainRunLoop] addPort:[NSPort port] forMode:NSDefaultRunLoopMode];
-  [[NSRunLoop mainRunLoop] run];
+  // It stays disconnected after this process ends
+  signal(SIGTERM, SIG_IGN);
+  dispatch_source_t stop = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, dispatch_get_main_queue());
+  dispatch_source_set_event_handler(stop, ^{
+    exit(set_enabled(display, true));
+  });
+  dispatch_resume(stop);
+  CFRunLoopRun();
   return 0;
 }
 

@@ -32,7 +32,7 @@ jobs:
       - run: |
           rm -f built/*.dmg
           for app in built/*.tar; do tar -xf "$app" -C built; done
-          ls built; sw_vers; system_profiler SPDisplaysDataType
+          sw_vers
       - name: Virtual monitors
         env:
           VULKAN_IS_SLOW: '1'
@@ -43,5 +43,5 @@ jobs:
           for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
             [ -f "$log" ] || continue
             echo "== $log"
-            grep -vE ': Verbose:|Sent Frame' "$log" | tail -n 250 || true
+            grep -vE ': (Verbose|Debug):|Sent Frame' "$log" | tail -n 250 || true
           done

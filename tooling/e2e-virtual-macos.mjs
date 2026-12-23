@@ -6,12 +6,13 @@
 // It covers the screens with colors, disconnects them and locks the Mac: only on a machine nobody uses. `lock` comes last,
 // because nothing unlocks it. Needs the Screen Recording permission. Encodes and decodes in software.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { count } from './e2e-sessions.mjs';
 import { stream, until } from './e2e-stream.mjs';
 
 const PHYSICAL = 'c02020';
@@ -60,7 +61,8 @@ async function main() {
   const only = (now) => now.displays.length === 1 && now.displays[0].id === physical.id;
 
   const rig = (hostSettings, run) => stream({
-    host: opt.host, client: opt.client, codec: 'H.264', encoder: 'software', hostSettings, run,
+    host: opt.host, client: opt.client, codec: 'H.264', encoder: 'software', hostSettings,
+    run: (rigged) => run(rigged).finally(() => console.log(rigged.hostLog().split('\n').filter((line) => /irtual (display|monitor) |Terminate|Fatal|physical/.test(line)).join('\n'))),
   });
   const runs = (rigged) => {
     let streams = 0;
@@ -70,11 +72,15 @@ async function main() {
       hostPid: () => Number(spawnSync('pgrep', ['-f', join(logs, 'sunshine.conf')], { encoding: 'utf8' }).stdout.trim().split('\n')[0]),
       async open(app, size, fps) {
         const name = `stream${++streams}`;
+        // Our client moves its log to a file of its own
+        const logged = () => readdirSync(logs).filter((file) => /-\d+\.log$/.test(file))
+          .reduce((sum, file) => sum + count(readFileSync(join(logs, file), 'utf8'), 'Received first video packet'), 0);
+        const before = logged();
         const client = startClient(name, ['stream', '--resolution', size, '--fps', String(fps), '--display-mode', 'windowed', '--video-codec', 'H.264',
           '--video-decoder', 'software', '--audio-on-host', '--no-vsync', '--no-frame-pacing', '--', address, app]);
         await until(`the first frame of ${size}`, 60, () => {
           if (gone(client)) throw new Error('the client stopped before the first frame');
-          return readFileSync(join(logs, `${name}.out`), 'utf8').includes('Received first video packet');
+          return logged() > before;
         });
         const id = Number(/.*Created virtual monitor \[(\d+)\]/s.exec(hostLog())?.[1]);
         const display = state().displays.find((found) => found.id === id);
@@ -115,6 +121,18 @@ async function main() {
       session = await open(ENTRY, '3840x2160', 30);
       process.kill(hostPid(), 'SIGKILL');
       await goes('the host was killed');
+      session.end();
+    }),
+    quit: () => rig({}, async (rigged) => {
+      const { open, hostPid } = runs(rigged);
+      const session = await open(ENTRY, '1600x900', 60);
+      const pid = hostPid();
+      const start = Date.now();
+      process.kill(pid, 'SIGTERM');
+      await until('the host quits', 20, () => spawnSync('kill', ['-0', pid]).status !== 0).catch((error) => problems.push(error.message));
+      console.log(`quit after ${(Date.now() - start) / 1000} s`);
+      if (rigged.hostLog().includes('Fatal')) problems.push('the host had to be stopped by force');
+      await goes('the host quit');
       session.end();
     }),
     headless: () => rig({}, async (rigged) => {
