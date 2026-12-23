@@ -18,6 +18,7 @@
 // local includes
 #include "coreaudio_helpers.h"
 #include "src/logging.h"
+#include "src/remote_ultra/macos/microphone_macos.h"
 #include "src/utility.h"
 
 // platform includes
@@ -654,7 +655,7 @@ namespace platf {
   using namespace std::literals;
 
   BOOST_LOG(debug) << "Creating tap description for "sv << (int) channels << " channels (using stereo tap)"sv;
-  NSArray *excludeProcesses = @[];
+  NSArray *excludeProcesses = remote_ultra::microphone::own_audio_process();
 
   // Always use stereo tap - it handles mono by duplicating to left/right channels
   CATapDescription *tapDescription = [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excludeProcesses];

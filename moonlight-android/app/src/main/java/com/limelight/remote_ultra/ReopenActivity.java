@@ -31,12 +31,14 @@ public class ReopenActivity extends Activity {
     private static final String EXTRA_NOT_BEFORE = "RemoteUltraReopenNotBefore";
     private static final String EXTRA_BITRATE = "RemoteUltraReopenBitrate";
     private static final String EXTRA_FULL_BITRATE = "RemoteUltraReopenFullBitrate";
+    private static final String LEFT_AT = "leftAt";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Attempt attempt;
     private ProgressDialog progress;
     private Search search; // null while nothing is looked for
     private boolean failed;
+    private long leftAt;
 
     /** @param stream what opened the lost stream's screen */
     static Intent intent(Context context, Intent stream, Attempt attempt) {
@@ -73,21 +75,40 @@ public class ReopenActivity extends Activity {
         UiHelper.setLocale(this);
         UiHelper.notifyNewRootView(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        // After Android ended the app the times may be long past, as when the user comes back
-        attempt = savedInstanceState == null ? readAttempt(getIntent()) : Attempt.fresh(SystemClock.elapsedRealtime());
+        if (savedInstanceState == null) {
+            attempt = readAttempt(getIntent());
+        }
+        else {
+            comeBack(savedInstanceState.getLong(LEFT_AT)); // Android ended the app meanwhile
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putLong(LEFT_AT, SystemClock.elapsedRealtime());
     }
 
     @Override
     protected void onRestart() {
         super.onRestart();
-        attempt = Attempt.fresh(SystemClock.elapsedRealtime());
+        comeBack(leftAt);
+    }
+
+    /** The user is back in the app, and the times of the attempt may be long past. */
+    private void comeBack(long leftAt) {
+        long now = SystemClock.elapsedRealtime();
+        attempt = Attempt.fresh(now);
+        if (!failed && !Attempt.mayReturn(leftAt, now)) {
+            finish();
+        }
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        if (failed) {
-            return; // the reason is on the screen
+        if (failed || isFinishing()) {
+            return; // the reason is on the screen, or the user came back too late
         }
 
         progress = new ProgressDialog(this);
@@ -107,6 +128,7 @@ public class ReopenActivity extends Activity {
 
     @Override
     protected void onStop() {
+        leftAt = SystemClock.elapsedRealtime();
         stopSearch();
         super.onStop();
     }

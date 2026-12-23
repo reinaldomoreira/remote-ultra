@@ -15,12 +15,15 @@
   #include <utility>
 
   // local includes
+  #include "interfaces.h"
   #include "src/logging.h"
+  #include "src/network.h"
   #include "src/rtsp.h"
   #include "src/stream.h"
 
   // lib includes, after the others because Qt defines macros such as `emit` and `slots`
   #include <QApplication>
+  #include <QComboBox>
   #include <QDialog>
   #include <QHBoxLayout>
   #include <QHeaderView>
@@ -83,6 +86,27 @@ namespace remote_ultra::pairing {
         reject_->setObjectName(QStringLiteral("reject"));
         reject_->setAutoDefault(false);
 
+        who_->setObjectName(QStringLiteral("who"));
+        who_->setAccessibleName(QStringLiteral("Who is pairing"));
+        who_->addItems({QStringLiteral("Whose device is it?"), QStringLiteral("My device: full control, always"), QStringLiteral("A guest")});
+        level_->setObjectName(QStringLiteral("level"));
+        level_->setAccessibleName(QStringLiteral("What the guest may do"));
+        level_->addItem(QStringLiteral("View only"), QVariant::fromValue(static_cast<int>(access::level_e::view)));
+        level_->addItem(QStringLiteral("Gamepad only"), QVariant::fromValue(static_cast<int>(access::level_e::gamepad)));
+        level_->addItem(QStringLiteral("Full control"), QVariant::fromValue(static_cast<int>(access::level_e::full)));
+        duration_->setObjectName(QStringLiteral("duration"));
+        duration_->setAccessibleName(QStringLiteral("How long the guest has access"));
+        duration_->addItem(QStringLiteral("For 2 hours"), 2 * 60 * 60);
+        duration_->addItem(QStringLiteral("For 1 day"), 24 * 60 * 60);
+        duration_->addItem(QStringLiteral("For 1 week"), 7 * 24 * 60 * 60);
+        duration_->addItem(QStringLiteral("Until I remove it"), 0);
+        warning_->setObjectName(QStringLiteral("warning"));
+        warning_->setTextFormat(Qt::PlainText);
+        warning_->setWordWrap(true);
+        addresses_->setTextFormat(Qt::PlainText);
+        addresses_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        addresses_->setWordWrap(true);
+
         status_->setObjectName(QStringLiteral("status"));
         status_->setTextFormat(Qt::PlainText);
         status_->setWordWrap(true);
@@ -92,19 +116,32 @@ namespace remote_ultra::pairing {
         controls->addWidget(pin_);
         controls->addWidget(pair_);
         controls->addWidget(reject_);
+        auto *choice = new QHBoxLayout;
+        choice->addWidget(who_, 1);
+        choice->addWidget(level_);
+        choice->addWidget(duration_);
         auto *layout = new QVBoxLayout(this);
+        layout->addWidget(addresses_);
         layout->addWidget(help);
         layout->addWidget(requests_);
+        layout->addLayout(choice);
+        layout->addWidget(warning_);
         layout->addLayout(controls);
         layout->addWidget(status_);
-        resize(480, 320);
+        resize(520, 400);
         pin_->setFocus();
 
         connect(requests_, &QTreeWidget::itemSelectionChanged, this, [this]() {
           chosen_ = selected();
           had_selection_ = true;
+          forget_choice();
           update_controls();
         });
+        for (const auto *box : {who_, level_}) {
+          connect(box, &QComboBox::currentIndexChanged, this, [this]() {
+            update_controls();
+          });
+        }
         connect(pin_, &QLineEdit::textChanged, this, [this]() {
           update_controls();
         });
@@ -130,6 +167,7 @@ namespace remote_ultra::pairing {
        * @param event Show event.
        */
       void showEvent(QShowEvent *event) override {
+        show_addresses();
         refresh();
         refresh_timer_.start();
         QDialog::showEvent(event);
@@ -145,6 +183,7 @@ namespace remote_ultra::pairing {
         // A spontaneous event only means that the window was minimized.
         if (!event->spontaneous()) {
           pin_->clear();
+          forget_choice();
           if (!pairing_) {
             status_->clear();
           }
@@ -171,14 +210,61 @@ namespace remote_ultra::pairing {
       }
 
       /**
+       * @brief Ask again who is pairing: the answer belongs to one request.
+       */
+      void forget_choice() {
+        who_->setCurrentIndex(0);
+        level_->setCurrentIndex(0);
+        duration_->setCurrentIndex(0);
+      }
+
+      /**
+       * @brief Show where another device finds this computer.
+       */
+      void show_addresses() {
+        QStringList found;
+        for (const auto &[address, prefix, interface_index, stable] : interfaces::addresses()) {
+          constexpr std::uint32_t link_local = 0xA9FE;  // 169.254.0.0/16
+          if (address.is_v4() && !address.is_loopback() && address.to_v4().to_uint() >> 16 != link_local) {
+            found += QString::fromStdString(net::addr_to_normalized_string(address));
+          }
+        }
+        addresses_->setText(QStringLiteral("Address of this computer: %1").arg(found.join(QStringLiteral(", "))));
+        addresses_->setVisible(!found.isEmpty());
+      }
+
+      /**
+       * @brief Get the access the owner chose.
+       *
+       * @return Full access without end for an own device, or what the guest gets.
+       */
+      access::grant_t grant() const {
+        if (who_->currentIndex() == own_device) {
+          return access::make_grant(access::level_e::full, 0);
+        }
+        return access::make_grant(static_cast<access::level_e>(level_->currentData().toInt()), duration_->currentData().toLongLong());
+      }
+
+      /**
        * @brief Enable only the controls that can act now.
        */
       void update_controls() {
         const bool can_act = !pairing_ && !requests_->selectedItems().isEmpty();
         requests_->setEnabled(!pairing_);
         pin_->setEnabled(!pairing_ && !streaming_);
-        pair_->setEnabled(can_act && !streaming_ && pin_->hasAcceptableInput());
+        pair_->setEnabled(can_act && !streaming_ && pin_->hasAcceptableInput() && who_->currentIndex() > 0);
         reject_->setEnabled(can_act);
+
+        const bool is_guest = who_->currentIndex() == guest;
+        who_->setEnabled(can_act && !streaming_);
+        level_->setVisible(is_guest);
+        duration_->setVisible(is_guest);
+        const auto level = static_cast<access::level_e>(level_->currentData().toInt());
+        warning_->setVisible(is_guest && level != access::level_e::view);
+        warning_->setText(
+          level == access::level_e::full ? QStringLiteral("This person can do anything you can, including approving other devices.") :
+                                           QStringLiteral("A gamepad can also reach the desktop where Steam or Game Bar accept one.")
+        );
       }
 
       /**
@@ -225,6 +311,7 @@ namespace remote_ultra::pairing {
         // A typed PIN belongs to the request it was typed for.
         if (next != previous) {
           pin_->clear();
+          forget_choice();
         }
         update_controls();
       }
@@ -247,10 +334,10 @@ namespace remote_ultra::pairing {
 
         const auto name = display_name(request->name);
         // pin() waits for the device to answer. Detached, because joining would freeze the window or delay the host's exit.
-        std::thread([self = QPointer<dialog_t> {this}, id, name, pin = pin_->text().toStdString()]() {
+        std::thread([self = QPointer<dialog_t> {this}, id, name, pin = pin_->text().toStdString(), grant = grant()]() {
           bool paired = false;
           try {
-            paired = nvhttp::pin(id, pin, name);
+            paired = nvhttp::pin(id, pin, name, grant);
           } catch (const std::exception &e) {
             BOOST_LOG(warning) << "Pairing failed: "sv << e.what();
           }
@@ -267,6 +354,7 @@ namespace remote_ultra::pairing {
         pairing_ = true;
         status_->setText(QStringLiteral("Pairing..."));
         pin_->clear();
+        forget_choice();
         update_controls();
       }
 
@@ -286,6 +374,14 @@ namespace remote_ultra::pairing {
         update_controls();
       }
 
+      static constexpr int own_device = 1;  ///< Entry of the user's own device in `who_`.
+      static constexpr int guest = 2;  ///< Entry of a guest in `who_`.
+
+      QLabel *addresses_ = new QLabel;  ///< Addresses of this computer.
+      QComboBox *who_ = new QComboBox;  ///< Whose device it is; the first entry is no answer.
+      QComboBox *level_ = new QComboBox;  ///< What the guest may do.
+      QComboBox *duration_ = new QComboBox;  ///< How long the guest has access.
+      QLabel *warning_ = new QLabel;  ///< What the chosen level also allows.
       QTreeWidget *requests_ = new QTreeWidget;  ///< Requests waiting for approval.
       QLineEdit *pin_ = new QLineEdit;  ///< PIN shown by the device.
       QPushButton *pair_ = new QPushButton(QStringLiteral("Pair"));  ///< Sends the PIN.

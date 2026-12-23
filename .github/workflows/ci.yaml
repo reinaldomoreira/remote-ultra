@@ -31,6 +31,7 @@ jobs:
       moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
       android: ${{ github.event_name == 'schedule' || steps.filter.outputs.android }}
       stream: ${{ steps.filter.outputs.stream }}
+      microphone: ${{ steps.filter.outputs.microphone }}
       stream-android: ${{ steps.filter.outputs.stream-android }}
     steps:
       - uses: actions/checkout@v7
@@ -168,6 +169,23 @@ jobs:
           path: sunshine/build/cpack_artifacts/Sunshine.msi
           retention-days: 7
           if-no-files-found: error
+      - name: Test the copy of stock's settings
+        shell: powershell
+        timeout-minutes: 5
+        run: tests/remote_ultra/import-stock-config.test.ps1
+      # Last: it installs both hosts.
+      - name: Test our host beside stock Sunshine
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf
+        run: |
+          gh release download $env:SUNSHINE --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output "$env:RUNNER_TEMP/stock.msi"
+          if ($LASTEXITCODE -or (Get-FileHash "$env:RUNNER_TEMP/stock.msi").Hash -ne $env:SUNSHINE_SHA256) { throw 'Not the stock installer we expect' }
+          tests/remote_ultra/beside-stock.ps1 -Stock "$env:RUNNER_TEMP/stock.msi" -Ours build/cpack_artifacts/Sunshine.msi
 
   sunshine-macos:
     needs: changes
@@ -249,7 +267,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -288,6 +306,16 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Test the virtual microphone
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_PULSE: '1'
+        run: |
+          sudo apt-get install -y pulseaudio
+          # Its own empty configuration: no hardware, and no fallback to another server.
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
@@ -404,7 +432,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true'
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -718,7 +746,7 @@ jobs:
       - name: Logs
         if: failure()
         run: |
-          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,Moonlight-*.log}; do
+          for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,*-[0-9]*.log}; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
@@ -778,11 +806,41 @@ jobs:
           if $BUILT_HOST; then stream built stock --stock-client; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Join a stream of a still screen
+        if: needs.sunshine-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg > /dev/null
+          # The host's screen is a Wayland session that shows a picture, the clients' an X server, so that nothing moves on
+          # the first. Twice the stream's 60 Hz makes the host send only what changes
+          echo "output HEADLESS-1 mode --custom 1280x720@120Hz bg $PWD/sunshine/docs/images/applications.png fill" > sway.conf
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          client=(built/squashfs-root/AppRun)
+          [ -f "${client[0]}" ] || client=(stock/squashfs-root/AppRun --stock-client)
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join --host /usr/bin/sunshine --client "${client[@]}"
+      - name: Stream with the microphone
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb pulseaudio pulseaudio-utils x11-utils xdotool > /dev/null
+          # No hardware: apps play into `speakers`, which the host streams, and record a tone that never goes there
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix \
+            --load='module-null-sink sink_name=speakers' --load='module-null-sink sink_name=tone' \
+            --load='module-remap-source master=tone.monitor source_name=tone-microphone' \
+            --load='module-sine sink=tone frequency=400'
+          pactl set-default-sink speakers
+          pactl set-default-source tone-microphone
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs \
+            --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Logs
         if: failure()
         run: |
-          for log in /tmp/remote-ultra-e2e-*/*.out; do
+          for log in sway.log /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true

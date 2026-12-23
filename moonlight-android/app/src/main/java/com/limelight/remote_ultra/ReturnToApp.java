@@ -13,13 +13,14 @@ import com.limelight.ShortcutTrampoline;
 
 /**
  * Android closes the stream's screen when the user switches to another app. This opens the stream again when they come
- * back to the lists that were below it.
+ * back to the lists that were below it within {@link Attempt#RETURN_LIMIT_MS}.
  * shortcut: forgotten if Android ends the app in the background, save the intent if that bothers people.
  */
 final class ReturnToApp implements Application.ActivityLifecycleCallbacks {
     private static ReturnToApp waiting; // UI thread
 
     private final Intent stream;
+    private final long leftAt = SystemClock.elapsedRealtime();
 
     private ReturnToApp(Intent stream) {
         this.stream = stream;
@@ -42,7 +43,10 @@ final class ReturnToApp implements Application.ActivityLifecycleCallbacks {
     public void onActivityResumed(Activity activity) {
         if (activity instanceof AppView || activity instanceof PcView) {
             forget(activity);
-            activity.startActivity(ReopenActivity.intent(activity, stream, Attempt.fresh(SystemClock.elapsedRealtime())));
+            long now = SystemClock.elapsedRealtime();
+            if (Attempt.mayReturn(leftAt, now)) {
+                activity.startActivity(ReopenActivity.intent(activity, stream, Attempt.fresh(now)));
+            }
         }
     }
 

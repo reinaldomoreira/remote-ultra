@@ -204,4 +204,10 @@ public class AttemptTest {
         assertEquals(0, fresh.bitrateKbps);
         assertEquals(Attempt.WINDOW_MS, fresh.seekTimeout(NOW));
     }
+
+    @Test
+    public void returnAfterTheLimit_staysClosed() {
+        assertTrue(Attempt.mayReturn(NOW, NOW + Attempt.RETURN_LIMIT_MS - 1));
+        assertFalse(Attempt.mayReturn(NOW, NOW + Attempt.RETURN_LIMIT_MS));
+    }
 }

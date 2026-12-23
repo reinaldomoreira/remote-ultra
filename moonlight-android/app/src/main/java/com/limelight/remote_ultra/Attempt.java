@@ -13,6 +13,7 @@ final class Attempt {
     static final long MIN_SEEK_MS = 5000;
     static final long OUTAGE_MS = 8000; // common-c takes 10 s without an answer to notice that the network is gone
     static final int MIN_BITRATE_KBPS = 500;
+    static final long RETURN_LIMIT_MS = 600000; // after this the user may have come back for something else
 
     /** The host's reason to end a stream that must connect again. Same as REOPEN_REASON in sunshine/src/stream.cpp. */
     static final int HOST_ASKS_TO_REOPEN = 0xA0520001;
@@ -114,6 +115,11 @@ final class Attempt {
             return null;
         }
         return new Attempt(current.deadline, now + FAILED_LAUNCH_DELAY_MS, current.bitrateKbps, current.fullBitrateKbps);
+    }
+
+    /** Whether the user came back to the app soon enough to go on with the stream they left. */
+    static boolean mayReturn(long leftAt, long now) {
+        return now - leftAt < RETURN_LIMIT_MS;
     }
 
     /** Whether to start again an app that ended while the connection was lost. */

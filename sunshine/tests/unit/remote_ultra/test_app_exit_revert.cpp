@@ -20,6 +20,7 @@
 #include <src/config.h>
 #include <src/display_device.h>
 #include <src/process.h>
+#include <src/remote_ultra/access.h>
 #include <src/rtsp.h>
 #include <src/stream.h>
 
@@ -34,6 +35,8 @@ namespace nvhttp {
 }
 
 namespace {
+  using remote_ultra::access::level_e;
+
   class counting_settings_manager_t: public display_device::SettingsManagerInterface {
   public:
     explicit counting_settings_manager_t(std::atomic_int &reverts):
@@ -83,6 +86,7 @@ namespace {
     }
 
     void TearDown() override {
+      remote_ultra::access::sync({});
       stream::session::running_sessions = 0;
       stream::session::running_app_sessions = 0;
       stream::session::pretend_virtual_monitor_for_testing(false);
@@ -90,6 +94,19 @@ namespace {
       proc::proc.terminate();
       display_device::test_reset_display_device();
       proc::proc = std::move(saved);
+    }
+
+    /**
+     * @brief Describe the launch of a paired client.
+     *
+     * @param level Its access.
+     * @return The launch.
+     */
+    static rtsp_stream::launch_session_t session_of(level_e level) {
+      remote_ultra::access::sync({{"client", "", "", true, {level}}});
+      rtsp_stream::launch_session_t session {};
+      session.client_cert = "client";
+      return session;
     }
 
     std::atomic_int reverts {0};
@@ -117,24 +134,28 @@ TEST_F(AppExitRevertTest, AppExitKeepsTheVirtualMonitorsOfOtherSessions) {
 }
 
 TEST_F(AppExitRevertTest, FirstAppLaunchConfiguresTheDisplays) {
-  EXPECT_TRUE(nvhttp::may_configure_display({}));
+  EXPECT_TRUE(nvhttp::may_configure_display(session_of(level_e::full)));
+}
+
+TEST_F(AppExitRevertTest, LimitedGuestKeepsTheDisplays) {
+  EXPECT_FALSE(nvhttp::may_configure_display(session_of(level_e::gamepad)));
 }
 
 TEST_F(AppExitRevertTest, MonitorLaunchKeepsTheDisplays) {
-  rtsp_stream::launch_session_t session {};
+  auto session = session_of(level_e::full);
   session.is_monitor = true;
   EXPECT_FALSE(nvhttp::may_configure_display(session));
 }
 
 TEST_F(AppExitRevertTest, JoiningAnAppKeepsTheDisplays) {
   stream::session::running_app_sessions = 1;
-  EXPECT_FALSE(nvhttp::may_configure_display({}));
+  EXPECT_FALSE(nvhttp::may_configure_display(session_of(level_e::full)));
 }
 
 TEST_F(AppExitRevertTest, AppLaunchKeepsTheVirtualMonitorsOfOtherSessions) {
   stream::session::running_sessions = 1;
   stream::session::pretend_virtual_monitor_for_testing(true);
-  EXPECT_FALSE(nvhttp::may_configure_display({}));
+  EXPECT_FALSE(nvhttp::may_configure_display(session_of(level_e::full)));
 }
 
 TEST_F(AppExitRevertTest, AppDisconnectKeepsTheVirtualMonitorsOfOtherSessions) {

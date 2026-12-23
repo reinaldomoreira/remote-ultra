@@ -750,6 +750,10 @@ namespace rtsp_stream {
     return server.session_count();
   }
 
+  bool launch_pending() {
+    return server.launch_event.peek();
+  }
+
   int app_session_count() {
     server.clear(false);
 
