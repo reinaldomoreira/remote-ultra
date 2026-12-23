@@ -698,6 +698,8 @@ NvHTTP::openConnection(QUrl url,
         throw QtNetworkReplyException(QNetworkReply::SslHandshakeFailedError, "The host is not paired");
     }
 
+    const QString loggedUrl = url.toString(QUrl::RemoveQuery);
+
     QNetworkRequest request(url);
 
     // Add our client certificate
@@ -747,10 +749,10 @@ NvHTTP::openConnection(QUrl url,
     // Time the request to distinguish a slow response from an unreachable host
     auto* connectTimer = new QTimer(reply);
     connectTimer->setSingleShot(true);
-    connect(connectTimer, &QTimer::timeout, reply, [reply, logLevel, url]() {
+    connect(connectTimer, &QTimer::timeout, reply, [reply, logLevel, loggedUrl]() {
         if (!reply->isFinished()) {
             if (logLevel >= NvLogLevel::NVLL_ERROR) {
-                qWarning() << "Aborting timed out connection for" << url.toString();
+                qWarning() << "Aborting timed out connection for" << loggedUrl;
             }
 
             reply->setProperty("timeout_reason", "connection_timeout");
@@ -762,7 +764,7 @@ NvHTTP::openConnection(QUrl url,
 #endif
 
     if (logLevel >= NvLogLevel::NVLL_VERBOSE) {
-        qInfo() << "Executing request:" << url.toString();
+        qInfo() << "Executing request:" << loggedUrl;
     }
     loop.exec(QEventLoop::ExcludeUserInputEvents);
 
@@ -770,7 +772,7 @@ NvHTTP::openConnection(QUrl url,
     if (!reply->isFinished())
     {
         if (logLevel >= NvLogLevel::NVLL_ERROR) {
-            qWarning() << "Aborting timed out request for" << url.toString();
+            qWarning() << "Aborting timed out request for" << loggedUrl;
         }
         reply->abort();
     }
@@ -797,7 +799,9 @@ NvHTTP::openConnection(QUrl url,
             throw exception;
         }
         else {
-            QtNetworkReplyException exception(reply->error(), reply->errorString());
+            // Qt quotes the whole URL, and callers show and log this text
+            QtNetworkReplyException exception(reply->error(), reply->errorString().replace(
+                reply->url().toDisplayString(), reply->url().toDisplayString(QUrl::RemoveQuery)));
             delete reply;
             throw exception;
         }

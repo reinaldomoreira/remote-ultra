@@ -6,6 +6,7 @@
 
 #include <QBuffer>
 #include <QImage>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSslKey>
 #include <QSslSocket>
@@ -300,6 +301,38 @@ private slots:
 
         QTRY_VERIFY(host.closed >= (accepted ? 1 : 2)); // a refused request is followed by one to turn it off
         QCOMPARE(!host.received.isEmpty(), accepted);
+    }
+
+    void logsRequestsWithoutTheirParameters_data()
+    {
+        QTest::addColumn<QByteArray>("answer");
+        QTest::addColumn<int>("timeoutMs");
+        QTest::newRow("refused") << QByteArray("HTTP/1.1 500 No\r\nContent-Length: 0\r\n\r\n") << 0;
+        QTest::newRow("not answered") << QByteArray() << 1;
+    }
+
+    void logsRequestsWithoutTheirParameters()
+    {
+        QFETCH(QByteArray, answer);
+        QFETCH(int, timeoutMs);
+        Host host("200 OK");
+        host.answer = answer;
+        Client client(host);
+        static QString text; // the log and the error
+        text.clear();
+        const auto previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& message) { text += message + '\n'; });
+        const auto restore = qScopeGuard([previous]() { qInstallMessageHandler(previous); });
+
+        try {
+            client.openConnectionToString(host.url(), "launch", "parameter=value", timeoutMs, NvHTTP::NVLL_VERBOSE);
+        }
+        catch (const QtNetworkReplyException& e) {
+            text += "Error: " + e.toQString();
+        }
+
+        QVERIFY2(text.contains("Error: "), qPrintable(text));
+        QVERIFY2(text.contains(host.url().toString() + "/launch"), qPrintable(text));
+        QVERIFY2(!text.contains("parameter") && !text.contains("uniqueid"), qPrintable(text));
     }
 
     void readsServerInfo()
