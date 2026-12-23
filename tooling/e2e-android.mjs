@@ -92,14 +92,15 @@ async function main() {
     echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/></map>' > $d/shared_prefs/${opt.package}_preferences.xml
     chown -R $(stat -c %u:%g $d) $d/shared_prefs; restorecon -R $d`);
 
-  // The screen, once something on it matches; `uiautomator` fails while the screen changes
-  const find = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => {
+  // `uiautomator` fails while the screen changes
+  const screen = () => {
     try {
-      return nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString()).find(match);
+      return nodes(adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString());
     } catch {
-      return null;
+      return [];
     }
-  });
+  };
+  const find = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => screen().find(match));
   const tap = async (...args) => {
     const { x, y } = await find(...args);
     shell(`input tap ${x} ${y}`);
@@ -121,10 +122,23 @@ async function main() {
       await until('the phone adds the host', 60, () => !/ResumedActivity.*AddComputerManually/.test(shell('dumpsys activity activities')));
       shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
       // That screen closes all dialogs of the app when it goes away, up to 10 s later: the PIN too
-      if (!process.env.NO_WAIT) await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
+      await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
       // Its lock: until the app knows that the host is online, a tap opens a menu instead
-      await tap('the host, online and not paired', 60, ({ id }) => id.endsWith('/grid_overlay'));
-      const { text } = await find('the PIN', 60, (node) => /PIN on the target PC: \d{4}/.test(node.text));
+      const lock = ({ id }) => id.endsWith('/grid_overlay');
+      await tap('the host, online and not paired', 60, lock);
+      // The app redraws its list at each check of the host, every 2 s, and Android drops a tap that this
+      // meets (AbsListView.onTouchUp): still only the list at the second look, as the PIN may be on its way
+      let looks = 0;
+      const { text } = await until('the phone shows the PIN', 60, () => {
+        const shown = screen();
+        const pin = shown.find((node) => /PIN on the target PC: \d{4}/.test(node.text));
+        const host = shown.find(lock);
+        if (!pin && host && ++looks % 2 === 0) {
+          console.log('phone: the tap was lost, tapping again');
+          shell(`input tap ${host.x} ${host.y}`);
+        }
+        return pin;
+      });
       const pending = await until('the phone asks to pair', 20, async () => (await api('GET', 'pin')).pairings[0]);
       const answer = await api('POST', 'pin', { pairing_id: pending.id, pin: /: (\d{4})/.exec(text)[1], name: 'phone' });
       if (!answer.status) throw new Error('the phone and the host disagree on the PIN');
