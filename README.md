@@ -94,7 +94,8 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   A host that [refuses the client's keyboard](sunshine/docs/configuration.md#keyboard) also refuses its microphone.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
-  on a Windows host: it can't do it yet and refuses every connection.
+  on a Windows host: it can't do it yet and refuses every connection. On other hosts, guests with view or gamepad access then
+  connect only while a device with full control does.
 
 ## Files
 
@@ -195,6 +196,15 @@ display driver's publisher if you gave it, and the driver itself if the host was
 It also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client. It adds one entry,
 *Remote Ultra*, to the menu; its right-click menu starts the host. It replaces an installed Sunshine and keeps its
 settings and paired devices. After an update, the host that is running stays the old one until you log in again.
+
+Fedora 45 and Arch Linux have packages that do the same, in `installer-fedora` and `installer-arch` of the runs that change the
+packages. Nothing updates them by itself: install the newer file over the old one. Unpack the artifact and, in its folder:
+
+- **Fedora:** `sudo dnf install ./remote-ultra-*.rpm`. It is not signed. Other Fedora versions need a package of their own.
+- **Arch:** `sudo pacman -Syu`, then `sudo pacman -U remote-ultra-*.pkg.tar.zst`, and answer yes if it asks to replace
+  Sunshine. If an update of Arch breaks the host, build the package again with the release's `PKGBUILD`: unpack
+  `remote-ultra-*-PKGBUILD.tar.gz` into an empty folder and run `makepkg -si` there. For an NVIDIA card, install `cuda`
+  before that. The `PKGBUILD` of a `CI` run doesn't work, as it downloads the client from the release.
 
 `installer-android` holds a test build of the Android app, *Remote Ultra*. It does what stock Moonlight does and
 installs beside it. With our host, the monitors have their own section in the app list. The Back action or the small bar
