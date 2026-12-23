@@ -1197,6 +1197,7 @@ TEST_F(VirtualHidDeviceTest, TranslatesPenButtonsToolsAndTransitions) {
 }
 
 TEST_F(VirtualHidDeviceTest, PlatformWrappersForwardToVirtualHidContext) {
+  config::input.gamepad_driver.clear();  // any: the gamepad is fake
   auto platform_input = platf::input();
   ASSERT_TRUE(platform_input);
   auto &platform_context = platf::virtualhid::get_input_context(platform_input);

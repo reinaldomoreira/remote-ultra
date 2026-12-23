@@ -67,6 +67,11 @@ During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the qua
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
 
+## Gamepads on a Windows host
+
+Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest), a free driver; the host doesn't bring it. It creates
+Xbox 360 and DualShock 4 gamepads, whatever gamepad you hold, and gets no more updates. Keyboard and mouse work without it.
+
 ## Clipboard, keyboard and privacy
 
 - **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB

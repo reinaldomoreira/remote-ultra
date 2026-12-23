@@ -125,6 +125,7 @@ namespace {
       config::input.keyboard = true;
       config::input.mouse = true;
       config::input.gamepad = "xseries";
+      config::input.gamepad_driver.clear();  // any: these gamepads are fake
 
       auto platform_input = platf::input();
       ASSERT_TRUE(platform_input);

@@ -18,7 +18,7 @@ namespace safe {
   class event_t;
 }
 
-#if defined(_WIN32) || defined(__APPLE__)
+#ifdef __APPLE__
 namespace lvh {
   struct LicenseStatus;
 }
@@ -58,7 +58,7 @@ namespace system_tray {
    */
   void tray_donate_paypal_cb([[maybe_unused]] struct tray_menu *item);
 
-#if defined(_WIN32) || defined(__APPLE__)
+#ifdef __APPLE__
   /**
    * @brief Callback for opening Virtual HID Broker license settings in the Web UI.
    * @param item The tray menu item.
@@ -144,7 +144,7 @@ namespace system_tray {
    */
   void update_tray_require_pin();
 
-#if defined(_WIN32) || defined(__APPLE__)
+#ifdef __APPLE__
   /**
    * @brief Update the Virtual HID Broker license submenu and optional notification.
    *

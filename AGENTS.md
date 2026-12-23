@@ -34,7 +34,7 @@ The **single instruction file for every AI tool and contributor** (Claude Code, 
 
 ## 3. Product rules
 
-1. **Free and open.** No feature behind a paid tier; everything ships under GPL-3.0. No feature may depend on a paid driver or service without the owner's approval; virtual gamepads are the open case (ROADMAP 0.5).
+1. **Free and open.** No feature behind a paid tier; everything ships under GPL-3.0. No feature may depend on a paid driver or service without the owner's approval; virtual gamepads on macOS are the open case (ROADMAP 0.5).
 2. **Hosts and clients on Windows, macOS and Linux.** What we build and in which order: [ROADMAP.md](ROADMAP.md). A feature that can't ship on one of them says why and gets the owner's approval — never deferred silently.
 3. **Latency first.** A change that adds latency to the capture → encode → network → decode → present path needs a measurement and the owner's approval.
 4. **Stay compatible with stock Moonlight and Sunshine** unless the owner approved a protocol break: a stock client must still connect to our host, and ours to a stock host.

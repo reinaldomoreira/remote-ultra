@@ -259,7 +259,7 @@ namespace platf {
       client_t probe_client {vigem_alloc()};
       VIGEM_ERROR status = vigem_connect(probe_client.get());
       if (!VIGEM_SUCCESS(status)) {
-        BOOST_LOG(warning) << "ViGEmBus is not installed or running, so its limited Xbox 360 and DualShock 4 gamepad support is unavailable"sv;
+        BOOST_LOG(warning) << "ViGEmBus is not installed or running, so its limited Xbox 360 and DualShock 4 gamepad support is unavailable. Get it from https://github.com/nefarius/ViGEmBus/releases/latest"sv;
         return -1;
       } else {
         vigem_disconnect(probe_client.get());
