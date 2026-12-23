@@ -148,6 +148,12 @@ QString FileRules::displayName(const QString& name)
 
 void FilePacing::prepare(quint32 rttMs)
 {
+    follow(rttMs);
+    m_MaxChunk = qMin(m_MaxChunk, FIRST_CHUNK_BYTES); // uploads and small files let it grow without a measurement
+}
+
+void FilePacing::follow(quint32 rttMs)
+{
     if (rttMs != 0 && (m_BaselineMs == 0 || rttMs < m_BaselineMs)) {
         m_BaselineMs = rttMs;
     }
@@ -155,7 +161,7 @@ void FilePacing::prepare(quint32 rttMs)
 
 int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 burstMs)
 {
-    prepare(rttMs);
+    follow(rttMs);
     m_SettleMs -= elapsedMs + m_PauseMs;
 
     if (rttMs > m_BaselineMs + MAX_RTT_GROWTH_MS) {

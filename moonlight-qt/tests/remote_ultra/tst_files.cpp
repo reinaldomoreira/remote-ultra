@@ -279,6 +279,16 @@ private slots:
         QCOMPARE(pacing.chunkBytes(), FileRules::CHUNK_BYTES);
     }
 
+    void eachFileStartsWithSmallChunks()
+    {
+        FilePacing pacing;
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(pacing.chunkBytes(), 0, 10);
+        }
+        pacing.prepare(10);
+        QCOMPARE(pacing.chunkBytes(), qint64(64 * 1024));
+    }
+
     void chunksGrowWithTheRoundTrip()
     {
         FilePacing pacing;
