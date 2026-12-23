@@ -87,6 +87,8 @@ function copy(paths) {
         const board = $.NSPasteboard.generalPasteboard;
         board.clearContents;
         if (!board.writeObjects($(paths.map((path) => $.NSURL.fileURLWithPath(path))))) throw new Error('not copied');
+        // Leaving at once loses some of the files, or all
+        $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(1));
       }`, ...paths]);
   } else {
     // It stays in the background to answer, and would keep the output open
