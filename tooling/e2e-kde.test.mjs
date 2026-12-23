@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import { alike, isOurs, monitorsOn, pixel } from './e2e-kde.mjs';
 
 test('monitorsOn gives the place and mode of what is on', () => {
-  const output = (name, on, x) => ({
-    name, connected: true, enabled: on, pos: { x, y: 0 }, currentModeId: '2',
+  const output = (name, priority, x) => ({
+    name, priority, pos: { x, y: 0 }, currentModeId: '2',
     modes: [{ id: '1', size: { width: 1, height: 1 }, refreshRate: 1 }, { id: '2', size: { width: 1280, height: 720 }, refreshRate: 74.9 }],
   });
   assert.deepEqual(
-    monitorsOn(JSON.stringify({ outputs: [output('Virtual-1', false, 0), output('Virtual-remote-ultra-00', true, 1024)] })),
+    monitorsOn(JSON.stringify({ outputs: [output('Virtual-1', 0, 0), output('Virtual-remote-ultra-00', 1, 1024)] })),
     { 'Virtual-remote-ultra-00': { x: 1024, y: 0, width: 1280, height: 720, hz: 74.9 } },
   );
 });

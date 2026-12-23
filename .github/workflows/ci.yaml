@@ -308,8 +308,16 @@ jobs:
           echo 'SUBSYSTEM=="input", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kde.rules
           sudo udevadm control --reload
           session=$RUNNER_TEMP/kde
+          mkdir kde-shots; which convert || sudo apt-get install -y imagemagick > /dev/null
           bash tooling/kde-session.sh "$session"
           xvfb-run -a -s '-screen 0 1600x900x24' node tooling/e2e-kde.mjs --session "$session" --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kde-shots
+          path: |
+            kde-shots
+            /tmp/remote-ultra-e2e-*/*.out
       - name: Logs
         if: failure()
         run: |

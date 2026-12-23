@@ -22,7 +22,7 @@ const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/bran
 
 // The monitors that are on, from `kscreen-doctor --json`: { [name]: { x, y, width, height, hz } }
 export function monitorsOn(json) {
-  return Object.fromEntries(JSON.parse(json).outputs.filter(({ enabled }) => enabled).map((output) => {
+  return Object.fromEntries(JSON.parse(json).outputs.filter(({ priority }) => priority > 0).map((output) => {
     const mode = output.modes.find(({ id }) => id === output.currentModeId);
     return [output.name, { x: output.pos.x, y: output.pos.y, ...mode?.size, hz: mode?.refreshRate }];
   }));
@@ -118,6 +118,7 @@ function tools(rig, session, checks) {
         color = pixel(run('xwd', ['-root', '-silent'], { encoding: 'buffer' }), x + (width >> 1), y + (height >> 3));
         return alike(color, OUR_COLOR);
       }).catch(() => {});
+      spawnSync('sh', ['-c', `xwd -root -silent | convert xwd:- 'kde-shots/${when}.png'`], { stdio: 'inherit' });
       check(alike(color, OUR_COLOR), `${when}: the stream shows the virtual monitor (${color})`);
     },
     // The client's pointer lands on the same spot of our monitor
@@ -163,7 +164,7 @@ async function virtualTest(rig, session, checks) {
 
   const first = await open('virtual', app);
   const during = session.on();
-  console.log(JSON.stringify(JSON.parse(session.tool('kscreen-doctor', ['--json'])).outputs.map(({ modes, ...rest }) => ({ ...rest, modes: modes.length }))));
+  if (0) console.log(JSON.stringify(JSON.parse(session.tool('kscreen-doctor', ['--json'])).outputs.map(({ modes, ...rest }) => ({ ...rest, modes: modes.length }))));
   const monitor = ours();
   console.log('monitors:', during);
   check(monitor?.width === MODE.width && monitor.height === MODE.height && Math.abs(monitor.hz - MODE.hz) < 0.5, `the virtual monitor has the mode asked for: ${JSON.stringify(monitor)}`);
