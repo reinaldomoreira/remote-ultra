@@ -259,7 +259,8 @@ export async function stream({
     const hostStopped = new Promise((_, fail) => {
       host.once('exit', (code, signal) => fail(new Error(`the host stopped with ${exitReason(code, signal)}`)));
     });
-    hostStopped.catch(() => {}); // it also stops at the end of every run
+    const waiting = new AbortController();
+    hostStopped.catch(() => waiting.abort()); // it also stops at the end of every run
     await until('the host answers', 60, async () => {
       if (gone(host)) throw new Error('the host stopped at startup');
       return api('GET', 'clients/list').catch(() => null);
@@ -267,7 +268,7 @@ export async function stream({
     console.log('host: running');
 
     if (!clientPath) {
-      const result = await run({ address, api, hostLog });
+      const result = await Promise.race([hostStopped, run({ address, api, hostLog })]);
       passed = true;
       return result;
     }
@@ -330,7 +331,7 @@ export async function stream({
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy });
+      const result = await Promise.race([hostStopped, run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy })]);
       passed = true;
       return result;
     }
@@ -353,7 +354,7 @@ export async function stream({
       return /Received first video packet/.test(clientLogs());
     });
     await Promise.race([hostStopped, Promise.all([
-      sleep(Number(seconds) * 1000),
+      sleep(Number(seconds) * 1000, undefined, { signal: waiting.signal }),
       onStreaming?.({ hostPid: host.pid, launcherPid: streaming.pid }),
     ])]);
     const before = report();
