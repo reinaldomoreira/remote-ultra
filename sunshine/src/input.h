@@ -19,6 +19,7 @@
 
 namespace input {
   struct input_t;
+  struct touch_port_t;
 
   /**
    * @brief Write a debug log representation of the input packet.
@@ -77,6 +78,13 @@ namespace input {
    * safely between the Windows HID and SendInput paths.
    */
   void refresh_virtual_input();
+
+  /**
+   * @brief Fit the virtual mouse to the streamed display before the client's first input.
+   *
+   * @param touch_port Geometry of the streamed display.
+   */
+  void prepare_mouse(const touch_port_t &touch_port);
 
   /**
    * @brief Initialize stream input and create enabled keyboard and mouse devices for the first stream.
