@@ -158,6 +158,7 @@ async function main() {
   const streaming = () => /ResumedActivity.*com\.limelight\.Game/.test(shell('dumpsys activity activities'));
 
   const isHost = ({ text, id }) => text === HOST_NAME && id.endsWith('/grid_text'); // not the title of its app list
+  const lock = ({ id }) => id.endsWith('/grid_overlay'); // over a host that is not paired, or offline
   const isHandle = ({ id }) => id.endsWith('/remoteUltraMenuHandle');
   // Back closes an open menu, so only while there is none
   const openMenu = () => repeat('Back opens the menu', 30, () => dump().some(is('Disconnect')) || shell('input keyevent BACK'), (all) => all.some(is('Disconnect')));
@@ -391,7 +392,6 @@ async function main() {
 
   // Our app, in the list of entries
   const guestEnds = async (api) => {
-    const lock = ({ id }) => id.endsWith('/grid_overlay');
     const [{ uuid }] = (await api('GET', 'clients/list')).named_certs;
     const access = async (expiresIn) => {
       if (!(await api('POST', 'clients/update', { uuid, expires_in: expiresIn })).status) throw new Error('the host kept the access as it was');
@@ -441,7 +441,6 @@ async function main() {
       // In stock's app that screen closes all dialogs when it goes away, up to 10 s later: the PIN too
       if (opt.package === 'com.limelight') await until('the old screen is gone', 30, () => !/Hist .*AddComputerManually/.test(shell('dumpsys activity activities')));
       // Its lock (or its offline sign): until the app has checked the host, a tap opens a menu instead
-      const lock = ({ id }) => id.endsWith('/grid_overlay');
       const { x: hostX, y: hostY } = await find('the host, checked', 60, lock);
       shell(`input tap ${hostX} ${hostY}`); // once: `tap` would repeat a lost one in our app too
       // Stock's app redraws its list at each check of the host, every 2 s, and Android drops a tap that this
