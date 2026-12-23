@@ -8,7 +8,9 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.mdns.MdnsComputer;
 import com.limelight.nvstream.mdns.MdnsDiscoveryAgent;
 import com.limelight.nvstream.mdns.MdnsDiscoveryListener;
+import com.limelight.nvstream.wol.WakeOnLanSender;
 
+import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -37,6 +39,18 @@ public class AddressTest {
     @Test
     public void savedPortThatIsNoNumber_leavesNoAddress() throws JSONException {
         assertNull(load("\"x\""));
+    }
+
+    @Test
+    public void computerWithAPortNearTheHighest_isWoken() {
+        ComputerDetails computer = new ComputerDetails();
+        computer.macAddress = "00:00:00:00:00:00";
+        computer.localAddress = new ComputerDetails.AddressTuple("127.0.0.1", 65535);
+        try {
+            WakeOnLanSender.sendWolPacket(computer);
+        } catch (IOException ignored) {
+            // This machine has no network
+        }
     }
 
     private static class Agent extends MdnsDiscoveryAgent {
