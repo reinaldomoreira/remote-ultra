@@ -59,7 +59,10 @@ kwin_renders() {
 pipewire > /tmp/pipewire.log 2>&1 &
 wait_for test -S "$XDG_RUNTIME_DIR/pipewire-0"
 wireplumber > /tmp/wireplumber.log 2>&1 &
-kwin_wayland --virtual --width 1280 --height 800 --socket "$WAYLAND_DISPLAY" > /tmp/kwin.log 2>&1 &
+# Started again when it ends, as Plasma does: a test ends it
+while :; do
+  kwin_wayland --virtual --width 1280 --height 800 --socket "$WAYLAND_DISPLAY" || sleep 1
+done > /tmp/kwin.log 2>&1 &
 wait_for kwin_renders
 
 mkdir /tmp/run

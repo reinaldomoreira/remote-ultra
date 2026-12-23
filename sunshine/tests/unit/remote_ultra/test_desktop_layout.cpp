@@ -10,6 +10,7 @@
   // standard includes
   #include <chrono>
   #include <cstdlib>
+  #include <format>
   #include <memory>
   #include <thread>
   #include <utility>
@@ -20,6 +21,7 @@
   #include <src/input.h>
   #include <src/platform/virtualhid_input.h>
   #include <src/remote_ultra/linux/desktop_layout.h>
+  #include <src/video.h>
   #ifdef SUNSHINE_BUILD_KWIN
     #include <src/remote_ultra/linux/virtual_display_kwin.h>
   #endif
@@ -113,52 +115,140 @@ TEST(DesktopLayoutTests, KeepsThePortOfACaptureWithoutTheLogicalDesktop) {
 
   #ifdef SUNSHINE_BUILD_KWIN
 // Changes the monitors of the session it runs in: see VirtualDisplayKwinSessionTest.
-TEST(DesktopLayoutKwinSessionTest, SeesAMonitorComeAndGo) {
-  if (!std::getenv("REMOTE_ULTRA_TEST_KWIN")) {
-    GTEST_SKIP() << "REMOTE_ULTRA_TEST_KWIN is not set";
+class DesktopLayoutKwinSessionTest: public ::testing::Test {
+protected:
+  void SetUp() override {
+    if (!std::getenv("REMOTE_ULTRA_TEST_KWIN")) {
+      GTEST_SKIP() << "REMOTE_ULTRA_TEST_KWIN is not set";
+    }
+    // Its thread never ends, so one serves all of these tests
+    static const bool started = [] {
+      start();
+      return true;
+    }();
+    ASSERT_TRUE(started);
+    backend = remote_ultra::virtual_display::make_backend();
+    ASSERT_TRUE(backend);
+
+    config::input.mouse = true;
+    auto platform_input = platf::input();
+    context = &platf::virtualhid::get_input_context(platform_input);
+    *context = platf::virtualhid::input_context_t {lvh::BackendKind::fake};
+    input::testing::set_platform_input(std::move(platform_input));
+    stream = input::alloc(mail, "client");
   }
-  auto port = right_monitor();
-  const auto follow_until = [&port](const auto &reached) {
+
+  void TearDown() override {
+    if (stream) {
+      input::reset(stream);
+      while (auto task = task_pool.pop()) {
+        (*task)->run();
+      }
+      input::testing::set_platform_input({});
+    }
+  }
+
+  template<class T>
+  static bool wait_until(const T &reached) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds {30};
     while (!reached() && std::chrono::steady_clock::now() < deadline) {
-      follow(port);
       std::this_thread::yield();
     }
     return reached();
-  };
-  start();
-  ASSERT_TRUE(follow_until([&port]() {
+  }
+
+  static bool follow_until(input::touch_port_t &port, const auto &reached) {
+    return wait_until([&]() {
+      follow(port);
+      return reached();
+    });
+  }
+
+  std::unique_ptr<remote_ultra::virtual_display::backend_t> backend;
+  platf::virtualhid::input_context_t *context = nullptr;
+  safe::mail_t mail = std::make_shared<safe::mail_raw_t>();
+  std::shared_ptr<input::input_t> stream;
+};
+
+TEST_F(DesktopLayoutKwinSessionTest, SeesAMonitorComeAndGo) {
+  auto port = right_monitor();
+  ASSERT_TRUE(follow_until(port, [&port]() {
     return port.env_logical_width == 1280;
   }));
 
-  const auto backend = remote_ultra::virtual_display::make_backend();
-  ASSERT_TRUE(backend);
   auto monitor = backend->create({.width = 1600, .height = 900, .refresh_mhz = 60000});
   ASSERT_TRUE(monitor) << monitor.error();
   port.output_name = (*monitor)->selector();
-  EXPECT_TRUE(follow_until([&port]() {
+  EXPECT_TRUE(follow_until(port, [&port]() {
     return port.env_logical_width == 1280 + 1600 && port.logical_width == 1600;
   }));
 
   // A stream whose capture still has the old desktop
-  config::input.mouse = true;
-  auto platform_input = platf::input();
-  auto &context = platf::virtualhid::get_input_context(platform_input);
-  context = platf::virtualhid::input_context_t {lvh::BackendKind::fake};
-  input::testing::set_platform_input(std::move(platform_input));
-  auto mail = std::make_shared<safe::mail_raw_t>();
-  auto stream = input::alloc(mail, "client");
   mail->event<input::touch_port_t>(mail::touch_port)->raise(right_monitor());
   input::testing::send_absolute_mouse_packet(stream, 100, 50, 1920, 1080);
-  EXPECT_EQ(context.mouse_desktop.width, 1280 + 1600);
-  input::reset(stream);
-  while (auto task = task_pool.pop()) {
-    (*task)->run();
-  }
-  input::testing::set_platform_input({});
+  EXPECT_EQ(context->mouse_desktop.width, 1280 + 1600);
 
   monitor->reset();
-  EXPECT_TRUE(follow_until([&port]() {
+  EXPECT_TRUE(follow_until(port, [&port]() {
+    return port.env_logical_width == 1280;
+  }));
+}
+
+TEST_F(DesktopLayoutKwinSessionTest, FollowsARotatedAndScaledMonitor) {
+  auto monitor = backend->create({.id = 1, .width = 1600, .height = 900, .refresh_mhz = 60000});
+  ASSERT_TRUE(monitor) << monitor.error();
+  const auto name = (*monitor)->selector();
+  ASSERT_EQ(std::system(std::format("kscreen-doctor output.{0}.rotation.left output.{0}.scale.1.25", name).c_str()), 0);
+  auto port = right_monitor();
+  port.output_name = name;
+  ASSERT_TRUE(follow_until(port, [&port]() {
+    return port.logical_width == 720 && port.logical_height == 1280;
+  }));
+
+  config::video.capture = "kwin";
+  const auto platform = platf::init();
+  ASSERT_TRUE(platform);
+  const video::config_t config {900, 1600, 60, 6000, 4000, 1, 1, 1, 0, 0, 0, 0, name};
+  const auto display = platf::display(platf::mem_type_e::system, name, config);
+  ASSERT_TRUE(display);
+  // KWin sends the picture upright
+  ASSERT_EQ(display->width, 900);
+  ASSERT_EQ(display->height, 1600);
+
+  const auto expect_pointer = [&](const int desktop_width) {
+    mail->event<input::touch_port_t>(mail::touch_port)->raise(video::make_port(display.get(), config));
+    input::testing::send_absolute_mouse_packet(stream, 450, 400, 900, 1600);
+    EXPECT_EQ(context->mouse_desktop.width, desktop_width);
+    const auto event = context->mouse->last_submitted_event();
+    EXPECT_NEAR(event.absolute_x, port.offset_x + 360, 2);
+    EXPECT_NEAR(event.absolute_y, port.offset_y + 320, 2);
+  };
+  expect_pointer(1280 + 720);
+
+  auto second = backend->create({.id = 2, .width = 1024, .height = 768, .refresh_mhz = 60000});
+  ASSERT_TRUE(second) << second.error();
+  ASSERT_TRUE(follow_until(port, [&port]() {
+    return port.env_logical_width == 1280 + 720 + 1024;
+  }));
+  expect_pointer(1280 + 720 + 1024);
+}
+
+// Last: every program connected to KWin loses it. The script that runs these tests starts KWin again.
+TEST_F(DesktopLayoutKwinSessionTest, FollowsACompositorThatRestarts) {
+  auto port = right_monitor();
+  ASSERT_TRUE(follow_until(port, [&port]() {
+    return port.env_logical_width == 1280;
+  }));
+
+  ASSERT_EQ(std::system("pkill -x kwin_wayland"), 0);
+  EXPECT_TRUE(wait_until([]() {
+    auto stale = right_monitor();
+    follow(stale);
+    return stale.env_logical_width == right_monitor().env_logical_width;
+  }));
+
+  port = right_monitor();
+  EXPECT_TRUE(follow_until(port, [&port]() {
     return port.env_logical_width == 1280;
   }));
 }

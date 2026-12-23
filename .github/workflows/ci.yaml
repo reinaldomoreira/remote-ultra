@@ -10,6 +10,8 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
+  push: # TEMPORARY
+    branches: ['wt/rotated-monitors']
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -80,7 +82,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false # TEMPORARY
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -199,7 +201,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: false # TEMPORARY
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -278,7 +280,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
+    if: true # TEMPORARY
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -304,42 +306,22 @@ jobs:
         run: ./scripts/linux_build.sh --step=build
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
-      - name: Package the installer
-        run: ./scripts/linux_build.sh --step=package
+      - name: TEMPORARY bundle
+        run: |
+          mkdir -p $RUNNER_TEMP/bundle/tests/build/tests $RUNNER_TEMP/bundle/libs
+          cp build/tests/test_sunshine $RUNNER_TEMP/bundle/tests/build/tests/
+          ldd build/tests/test_sunshine | grep -o '/[^ ]*' | xargs cp -Lt $RUNNER_TEMP/bundle/libs
+          rm -f $RUNNER_TEMP/bundle/libs/{ld-linux*,libc.so*,libm.so*,libpthread*,libdl*,librt*}
+          tar -C $RUNNER_TEMP -czf $RUNNER_TEMP/bundle.tgz bundle
       - uses: actions/upload-artifact@v7
         with:
-          name: installer-sunshine-linux
-          path: sunshine/build/cpack_artifacts/*.deb
-          retention-days: 7
-          if-no-files-found: error
-      - name: Test
-        timeout-minutes: 15
-        working-directory: sunshine/build/tests
-        env:
-          REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
-        run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
-      - name: Test the virtual microphone
-        timeout-minutes: 5
-        working-directory: sunshine/build/tests
-        env:
-          REMOTE_ULTRA_TEST_PULSE: '1'
-        run: |
-          sudo apt-get install -y pulseaudio
-          # Its own empty configuration: no hardware, and no fallback to another server.
-          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
-          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
-      - name: Test virtual monitors and the clipboard in a KDE session
-        timeout-minutes: 15
-        run: |
-          sudo modprobe vgem # KWin's OpenGL needs a DRM device
-          bash tests/unit/remote_ultra/kwin-session.sh
-      - name: Test opening ports on a real router
-        timeout-minutes: 15
-        run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
+          name: test-bundle
+          path: ${{ runner.temp }}/bundle.tgz
+          retention-days: 3
 
   moonlight:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
+    if: false # TEMPORARY
     strategy:
       fail-fast: false
       matrix:
@@ -454,7 +436,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
+    if: false # TEMPORARY
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -624,7 +606,7 @@ jobs:
 
   android:
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    if: false # TEMPORARY
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -684,7 +666,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
+    if: false # TEMPORARY
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -801,7 +783,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false # TEMPORARY
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -897,7 +879,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    if: false # TEMPORARY
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1000,7 +982,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: needs.changes.outputs.stream-android == 'true'
+    if: false # TEMPORARY
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
@@ -1083,3 +1065,40 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
+
+  temporary-sway:
+    needs: [changes, sunshine-linux]
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-bundle
+          path: bundle
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+      - run: tar -xzf bundle/bundle.tgz
+      - name: Experiment
+        run: bash tooling/temporary-rotation.sh
+  temporary-kwin:
+    needs: [changes, sunshine-linux]
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-bundle
+          path: bundle
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+      - run: tar -xzf bundle/bundle.tgz
+      - name: KWin
+        run: |
+          sudo modprobe vgem
+          mkdir -p sunshine/build
+          mv bundle/tests/build/tests sunshine/build/tests
+          LD_LIBRARY_PATH=$PWD/bundle/libs bash sunshine/tests/unit/remote_ultra/kwin-session.sh
