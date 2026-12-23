@@ -130,7 +130,7 @@ async function main() {
       if (problems.length) throw new Error(problems.join('; '));
       if (opt.gestures) {
         await checkGestures({
-          adb, shell,
+          adb, shell, hostLog,
           reopen: async (more) => {
             shell(`am force-stop ${opt.package}`);
             settings(more);

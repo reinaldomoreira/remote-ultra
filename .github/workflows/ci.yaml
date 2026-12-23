@@ -776,6 +776,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 35]
+        attempt: [1, 2, 3] # TEMPORARY
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

@@ -96,7 +96,7 @@ const click = (button) => `+${button} -${button}`;
 const line = (from, to, steps) => Array.from({ length: steps + 1 }, (_, i) => from.map((value, axis) => value + ((to[axis] - value) * i) / steps));
 
 // `reopen(settings)` closes the app and streams again with other settings.
-export async function checkGestures({ adb, shell, reopen }) {
+export async function checkGestures({ adb, shell, hostLog, reopen }) {
   const screen = touchscreen(shell('getevent -p'));
   if (!screen) throw new Error('the phone has no touchscreen');
   const dir = mkdtempSync(join(tmpdir(), 'gestures-'));
@@ -134,13 +134,18 @@ export async function checkGestures({ adb, shell, reopen }) {
     shell('cd /data/local/tmp/gesture && sh play.sh');
   };
   const problems = [];
+  let hostBefore = 0;
   const check = (what, ok, details) => {
     console.log(`gestures: ${ok ? 'ok' : 'WRONG'}: ${what}`, details ?? '');
-    if (!ok) problems.push(what);
+    if (ok) return;
+    problems.push(what);
+    // Did the phone not send it, or did the host not pass it on?
+    console.log(hostLog().slice(hostBefore).split('\n').filter((text) => /mouse|mice|uinput|^(delta|x |y |button|action)/i.test(text)).slice(-40).join('\n'));
   };
   // What arrives because of a gesture
   const gesture = async (...steps) => {
     log = '';
+    hostBefore = hostLog().length;
     play(steps);
     await sleep(1000);
     return received(log);
