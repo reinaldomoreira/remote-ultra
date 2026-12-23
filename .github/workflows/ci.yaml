@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push: # TEMPORARY
-    branches: [wt/kwin-default]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -29,95 +27,6 @@ permissions:
   pull-requests: read # dorny/paths-filter lists the PR's files
 
 jobs:
-  kde-formats: # TEMPORARY
-    needs: [changes]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - run: |
-          gh run download 51381100122 -n installer-sunshine-linux -D built
-          gh run download 51381100122 -n installer-moonlight-linux -D built
-          (cd built && chmod +x ./*.AppImage && ./*.AppImage --appimage-extract > /dev/null)
-          sudo apt-get update > /dev/null
-          sudo apt-get install -y ./built/*.deb pipewire-bin x11-apps x11-utils xclip xdotool > /dev/null
-          sudo modprobe vkms
-          sudo chmod 666 /dev/uinput
-          echo 'SUBSYSTEM=="input", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kde.rules
-          sudo udevadm control --reload
-          sed -i "/^  await test('\(privacy\|virtual\|no\)/d" tooling/e2e-kde.mjs
-          cp tooling/kde-session.sh seeded.sh
-          sed 's/QT_HASH_SEED=0 //' seeded.sh > free.sh
-          for try in seeded1 seeded2 free1 free2 free3; do
-            cp "${try%?}.sh" tooling/kde-session.sh
-            bash tooling/kde-session.sh "$RUNNER_TEMP/$try"
-            sleep 2
-            echo "=== $try"
-            sudo sh -c 'cat /sys/kernel/debug/dri/*/framebuffer' | grep -a "framebuffer\|format\|modifier\|allocated" || true
-            xvfb-run -a -s '-screen 0 1600x900x24' node tooling/e2e-kde.mjs --session "$RUNNER_TEMP/$try" --host /usr/bin/sunshine --client built/squashfs-root/AppRun 2>&1 | grep -a "^ok\|^WRONG\|^FAIL" || true
-            sudo grep -ah "import RGB" /tmp/remote-ultra-e2e-*/host.out || true
-            sudo rm -rf /tmp/remote-ultra-e2e-*
-            docker rm -f remote-ultra-kde
-          done
-
-  kde-trial: # TEMPORARY
-    needs: [changes, sunshine-linux]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [usual, other-card]
-    env:
-      GH_TOKEN: ${{ github.token }}
-      HOST_RUN: ${{ github.run_id }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - name: Programs
-        run: |
-          gh run download "$HOST_RUN" -n installer-sunshine-linux -D built
-          gh run download 51381100122 -n installer-moonlight-linux -D built
-          (cd built && chmod +x ./*.AppImage && ./*.AppImage --appimage-extract > /dev/null)
-          sudo apt-get update > /dev/null
-          sudo apt-get install -y ./built/*.deb pipewire-bin x11-apps x11-utils xclip xdotool > /dev/null
-          getcap /usr/bin/sunshine; ls -l /usr/bin/sunshine; cat /usr/share/applications/*kwin*
-      - name: Another card, and no monitor when the last host starts
-        if: matrix.variant == 'other-card'
-        run: |
-          sed -i 's|^  chmod a+rw /dev/dri/.*|  chmod a+rw /dev/dri/*|' tooling/kde-session.sh
-          sed -i "s|^  await test('no monitor'|  session.plug('off');\n  await sleep(2000);\n&|" tooling/e2e-kde.mjs
-          git diff
-      - name: KDE
-        run: |
-          sudo modprobe vkms
-          sudo chmod 666 /dev/uinput
-          echo 'SUBSYSTEM=="input", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kde.rules
-          sudo udevadm control --reload
-          bash tooling/kde-session.sh "$RUNNER_TEMP/kde"
-          ls -l /dev/dri
-          time xvfb-run -a -s '-screen 0 1600x900x24' node tooling/e2e-kde.mjs --session "$RUNNER_TEMP/kde" \
-            --host /usr/bin/sunshine --client built/squashfs-root/AppRun
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: after-${{ matrix.variant }}
-          path: |
-            /tmp/remote-ultra-e2e-*/*.out
-            ${{ runner.temp }}/kde/kwin.log
-      - name: Logs
-        if: failure()
-        run: |
-          docker logs remote-ultra-kde | tail -n 60 || true
-          docker exec remote-ultra-kde sh -c 'tail -n 20 /tmp/*.log' || true
-
   changes:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
@@ -172,7 +81,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -291,7 +200,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -431,7 +340,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -546,7 +455,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -673,7 +582,6 @@ jobs:
   # One .deb with host and client, for a PR that builds both.
   package-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false # TEMPORARY
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
     steps:
@@ -715,9 +623,60 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
             --host /usr/bin/sunshine --client "/usr/bin/$(jq -r .slug packaging/brand.json)"
 
+  # The same for Fedora and Arch. Each builds the host again, which takes tens of minutes, so only for a change to the
+  # packages and for a release.
+  package-linux-other:
+    needs: [changes, moonlight-linux]
+    if: needs.changes.outputs.packaging == 'true' || inputs.release
+    runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: fedora
+            package: '*.rpm'
+            stock: Sunshine-2026.914.233613-1.fc45.x86_64.rpm
+            stock_sha256: a46b83e8c8e6c8fc2e0601464b43e9c3fd2f67907a23b537ea64ff58ba4fadf3
+          - system: arch
+            package: '*.pkg.tar.zst'
+            stock: sunshine-2026.914.233613-1-x86_64.pkg.tar.zst
+            stock_sha256: 17eb8c4d823a2693038f40aeeab56943ef0d5d6ace8ac90b3693905b0acbba87
+    name: package-linux-other (${{ matrix.system }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-moonlight-linux
+          path: built
+      - name: Build the host and the package
+        run: |
+          version=$(cat moonlight-qt/app/version.txt)
+          ${{ inputs.release || false }} || version+="~${GITHUB_SHA::7}" # sorts before the release
+          packaging/linux/build-other.sh ${{ matrix.system }} built/*.AppImage "$version" package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.system }}
+          path: |
+            package/*
+            !package/older
+          retention-days: 7
+          if-no-files-found: error
+      - name: Install, upgrade, stream and remove
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+        run: |
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern '${{ matrix.stock }}' --dir stock
+          echo "${{ matrix.stock_sha256 }} *stock/${{ matrix.stock }}" | sha256sum -c
+          packaging/linux/test-other.sh ${{ matrix.system }} package/older/${{ matrix.package }} package/${{ matrix.package }} stock/*
+
   android:
     needs: changes
-    if: false # TEMPORARY
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -777,7 +736,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -894,7 +853,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -990,7 +949,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1107,7 +1066,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: false # TEMPORARY
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
