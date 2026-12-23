@@ -5,6 +5,7 @@
 #include <QDataStream>
 #include <QDir>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -231,6 +232,36 @@ private slots:
         expected["later"] = "pairing";
         QCOMPARE(values(ours), expected);
         QCOMPARE(s_Written.last().size(), expected.size());
+    }
+
+    void failedCopyStaysInUse()
+    {
+        QSettings::setPath(m_States, QSettings::UserScope, m_Dir.filePath("full"));
+        QSettings::setDefaultFormat(m_States);
+        const auto restore = qScopeGuard([] {
+            s_DiskFull = false;
+            QSettings::setDefaultFormat(QSettings::IniFormat);
+        });
+        QSettings stock(m_States, QSettings::UserScope, STOCK_FOLDER, "Moonlight");
+        fill(stock);
+        stock.sync();
+
+        s_DiskFull = true;
+        SettingsImport::run();
+        s_DiskFull = false;
+
+        QCOMPARE(values(QSettings()), values(stock));
+    }
+
+    // The import stops when ours can't be read, which must not include settings that don't exist yet
+    void nativeSettingsNeverWrittenAreReadable()
+    {
+        QSettings settings(QSettings::NativeFormat, QSettings::UserScope, "remote-ultra-tests",
+                           "never-written-" + QString::number(QCoreApplication::applicationPid()));
+        settings.setFallbacksEnabled(false);
+        settings.sync();
+        QCOMPARE(settings.status(), QSettings::NoError);
+        QVERIFY(settings.allKeys().isEmpty());
     }
 
     // The registry and the preferences of macOS store the values in their own way

@@ -1,6 +1,7 @@
 #include "settingsimport.h"
 #include "hostlock.h"
 
+#include <QCoreApplication>
 #include <QSettings>
 #include <QtDebug>
 
@@ -90,4 +91,10 @@ void SettingsImport::run()
 #else
     copy(stock, ours);
 #endif
+
+    if (ours.status() != QSettings::NoError) {
+        // Qt forgets what it could not save with the last object, and a new key would then take the place of the copied one.
+        // shortcut: files only, the registry keeps nothing in memory; upgrade if a write to it ever fails for someone
+        new QSettings(QCoreApplication::instance());
+    }
 }
