@@ -1006,12 +1006,14 @@ namespace display_device {
     revert_configuration_unlocked(revert_option_e::try_indefinitely_with_delay);
   }
 
-  void finish_pending_revert() {
+  bool finish_pending_revert() {
     std::lock_guard lock {DD_DATA.mutex};
-    if (DD_DATA.revert_scheduled) {
-      revert_configuration_unlocked(revert_option_e::try_once);
-      DD_DATA.revert_scheduled = false;
+    if (!DD_DATA.revert_scheduled || !DD_DATA.sm_instance || !DD_DATA.sm_instance->isScheduled()) {
+      return false;
     }
+    revert_configuration_unlocked(revert_option_e::try_once);
+    DD_DATA.revert_scheduled = false;
+    return true;
   }
 
   bool reset_persistence() {
