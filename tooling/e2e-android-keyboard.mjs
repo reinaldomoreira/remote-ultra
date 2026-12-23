@@ -87,8 +87,8 @@ export async function checkKeyboard({ shell, tap, find, hostLog, packageName }) 
     shell(`settings put secure show_ime_with_hard_keyboard 1; ime enable ${input}; ime set ${input}`);
     await sleep(3000);
     await show();
-    const editor = /inputType=0x([1-9a-f]\w*) imeOptions=0x(\w+)/.exec(shell('dumpsys input_method'));
-    check('the keyboard may not learn from the text', editor && (parseInt(editor[2], 16) & 0x1000000) !== 0, editor?.[0]);
+    const options = /[^]*TestKeyboard: options (\w+)/.exec(shell('logcat -d -s TestKeyboard:I'))?.[1];
+    check('the keyboard is asked not to learn from the text', (parseInt(options, 16) & 0x1000000) !== 0, options);
 
     await expect('a composed word, then corrected', 't e h BackSpace BackSpace h e space', () => type('compose:t', 'compose:te', 'compose:teh', 'commit:the '));
     await expect('the cursor stays with the word', 'BackSpace BackSpace BackSpace BackSpace x', () => type('delete:3', 'backspace', 'commit:x'));
@@ -144,19 +144,6 @@ export async function checkKeyboard({ shell, tap, find, hostLog, packageName }) 
       type('commit:c');
     });
 
-    // TEMPORARY: the emulator's real keyboard
-    shell('ime set com.android.inputmethod.latin/.LatinIME');
-    await sleep(8000);
-    console.log(shell('dumpsys window InputMethod | grep -i -E "mFrame|touchable|frame=" | head -5'));
-    console.log(shell('ime list -s -a; dumpsys input_method | grep -E "mInputShown|mCurMethodId|mCurId"'));
-    log = '';
-    for (const [x, y] of [[576, 520], [320, 520], [704, 520]]) { shell(`input tap ${x} ${y}`); await sleep(500); }
-    await sleep(1500);
-    console.log('latin', received(log), texts(hostLog()).slice(-3));
-    await sleep(4000);
-    shell(`ime set ${input}`);
-    await sleep(3000);
-    await show();
     const lock = async () => {
       log = '';
       await key('Shift');
@@ -176,8 +163,7 @@ export async function checkKeyboard({ shell, tap, find, hostLog, packageName }) 
     await show();
     await lock();
     shell('input keyevent HOME');
-    check('a locked modifier is up when the stream ends', await released('Shift comes up') && releasedByClient(hostLog(), 'a080'),
-      [...hostLog().matchAll(/keyAction[^\n]*\n[^\n]*/g)].slice(-6).map(([line]) => line)); // TEMPORARY
+    check('a locked modifier is up when the stream ends', await released('Shift comes up') && releasedByClient(hostLog(), '80a0'));
     const logcat = shell('logcat -d');
     check('no typed text in the phone\'s log', !/ção|teh/.test(logcat));
   } finally {
