@@ -242,6 +242,9 @@ private slots:
         QTest::newRow("a site that begins alike") << "url" << QJsonValue("https://example.com/ours.org/new.msi");
         QTest::newRow("a neighbour") << "url" << QJsonValue("https://example.com/ours/../theirs/new.msi");
         QTest::newRow("http") << "url" << QJsonValue("http://example.com/ours/new.msi");
+        QTest::newRow("a folder in the name") << "url" << QJsonValue("https://example.com/ours/..%2Fnew.msi");
+        QTest::newRow("a quote in the name") << "url" << QJsonValue("https://example.com/ours/new%22.msi");
+        QTest::newRow("another kind of file") << "url" << QJsonValue("https://example.com/ours/new.exe");
         QTest::newRow("no size") << "size" << QJsonValue(0);
         QTest::newRow("huge") << "size" << QJsonValue(1e12);
         QTest::newRow("hash") << "sha256" << QJsonValue("abcd");
@@ -341,7 +344,7 @@ private slots:
         updater.install();
         QVERIFY(started.wait());
         QCOMPARE(updater.percent(), 100);
-        QCOMPARE(leftovers().size(), 1); // for the installer
+        QCOMPARE(leftovers(), QStringList("new.msi")); // for the installer
 
         Updater next(config(server));
         QVERIFY(leftovers().isEmpty());

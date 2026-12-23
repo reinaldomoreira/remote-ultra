@@ -20,7 +20,8 @@ dpkg-deb -R "$host" "$root"
 chmod 755 "$root/DEBIAN/postinst" # CPack keeps the mode of the source file, which dpkg-deb refuses
 "$here/add-client.sh" "$root" "$client"
 
-# After the host's own needs: what the AppImage leaves to the system
+# After the host's own needs: what the AppImage leaves to the system. Recommended: what the host loads to be found on the
+# network, and runs without
 cat > "$root/DEBIAN/control" <<EOF
 Package: $slug
 Version: $version
@@ -28,6 +29,7 @@ Architecture: $arch
 Maintainer: $publisher <$homepage>
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)
 Depends: $(dpkg-deb -f "$host" Depends), libasound2t64, libegl1, libfontconfig1, libfreetype6, libgl1, libopengl0, libva-wayland2, libva-x11-2
+Recommends: avahi-daemon, libavahi-client3
 Conflicts: sunshine
 Replaces: sunshine
 Section: net

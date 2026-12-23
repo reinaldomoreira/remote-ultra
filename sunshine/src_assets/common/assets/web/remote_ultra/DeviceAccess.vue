@@ -1,13 +1,14 @@
 <script setup>
 import { ref } from 'vue'
 import { apiFetch } from '../fetch_utils'
-import { accessLevels, durations } from './access.js'
+import { durations, offeredLevels } from './access.js'
 
 const props = defineProps({
   client: {
     type: Object,
     required: true,
   },
+  platform: String,
 })
 const emit = defineEmits(['changed'])
 const failed = ref(false)
@@ -49,7 +50,7 @@ function renew() {
             :aria-label="`${$t('remote_ultra.access_level')}: ${client.name}`"
             :value="client.access"
             @change="update({ access: $event.target.value })">
-      <option v-for="level in accessLevels" :key="level" :value="level">{{ $t(`remote_ultra.access_${level}`) }}</option>
+      <option v-for="level in offeredLevels(platform, client.access)" :key="level" :value="level">{{ $t(`remote_ultra.access_${level}`) }}</option>
     </select>
     <span class="badge text-bg-warning" v-if="client.expired">{{ $t('remote_ultra.access_expired') }}</span>
     <small v-else-if="client.expires_at">

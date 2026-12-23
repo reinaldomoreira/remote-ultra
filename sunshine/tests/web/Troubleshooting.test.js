@@ -246,30 +246,12 @@ describe('virtual input troubleshooting', () => {
     wrapper.unmount()
   })
 
-  it('shows the broker version table without ViGEmBus on macOS', async () => {
-    const wrapper = await mountTroubleshooting('macos', 'all')
+  it.each(['', 'all', 'virtualhid'])('has nothing about gamepads on macOS when the setting is "%s"', async configured => {
+    const wrapper = await mountTroubleshooting('macos', configured)
 
-    expect(wrapper.find('.virtual-gamepad-section').exists()).toBe(true)
-    expect(wrapper.findAll('.driver-table-shell tbody tr')).toHaveLength(1)
-    expect(wrapper.find('.driver-table-shell').text()).toContain('2026.914.1218')
-    const status = wrapper.get('.driver-status-icon')
-    expect(status.classes()).toContain('status-icon-success')
-    expect(status.get('svg').exists()).toBe(true)
-    expect(status.get('.visually-hidden').text()).toBe('troubleshooting.driver_status_compatible')
-    expect(status.attributes('title')).toBe('troubleshooting.driver_status_compatible')
-    expect(status.attributes('role')).toBeUndefined()
-    expect(status.attributes('tabindex')).toBeUndefined()
-    expect(fetch).toHaveBeenCalledWith('./api/virtual-input/status')
-    wrapper.unmount()
-  })
-
-  it('shows only the license activation limit on macOS', async () => {
-    const wrapper = await mountTroubleshooting('macos', 'all', { activation_usage: 1, activation_limit: 5 })
-
-    const activation = wrapper.findAll('.virtualhid-license-stat').find(stat =>
-      stat.find('dt').text() === 'troubleshooting.virtualhid_license_activation_limit'
-    )
-    expect(activation.find('dd').text()).toBe('5')
+    expect(wrapper.find('.virtual-gamepad-card').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('virtualhid')
+    expect(fetch.mock.calls.filter(([url]) => url.includes('virtual-input') || !url.startsWith('./'))).toEqual([])
     wrapper.unmount()
   })
 
@@ -285,18 +267,6 @@ describe('virtual input troubleshooting', () => {
     expect(wrapper.text()).toContain('troubleshooting.virtual_gamepad_windows_desc')
     expect(wrapper.text()).not.toContain('troubleshooting.virtualhid')
     expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/license')
-    wrapper.unmount()
-  })
-
-  it('marks an unsupported broker on macOS', async () => {
-    const wrapper = await mountTroubleshooting('macos', 'all')
-
-    wrapper.vm.virtualhid.version_compatible = false
-    await wrapper.vm.$nextTick()
-    const status = wrapper.get('.driver-table-shell tbody tr:first-child .driver-status-icon')
-    expect(status.classes()).toContain('status-icon-danger')
-    expect(status.attributes('title')).toBe('troubleshooting.driver_status_unsupported')
-    expect(status.get('.visually-hidden').text()).toBe('troubleshooting.driver_status_unsupported')
     wrapper.unmount()
   })
 
@@ -323,16 +293,6 @@ describe('virtual input troubleshooting', () => {
 })
 
 describe('contact with GitHub', () => {
-  it('waits for the refresh button', async () => {
-    const wrapper = await mountTroubleshooting('macos', 'virtualhid')
-    expect(fetch.mock.calls.filter(([url]) => !url.startsWith('./'))).toEqual([])
-    expect(wrapper.find('.driver-release-state').exists()).toBe(false)
-
-    await wrapper.get('.driver-refresh-button').trigger('click')
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('github.com'), expect.anything())
-    wrapper.unmount()
-  })
-
   it('never happens on Windows', async () => {
     const wrapper = await mountTroubleshooting('windows', 'virtualhid')
 

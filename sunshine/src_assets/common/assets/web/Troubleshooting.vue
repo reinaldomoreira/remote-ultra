@@ -72,7 +72,7 @@
       </div>
     </div>
     <!-- Virtual gamepad broker and license -->
-    <div class="card my-4 virtual-gamepad-card" v-if="platform === 'windows' || platform === 'macos'">
+    <div class="card my-4 virtual-gamepad-card" v-if="platform === 'windows'">
       <div class="card-body">
         <header class="virtual-gamepad-hero">
           <div class="virtual-gamepad-heading-icon" aria-hidden="true">
@@ -460,7 +460,7 @@
         <li v-for="client in clients" :key="client.uuid" class="list-group-item d-flex align-items-center">
           <div class="flex-grow-1">
             {{ client.name !== "" ? client.name : $t('troubleshooting.unpair_single_unknown') }}
-            <DeviceAccess :client="client" @changed="refreshClients"></DeviceAccess>
+            <DeviceAccess :client="client" :platform="platform" @changed="refreshClients"></DeviceAccess>
           </div>
           <div class="form-check form-switch ms-2 mb-0">
             <input class="form-check-input" type="checkbox" role="switch"
@@ -826,7 +826,7 @@
             this.gamepadDriver = gamepadDriver(r.platform, r.gamepad_driver);
             this.refreshPermissions();
             // The Windows broker also backs relative mouse input when gamepads are disabled.
-            if (this.platform === 'windows' || this.platform === 'macos') {
+            if (this.platform === 'windows') {
               // Only the refresh button asks GitHub for the latest release.
               this.refreshVirtualInputStatus();
             }

@@ -8,6 +8,7 @@ import Advanced from '../../src_assets/common/assets/web/configs/tabs/Advanced.v
 import General from '../../src_assets/common/assets/web/configs/tabs/General.vue'
 import Inputs from '../../src_assets/common/assets/web/configs/tabs/Inputs.vue'
 import Network from '../../src_assets/common/assets/web/configs/tabs/Network.vue'
+import { gamepadOptions } from '../../src_assets/common/assets/web/remote_ultra/gamepads.js'
 
 vi.mock('../../src_assets/common/assets/web/Navbar.vue', () => ({
   default: { template: '<div />' },
@@ -64,6 +65,16 @@ describe('package update defaults', () => {
     expect(wrapper.find('#update_source, #update_command, #notify_pre_releases').exists()).toBe(false)
     expect(wrapper.find('#system_tray').exists()).toBe(true)
     expect(await save()).toEqual({})
+    wrapper.unmount()
+  })
+
+  it('finds no gamepad setting on a Mac, and keeps the ones it has', async () => {
+    const settings = { platform: 'macos', gamepad_driver: 'virtualhid', motion_as_ds4: 'disabled' }
+    const { wrapper, save } = await mountConfig(settings)
+    const found = wrapper.vm.allConfigOptions.map(option => option.key)
+    expect(found).toContain('controller')
+    expect(found.filter(key => gamepadOptions.includes(key))).toEqual([])
+    expect(await save()).toMatchObject({ gamepad_driver: 'virtualhid', motion_as_ds4: 'disabled' })
     wrapper.unmount()
   })
 
@@ -413,10 +424,10 @@ describe('gamepad input configuration', () => {
     })
   }
 
-  it.each(['freebsd', 'linux', 'macos'])('offers all profiles and automatic detection on %s', platform => {
+  it.each(['freebsd', 'linux'])('offers all profiles and automatic detection on %s', platform => {
     const wrapper = mountInputs(platform)
 
-    expect(wrapper.find('#gamepad_driver').exists()).toBe(platform === 'macos')
+    expect(wrapper.find('#gamepad_driver').exists()).toBe(false)
     expect(wrapper.get('#gamepad').findAll('option').map(option => option.attributes('value'))).toEqual([
       'auto', 'generic', 'x360', 'xone', 'xseries', 'ds4', 'ds5', 'switch',
     ])
@@ -424,28 +435,22 @@ describe('gamepad input configuration', () => {
     expect(wrapper.find('#touchpad_as_ds4').exists()).toBe(true)
   })
 
-  it('shows the existing Enable Gamepad Input control on macOS', () => {
-    const enabled = mountInputs('macos')
-    expect(enabled.find('#controller').exists()).toBe(true)
-    expect(enabled.find('#gamepad').exists()).toBe(true)
+  it.each(['', 'all', 'virtualhid', 'none'])('only says that a Mac has no gamepads when the setting is "%s", and keeps it', configured => {
+    const wrapper = mountInputs('macos', configured)
 
-    const disabled = mountInputs('macos', '', 'auto', 'disabled')
-    expect(disabled.find('#controller').exists()).toBe(true)
-    expect(disabled.find('#gamepad_driver').exists()).toBe(true)
-    expect(disabled.find('#gamepad').exists()).toBe(false)
-    expect(disabled.find('#keyboard').exists()).toBe(true)
-    expect(disabled.find('#mouse').exists()).toBe(true)
+    expect(wrapper.get('#controller').text()).toBe('config.gamepads_macos')
+    for (const id of gamepadOptions) {
+      expect(wrapper.find(`#${id}`).exists()).toBe(false)
+    }
+    expect(wrapper.find('#keyboard').exists()).toBe(true)
+    expect(wrapper.find('#mouse').exists()).toBe(true)
+    expect(wrapper.props('config').gamepad_driver).toBe(configured)
   })
 
-  it.each(['macos', 'windows'])('offers None to disable gamepads on %s', async platform => {
-    const wrapper = mountInputs(platform)
+  it('offers None to disable gamepads on Windows', async () => {
+    const wrapper = mountInputs('windows')
 
     const backend = wrapper.get('#gamepad_driver')
-    expect(backend.findAll('option').map(option => option.attributes('value'))).toContain('none')
-    if (platform === 'macos') {
-      expect(backend.element.value).toBe('virtualhid')
-    }
-
     await backend.setValue('none')
     expect(wrapper.find('#gamepad').exists()).toBe(false)
     expect(wrapper.find('#motion_as_ds4').exists()).toBe(false)

@@ -322,18 +322,7 @@ Some users have reported stuttering issues when streaming games running within G
 ## macOS
 
 ### No gamepad detected
-Confirm **Enable Gamepad Input** is on under **Configuration > Input**. Install
-[Virtual HID Broker](https://github.com/LizardByte/libvirtualhid/releases/latest) separately from Sunshine,
-using the macOS installer in its universal DMG. Confirm that `/Applications/VirtualHIDBroker.app` is allowed in
-**System Settings > Privacy & Security > Device Control and Data Access**, and activate a machine license under
-**Troubleshooting > Virtual HID Broker License** in Sunshine. The menu bar **Virtual HID Broker** submenu also
-shows license status and links for license management and downloads. If the broker or license is unavailable, the
-Troubleshooting page shows the broker response. Sunshine can show a startup notice when gamepad input is enabled
-and the broker or license is unavailable. Choose **None** under **Configuration > Input > Gamepad Backend** to disable
-virtual gamepads and that notice without affecting keyboard or mouse input. Reconnect the Moonlight session after choosing
-a different emulated gamepad profile.
-
-When Virtual HID Broker is used, Sunshine requires libvirtualhid version `2026.914.1218.10` or newer.
+A Mac host has no gamepads in this version, so it ignores those of its clients.
 
 ### Dynamic session lookup failed
 If you get this error:
@@ -352,7 +341,7 @@ launchctl load -w /Library/LaunchAgents/org.freedesktop.dbus-session.plist
 Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest), a free driver, version 1.17 or newer. The
 Troubleshooting page of the Web UI shows whether it is installed. Games see an Xbox 360 or a DualShock 4 gamepad; ViGEmBus
 has no others and gets no more updates. Confirm that **Enable Gamepad Input** is on under **Configuration > Input** and that
-**Gamepad Backend** is not **None**.
+**Gamepad Backend** is not **None**. If you installed ViGEmBus during a stream, connect the gamepad again.
 
 ### Games do not detect keyboard or mouse input
 Sunshine sends both through Windows input injection (SendInput). A game that accepts only the Raw Input of a physical
