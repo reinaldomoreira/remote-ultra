@@ -39,6 +39,8 @@ namespace input {
   /**
    * @brief Drop the queued input of a stream that continues and release what it holds.
    *
+   * Call it on the thread that calls passthrough(): a packet between its two steps would leave the input dead.
+   *
    * @param input Shared stream input state.
    */
   void release(const std::shared_ptr<input_t> &input);

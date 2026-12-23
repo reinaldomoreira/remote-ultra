@@ -409,8 +409,16 @@ TEST_F(GuestSessionTest, AccessThatEndsUnplugsTheGamepad) {
 }
 
 TEST_F(GuestSessionTest, GuestWithLoweredAccessCanStillPlay) {
+  send_controller();  // its task still waits when the access drops
+  int scheduled = 0;
+  input::testing::set_input_task_sink([&scheduled](std::shared_ptr<input::input_t>) {
+    ++scheduled;
+  });
   set_access(level_e::gamepad);
   send_controller();
+  input::testing::set_input_task_sink([](std::shared_ptr<input::input_t>) {
+  });
+  EXPECT_EQ(scheduled, 1);
   input::testing::process_queued_messages(input_);
   EXPECT_GE(input::testing::gamepad_id(input_, 0), 0);
 }
