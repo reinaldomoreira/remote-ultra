@@ -157,6 +157,10 @@ function Close-Client {
 function Wait-Offer {
     Wait-For "version $newVersion is offered" { (Get-Texts (Get-Client).Id) -match "$([regex]::Escape("$($brand.name) $newVersion")) is available" }
 }
+# The installer, or what waits for it
+function Test-Installing {
+    [bool](Get-CimInstance Win32_Process -Filter "(Name='msiexec.exe' OR Name='powershell.exe') AND CommandLine LIKE '%REOPEN%'")
+}
 function Get-Settings {
     $values = Get-ItemProperty $settings
     ($values.PSObject.Properties | Where-Object Name -In 'certificate', 'key', 'uniqueid', 'bitrate' | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join "`n"
@@ -314,16 +318,22 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Write-Host 'The user says no to Windows'
     Open-Client
     Wait-Offer
+    $asked = (Get-Client).Id
     Start-Answer 'No'
-    Assert (Invoke-Button (Get-Client).Id 'Yes') 'the user says yes to the client'
-    Wait-For 'the client closes' { -not (Get-Client) }
+    Assert (Invoke-Button $asked 'Yes') 'the user says yes to the client'
     Wait-For 'Windows was asked' { (Get-Content "$work\prompt.log" -Raw -ErrorAction Ignore) -match 'answered No' }
-    Wait-For 'the installer gives up' { -not (Get-CimInstance Win32_Process -Filter "Name='msiexec.exe' AND CommandLine LIKE '%REOPEN%'") }
-    Assert (Test-Path "$downloads\update.msi") 'the download is still there'
+    Assert (-not (Get-Process -Id $asked -ErrorAction Ignore)) 'the client had closed'
+    Wait-For 'it opens again, and says that nothing was installed' { (Get-Texts (Get-Client).Id) -match 'The update could not be installed' }
+    Assert ((Get-Owner (Get-Client)) -eq $name) "it is $name's, without rights of an administrator"
+    Wait-For 'the installer is gone' { -not (Test-Installing) }
+    Assert (Invoke-Button (Get-Client).Id 'OK') 'the user has read it'
+    Wait-For 'the list of computers is back' { $texts = Get-Texts (Get-Client).Id; $texts -match 'Computers' -and $texts -notmatch 'The update could not' }
+    Close-Client
 
     Write-Host 'The next day the user says yes'
     Open-Client
     Wait-Offer
+    Assert ((Get-Texts (Get-Client).Id) -notmatch 'The update could not') 'it does not say it again'
     Assert-Unchanged
     $config = Get-Hashes $ourDir
     Remove-Item "$work\prompt.log"
@@ -331,11 +341,12 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Assert (Invoke-Button (Get-Client).Id 'Yes') 'the user says yes to the client'
     Wait-For 'the client closes' { -not (Get-Client) }
     Wait-For 'the installer is done, and the client opens again' { Get-Client }
-    Wait-For 'the installer is gone' { -not (Get-CimInstance Win32_Process -Filter "Name='msiexec.exe' AND CommandLine LIKE '%REOPEN%'") }
+    Wait-For 'the installer is gone' { -not (Test-Installing) }
     Assert-Version $Newer
     Assert ((Get-Item $client).VersionInfo.ProductVersion -match "^$([regex]::Escape($newVersion))") "the client is version $newVersion"
     Assert ((Get-Owner (Get-Client)) -eq $name) "it is $name's again, without rights of an administrator"
-    Wait-For 'it shows its window' { Get-Texts (Get-Client).Id }
+    Wait-For 'it shows its window' { (Get-Texts (Get-Client).Id) -match 'Computers' }
+    Assert (@(Get-Client).Count -eq 1 -and (Get-Texts (Get-Client).Id) -notmatch 'The update could not') 'once, and without an error'
     Close-Client
     Assert ((Get-Settings) -eq $own) "the client's settings and its key are the same"
     Wait-For 'the host runs again, with its pairing' { (Get-State $ourService) -eq 'Running' -and (Get-HostInfo) -eq $info }

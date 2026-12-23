@@ -32,6 +32,7 @@
 #define CHECK_INTERVAL_S (24 * 60 * 60)
 #define MAX_FEED_SIZE (64 * 1024)
 #define SERVER_TIMEOUT_MS 30000
+#define FAILED_VARIABLE "REMOTE_ULTRA_UPDATE_FAILED"
 #define STREAMING_MUTEX L"Local\\remote-ultra-streaming"
 // shortcut: the host's default address, one on another is not asked; upgrade when the host can tell. On macOS, such a host is
 // at least not stopped: it runs in its old version until the next login
@@ -101,7 +102,7 @@ Updater::Config Updater::Config::ours()
     config.problem = [app] { return app->problem(); };
 #else
     config.start = [](const QString& path, const Update& update) {
-        return startInstaller(path, update, Brand::value("windowsUpgradeCode"));
+        return startInstaller(path, update, Brand::value("windowsUpgradeCode"), QCoreApplication::applicationFilePath());
     };
 #endif
 #endif
@@ -114,7 +115,7 @@ Updater::Updater(const Config& config, QObject* parent)
 {
     m_File.setFileName(updatesFolder() + DOWNLOAD_NAME);
     if (available() && !m_Config.updated) {
-        m_File.remove(); // it brought this version
+        m_File.remove(); // it brought this version, or was not installed
     }
 }
 
@@ -186,6 +187,11 @@ int Updater::percent() const
 void Updater::check()
 {
     if (!available() || m_Busy) {
+        return;
+    }
+    if (qEnvironmentVariableIsSet(FAILED_VARIABLE)) {
+        qunsetenv(FAILED_VARIABLE);
+        emit failed(false);
         return;
     }
     if (!m_Config.updated || !m_File.exists()) {
@@ -400,12 +406,12 @@ static QString readProperty(MSIHANDLE database, const QString& name)
 }
 #endif
 
-bool Updater::startInstaller(const QString& path, const Update& update, const QString& upgradeCode)
+bool Updater::startInstaller(const QString& path, const Update& update, const QString& upgradeCode, const QString& client)
 {
 #ifdef Q_OS_WIN32
-    // From here to the end of the installation the file can't be opened for writing, replaced or moved: the installer
-    // inherits the handle. A program that already runs as this user has other ways; only a signed .msi, whose
-    // publisher Windows shows, would help against those.
+    // From here to the end of the installation the file can't be opened for writing, replaced or moved: the script that
+    // waits for the installer inherits the handle. A program that already runs as this user has other ways; only a signed
+    // .msi, whose publisher Windows shows, would help against those.
     SECURITY_ATTRIBUTES inherited { sizeof(inherited), nullptr, TRUE };
     const HANDLE handle = CreateFileW(wide(QDir::toNativeSeparators(path)), GENERIC_READ, FILE_SHARE_READ, &inherited, OPEN_EXISTING,
                                       FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -441,18 +447,38 @@ bool Updater::startInstaller(const QString& path, const Update& update, const QS
     if (GetSystemDirectoryW(system, ARRAYSIZE(system)) == 0) {
         return false;
     }
-    QProcess installer;
-    installer.setProgram(QString::fromWCharArray(system) + "\\msiexec.exe");
-    installer.setArguments({ "/i", file, "/passive", "/norestart", "REOPEN=1" });
-    installer.setWorkingDirectory(QString::fromWCharArray(system)); // ours is in the way of the installer
-    installer.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* arguments) {
+    // REOPEN makes the installer open the new version. After a "no" to Windows it runs nothing of ours, so this script opens
+    // the client again: like us, never with the rights that Windows gives the installer. 1641 and 3010: installed, but
+    // Windows has to restart. Start-Process hands on no handles, or the client would keep the file locked.
+    const QString script = R"(
+        $installer = Start-Process "$env:REMOTE_ULTRA_SYSTEM\msiexec.exe" "/i `"$env:REMOTE_ULTRA_INSTALLER`" /passive /norestart REOPEN=1" -PassThru
+        $null = $installer.Handle # without it, there is no exit code
+        Wait-Process -InputObject $installer
+        if ($installer.ExitCode -notin 0, 1641, 3010) {
+            $env:)" FAILED_VARIABLE R"( = 1
+            Start-Process $env:REMOTE_ULTRA_CLIENT -WorkingDirectory (Split-Path $env:REMOTE_ULTRA_CLIENT)
+        })";
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    // Not the user's modules, nor those of a newer PowerShell
+    environment.insert("PSModulePath", QString::fromWCharArray(system) + "\\WindowsPowerShell\\v1.0\\Modules");
+    environment.insert("REMOTE_ULTRA_SYSTEM", QString::fromWCharArray(system));
+    environment.insert("REMOTE_ULTRA_INSTALLER", file);
+    environment.insert("REMOTE_ULTRA_CLIENT", QDir::toNativeSeparators(client));
+    QProcess process;
+    process.setProgram(QString::fromWCharArray(system) + "\\WindowsPowerShell\\v1.0\\powershell.exe");
+    process.setArguments({ "-NoProfile", "-NonInteractive", "-Command", script });
+    process.setProcessEnvironment(environment);
+    process.setWorkingDirectory(QString::fromWCharArray(system)); // ours is in the way of the installer
+    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* arguments) {
         arguments->inheritHandles = TRUE;
+        arguments->flags |= CREATE_NO_WINDOW;
     });
-    return installer.startDetached();
+    return process.startDetached();
 #else
     Q_UNUSED(path)
     Q_UNUSED(update)
     Q_UNUSED(upgradeCode)
+    Q_UNUSED(client)
     return false;
 #endif
 }
