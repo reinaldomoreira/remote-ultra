@@ -413,7 +413,8 @@ static QString appArgument(const NvApp& app)
 void Session::relaunch(const NvApp& app, int bitrateKbps)
 {
     if (app.id != m_App.id && !HostLock(m_Computer->uuid, HostLock::Purpose::Window, app.id).tryLock()) {
-        // Stays until the next key or click
+        // Stays until the next key or click.
+        // shortcut: a resize meanwhile does not break its lines again; keep its text if notices ever stay longer.
         m_MenuOpen = true;
         m_MenuNotice = true;
         m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
