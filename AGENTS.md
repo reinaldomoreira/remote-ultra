@@ -47,6 +47,7 @@ moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6
                 moonlight-qt/moonlight-common-c is the protocol library, still an upstream submodule;
                 Sunshine fetches the same library through CPM (sunshine/package-lock.cmake).
 docs/           user guides: remote-access.md
+packaging/      brand.json: the product's name, ids and URLs, the only place that holds them
 tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.mjs (unattended stream test),
                 e2e-android.mjs (the same with a phone in an emulator),
                 e2e-sessions.mjs (several monitors, reconnection), latency.mjs (capture-to-present latency),

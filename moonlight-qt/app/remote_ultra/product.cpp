@@ -1,0 +1,164 @@
+#include "product.h"
+#include "brand.h"
+
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QProcess>
+#include <QSettings>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QUrl>
+#include <QtQml>
+
+#ifdef Q_OS_WIN32
+#include <qt_windows.h>
+#include <shlobj.h>
+#endif
+
+// shortcut: the page's default port, a host with another base port needs its tray menu; upgrade when the host can tell
+#define HOST_PAGE_PORT 47990
+#define ATTEMPT_INTERVAL_MS 500
+#define PAGE_TIMEOUT_MS 30000
+
+#ifdef Q_OS_WIN32
+static QString programFiles()
+{
+    // Not the environment variable, which the user can change
+    PWSTR path = nullptr;
+    const QString found = SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &path)) ?
+                QString::fromWCharArray(path) : QString();
+    CoTaskMemFree(path);
+    return found;
+}
+#endif
+
+Product::Product(QObject* parent)
+    : QObject(parent)
+{
+#if defined(Q_OS_WIN32)
+    const QSettings service("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\" + Brand::value("windowsService"),
+                            QSettings::NativeFormat);
+    m_Host = findWindowsHost(service.value("ImagePath").toString(), programFiles());
+#elif defined(Q_OS_DARWIN)
+    m_Host = findMacHost(QCoreApplication::applicationDirPath());
+#else
+    m_Host = findLinuxHost(QCoreApplication::applicationDirPath(), "/usr/bin/sunshine");
+#endif
+}
+
+void Product::registerType()
+{
+    qmlRegisterSingletonType<Product>("Product", 1, 0, "Product",
+                                      [](QQmlEngine*, QJSEngine*) -> QObject* {
+                                          return new Product();
+                                      });
+}
+
+std::optional<Product::Host> Product::findWindowsHost(const QString& servicePath, const QString& programFiles)
+{
+    const QString service = QDir::cleanPath(QDir::fromNativeSeparators(QString(servicePath).remove('"')));
+    const QString helper = "/tools/sunshinesvc.exe";
+    if (programFiles.isEmpty() || !service.endsWith(helper, Qt::CaseInsensitive) ||
+            !service.startsWith(QDir::cleanPath(QDir::fromNativeSeparators(programFiles)) + '/', Qt::CaseInsensitive)) {
+        return std::nullopt;
+    }
+
+    const QString host = service.chopped(helper.size()) + "/sunshine.exe";
+    if (!QFileInfo(host).isFile()) {
+        return std::nullopt;
+    }
+    return Host { host, { "--shortcut" } };
+}
+
+std::optional<Product::Host> Product::findMacHost(const QString& clientDir)
+{
+    const QString host = QDir::cleanPath(clientDir + "/../Library/LoginItems/" + Brand::value("name") + " Host.app");
+    if (!QFileInfo(host).isDir()) {
+        return std::nullopt;
+    }
+    return Host { "/usr/bin/open", { host } };
+}
+
+std::optional<Product::Host> Product::findLinuxHost(const QString& clientDir, const QString& hostPath)
+{
+    if (!clientDir.startsWith("/opt/" + Brand::value("slug") + '/') || !QFileInfo(hostPath).isExecutable()) {
+        return std::nullopt;
+    }
+    return Host { "/usr/bin/systemctl", { "--user", "start", "app-dev.lizardbyte.app.Sunshine" } };
+}
+
+QString Product::homepage() const
+{
+    return Brand::value("homepage");
+}
+
+bool Product::hostInstalled() const
+{
+    return m_Host.has_value();
+}
+
+bool Product::openingHost() const
+{
+    return m_OpeningHost;
+}
+
+void Product::setOpeningHost(bool opening)
+{
+    m_OpeningHost = opening;
+    emit openingHostChanged();
+}
+
+void Product::openHost()
+{
+    if (!m_Host || m_OpeningHost) {
+        return;
+    }
+    setOpeningHost(true);
+
+    auto process = new QProcess(this);
+    process->setProgram(m_Host->program);
+    process->setArguments(m_Host->arguments);
+    // The host looks for its files in the current folder
+    process->setWorkingDirectory(QFileInfo(m_Host->program).path());
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
+            setOpeningHost(false);
+            emit hostFailed();
+        }
+    });
+    // Its exit code tells nothing: --shortcut always returns 1
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, [this, process] {
+        process->deleteLater();
+        openPage(QDeadlineTimer(PAGE_TIMEOUT_MS));
+    });
+    process->start();
+}
+
+// The browser would show an error while the host still starts
+void Product::openPage(QDeadlineTimer deadline)
+{
+    auto socket = new QTcpSocket(this);
+    connect(socket, &QTcpSocket::stateChanged, this, [this, socket, deadline](QAbstractSocket::SocketState state) {
+        if (state != QAbstractSocket::ConnectedState && state != QAbstractSocket::UnconnectedState) {
+            return;
+        }
+        socket->disconnect(this);
+        socket->deleteLater();
+
+        if (state == QAbstractSocket::ConnectedState) {
+            setOpeningHost(false);
+            QDesktopServices::openUrl(QUrl(QString("https://localhost:%1").arg(HOST_PAGE_PORT)));
+        }
+        else if (!deadline.hasExpired()) {
+            QTimer::singleShot(ATTEMPT_INTERVAL_MS, this, [this, deadline] { openPage(deadline); });
+        }
+        else {
+            setOpeningHost(false);
+            emit hostFailed();
+        }
+    });
+    socket->connectToHost("localhost", HOST_PAGE_PORT);
+}

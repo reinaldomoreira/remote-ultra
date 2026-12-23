@@ -1,4 +1,5 @@
 #include "commandlineparser.h"
+#include "remote_ultra/brand.h"
 
 #include <QCommandLineParser>
 #include <QPair>
@@ -63,6 +64,7 @@ public:
 
     void showMessage(QString message, MessageType type) const
     {
+        message = Brand::rename(message);
         message = message.endsWith('\n') ? message : message + '\n';
         fputs(qPrintable(message), type == Info ? stdout : stderr);
     }

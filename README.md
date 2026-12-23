@@ -22,6 +22,20 @@ They replace an installed stock Sunshine or Moonlight.
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://localhost:47990/pin` instead.
 
+## Coming from Moonlight
+
+Our client calls itself *Remote Ultra* (a working name) and keeps its own settings. The first time it starts, it copies the
+paired computers, this computer's key and the preferences of Moonlight, or of an older build of ours, and never changes
+the original. Later changes in one don't reach the other.
+
+- Both then share one key: a host sees them as the same device, and removing it there disconnects both.
+- A portable copy only looks for Moonlight's settings in its own folder. Those of the Flatpak and Snap versions are not found.
+- To copy again, close our client, delete its settings and start it: `HKEY_CURRENT_USER\Software\Remote Ultra` on Windows,
+  `~/.config/Remote Ultra` on Linux; on macOS run `defaults delete "io.github.reinaldomoreira.remoteultra.Remote Ultra"`.
+
+With our host installed on the same computer, *This computer* at the top of the client starts it and opens its settings page.
+So far the button exists on Windows only.
+
 ## Several monitors
 
 A host with two or more monitors shows each one as a tile next to its apps. A tile opens that monitor in its own window;
