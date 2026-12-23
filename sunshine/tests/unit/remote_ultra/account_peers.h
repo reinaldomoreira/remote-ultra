@@ -291,9 +291,7 @@ namespace account_peers {
         device[kind == "host" ? "recovery" : "seed"] = std::string(kind == "host" ? 160 : 128, '0');
         const json list {{"format", 1}, {"version", 1}, {"key", std::string(64, '0')}, {"recovery_check", std::string(64, '0')}, {"devices", json::array({device})}, {"removed", json::array()}, {"links", json::array()}};
         const auto entry = format::read_list(list.dump()).devices.at(0);
-        const auto *position = reinterpret_cast<const unsigned char *>(entry.certificate.data());
-        const crypto::x509_t certificate {d2i_X509(nullptr, &position, static_cast<long>(entry.certificate.size()))};
-        if (!certificate || position != reinterpret_cast<const unsigned char *>(entry.certificate.data()) + entry.certificate.size()) {
+        if (!format::certificate(entry.certificate)) {
           return false;
         }
         format::seal_device(std::string(32, '1'), entry.key, std::string(12, '0'), "");  // refuses a key of low order
