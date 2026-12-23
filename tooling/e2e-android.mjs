@@ -1,12 +1,14 @@
 // Moonlight for Android in an emulator against a host on this machine: pairs, checks the app list, streams, counts the
 // frames Android showed and compares the colour of the picture. For CI (Linux with KVM); starts neither emulator nor screen.
-//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20]
+//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--gestures]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
+// `--gestures` also checks what fingers do on the host; see e2e-android-gestures.mjs.
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { checkGestures } from './e2e-android-gestures.mjs';
 import { hostReport, stream, until } from './e2e-stream.mjs';
 
 const HOST_NAME = 'e2e-host';
@@ -51,6 +53,7 @@ async function main() {
       entries: { type: 'string', default: 'Desktop' },
       entry: { type: 'string', default: 'Desktop' },
       seconds: { type: 'string', default: '20' },
+      gestures: { type: 'boolean', default: false },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -66,9 +69,10 @@ async function main() {
   adb('install', '-r', opt.apk);
   shell('logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
   // What a CI machine can encode, decode and draw at once; warnings would cover the picture
-  shell(`d=/data/data/${opt.package}; mkdir -p $d/shared_prefs
-    echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/></map>' > $d/shared_prefs/${opt.package}_preferences.xml
+  const settings = (more = '') => shell(`d=/data/data/${opt.package}; mkdir -p $d/shared_prefs
+    echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/>${more}</map>' > $d/shared_prefs/${opt.package}_preferences.xml
     chown -R $(stat -c %u:%g $d) $d/shared_prefs; restorecon -R $d`);
+  settings();
 
   // The screen, once something on it matches; `uiautomator` fails while the screen changes
   const find = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => {
@@ -85,7 +89,7 @@ async function main() {
 
   const seconds = Number(opt.seconds);
   const result = await stream({
-    host: opt.host, encoder: 'software', hostSettings: { sunshine_name: HOST_NAME },
+    host: opt.host, encoder: 'software', hostSettings: { sunshine_name: HOST_NAME, ...(opt.gestures && { mouse: 'enabled' }) },
     run: async ({ address, api, hostLog }) => {
       shell(`am start -W -n ${opt.package}/com.limelight.preferences.AddComputerManually`);
       await tap('the address field', 60, ({ id }) => id.endsWith('/hostTextView'));
@@ -103,10 +107,13 @@ async function main() {
 
       for (const entry of opt.entries.split(',')) await find(`the entry ${entry}`, 60, ({ text }) => text.startsWith(entry));
       console.log('phone: lists', opt.entries);
-      const sentBefore = hostReport(hostLog()).sent;
-      await tap(`the entry ${opt.entry}`, 20, ({ text }) => text.startsWith(opt.entry));
-      await until('the host sends video', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
-      await sleep(5000); // the app's window opens
+      const open = async () => {
+        const sentBefore = hostReport(hostLog()).sent;
+        await tap(`the entry ${opt.entry}`, 60, ({ text }) => text.startsWith(opt.entry));
+        await until('the host sends video', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
+        await sleep(5000); // the app's window opens
+      };
+      await open();
       shell('dumpsys SurfaceFlinger --timestats -clear -enable');
       const start = { at: Date.now(), sent: hostReport(hostLog()).sent };
       await sleep(seconds * 1000);
@@ -121,6 +128,19 @@ async function main() {
       // Android and the video each shift colours a little
       if (!measured.color.every((value, i) => Math.abs(value - wanted[i]) <= 40)) problems.push(`the picture is ${measured.color}, not ${wanted}`);
       if (problems.length) throw new Error(problems.join('; '));
+      if (opt.gestures) {
+        await checkGestures({
+          adb, shell,
+          reopen: async (more) => {
+            shell(`am force-stop ${opt.package}`);
+            settings(more);
+            await sleep(3000); // the host notices, or its frames would count as the next stream's
+            shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+            await tap('the host', 60, ({ text }) => text === HOST_NAME);
+            await open();
+          },
+        });
+      }
       return measured;
     },
   });

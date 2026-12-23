@@ -26,6 +26,7 @@ public class GameHooks {
         this.conn = conn;
         this.streamView = streamView;
         keyboard.onCreate();
+        gestures.onCreate();
         menu.onCreate();
     }
 
@@ -33,6 +34,7 @@ public class GameHooks {
     public void onWindowFocusChanged(boolean hasFocus) {
         clipboard.onWindowFocusChanged(hasFocus);
         keyboard.onWindowFocusChanged(hasFocus);
+        gestures.onWindowFocusChanged(hasFocus);
     }
 
     /** UI thread: the stream runs. */

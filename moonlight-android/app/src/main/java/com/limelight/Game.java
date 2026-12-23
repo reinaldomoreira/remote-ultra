@@ -1204,6 +1204,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         setMetaKeyCaptureState(grab);
 
         grabbedInput = grab;
+        remoteUltra.gestures.cancel(); // ungrabbed input never sees the finger go up
     }
 
     private final Runnable toggleGrab = new Runnable() {
