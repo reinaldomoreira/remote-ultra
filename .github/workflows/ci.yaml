@@ -10,7 +10,7 @@ name: CI
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
   push: # TEMPORARY: build this branch before its PR; dropped in the last commit
-    branches: ['wt/sync-host']
+    branches: ['wt/host-input']
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -288,6 +288,28 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: TEMPORARY first position of a stream
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        working-directory: .
+        run: |
+          sudo apt-get install -y sway seatd wev
+          cat > sway.conf <<'EOF'
+          output HEADLESS-1 mode --custom 1280x720@60Hz position 0 0
+          for_window [app_id="wev"] border none, fullscreen enable
+          EOF
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          sudo chmod 666 /dev/uinput
+          sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
+          timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
+          export LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1
+          WLR_BACKENDS=headless,libinput WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          export SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*)
+          cd sunshine/build/tests
+          timeout 600 node ../../../tooling/temporary-first-position.mjs ./test_sunshine || { tail -n 40 "$GITHUB_WORKSPACE/sway.log"; exit 1; }
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
@@ -766,6 +788,7 @@ jobs:
           timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
           node tooling/e2e-android.mjs --apk moonlight.apk --host /usr/bin/sunshine \
             --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
+          grep -hE 'TEMPORARY|New streaming session|Executing|CLIENT CONNECTED|Frame [0-9]+: |Creating encoder|virtual' /tmp/remote-ultra-e2e-*/*.out | head -n 60
       - name: Logs
         if: failure()
         run: |

@@ -360,7 +360,7 @@ export async function stream({
     }
     proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
-    if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    if (process.env.TEMPORARY) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     else console.error(`logs kept in ${dir}`);
   }
 }
