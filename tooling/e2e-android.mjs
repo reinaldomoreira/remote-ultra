@@ -74,14 +74,24 @@ async function main() {
     chown -R $(stat -c %u:%g $d) $d/shared_prefs; restorecon -R $d`);
 
   // The screen, once something on it matches; `uiautomator` fails while the screen changes
-  const find = (what, seconds, match) => until(`the phone shows ${what}`, seconds, () => {
+  const find = async (what, seconds, match) => {
+    let seen;
     try {
-      // All windows: Android 11 sometimes takes the screen behind a dialog for the active one
-      return nodes(adb('exec-out', 'uiautomator', 'dump', '--windows', '/dev/tty').toString()).find(match);
-    } catch {
-      return null;
+      return await until(`the phone shows ${what}`, seconds, () => {
+        try {
+          const dump = adb('exec-out', 'uiautomator', 'dump', '/dev/tty').toString();
+          const found = nodes(dump);
+          seen = found.length ? found.map(({ text }) => text).filter(Boolean).join(' | ') : dump;
+          return found.find(match);
+        } catch (error) {
+          seen = error.message;
+          return null;
+        }
+      });
+    } catch (error) {
+      throw new Error(`${error.message}; last seen: ${seen}\n${shell('dumpsys window | grep -E "mCurrentFocus|mFocusedApp"')}`);
     }
-  });
+  };
   const tap = async (...args) => {
     const { x, y } = await find(...args);
     shell(`input tap ${x} ${y}`);
@@ -108,9 +118,16 @@ async function main() {
       if (node.text === HOST_NAME) shell(`input tap ${node.x} ${node.y}`);
       return find('the entry Desktop', 30, ({ text }) => text === 'Desktop');
     };
-    const open = async () => {
+    // With Desktop still running on the host, its entry opens a menu
+    const entry = async (running) => {
+      const node = await desktop();
+      if (!running) return node;
+      shell(`input tap ${node.x} ${node.y}`);
+      return find('the menu of Desktop', 30, ({ text }) => text === 'Resume Session');
+    };
+    const open = async (running) => {
       const before = started();
-      const { x, y } = await desktop();
+      const { x, y } = await entry(running);
       shell(`input tap ${x} ${y}`);
       return until('the Desktop stream starts', 60, () => started() > before);
     };
@@ -146,7 +163,7 @@ async function main() {
 
     back();
     await silent('the first stream ends');
-    await open();
+    await open(false);
     await sends('Desktop streams', 30);
     for (const [what, kind] of [['after the phone could not send', {}], ['after the host fell silent', { silent: true }]]) {
       await comesBack(what, async () => {
@@ -167,7 +184,7 @@ async function main() {
       await sleep(2000);
       launcher();
     });
-    await open();
+    await open(true);
     await sends('Desktop streams', 30);
     await staysClosed('after its user cancelled the search', async () => {
       network('-A');
@@ -176,7 +193,7 @@ async function main() {
       network('-D');
     });
     await comesBack('after its user left early', async () => {
-      const { x, y } = await desktop();
+      const { x, y } = await entry(true);
       const { sent } = hostReport(hostLog());
       shell(`input tap ${x} ${y}; sleep 0.3; input keyevent HOME`);
       console.log('phone: left', hostReport(hostLog()).sent === sent ? 'while it connected' : 'after the first picture');
