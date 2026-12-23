@@ -159,7 +159,7 @@ private slots:
 
         static const QRegularExpression comment("^\\s*//.*$", QRegularExpression::MultilineOption);
         // Not raw strings: moc then loses the class
-        static const QRegularExpression call("(?:(\\w+)::)?\\b(qsTr|tr|translate|qsTranslate)\\(\\s*(?:\"(\\w+)\",\\s*)?(\"(?:[^\"\\\\]|\\\\.)*\"(?:\\s*\\+?\\s*\"(?:[^\"\\\\]|\\\\.)*\")*)");
+        static const QRegularExpression call("(?:(\\w+)::)?\\b(qsTr|tr|translate|qsTranslate|QT_TRANSLATE_NOOP)\\(\\s*(?:\"(\\w+)\",\\s*)?(\"(?:[^\"\\\\]|\\\\.)*\"(?:\\s*\\+?\\s*\"(?:[^\"\\\\]|\\\\.)*\")*)");
         static const QRegularExpression method("^(?:(?:\\w[^;=\\n]*?\\b)?(\\w+)::~?\\w+\\(|class (\\w+)[^;\\n]*$)",
                                                QRegularExpression::MultilineOption);
         static const QRegularExpression join("\"\\s*\\+?\\s*\"");
@@ -200,6 +200,33 @@ private slots:
             }
         }
         QVERIFY(found > 300);
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
+    }
+
+    // The client shows them over the stream. By their form: whole sentences about the host or its microphone.
+    void everyMicrophoneAnswerOfTheHostHasPortuguese()
+    {
+        QTranslator own;
+        QVERIFY(own.load(":/remote_ultra/qml_pt_BR"));
+
+        static const QRegularExpression answer("\"((?:The|This|Another) [^\"]+\\.)\"");
+        QStringList missing;
+        int found = 0;
+        QDirIterator files(APP_DIR "/../../sunshine/src/remote_ultra", { "microphone*.cpp", "microphone*.mm" }, QDir::Files,
+                           QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            auto answers = answer.globalMatch(QString::fromUtf8(file.readAll()));
+            while (answers.hasNext()) {
+                const QString text = answers.next().captured(1);
+                found++;
+                if (own.translate("StreamText", qPrintable(text)).isEmpty()) {
+                    missing << text;
+                }
+            }
+        }
+        QVERIFY(found >= 12);
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
     }
 

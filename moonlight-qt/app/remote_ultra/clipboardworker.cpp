@@ -1,5 +1,6 @@
 #include "clipboardworker.h"
 #include "hostrequest.h"
+#include "streamtext.h"
 #include "backend/nvhttp.h"
 
 #include <QBuffer>
@@ -242,7 +243,7 @@ void ClipboardWorker::send(const ClipboardItem& item, const QByteArray& identity
         }
         if (!*body) {
             qWarning() << "Clipboard item is over the size limit, not sent";
-            emit failed("What you copied is too large for the host");
+            emit failed(StreamText::tr("What you copied is too large for the host"));
             return;
         }
         post(**body, contentType, identity);
@@ -260,7 +261,7 @@ void ClipboardWorker::post(const QByteArray& body, const char* contentType, cons
         }
         else if (status != 0) {
             qWarning() << "Host refused the clipboard item:" << status;
-            emit failed("The host did not accept what you copied");
+            emit failed(StreamText::tr("The host did not accept what you copied"));
         }
     });
 }

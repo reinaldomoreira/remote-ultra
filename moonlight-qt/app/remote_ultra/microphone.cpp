@@ -1,4 +1,5 @@
 #include "microphone.h"
+#include "streamtext.h"
 #include "audiosubsystem.h"
 #include "backend/nvhttp.h"
 #include "clipboardworker.h"
@@ -120,7 +121,7 @@ MicrophoneSource MicrophoneData::systemSource()
         }
         if (AudioSubsystem::init() != 0) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_InitSubSystem(SDL_INIT_AUDIO) failed: %s", SDL_GetError());
-            return "The sound of this computer does not work.";
+            return StreamText::tr("The sound of this computer does not work.");
         }
 
         capture->deliver = std::move(deliver);
@@ -137,7 +138,7 @@ MicrophoneSource MicrophoneData::systemSource()
         if (capture->device == 0) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Failed to open the microphone: %s", SDL_GetError());
             AudioSubsystem::quit();
-            return "This computer has no microphone, or blocks it in its privacy settings.";
+            return StreamText::tr("This computer has no microphone, or blocks it in its privacy settings.");
         }
         SDL_PauseAudioDevice(capture->device, 0);
         return {};
@@ -209,7 +210,7 @@ void MicrophoneWorker::setWanted(bool wanted)
 void MicrophoneWorker::ask()
 {
     if (!m_Lock.tryLock()) {
-        giveUp("The microphone is on in another window");
+        giveUp(StreamText::tr("The microphone is on in another window"));
         return;
     }
 
@@ -242,7 +243,7 @@ void MicrophoneWorker::answered(QNetworkReply* reply)
         if (problem.isEmpty()) {
             const QString device = MicrophoneData::deviceName(reply->rawHeader(DEVICE_HEADER));
             m_CheckTimer->start(m_CheckMs);
-            emit changed(State::On, device.isEmpty() ? QString() : "In the host's apps, choose the microphone\n" + device);
+            emit changed(State::On, device.isEmpty() ? QString() : StreamText::tr("In the host's apps, choose the microphone") + "\n" + device);
             return;
         }
         giveUp(problem);
@@ -255,14 +256,14 @@ QString MicrophoneWorker::begin(QNetworkReply* reply)
 {
     const quint16 port = reply->rawHeader(PORT_HEADER).toUShort();
     if (port == 0) {
-        return "The host does not accept a microphone";
+        return StreamText::tr("The host does not accept a microphone");
     }
 
     int error;
     m_Encoder.reset(opus_encoder_create(SAMPLE_RATE, 1, OPUS_APPLICATION_VOIP, &error));
     if (!m_Encoder) {
         qWarning() << "opus_encoder_create() failed:" << opus_strerror(error);
-        return "The microphone can't be encoded";
+        return StreamText::tr("The microphone can't be encoded");
     }
     opus_encoder_ctl(m_Encoder.get(), OPUS_SET_BITRATE(BITRATE));
     opus_encoder_ctl(m_Encoder.get(), OPUS_SET_INBAND_FEC(1));
@@ -310,11 +311,11 @@ QString MicrophoneWorker::refusal(QNetworkReply* reply)
         notice = MicrophoneData::forOverlay(QString::fromUtf8(reply->read(MAX_ERROR_BYTES)), MAX_ERROR_LENGTH);
     }
     if (!notice.isEmpty()) {
-        return notice;
+        return StreamText::tr(qPrintable(notice)); // the host only speaks English
     }
-    return status == 0 ? "The host did not answer about the microphone" :
-           status == 409 ? "Another client is using the microphone of the host" :
-                           "The host does not accept a microphone";
+    return status == 0 ? StreamText::tr("The host did not answer about the microphone") :
+           status == 409 ? StreamText::tr("Another client is using the microphone of the host") :
+                           StreamText::tr("The host does not accept a microphone");
 }
 
 void MicrophoneWorker::giveUp(const QString& notice)
@@ -455,9 +456,9 @@ QString Microphone::overlayText(quint32 now)
 
     switch (m_State) {
     case MicrophoneData::State::Starting:
-        return "Turning the microphone on";
+        return StreamText::tr("Turning the microphone on");
     case MicrophoneData::State::On:
-        return m_Notice.isEmpty() ? QString("Microphone on") : "Microphone on\n" + m_Notice;
+        return StreamText::tr("Microphone on") + (m_Notice.isEmpty() ? QString() : "\n" + m_Notice);
     default:
         return m_Notice;
     }
