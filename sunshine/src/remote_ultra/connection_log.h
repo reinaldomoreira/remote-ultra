@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 
 // lib includes
@@ -51,6 +52,15 @@ namespace remote_ultra::connection_log {
    * @param entry Entry to add.
    */
   void add(const std::filesystem::path &state_file, const entry_t &entry) noexcept;
+
+  /**
+   * @brief Record that a paired device started a stream and, once the result is destroyed, that it ended.
+   *
+   * @param cert Certificate of the device.
+   * @param address Address it connected from.
+   * @return Guard to keep during the stream; null for an unknown device.
+   */
+  [[nodiscard]] std::shared_ptr<void> visit(const std::string &cert, const std::string &address);
 
   /**
    * @brief Read the record.

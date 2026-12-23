@@ -3,6 +3,7 @@
  * @brief What each paired device may do, and until when.
  */
 // standard includes
+#include <algorithm>
 #include <functional>
 #include <map>
 
@@ -44,6 +45,10 @@ namespace remote_ultra::access {
   instant_t now() {
     const auto utc = std::chrono::system_clock::now().time_since_epoch();
     return {std::chrono::duration_cast<std::chrono::seconds>(utc).count(), std::chrono::steady_clock::now()};
+  }
+
+  grant_t make_grant(const level_e level, const std::int64_t seconds, const instant_t &at) {
+    return {level, at.utc, seconds == 0 ? 0 : at.utc + seconds};
   }
 
   level_e handle_t::level(const instant_t &at) const {
@@ -128,6 +133,12 @@ namespace remote_ultra::access {
 
   bool starts_nothing(const proc::ctx_t &app) {
     return app.cmd.empty() && app.detached.empty() && app.prep_cmds.empty();
+  }
+
+  bool may_launch(const level_e level, const std::vector<proc::ctx_t> &apps, const int appid) {
+    return level == level_e::full || std::ranges::any_of(apps, [id = std::to_string(appid)](const proc::ctx_t &app) {
+             return app.id == id && starts_nothing(app);
+           });
   }
 
   std::string_view to_string(level_e level) {

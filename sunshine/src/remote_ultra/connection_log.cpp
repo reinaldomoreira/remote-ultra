@@ -14,7 +14,9 @@
 
 // local includes
 #include "connection_log.h"
+#include "src/config.h"
 #include "src/logging.h"
+#include "src/nvhttp.h"
 
 using namespace std::literals;
 
@@ -187,6 +189,23 @@ namespace remote_ultra::connection_log {
     } catch (const std::exception &e) {
       BOOST_LOG(error) << "Couldn't update the connection record: "sv << e.what();
     }
+  }
+
+  std::shared_ptr<void> visit(const std::string &cert, const std::string &address) {
+    const auto device = nvhttp::find_client(cert);
+    if (!device) {
+      return nullptr;
+    }
+    const auto start = access::now();
+    entry_t entry {start.utc, event_e::connected, device->name, device->uuid, address, device->grant.level};
+    add(config::nvhttp.file_state, entry);
+    return {nullptr, [entry = std::move(entry), start](std::nullptr_t) mutable {
+              const auto end = access::now();
+              entry.time = end.utc;
+              entry.event = event_e::ended;
+              entry.duration = std::chrono::duration_cast<std::chrono::seconds>(end.monotonic - start.monotonic).count();
+              add(config::nvhttp.file_state, entry);
+            }};
   }
 
   json read(const fs::path &state_file, std::int64_t now) {

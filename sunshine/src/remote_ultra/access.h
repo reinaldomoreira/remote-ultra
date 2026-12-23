@@ -65,6 +65,16 @@ namespace remote_ultra::access {
   instant_t now();
 
   /**
+   * @brief Make a grant that starts now.
+   *
+   * @param level Access level.
+   * @param seconds How long it lasts; 0 for no end.
+   * @param at Current moment.
+   * @return The grant.
+   */
+  grant_t make_grant(level_e level, std::int64_t seconds, const instant_t &at = now());
+
+  /**
    * @brief Live access of one device; a stream keeps it and sees every change.
    */
   class handle_t {
@@ -136,6 +146,16 @@ namespace remote_ultra::access {
    * @return True when it only shows the desktop.
    */
   bool starts_nothing(const proc::ctx_t &app);
+
+  /**
+   * @brief Check whether a level may launch an entry of the app list, monitors aside.
+   *
+   * @param level Access level.
+   * @param apps Configured apps.
+   * @param appid Requested entry.
+   * @return True with full access, or when the app starts nothing.
+   */
+  bool may_launch(level_e level, const std::vector<proc::ctx_t> &apps, int appid);
 
   /**
    * @brief Get the stored and exchanged name of a level.
