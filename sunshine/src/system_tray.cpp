@@ -77,7 +77,7 @@
   // lib includes
   #include <boost/filesystem.hpp>
   #include <tray.h>
-  #if defined(_WIN32) || defined(__APPLE__)
+  #ifdef __APPLE__
     #include <libvirtualhid/license.hpp>
   #endif
 
@@ -142,7 +142,7 @@ namespace system_tray {
       return worker;
     }
 
-  #if defined(_WIN32) || defined(__APPLE__)
+  #ifdef __APPLE__
     /**
      * @brief Access storage for dynamic Virtual HID Broker license menu labels.
      *
@@ -186,7 +186,7 @@ namespace system_tray {
   #endif
   }  // namespace
 
-  #if defined(_WIN32) || defined(__APPLE__)
+  #ifdef __APPLE__
   constexpr auto LIBVIRTUALHID_RELEASES_URL = "https://github.com/LizardByte/libvirtualhid/releases/latest"sv;  ///< Latest Virtual HID Broker release.
   #endif
 
@@ -216,7 +216,7 @@ namespace system_tray {
     platf::open_url("https://www.paypal.com/paypalme/ReenigneArcher");
   }
 
-  #if defined(_WIN32) || defined(__APPLE__)
+  #ifdef __APPLE__
   void tray_virtualhid_license_cb([[maybe_unused]] struct tray_menu *item) {
     BOOST_LOG(info) << "Opening Virtual HID Broker license settings from system tray"sv;
     #ifdef _WIN32
@@ -284,7 +284,7 @@ namespace system_tray {
     lifetime::exit_sunshine(0, true);
   }
 
-  #if defined(_WIN32) || defined(__APPLE__)
+  #ifdef __APPLE__
   /**
    * @brief Create the initial Virtual HID Broker license submenu.
    *
@@ -333,7 +333,7 @@ namespace system_tray {
         {.text = "Open Sunshine", .cb = tray_open_ui_cb},
         {.text = "Pair a Device", .cb = tray_pair_device_cb},
         {.text = "-"},
-  #if defined(_WIN32) || defined(__APPLE__)
+  #ifdef __APPLE__
         {.text = "Virtual HID Broker", .submenu = virtualhid_license_menu.data()},
         {.text = "-"},
   #endif
@@ -354,7 +354,7 @@ namespace system_tray {
         {.text = "Quit", .cb = tray_quit_cb},
         {.text = nullptr}
       },
-  #if defined(_WIN32) || defined(__APPLE__)
+  #ifdef __APPLE__
     .iconPathCount = 5,
     .allIconPaths = {TRAY_ICON, TRAY_ICON_LOCKED, TRAY_ICON_PLAYING, TRAY_ICON_PAUSING, TRAY_ICON_VIRTUALHID},
   #else
@@ -380,7 +380,7 @@ namespace system_tray {
     tray.notification_text = nullptr;
     tray.notification_title = nullptr;
     tray.notification_cb = nullptr;
-    #if defined(_WIN32) || defined(__APPLE__)
+    #ifdef __APPLE__
     virtualhid_license_menu_text_storage() = {};
     virtualhid_driver_notification_text_storage().clear();
     virtualhid_license_menu = initial_virtualhid_license_menu();
@@ -388,7 +388,7 @@ namespace system_tray {
   }
   #endif
 
-  #if defined(_WIN32) || defined(__APPLE__)
+  #ifdef __APPLE__
   /**
    * @brief Return the user-visible label for a Virtual HID Broker license state.
    *

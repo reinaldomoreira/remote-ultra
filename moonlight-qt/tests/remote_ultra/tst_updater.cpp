@@ -242,6 +242,9 @@ private slots:
         QTest::newRow("a site that begins alike") << "url" << QJsonValue("https://example.com/ours.org/new.msi");
         QTest::newRow("a neighbour") << "url" << QJsonValue("https://example.com/ours/../theirs/new.msi");
         QTest::newRow("http") << "url" << QJsonValue("http://example.com/ours/new.msi");
+        QTest::newRow("a folder in the name") << "url" << QJsonValue("https://example.com/ours/..%2Fnew.msi");
+        QTest::newRow("a quote in the name") << "url" << QJsonValue("https://example.com/ours/new%22.msi");
+        QTest::newRow("another kind of file") << "url" << QJsonValue("https://example.com/ours/new.exe");
         QTest::newRow("no size") << "size" << QJsonValue(0);
         QTest::newRow("huge") << "size" << QJsonValue(1e12);
         QTest::newRow("hash") << "sha256" << QJsonValue("abcd");
@@ -341,7 +344,7 @@ private slots:
         updater.install();
         QVERIFY(started.wait());
         QCOMPARE(updater.percent(), 100);
-        QCOMPARE(leftovers().size(), 1); // for the installer
+        QCOMPARE(leftovers(), QStringList("new.msi")); // for the installer
 
         Updater next(config(server));
         QVERIFY(leftovers().isEmpty());
@@ -788,6 +791,20 @@ private slots:
     }
 #endif
 
+    void updateThatWasNotInstalledIsToldOnce()
+    {
+        Server server;
+        publish(server);
+        qputenv("REMOTE_ULTRA_UPDATE_FAILED", "1");
+        Updater updater(config(server));
+        QSignalSpy failed(&updater, &Updater::failed);
+        updater.check();
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(failed[0][0].toBool(), false);
+        QVERIFY(finds(updater, server));
+        QCOMPARE(failed.size(), 1);
+    }
+
 #ifdef Q_OS_WIN32
     void openStreamWindowIsLeftAlone()
     {
@@ -815,20 +832,37 @@ private slots:
             const QByteArray data = file.readAll();
             return Update { "2.0.0", QUrl(), data.size(), QCryptographicHash::hash(data, QCryptographicHash::Sha256) };
         };
+        // Instead of the client: writes down what it would know
+        const QString client = m_Dir.filePath("client.cmd");
+        const QString opened = m_Dir.filePath("opened.txt");
+        {
+            QFile file(client);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("@>\"%~dp0opened.tmp\" echo failed=%REMOTE_ULTRA_UPDATE_FAILED%\r\n@ren \"%~dp0opened.tmp\" opened.txt\r\n");
+        }
         wchar_t product[39];
         const auto isInstalled = [&] {
             return MsiEnumRelatedProductsW(reinterpret_cast<const wchar_t*>(QString('{' + code + '}').utf16()), 0, 0, product) == ERROR_SUCCESS;
         };
 
-        QVERIFY(!Updater::startInstaller(folder + "/missing.msi", update("new.msi"), code));
-        QVERIFY(!Updater::startInstaller(folder + "/new.msi", update("other.msi"), code)); // the hash of another file
-        QVERIFY(!Updater::startInstaller(folder + "/old.msi", update("old.msi"), code));
-        QVERIFY(!Updater::startInstaller(folder + "/other.msi", update("other.msi"), code));
-        QVERIFY(!Updater::startInstaller(folder + "/test.wxs", update("test.wxs"), code));
+        QVERIFY(!Updater::startInstaller(folder + "/missing.msi", update("new.msi"), code, client));
+        QVERIFY(!Updater::startInstaller(folder + "/new.msi", update("other.msi"), code, client)); // the hash of another file
+        QVERIFY(!Updater::startInstaller(folder + "/old.msi", update("old.msi"), code, client));
+        QVERIFY(!Updater::startInstaller(folder + "/other.msi", update("other.msi"), code, client));
+        QVERIFY(!Updater::startInstaller(folder + "/test.wxs", update("test.wxs"), code, client));
         QVERIFY(!isInstalled());
 
+        // Nothing is installed: the client opens again
+        QVERIFY(Updater::startInstaller(folder + "/fails.msi", update("fails.msi"), code, client));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(opened), 120000);
+        QVERIFY(!isInstalled());
+        QFile answer(opened);
+        QVERIFY(answer.open(QIODevice::ReadOnly));
+        QCOMPARE(answer.readAll().trimmed(), QByteArray("failed=1"));
+        QVERIFY(answer.remove());
+
         const QString path = folder + "/new.msi";
-        QVERIFY(Updater::startInstaller(path, update("new.msi"), code));
+        QVERIFY(Updater::startInstaller(path, update("new.msi"), code, client));
         QVERIFY(!QFile(path).open(QIODevice::ReadWrite)); // the installer holds it
         QVERIFY(!QFile::remove(path));
         QTRY_VERIFY_WITH_TIMEOUT(isInstalled(), 120000);
