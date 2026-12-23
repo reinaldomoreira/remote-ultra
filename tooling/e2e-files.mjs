@@ -150,15 +150,13 @@ async function filesTest(rig, { megabytes }) {
   // `pending`: what the stream continues, see FileWorker::resume()
   const open = async (pending) => {
     const before = started();
-    let app = 'Desktop';
     if (pending) {
-      app = requestedApps(hostLog()).at(-1).id;
-      writeFileSync(recordPath(uuid, app), JSON.stringify(pending));
+      writeFileSync(recordPath(uuid, requestedApps(hostLog()).at(-1).id), JSON.stringify(pending));
       process.env.REMOTE_ULTRA_LAUNCHED = 'continued';
     }
     launcher = startClient(`stream${++streams}`, [
       'stream', '--resolution', '1280x720', '--fps', String(FPS), '--display-mode', 'windowed', '--video-codec', 'H.264',
-      '--video-decoder', 'software', '--audio-on-host', '--no-vsync', '--no-frame-pacing', '--', pending ? uuid : address, app,
+      '--video-decoder', 'software', '--audio-on-host', '--no-vsync', '--no-frame-pacing', '--', pending ? uuid : address, 'Desktop',
     ]);
     lastPid = launcher.pid;
     delete process.env.REMOTE_ULTRA_LAUNCHED;
