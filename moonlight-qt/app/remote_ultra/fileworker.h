@@ -79,7 +79,7 @@ public:
     void resume(const QStringList& pending);
 
     // Changed only by the tests
-    int m_StartDelayMs = HostRequest::START_DELAY_MS;
+    int m_StartDelayMs = qEnvironmentVariableIsSet("CS_FILE") ? qEnvironmentVariableIntValue("CS_FILE") : HostRequest::START_DELAY_MS;
     int m_RetryMs = 5000;
     int m_ForbiddenKeptMs = 15000; // a stream that the host ended is noticed here within 10 seconds
     std::function<qint64(const QString& directory)> m_AvailableBytes;

@@ -25,12 +25,11 @@ for (let i = 0; i <= Number(opt.rounds); i++) {
       if (i === 0) console.log(`log ${name}:\n${clientLog.split('\n').filter((line) => /version|renderer|Window|window|display|DPI|FFmpeg|decoder|threads|scal|SDL/i.test(line)).slice(0, 60).join('\n')}`);
       console.log(`round ${i}, ${name}: ${JSON.stringify(stats)}`);
       if (existsSync(trace)) {
-        // pts at 90 kHz, decoded, render, present: how much later than usual each frame was decoded, and its queue and render
-        const list = readFileSync(trace, 'utf8').trim().split('\n').map((line) => line.split(',').map(Number)).filter((row) => row.length === 4);
-        const late = list.map(([pts, d]) => d / 1000 - pts / 90);
-        const usual = median(late.slice(60, 200));
-        const ran = list.map(([, d, r, p], k) => ({ t: (d - list[0][1]) / 1e6, decode: late[k] - usual, queue: (r - d) / 1000, render: (p - r) / 1000 }));
-        if (i) (frames[name] ??= []).push(...ran);
+        // enqueued, pts at 90 kHz, decoded, render, present. host: how much later than usual the frame came in; client: until shown
+        const list = readFileSync(trace, 'utf8').trim().split('\n').map((line) => line.split(',').map(Number)).filter((row) => row.length === 5);
+        const came = list.map(([e, pts]) => e / 1000 - pts / 90);
+        const usual = median(came.slice(150));
+        if (i) (frames[name] ??= {})[i] = list.map(([e, , , , p], k) => ({ t: (e - list[0][0]) / 1e6, host: came[k] - usual, client: (p - e) / 1000 }));
       }
       if (i) (rows[name] ??= []).push(stats);
     } catch (error) {
@@ -43,9 +42,19 @@ for (const [name, list] of Object.entries(rows)) {
   console.log(`median ${name.padEnd(24)} n=${list.length} decode ${median(list.map((s) => s.decodeMs)).toFixed(3)} queue ${median(list.map((s) => s.queueMs)).toFixed(3)} render ${median(list.map((s) => s.renderMs)).toFixed(3)} total ${median(total).toFixed(3)} host ${median(list.map((s) => s.hostMs)).toFixed(2)}`);
 }
 const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
-for (const [name, list] of Object.entries(frames)) {
-  for (const [from, to] of [[0, 0.25], [0.25, 0.5], [0.5, 0.9], [0.9, 1.15], [1.15, 1.5], [1.5, 2], [2, 9], [0, 99]]) {
-    const part = list.filter(({ t }) => t >= from && t < to);
-    if (part.length) console.log(`span ${name.padEnd(16)} ${String(from).padStart(4)}-${String(to).padEnd(4)} s n=${String(part.length).padEnd(5)} mean late ${mean(part.map((f) => f.decode)).toFixed(3)} queue ${mean(part.map((f) => f.queue)).toFixed(3)} render ${mean(part.map((f) => f.render)).toFixed(3)} | median ${median(part.map((f) => f.decode)).toFixed(3)} ${median(part.map((f) => f.queue)).toFixed(3)} ${median(part.map((f) => f.render)).toFixed(3)}`);
+const most = (v) => Math.max(...v);
+for (const [from, to] of [[0, 0.25], [0.25, 0.9], [0.9, 1.25], [1.25, 1.9], [1.9, 2.25], [2.25, 9], [0, 9]]) {
+  for (const [what, of] of [['host', (f) => f.host], ['client', (f) => f.client], ['both', (f) => f.host + f.client]]) {
+    for (const [how, sum] of [['mean', mean], ['worst', most]]) {
+      const value = (name, i) => sum((frames[name][i] ?? []).filter(({ t }) => t >= from && t < to).map(of));
+      const base = variants[0].name;
+      const line = Object.keys(frames).map((name) => {
+        const ids = Object.keys(frames[name]).filter((i) => frames[base][i]);
+        const d = ids.map((i) => value(name, i) - value(base, i));
+        const again = Array.from({ length: 2000 }, () => mean(d.map(() => d[Math.floor(Math.random() * d.length)]))).sort((a, b) => a - b);
+        return `${name} ${mean(ids.map((i) => value(name, i))).toFixed(2)}` + (name === base ? '' : ` (${mean(d).toFixed(2)} [${again[50].toFixed(2)}..${again[1949].toFixed(2)}])`);
+      });
+      console.log(`span ${from}-${to} ${what} ${how}: ${line.join(' | ')}`);
+    }
   }
 }

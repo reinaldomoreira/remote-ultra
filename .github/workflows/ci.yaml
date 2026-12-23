@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [before, after]
+        source: [after]
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, perf]
+        machine: [1, 2]
     runs-on: windows-2025
     timeout-minutes: 100
     defaults:
@@ -74,14 +74,8 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v8
         with:
-          pattern: build-*
-          path: .
-      - uses: actions/download-artifact@v8
-        with:
-          name: build-upstream
-          path: build-upstream
-          run-id: 51377639176
-          github-token: ${{ github.token }}
+          name: build-after
+          path: after
       - name: Download the stock releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,14 +92,8 @@ jobs:
       - name: Compare
         run: |
           nproc; wmic cpu get name || true
-          if [ "${{ matrix.machine }}" = perf ]; then
-            node tooling/perf.mjs --stock-host stock-host/Sunshine/sunshine.exe --stock-client stock/Moonlight.exe --client build-after/Moonlight.exe
-            exit
-          fi
-          node tooling/client-speed.mjs --host stock-host/Sunshine/sunshine.exe --rounds 16 --variants '[
-            {"name":"stock","client":"stock/Moonlight.exe","stock":true},
-            {"name":"upstream","client":"build-upstream/Moonlight.exe","stock":true},
-            {"name":"before","client":"build-before/Moonlight.exe"},
-            {"name":"after","client":"build-after/Moonlight.exe"},
-            {"name":"before-traced","client":"build-before/Moonlight.exe"},
-            {"name":"after-traced","client":"build-after/Moonlight.exe"}]'
+          node tooling/client-speed.mjs --host stock-host/Sunshine/sunshine.exe --rounds 20 --variants '[
+            {"name":"never-traced","client":"after/Moonlight.exe","env":{"CS_CLIP":"100000000","CS_FILE":"100000000"}},
+            {"name":"at-once-traced","client":"after/Moonlight.exe","env":{"CS_CLIP":"0","CS_FILE":"0"}},
+            {"name":"1s-traced","client":"after/Moonlight.exe","env":{"CS_CLIP":"1000","CS_FILE":"1000"}},
+            {"name":"1s-2s-traced","client":"after/Moonlight.exe","env":{"CS_CLIP":"1000","CS_FILE":"2000"}}]'
