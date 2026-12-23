@@ -14,6 +14,7 @@ moonlight:
 stream: # TEMPORARY: without shared and sunshine/**, so that only the host is built
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
+  - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
 tooling:

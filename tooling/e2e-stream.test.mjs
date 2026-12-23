@@ -13,8 +13,10 @@ Frames dropped by your network connection: 0.50%
 Frames dropped due to network jitter: 0.10%
 Average network latency: 1 ms (variance: 0 ms)
 Average decoding time: 1.84 ms
+Average frame queue delay: 0.12 ms
+Average rendering time (including monitor V-sync latency): 0.71 ms
 `;
-const GOOD = { decodedFps: 60.42, renderedFps: 59.09, networkDropPercent: 0.5, hostMs: 3.3, decodeMs: 1.84 };
+const GOOD = { decodedFps: 60.42, renderedFps: 59.09, networkDropPercent: 0.5, hostMs: 3.3, decodeMs: 1.84, queueMs: 0.12, renderMs: 0.71 };
 
 test('videoStats reads the numbers of the final block', () => {
   assert.deepEqual(videoStats(LOG), GOOD);
