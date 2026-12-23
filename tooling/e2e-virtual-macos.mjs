@@ -62,7 +62,7 @@ async function main() {
 
   const rig = (hostSettings, run) => stream({
     host: opt.host, client: opt.client, codec: 'H.264', encoder: 'software', hostSettings,
-    run: (rigged) => run(rigged).finally(() => console.log(rigged.hostLog().split('\n').filter((line) => /irtual (display|monitor) |Terminate|Fatal|physical/.test(line)).join('\n'))),
+    run: (rigged) => run(rigged).finally(() => console.log(rigged.hostLog().split('\n').filter((line) => /irtual (display|monitor) |Terminate|Fatal|physical|lock the host|DISCONN/.test(line)).join('\n'))),
   });
   const runs = (rigged) => {
     let streams = 0;
@@ -88,7 +88,6 @@ async function main() {
         const paint = keep('paint', id, VIRTUAL);
         const shown = await until('the client shows the virtual monitor', 20, async () => {
           const found = color('window', client.pid);
-          console.log('client shows', found);
           return near(found, VIRTUAL) && found;
         }).catch(() => null);
         console.log(`${name}:`, { asked: `${size}@${fps}`, ...display, shown });

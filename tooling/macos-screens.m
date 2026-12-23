@@ -66,6 +66,7 @@ static int paint(CGDirectDisplayID display, unsigned rgb) {
 }
 
 static int color(BOOL of_window, uint32_t number) {
+  [NSApplication sharedApplication];  // a window's filter needs the connection to the window server that this opens
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
   __block CGImageRef image = nil;
   __block NSString *problem = @"not found";
