@@ -519,7 +519,7 @@ jobs:
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-2025' }}
-    timeout-minutes: 20
+    timeout-minutes: 45 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
         shell: bash
@@ -566,6 +566,18 @@ jobs:
           if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
+      - name: Speed against stock
+        env:
+          BUILT_HOST: ${{ needs.sunshine-windows.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight.result == 'success' }}
+        run: |
+          stock_host=stock-host/Sunshine/sunshine.exe stock_client=stock-client/Moonlight.exe
+          ours=()
+          if $BUILT_HOST; then ours+=(--host built/host-windows/sunshine.exe); fi
+          if $BUILT_CLIENT; then ours+=(--client built/client-windows/Moonlight.exe); fi
+          # Nothing built: stock against itself, so that a change of the script still runs
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then ours=(--host "$stock_host" --client "$stock_client"); fi
+          node tooling/perf.mjs --stock-host "$stock_host" --stock-client "$stock_client" "${ours[@]}"
       - name: Logs
         if: failure()
         run: |
@@ -579,7 +591,7 @@ jobs:
     needs: [changes, sunshine-macos, moonlight]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
-    timeout-minutes: 20
+    timeout-minutes: 45 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -628,6 +640,13 @@ jobs:
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Speed against stock
+        if: needs.moonlight.result == 'success' # the stock host gives ours no numbers to compare with, see perf.mjs
+        env:
+          VULKAN_IS_SLOW: '1' # as above
+        run: |
+          client=Moonlight.app/Contents/MacOS/Moonlight
+          node tooling/perf.mjs --stock-host stock/Sunshine.app/Contents/MacOS/Sunshine --stock-client "stock/$client" --client "built/$client"
       - name: Logs
         if: failure()
         run: |
