@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Collects the installers of a CI run under their public names, signs what it has a key for and writes the checksums.
 #   packaging/release.sh <folder with the installer-* artifacts> <new output folder>
-# Keys, all optional: APT_GPG_KEY (armored, no passphrase); ANDROID_KEYSTORE (base64, one key) and ANDROID_KEYSTORE_PASSWORD.
+# Keys, all optional: APT_GPG_KEY (armored, no passphrase); ANDROID_KEYSTORE (base64, one key) and ANDROID_KEYSTORE_PASSWORD;
+#   UPDATE_KEY (Ed25519, PEM).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 in=$1
@@ -34,6 +35,12 @@ take 'installer-linux/*.deb' "${slug}_${version}_amd64.deb"
 take 'installer-moonlight-linux/*.AppImage' "$slug-$version-client-linux-x86_64.AppImage"
 
 echo 'Windows and macOS: NOT signed, no certificate was chosen yet.'
+if [ -n "${UPDATE_KEY:-}" ]; then
+  "$here/sign-update.sh" "$out/$slug-$version-windows-x64.msi"
+  echo 'Update feed for Windows: signed.'
+else
+  echo 'Update feed for Windows: NOT made, the secret UPDATE_KEY is missing. Installed clients will not learn of this version.'
+fi
 apk='installer-android-unsigned/*.apk'
 if [ -n "${ANDROID_KEYSTORE:-}" ]; then
   apk=$(one "$apk")

@@ -374,6 +374,13 @@ jobs:
         run: |
           set "PATH=%QT_PATH%;%PATH%"
           scripts\build-arch.bat Release x64
+      - name: Make installers for the updater's test
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: |
+          $folder = "$env:RUNNER_TEMP\updater-installers"
+          tests/remote_ultra/updater-installers.ps1 $folder
+          "REMOTE_ULTRA_TEST_INSTALLERS=$folder" >> $env:GITHUB_ENV
       - name: Test (Windows x64)
         if: runner.os == 'Windows'
         shell: cmd

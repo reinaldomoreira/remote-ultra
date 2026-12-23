@@ -5,6 +5,7 @@ macx: SOURCES += $$files($$PWD/*.mm)
 
 win32: LIBS += -ladvapi32 # the login session, for the clipboard record
 win32: LIBS += -lshell32 -lole32 -luuid # the program folder, to find the host
+win32: LIBS += -lmsi # version and product of an update
 
 RESOURCES += $$PWD/remote_ultra.qrc
 

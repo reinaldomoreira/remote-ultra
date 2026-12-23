@@ -217,6 +217,7 @@ CenteredGridView {
                         computerModel.testConnectionForComputer(index)
                         testConnectionDialog.open()
                     }
+                    visible: StreamingPreferences.contactInternet
                 }
 
                 NavigableMenuItem {

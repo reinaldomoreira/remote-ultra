@@ -20,6 +20,13 @@ For the owner. `.github/workflows/release.yaml` builds and tests everything, col
 |---|---|---|
 | `APT_GPG_KEY` | `gpg --armor --export-secret-keys` of a key made only for this, without a passphrase | no apt repository |
 | `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD` | a keystore with one key, in base64, and its password | the app is unsigned, and phones refuse it |
+| `UPDATE_KEY` | an Ed25519 key, `openssl genpkey -algorithm ed25519` | installed Windows clients don't learn of the version |
+
+**`UPDATE_KEY`** also needs its public half in `packaging/updates.json`, in the release before the first signed one: a client
+accepts only the keys it was built with, and without any it never looks for updates. Print it with
+`openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64`. To replace a key, add the new public half beside the old
+one, release that signed with the old key, and change the secret afterwards. Whoever has this key can install programs on every
+user's computer. macOS will need an updater of its own; whether Sparkle can use the same key is not checked.
 
 Windows and macOS installers are not signed yet: the certificates are still to be chosen.
 

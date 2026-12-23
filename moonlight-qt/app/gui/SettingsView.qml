@@ -7,6 +7,7 @@ import StreamingPreferences 1.0
 import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
 import SystemProperties 1.0
+import Updater 1.0
 
 Flickable {
     id: settingsPage
@@ -1287,6 +1288,7 @@ Flickable {
                 CheckBox {
                     visible: SystemProperties.hasDiscordIntegration
                     id: discordPresenceCheck
+                    enabled: StreamingPreferences.contactInternet
                     width: parent.width
                     text: qsTr("Discord Rich Presence integration")
                     font.pointSize: 12
@@ -1854,7 +1856,37 @@ Flickable {
                 }
 
                 CheckBox {
+                    id: contactInternetCheck
+                    width: parent.width
+                    text: qsTr("Contact servers on the internet (Recommended)")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.contactInternet
+                    onCheckedChanged: {
+                        StreamingPreferences.contactInternet = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 10000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("When off, only your own computers are contacted. The app then can't look up the address for connecting to them from outside, test for blocked connections, look for a newer version, download newer gamepad mappings or show what you stream in Discord. Open stream windows keep the previous choice.")
+                }
+
+                CheckBox {
+                    id: checkForUpdatesCheck
+                    visible: Updater.available
+                    enabled: StreamingPreferences.contactInternet
+                    width: parent.width
+                    text: qsTr("Look for a newer version once a day (Recommended)")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.checkForUpdates
+                    onCheckedChanged: {
+                        StreamingPreferences.checkForUpdates = checked
+                    }
+                }
+
+                CheckBox {
                     id: detectNetworkBlocking
+                    enabled: StreamingPreferences.contactInternet
                     width: parent.width
                     text: qsTr("Automatically detect blocked connections (Recommended)")
                     font.pointSize: 12

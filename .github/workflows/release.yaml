@@ -80,6 +80,7 @@ jobs:
           APT_GPG_KEY: ${{ secrets.APT_GPG_KEY }}
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
         run: packaging/release.sh artifacts release
       - name: Create the draft
         env:

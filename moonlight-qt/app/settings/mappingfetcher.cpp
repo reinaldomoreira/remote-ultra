@@ -1,5 +1,7 @@
 #include "mappingfetcher.h"
 #include "path.h"
+#include "remote_ultra/internet.h"
+#include "remote_ultra/launcher.h"
 
 #include <QDebug>
 #include <QNetworkReply>
@@ -21,6 +23,11 @@ MappingFetcher::MappingFetcher(QObject *parent) :
 
 void MappingFetcher::start()
 {
+    // The app that opened a monitor window has already updated them
+    if (!Internet::allowed() || Launcher::isLaunchedProcess()) {
+        return;
+    }
+
     if (!m_Nam) {
         Q_ASSERT(m_Nam);
         return;
