@@ -127,13 +127,14 @@ async function main() {
       const lock = ({ id }) => id.endsWith('/grid_overlay');
       await tap('the host, online and not paired', 60, lock);
       // The app redraws its list at each check of the host, every 2 s, and Android drops a tap that this
-      // meets (AbsListView.onTouchUp): still only the list at the second look, as the PIN may be on its way
+      // meets (AbsListView.onTouchUp). At the second look, as the PIN may be on its way, and only while no
+      // pairing waits at the host: a PIN that vanished must fail
       let looks = 0;
-      const { text } = await until('the phone shows the PIN', 60, () => {
+      const { text } = await until('the phone shows the PIN', 60, async () => {
         const shown = screen();
         const pin = shown.find((node) => /PIN on the target PC: \d{4}/.test(node.text));
         const host = shown.find(lock);
-        if (!pin && host && ++looks % 2 === 0) {
+        if (!pin && host && ++looks % 2 === 0 && !(await api('GET', 'pin')).pairings.length) {
           console.log('phone: the tap was lost, tapping again');
           shell(`input tap ${host.x} ${host.y}`);
         }
