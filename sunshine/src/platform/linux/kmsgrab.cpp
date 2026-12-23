@@ -2157,6 +2157,7 @@ namespace platf {
         img->reset();
 
         if (const auto status = refresh(fb_fd.data(), &img->sd, img->frame_timestamp); status != capture_e::ok) {
+          img->sd.fds.fill(-1);  // fb_fd closes them
           return status;
         }
 
