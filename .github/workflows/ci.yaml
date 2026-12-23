@@ -10,7 +10,85 @@ permissions:
   contents: read
   pull-requests: read
 jobs:
+  sunshine-macos:
+    runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0' # the minimum the prebuilt macOS dependencies need
+    defaults:
+      run:
+        working-directory: sunshine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: brew install --force boost cmake node pkgconf miniupnpc openssl@4 opus qtbase qtsvg
+      - uses: ./.github/actions/ccache-restore
+        with:
+          name: sunshine-macos
+          compiler: clang
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Sync Python tools
+        run: uv sync --locked --python 3.14 --no-python-downloads --no-install-project
+      - name: Build
+        run: |
+          cmake -B build -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=Release \
+            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@4)" -DOpus_ROOT_DIR="$(brew --prefix opus)" \
+            -DQt6_DIR="$(brew --prefix qtbase)/lib/cmake/Qt6" -DQt6Svg_DIR="$(brew --prefix qtsvg)/lib/cmake/Qt6Svg"
+          cmake --build build -j "$(sysctl -n hw.ncpu)" -- -k
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+      - name: Test the web page # here because this job already has a current Node; upstream's ci-web.yml
+        timeout-minutes: 5
+        run: npx vitest run
+      # Without an answer to the permission prompt, each AudioTest case waits 3 minutes. As upstream's ci-homebrew.yml.
+      - &allow-system-audio
+        name: Allow system audio recording
+        if: runner.environment == 'github-hosted' # never change the permissions of someone's own Mac
+        run: |
+          for app in /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh \
+            /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh; do
+            sql="INSERT OR IGNORE INTO access VALUES('kTCCServiceAudioCapture','$app',1,2,4,1,NULL,NULL,NULL,'UNUSED',NULL,0,0,NULL,NULL,'UNUSED',0);"
+            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
+            sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
+          done
+      # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
+      - name: Test
+        timeout-minutes: 30
+        working-directory: sunshine/build/tests
+        run: ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Package the installer
+        # hdiutil sometimes fails with "Resource busy": retry once, as upstream does
+        run: |
+          cpack -G DragNDrop --config build/CPackConfig.cmake ||
+            cpack -G DragNDrop --config build/CPackConfig.cmake --verbose
+      - name: Check the installer's signature
+        timeout-minutes: 5
+        run: ../tooling/check-dmg.sh build/cpack_artifacts/Sunshine.dmg Sunshine
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-sunshine-macos
+          path: sunshine/build/cpack_artifacts/Sunshine.dmg
+          retention-days: 7
+          if-no-files-found: error
+      # tar keeps the links and permissions an artifact drops
+      - name: Package for the stream test
+        run: |
+          cmake --install build --prefix "$PWD/dist"
+          tar -cf host.tar -C dist Sunshine.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-macos
+          path: sunshine/host.tar
+          retention-days: 7
+
   virtual-macos:
+    needs: sunshine-macos
     strategy:
       fail-fast: false
       matrix:
@@ -24,11 +102,14 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v8
         with:
-          pattern: '*-macos'
-          merge-multiple: true
+          name: client-macos
           path: built
           run-id: 51400772372
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-macos
+          path: built
       - run: for app in built/*.tar; do tar -xf "$app" -C built; done
       - name: Virtual monitors and privacy mode
         env:
