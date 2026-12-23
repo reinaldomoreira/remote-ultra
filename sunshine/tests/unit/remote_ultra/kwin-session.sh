@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the tests that change a KDE session's monitors and clipboard, inside a throwaway Plasma of a container (Docker needed).
 # Custom modes on virtual monitors need Plasma 6.7, newer than what the supported Ubuntu releases ship, so the
-# test binary built there runs in Arch with its own loader and libraries. Image and packages are of one fixed day.
+# test binary built there runs in Arch, with Arch's libraries first as PipeWire loads its plugins from there, and its
+# own for the rest. Image and packages are of one fixed day.
 # KWin only makes virtual monitors with OpenGL, which needs a DRM device: `modprobe vgem` gives one without a GPU.
 set -euo pipefail
 
@@ -70,7 +71,7 @@ cd /tmp/run
 # The layout's thread never ends, so it stays out of the tests that fork
 for filter in 'DesktopLayoutKwinSessionTest.*' 'VirtualDisplayKwinSessionTest.*:ClipboardWaylandSessionTest.*'; do
   wait_for kwin_renders
-  /libs/ld-linux-x86-64.so.2 --library-path /libs /tests/test_sunshine --gtest_color=yes --gtest_filter="$filter" | tee -a out.log || {
+  /lib64/ld-linux-x86-64.so.2 --library-path /usr/lib:/libs /tests/test_sunshine --gtest_color=yes --gtest_filter="$filter" | tee -a out.log || {
     tail -n 30 /tmp/kwin.log
     exit 1
   }
