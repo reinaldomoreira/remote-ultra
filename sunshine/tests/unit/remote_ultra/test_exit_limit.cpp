@@ -44,3 +44,23 @@ TEST(ExitLimitTest, LeavesAClosedHostAlone) {
   ASSERT_EQ(thread_ended.get_future().wait_for(10s), std::future_status::ready);
   EXPECT_FALSE(forced);
 }
+
+TEST(ExitLimitTest, WaitsForTheShutdown) {
+  auto shutdown = std::make_shared<safe::event_t<bool>>();
+  bool forced = false;
+  std::promise<void> thread_ended;
+  // Destroyed with the function that holds it, so when the thread ends
+  std::shared_ptr<void> token {&forced, [&thread_ended](void *) {
+                                 thread_ended.set_value();
+                               }};
+  std::optional<remote_ultra::exit_limit_t> limit;
+  limit.emplace(shutdown, 0ms, [&forced, token = std::move(token)]() {
+    forced = true;
+  });
+
+  limit.reset();
+  shutdown->raise(true);
+
+  ASSERT_EQ(thread_ended.get_future().wait_for(10s), std::future_status::ready);
+  EXPECT_FALSE(forced);
+}
