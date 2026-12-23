@@ -3,6 +3,7 @@ package com.limelight.nvstream.jni;
 import com.limelight.nvstream.NvConnectionListener;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
+import com.limelight.remote_ultra.Reconnect;
 
 public class MoonBridge {
     /* See documentation in Limelight.h for information about these functions and constants */
@@ -296,6 +297,7 @@ public class MoonBridge {
     public static int bridgeDrSubmitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                                int frameNumber, int frameType, char frameHostProcessingLatency,
                                                long receiveTimeUs, long enqueueTimeUs) {
+        Reconnect.onVideo();
         if (videoRenderer != null) {
             return videoRenderer.submitDecodeUnit(decodeUnitData, decodeUnitLength,
                     decodeUnitType, frameNumber, frameType, frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs);
@@ -333,6 +335,7 @@ public class MoonBridge {
     }
 
     public static void bridgeArPlaySample(short[] pcmData) {
+        Reconnect.onAudio();
         if (audioRenderer != null) {
             audioRenderer.playDecodedAudio(pcmData);
         }
@@ -405,6 +408,7 @@ public class MoonBridge {
     }
 
     public static void setupBridge(VideoDecoderRenderer videoRenderer, AudioRenderer audioRenderer, NvConnectionListener connectionListener) {
+        Reconnect.onStreamStarting();
         MoonBridge.videoRenderer = videoRenderer;
         MoonBridge.audioRenderer = audioRenderer;
         MoonBridge.connectionListener = connectionListener;

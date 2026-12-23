@@ -26,19 +26,38 @@ public class GameHooks {
         this.conn = conn;
         this.streamView = streamView;
         keyboard.onCreate();
+        gestures.onCreate();
         menu.onCreate();
     }
 
     /** UI thread. May run before {@link #onCreate}. */
     public void onWindowFocusChanged(boolean hasFocus) {
         clipboard.onWindowFocusChanged(hasFocus);
-        keyboard.onWindowFocusChanged(hasFocus);
+        keyboard.onWindowFocusChanged();
+        gestures.onWindowFocusChanged(hasFocus);
+        menu.onWindowFocusChanged(hasFocus);
+    }
+
+    /** UI thread. */
+    public void onPictureInPicture(boolean active) {
+        if (active) {
+            gestures.resetZoom(); // or the small picture shows only a corner
+        }
+        reconnect.onPictureInPicture(active);
+        menu.onPictureInPicture(active);
+    }
+
+    /** UI thread, while the stream may still run. */
+    public void onPause() {
+        reconnect.onPause();
+        keyboard.releaseAll();
     }
 
     /** UI thread: the stream runs. */
     public void onConnected() {
         reconnect.onConnected();
         clipboard.onConnected();
+        menu.onConnected();
     }
 
     /** UI thread: the screen went away, whoever closed it. Also runs when nothing was ever connected. */
@@ -47,5 +66,6 @@ public class GameHooks {
         clipboard.onStop();
         keyboard.onStop();
         gestures.onStop();
+        menu.onStop();
     }
 }

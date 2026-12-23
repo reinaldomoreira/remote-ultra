@@ -7,6 +7,7 @@ public class NvApp {
     private int appId;
     private boolean initialized;
     private boolean hdrSupported;
+    public boolean isMonitor;
     
     public NvApp() {}
     

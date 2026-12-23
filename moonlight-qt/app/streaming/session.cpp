@@ -1323,6 +1323,8 @@ private:
                 !m_Session->m_App.isMonitor &&
                 m_Session->m_RelaunchArguments.isEmpty();
 
+        m_Session->stopFiles();
+
         // The video decoder must already be destroyed, since it could
         // try to interact with APIs that can only be called between
         // LiStartConnection() and LiStopConnection().
@@ -2126,6 +2128,7 @@ void Session::exec()
     RichPresenceManager presence(*m_Preferences, m_App.name);
 
     ClipboardSync clipboard(m_Computer.data(), m_StreamConfig.remoteInputAesKey, m_Preferences->shareClipboard);
+    startFiles();
 
     // Toggle the stats overlay if requested by the user
     m_OverlayManager.setOverlayState(Overlay::OverlayDebug, m_Preferences->showPerformanceOverlay);

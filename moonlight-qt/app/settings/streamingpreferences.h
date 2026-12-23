@@ -159,6 +159,7 @@ public:
     Q_PROPERTY(bool matchHostShortcuts MEMBER matchHostShortcuts NOTIFY matchHostShortcutsChanged)
     Q_PROPERTY(bool sendCharacters MEMBER sendCharacters NOTIFY sendCharactersChanged)
     Q_PROPERTY(bool contactInternet MEMBER contactInternet NOTIFY contactInternetChanged)
+    Q_PROPERTY(bool checkForUpdates MEMBER checkForUpdates NOTIFY checkForUpdatesChanged)
     Q_PROPERTY(Language language MEMBER language NOTIFY languageChanged);
 
     Q_INVOKABLE bool retranslate();
@@ -195,6 +196,7 @@ public:
     bool matchHostShortcuts;
     bool sendCharacters;
     bool contactInternet;
+    bool checkForUpdates;
     int packetSize;
     AudioConfig audioConfig;
     VideoCodecConfig videoCodecConfig;
@@ -247,6 +249,7 @@ signals:
     void matchHostShortcutsChanged();
     void sendCharactersChanged();
     void contactInternetChanged();
+    void checkForUpdatesChanged();
     void languageChanged();
     void rendererSelectionChanged();
 

@@ -41,7 +41,8 @@ Sunshine's own certificate need nothing. Otherwise:
 - **The host has a new key**, for example after a reinstall: delete it from the list, add it and pair again.
 - **You gave the host a certificate from a certificate authority:** this computer must trust that authority, and you must add
   the host by the name in the certificate, not by its IP address. If you paired with an older version and the certificate
-  was renewed since, add the host again once; there is no new PIN.
+  was renewed since, add the host again once; there is no new PIN. Our Android app counts only the
+  authorities that come with Android: with one you installed yourself, delete the host and pair again after each renewal.
 - **Two hosts share a certificate**, such as cloned machines or two Sunshine instances: only one of them can be used. Give each
   its own ([cert](../sunshine/docs/configuration.md#cert), [pkey](../sunshine/docs/configuration.md#pkey)).
 
@@ -125,3 +126,21 @@ Automatic discovery searches only the local network. In the client, choose *Add 
 
 **Phones and tablets:** the stock Moonlight apps for Android and iOS work the same way. Install the VPN app on the phone, turn
 it on, and add the host by its VPN address.
+
+## Gestures on a phone
+
+In our own Android app (in development, [test build](../README.md#installers)). *Use the touchscreen as a trackpad* in its
+settings, on at first, chooses between the two modes.
+
+| | Trackpad | Direct touch |
+|---|---|---|
+| Move the pointer | one finger; faster goes farther | |
+| Click | tap | tap |
+| Right click | tap with two fingers | long press |
+| Drag | double tap and hold | move one finger |
+| Scroll, both ways | two fingers | two fingers; moves the picture while zoomed |
+| Zoom | pinch | pinch |
+| Keyboard | tap with three fingers | tap with three fingers |
+
+Zoom enlarges the picture on the phone only (Android 7 or later): it costs no data. In trackpad mode the view follows the
+pointer. With the on-screen gamepad turned on, touches work as in stock Moonlight and there is no zoom.

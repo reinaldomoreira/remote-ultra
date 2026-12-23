@@ -3,9 +3,11 @@
 #include "backend/nvcomputer.h"
 #include "backend/nvhttp.h"
 #include "remote_ultra/clipboardworker.h"
+#include "remote_ultra/fileworker.h"
 #include "remote_ultra/microphone.h"
 
 #include <QBuffer>
+#include <QDir>
 #include <QImage>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -311,6 +313,27 @@ private slots:
         worker.setWanted(true);
 
         QTRY_VERIFY(host.closed >= (accepted ? 1 : 2)); // a refused request is followed by one to turn it off
+        QCOMPARE(!host.received.isEmpty(), accepted);
+    }
+
+    void exchangesFilesOnlyWithThePairedHost_data()
+    {
+        talksOnlyToThePairedHost_data();
+    }
+
+    void exchangesFilesOnlyWithThePairedHost()
+    {
+        QFETCH(QSslCertificate, pinned);
+        QFETCH(QSslCertificate, served);
+        QFETCH(KeyPair, keys);
+        QFETCH(bool, accepted);
+        trustServed();
+        TlsHost host(served, keys);
+        const QUrl url("https://127.0.0.1:" + QString::number(host.serverPort()));
+        FileWorker worker(url, QSslConfiguration::defaultConfiguration(), pinned, "token", QDir::tempPath(), []() { return 0u; });
+        worker.start();
+
+        QTRY_VERIFY(host.closed > 0);
         QCOMPARE(!host.received.isEmpty(), accepted);
     }
 

@@ -38,11 +38,12 @@ namespace {
   /**
    * @brief Authorize a request that carries a token.
    * @param token Token to send.
+   * @param cert Certificate of the sender.
    * @return Certificate of the stream found, or "none".
    */
-  std::string owner_of(const std::string &token) {
+  std::string owner_of(const std::string &token, std::string_view cert = "cert") {
     const std::scoped_lock lock {mutex()};
-    const auto *const stream = authorize({{"x-remote-ultra-session", token}});
+    const auto *const stream = authorize({{"x-remote-ultra-session", token}}, cert);
     return stream ? stream->cert : "none";
   }
 
@@ -77,10 +78,16 @@ TEST_F(StreamAccessTest, WrongTokensAreRefused) {
   }
 }
 
+TEST_F(StreamAccessTest, TokenOfAnotherClientIsRefused) {
+  const auto stream = track(running, key, "cert");
+  EXPECT_EQ(owner_of(session_token(key), "other"), "none");
+  EXPECT_EQ(owner_of(session_token(key), ""), "none");
+}
+
 TEST_F(StreamAccessTest, RequestWithoutATokenIsRefused) {
   const auto stream = track(running, key, "cert");
   const std::scoped_lock lock {mutex()};
-  EXPECT_EQ(authorize({}), nullptr);
+  EXPECT_EQ(authorize({}, "cert"), nullptr);
 }
 
 TEST_F(StreamAccessTest, StreamThatIsNotRunningIsRefused) {
@@ -104,7 +111,7 @@ TEST_F(StreamAccessTest, ViewAndGamepadGuestsAreRefusedByEveryFeatureBesideTheSt
 
 TEST_F(StreamAccessTest, UnpairedClientIsRefused) {
   const auto stream = track(running, key, "unknown");
-  EXPECT_EQ(owner_of(session_token(key)), "none");
+  EXPECT_EQ(owner_of(session_token(key), "unknown"), "none");
 }
 
 TEST_F(StreamAccessTest, EndedStreamIsRefused) {

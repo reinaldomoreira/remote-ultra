@@ -37,6 +37,7 @@
 #include "process.h"
 #include "remote_ultra/clipboard.h"
 #include "remote_ultra/connection_log.h"
+#include "remote_ultra/files.h"
 #include "remote_ultra/keys.h"
 #include "remote_ultra/microphone.h"
 #include "remote_ultra/monitors.h"
@@ -1437,6 +1438,7 @@ namespace nvhttp {
     tree.put("root.state", current_appid > 0 ? "SUNSHINE_SERVER_BUSY" : "SUNSHINE_SERVER_FREE");
     if constexpr (!std::is_same_v<SunshineHTTPS, T>) {
       remote_ultra::reachability::redact_server_info(request->remote_endpoint().address(), local_endpoint.address(), tree);
+      remote_ultra::reachability::add_streaming(request->remote_endpoint().address(), rtsp_stream::session_count, tree);
     }
 
     std::ostringstream data;
@@ -1925,6 +1927,11 @@ namespace nvhttp {
     };
   }
 
+  std::string client_cert(const SimpleWeb::ServerBase<SunshineHTTPS>::Request &request) {
+    auto certificate = peer_certificate(SimpleWeb::Server<SunshineHTTPS>::tls(request));
+    return certificate ? crypto::pem(certificate) : std::string {};
+  }
+
   /**
    * @brief Check whether a refused client is a paired one whose temporary access ended.
    *
@@ -2042,6 +2049,7 @@ namespace nvhttp {
     https_server.resource["^/cancel$"]["GET"] = cancel;
     const auto clipboard = remote_ultra::clipboard::mount(https_server);
     const auto microphone = remote_ultra::microphone::mount(https_server);
+    const auto files = remote_ultra::files::mount(https_server);
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);
@@ -2199,6 +2207,7 @@ namespace nvhttp {
        */
       class test_https_server_t: public SunshineHTTPSServer {
       public:
+        using SunshineHTTPSServer::context;
         using SunshineHTTPSServer::handler_runner;
         using SunshineHTTPSServer::SunshineHTTPSServer;
       };
@@ -2213,6 +2222,12 @@ namespace nvhttp {
       };
       if (paired_clients_only) {
         require_paired_client(*server);
+      } else {
+        // Any certificate or none, for the tests of what a handler does with it.
+        server->context.set_verify_mode(boost::asio::ssl::verify_peer);
+        server->context.set_verify_callback([](bool, boost::asio::ssl::verify_context &) {
+          return true;
+        });
       }
       handler_scope = server->handler_runner;
       return server;

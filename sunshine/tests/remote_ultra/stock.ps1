@@ -1,0 +1,82 @@
+# What the tests with an installed stock Sunshine share. To be dot-sourced, and only on a throwaway machine.
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only for a throwaway machine' }
+
+$brand = Get-Content "$PSScriptRoot\..\..\..\packaging\brand.json" -Raw | ConvertFrom-Json
+$stockService = 'SunshineService'
+$ourService = $brand.windowsService
+$stockDir = "$env:ProgramFiles\Sunshine"
+$ourDir = "$env:ProgramFiles\$($brand.name)"
+$work = Join-Path $env:RUNNER_TEMP 'beside-stock'
+New-Item -ItemType Directory $work | Out-Null
+
+function Assert($Condition, [string]$What) { if (-not $Condition) { throw "FAILED: $What" }; Write-Host "  ok: $What" }
+function Wait-For([string]$What, [scriptblock]$Test) {
+    $deadline = (Get-Date).AddSeconds(90)
+    while (-not (& $Test)) {
+        if ((Get-Date) -gt $deadline) { throw "FAILED: $What (no result after 90 seconds)" }
+        Start-Sleep 1
+    }
+    Write-Host "  ok: $What"
+}
+function Start-Msi([string]$Action, [string]$Msi, [string]$Options) {
+    (Start-Process msiexec -Wait -PassThru -ArgumentList "$Action `"$(Convert-Path $Msi)`" /qn /norestart /l*v `"$work\msi.log`" $Options").ExitCode
+}
+function Invoke-Msi([string]$Action, [string]$Msi, [string]$Options) {
+    $code = Start-Msi $Action $Msi $Options
+    if ($code -notin 0, 3010) { Get-Content "$work\msi.log" -Tail 60; throw "msiexec $Action exited with $code" }
+}
+function Get-State([string]$Name) { (Get-Service $Name -ErrorAction SilentlyContinue).Status }
+# Not the logs, which every start replaces
+function Get-Hashes([string]$Dir) {
+    (Get-ChildItem "$Dir\config" -Recurse -File -Force | Where-Object Name -NotMatch '\.log' | Sort-Object FullName | Get-FileHash |
+        ForEach-Object { "$($_.Path) $($_.Hash)" }) -join "`n"
+}
+# What the paired client sees: whether it is paired, the host's identity and its certificate
+function Get-HostInfo {
+    $js = @'
+const [,, dir] = process.argv, fs = require('fs');
+const req = require('https').get({ host: '127.0.0.1', port: 47984, path: '/serverinfo?uniqueid=0123456789ABCDEF', timeout: 5000,
+  key: fs.readFileSync(dir + '/client.key'), cert: fs.readFileSync(dir + '/client.pem'), rejectUnauthorized: false }, (res) => {
+  const cert = res.socket.getPeerCertificate().fingerprint256;
+  let text = '';
+  res.on('data', (part) => { text += part; });
+  res.on('end', () => console.log(`${/<PairStatus>(\d)/.exec(text)?.[1]} ${/<uniqueid>([^<]*)/.exec(text)?.[1]} ${cert}`));
+});
+req.on('timeout', () => req.destroy(new Error('no answer')));
+req.on('error', () => process.exit(1));
+'@
+    Set-Content "$work\info.cjs" $js
+    node "$work\info.cjs" $work
+}
+function Get-RunningHost { (Get-Process sunshine -ErrorAction SilentlyContinue).Path }
+# Installs it with a setting of its own and a paired client, and leaves it running
+function Install-PairedStock([string]$Msi) {
+    Write-Host 'Stock Sunshine with a paired client'
+    Invoke-Msi '/i' $Msi
+    Wait-For 'stock runs' { Test-Path "$stockDir\config\credentials\cacert.pem" }
+    Stop-Service $stockService
+    & "$stockDir\sunshine.exe" --creds tester (New-Guid) | Out-Null
+    $key = [Security.Cryptography.RSA]::Create(2048)
+    $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=NVIDIA GameStream Client', $key, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $certificate = $request.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddDays(1)).ExportCertificatePem() + "`n"
+    Set-Content "$work\client.key" $key.ExportPkcs8PrivateKeyPem()
+    Set-Content "$work\client.pem" $certificate
+    $state = Get-Content "$stockDir\config\sunshine_state.json" -Raw | ConvertFrom-Json -AsHashtable
+    $state.root = @{
+        uniqueid = (New-Guid).ToString().ToUpper()
+        named_devices = @(@{ name = 'laptop'; cert = $certificate; uuid = (New-Guid).ToString().ToUpper(); enabled = 'true' })
+    }
+    [IO.File]::WriteAllText("$stockDir\config\sunshine_state.json", ($state | ConvertTo-Json -Depth 9))
+    Add-Content "$stockDir\config\sunshine.conf" 'sunshine_name = Living room'
+    Start-Service $stockService
+    Wait-For 'stock knows the client' { "$(Get-HostInfo)".StartsWith('1 ') }
+}
+function Show-Logs {
+    Write-Host '== what the last installer ran'
+    Get-Content "$work\msi.log" -ErrorAction SilentlyContinue | Select-String 'WixQuietExec64:|returned actual error|Return value 3' | Out-String -Width 400 | Write-Host
+    foreach ($log in "$ourDir\config\sunshine.log", "$stockDir\config\sunshine.log") {
+        Write-Host "== $log"
+        Get-Content $log -Tail 40 -ErrorAction SilentlyContinue
+    }
+    Get-Service $stockService, $ourService -ErrorAction SilentlyContinue | Format-Table | Out-String | Write-Host
+}

@@ -1,0 +1,77 @@
+#pragma once
+
+#include "updatefeed.h"
+
+#include <QFile>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QPointer>
+
+#include <functional>
+
+class QNetworkReply;
+
+// Offers and installs newer versions of the program that our Windows installer (x64) put here.
+// packaging/updates.json says where the feed is and who may sign it: without a key there, this does nothing.
+class Updater : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool available READ available CONSTANT)
+    Q_PROPERTY(QString version READ version NOTIFY found)
+    Q_PROPERTY(int percent READ percent NOTIFY percentChanged)
+
+public:
+    struct Config
+    {
+        QString homepage;
+        QString feed; // below the home page
+        QList<QByteArray> keys;
+        QString version;
+        QUrl host; // of the host on this computer
+        std::function<bool(const QString& path, const Update& update)> start;
+        int hostTimeoutMs = 5000;
+
+        static Config ours();
+    };
+
+    explicit Updater(const Config& config = Config::ours(), QObject* parent = nullptr);
+
+    static void registerType();
+    // For the other processes of this app: no update while one of them streams. A process has one stream at a time
+    static void markStreaming(bool streaming);
+
+    bool available() const;
+    QString version() const;
+    int percent() const;
+
+    // Looks for a newer version if the user allows it, the last look was a day ago and this computer is in no stream
+    Q_INVOKABLE void check();
+    // Downloads the version found and starts its installer
+    Q_INVOKABLE void install();
+    Q_INVOKABLE void cancel();
+
+    // Starts the Windows installer at path if it is the one of the update, and of the product with this upgrade code
+    static bool startInstaller(const QString& path, const Update& update, const QString& upgradeCode);
+
+signals:
+    void found();
+    void percentChanged();
+    // The program must quit now
+    void started();
+    void failed(bool streaming);
+
+private:
+    void download(const QUrl& url, qint64 limit, QIODevice* target, std::function<void(bool complete)> done);
+    // Whether somebody controls this computer, or it shows another one in a window of its own
+    void askForStreams(std::function<void(bool streaming)> done);
+    void fail(bool streaming = false);
+
+    const Config m_Config;
+    QNetworkAccessManager m_Network;
+    std::optional<Update> m_Update;
+    QFile m_File;
+    QPointer<QNetworkReply> m_Download;
+    int m_Percent = 0;
+    bool m_Busy = false;
+    bool m_Canceled = false;
+};

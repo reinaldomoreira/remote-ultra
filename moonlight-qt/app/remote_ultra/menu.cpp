@@ -22,6 +22,29 @@ namespace
         "capture-system-keys", "video-codec", "video-decoder",
     };
 
+    const char* mainItem(StreamMenu::Action action, bool microphoneOff)
+    {
+        switch (action) {
+        case StreamMenu::Action::SwitchMonitor:
+            return "Monitor";
+        case StreamMenu::Action::SetBitrate:
+            return "Quality";
+        case StreamMenu::Action::SetMicrophone:
+            return microphoneOff ? "Turn microphone on" : "Turn microphone off";
+        case StreamMenu::Action::SendFiles:
+            return "Send copied files";
+        case StreamMenu::Action::SaveFiles:
+            return "Save copied files";
+        case StreamMenu::Action::CancelFiles:
+            return "Cancel file transfer";
+        case StreamMenu::Action::Quit:
+            return "Quit";
+        case StreamMenu::Action::None:
+            break;
+        }
+        return "";
+    }
+
     bool isMenuCombo(const SDL_Keysym& key)
     {
         return (key.mod & KMOD_CTRL) && (key.mod & KMOD_ALT) && (key.mod & KMOD_SHIFT) &&
@@ -41,6 +64,14 @@ StreamMenu::StreamMenu(const QStringList& monitors, const QString& currentMonito
 void StreamMenu::setMicrophone(std::optional<MicrophoneData::State> state)
 {
     m_Microphone = state;
+}
+
+void StreamMenu::setFiles(bool available, bool busy)
+{
+    if (!isOpen()) {
+        m_FilesAvailable = available;
+        m_FilesBusy = busy;
+    }
 }
 
 StreamMenu::Result StreamMenu::handleEvent(const SDL_Event& event)
@@ -164,6 +195,27 @@ void StreamMenu::open(Page page)
     m_Selected = qMax(0, currentItem());
 }
 
+QList<StreamMenu::Action> StreamMenu::mainActions() const
+{
+    QList<Action> actions;
+    if (m_CanReopen && !m_Monitors.isEmpty()) {
+        actions << Action::SwitchMonitor;
+    }
+    if (m_CanReopen) {
+        actions << Action::SetBitrate;
+    }
+    if (m_Microphone) {
+        actions << Action::SetMicrophone;
+    }
+    if (m_FilesAvailable) {
+        actions << Action::SendFiles << Action::SaveFiles;
+        if (m_FilesBusy) {
+            actions << Action::CancelFiles;
+        }
+    }
+    return actions << Action::Quit;
+}
+
 QStringList StreamMenu::items() const
 {
     QStringList items;
@@ -172,16 +224,9 @@ QStringList StreamMenu::items() const
     case Page::Closed:
         break;
     case Page::Main:
-        if (m_CanReopen && !m_Monitors.isEmpty()) {
-            items << "Monitor";
+        for (Action action : mainActions()) {
+            items << mainItem(action, m_Microphone == MicrophoneData::State::Off);
         }
-        if (m_CanReopen) {
-            items << "Quality";
-        }
-        if (m_Microphone) {
-            items << (*m_Microphone == MicrophoneData::State::Off ? "Turn microphone on" : "Turn microphone off");
-        }
-        items << "Quit";
         break;
     case Page::Monitor:
         items = m_Monitors;
@@ -216,17 +261,19 @@ StreamMenu::Result StreamMenu::choose()
     Result result;
 
     if (m_Page == Page::Main) {
-        const QString item = items()[m_Selected];
-        if (item == "Monitor") {
+        const Action action = mainActions()[m_Selected];
+        switch (action) {
+        case Action::SwitchMonitor:
             open(Page::Monitor);
             return result;
-        }
-        if (item == "Quality") {
+        case Action::SetBitrate:
             open(Page::Quality);
             return result;
+        default:
+            result.action = action;
+            result.microphoneOn = m_Microphone == MicrophoneData::State::Off;
+            break;
         }
-        result.action = item == "Quit" ? Action::Quit : Action::SetMicrophone;
-        result.microphoneOn = m_Microphone == MicrophoneData::State::Off;
     }
     else if (m_Selected != currentItem()) { // reconnecting to the same thing would only interrupt the stream
         if (m_Page == Page::Monitor) {
