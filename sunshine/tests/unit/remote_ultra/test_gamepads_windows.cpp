@@ -8,6 +8,7 @@
 #ifdef _WIN32
   // standard includes
   #include <algorithm>
+  #include <atomic>
   #include <chrono>
   #include <cstdlib>
   #include <functional>
@@ -70,7 +71,7 @@ TEST_P(UnavailableDriverTest, BecomesVigembus) {
   EXPECT_EQ(config::input.gamepad, "auto");
 }
 
-INSTANTIATE_TEST_SUITE_P(Settings, UnavailableDriverTest, testing::Values("virtualhid", "all"));
+INSTANTIATE_TEST_SUITE_P(Settings, UnavailableDriverTest, testing::Values("", "virtualhid", "all"));
 
 TEST_F(WindowsGamepadsTest, KeepsAProfileThatVigembusHas) {
   config::input.gamepad_driver = "virtualhid";
@@ -87,6 +88,28 @@ TEST_F(WindowsGamepadsTest, LeavesGamepadsOff) {
   remote_ultra::gamepads::use_available_driver();
 
   EXPECT_EQ(config::input.gamepad_driver, "none");
+}
+
+TEST(DriverSearchTest, WaitsAfterAFailureAndWarnsOnce) {
+  remote_ultra::gamepads::driver_search_t search;
+  const remote_ultra::gamepads::driver_search_t::time_point start {1h};
+  EXPECT_TRUE(search.due(start));
+
+  EXPECT_TRUE(search.failed(start));
+  EXPECT_FALSE(search.due(start + 1s));
+  EXPECT_TRUE(search.due(start + 10s));
+  EXPECT_FALSE(search.failed(start + 10s));
+}
+
+TEST(DriverSearchTest, WarnsAgainAfterTheDriverWorked) {
+  remote_ultra::gamepads::driver_search_t search;
+  const remote_ultra::gamepads::driver_search_t::time_point start {1h};
+  search.failed(start);
+
+  search.found();
+
+  EXPECT_TRUE(search.due(start));
+  EXPECT_TRUE(search.failed(start));
 }
 
 TEST_F(WindowsGamepadsTest, BuildHasNoDriverOfItsOwn) {
@@ -134,47 +157,141 @@ protected:
   }
 
   /**
+   * @brief Plug in a gamepad of a client.
+   */
+  static int plug(platf::input_t &input, const int slot) {
+    return platf::alloc_gamepad(input, {slot, static_cast<std::uint8_t>(slot)}, {LI_CTYPE_XBOX, 0, 0}, mail::man->queue<platf::gamepad_feedback_msg_t>("vigembus-test"));
+  }
+
+  /**
    * @brief Connect a client's gamepad to a host whose settings still name the other driver.
    *
    * @param profile Gamepad set in the settings.
    * @return Input that holds the gamepad in slot 0.
    */
-  static platf::input_t &connect(const char *profile) {
+  static platf::input_t connect(const char *profile) {
     config::input.controller = true;
     config::input.gamepad_driver = "virtualhid";
     config::input.gamepad = profile;
     remote_ultra::gamepads::use_available_driver();
-    // Never destroyed: a late rumble callback of the driver still uses it.
-    auto &input = *new platf::input_t {platf::input()};
-    EXPECT_EQ(platf::alloc_gamepad(input, {0, 0}, {LI_CTYPE_XBOX, 0, 0}, mail::man->queue<platf::gamepad_feedback_msg_t>("vigembus-test")), 0);
+    auto input = platf::input();
+    EXPECT_EQ(plug(input, 0), 0);
     return input;
   }
 };
 
-TEST_F(VigembusTest, GameSeesTheButtonsOfAnXbox360Gamepad) {
-  const std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)> xinput {LoadLibraryW(L"xinput1_4.dll"), FreeLibrary};
-  ASSERT_TRUE(xinput);
-  const auto get_state = reinterpret_cast<decltype(&XInputGetState)>(GetProcAddress(xinput.get(), "XInputGetState"));
-  ASSERT_TRUE(get_state);
-  const auto held = [&] {
+/**
+ * @brief Looks at the gamepads as a game does.
+ */
+class XinputTest: public VigembusTest {
+protected:
+  void SetUp() override {
+    VigembusTest::SetUp();
+    ASSERT_TRUE(get_state_ && set_state_);
+  }
+
+  /**
+   * @brief Check whether some gamepad has exactly these buttons pressed.
+   */
+  bool pressed(const WORD buttons) const {
     for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user) {
-      if (XINPUT_STATE state {}; get_state(user, &state) == ERROR_SUCCESS && state.Gamepad.wButtons == (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_RIGHT_THUMB)) {
+      if (XINPUT_STATE state {}; get_state_(user, &state) == ERROR_SUCCESS && state.Gamepad.wButtons == buttons) {
         return true;
       }
     }
     return false;
-  };
+  }
 
-  auto &input = connect("xseries");
+  /**
+   * @brief Let every gamepad rumble.
+   */
+  void rumble(const WORD strength) const {
+    for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user) {
+      XINPUT_VIBRATION vibration {strength, strength};
+      set_state_(user, &vibration);
+    }
+  }
+
+private:
+  std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)> xinput_ {LoadLibraryW(L"xinput1_4.dll"), FreeLibrary};
+  decltype(&XInputGetState) get_state_ = reinterpret_cast<decltype(&XInputGetState)>(GetProcAddress(xinput_.get(), "XInputGetState"));
+  decltype(&XInputSetState) set_state_ = reinterpret_cast<decltype(&XInputSetState)>(GetProcAddress(xinput_.get(), "XInputSetState"));
+};
+
+TEST_F(XinputTest, GameSeesTheButtonsOfTwoGamepads) {
+  auto input = connect("xseries");
+  ASSERT_EQ(plug(input, 1), 0);
 
   EXPECT_TRUE(eventually([&] {
-    platf::gamepad_update(input, 0, {platf::A | platf::DPAD_LEFT | platf::RIGHT_STICK, 0, 0, 0, 0, 0, 0});
-    return held();
+    platf::gamepad_update(input, 0, {platf::A | platf::DPAD_LEFT, 0, 0, 0, 0, 0, 0});
+    platf::gamepad_update(input, 1, {platf::B | platf::RIGHT_STICK, 0, 0, 0, 0, 0, 0});
+    return pressed(XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_DPAD_LEFT) && pressed(XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_RIGHT_THUMB);
   }));
+
   platf::free_gamepad(input, 0);
   EXPECT_TRUE(eventually([&] {
-    return !held();
+    return !pressed(XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_DPAD_LEFT);
   }));
+  EXPECT_TRUE(pressed(XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_RIGHT_THUMB));
+}
+
+TEST_F(XinputTest, ListenerHearsTheRumbleAndEndsWithEachGamepad) {
+  std::jthread game {[this](const std::stop_token &stopped) {
+    for (WORD strength = 0; !stopped.stop_requested(); strength += 0x1100) {
+      rumble(strength);
+      std::this_thread::sleep_for(1ms);
+    }
+  }};
+  std::atomic heard = 0;
+  std::vector<std::weak_ptr<_VIGEM_CLIENT_T>> connections;
+
+  for (int round = 0; round < 30; ++round) {
+    auto client = remote_ultra::gamepads::connect();
+    ASSERT_TRUE(client);
+    connections.push_back(client);
+    auto *target = vigem_target_x360_alloc();  // never freed, like the host's
+    ASSERT_TRUE(VIGEM_SUCCESS(vigem_target_add(client.get(), target)));
+    auto listener = remote_ultra::gamepads::listen(client, target, [&heard](const auto &output) {
+      heard += output.large_motor != 0;
+    });
+    // Unplug some at once, before Windows has started them, and others while they rumble.
+    if (round % 3 != 0) {
+      const int before = heard;
+      EXPECT_TRUE(eventually([&] {
+        return heard > before;
+      })) << "round " << round;
+    }
+    listener.request_stop();
+    EXPECT_TRUE(VIGEM_SUCCESS(vigem_target_remove(client.get(), target)));
+  }
+
+  // Each listener keeps its connection open until it ends.
+  EXPECT_TRUE(eventually([&] {
+    return std::ranges::all_of(connections, [](const auto &connection) {
+      return connection.expired();
+    });
+  })) << std::ranges::count_if(connections, [](const auto &connection) {
+    return !connection.expired();
+  }) << " listeners still run";
+}
+
+TEST_F(XinputTest, HostSurvivesUnpluggingWhileAGameRumbles) {
+  std::jthread game {[this](const std::stop_token &stopped) {
+    for (WORD strength = 0; !stopped.stop_requested(); strength += 0x1100) {
+      rumble(strength);
+      std::this_thread::sleep_for(1ms);
+    }
+  }};
+  for (int round = 0; round < 10; ++round) {
+    auto input = connect("x360");
+    EXPECT_TRUE(eventually([&] {
+      platf::gamepad_update(input, 0, {platf::A, 0, 0, 0, 0, 0, 0});
+      return pressed(XINPUT_GAMEPAD_A);
+    })) << "round " << round;
+    platf::free_gamepad(input, 0);
+    EXPECT_EQ(plug(input, 0), 0);
+    platf::free_gamepad(input, 0);
+  }
 }
 
 TEST_F(VigembusTest, WindowsListsADualShock4) {
@@ -195,7 +312,7 @@ TEST_F(VigembusTest, WindowsListsADualShock4) {
     });
   };
 
-  auto &input = connect("ds4");
+  auto input = connect("ds4");
 
   EXPECT_TRUE(eventually(listed));
   platf::free_gamepad(input, 0);

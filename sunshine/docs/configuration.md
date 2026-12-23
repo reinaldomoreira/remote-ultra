@@ -652,7 +652,8 @@ settings below have no effect.}
             across brands and connection types. When a model cannot be matched, Sunshine uses the
             reported controller family. For an unknown family, Sunshine can select a PlayStation-style
             controller from motion or touchpad support. The default is an Xbox-style controller.
-            @note{On Windows, only auto, x360, and ds4 are available.}
+            @note{On Windows, only auto, x360, and ds4 are available, and auto ignores the model: PlayStation controllers,
+            and unknown ones or a Switch Pro with motion sensors or a touchpad, become a DualShock 4. All others become an Xbox 360 controller.}
         </td>
     </tr>
     <tr>

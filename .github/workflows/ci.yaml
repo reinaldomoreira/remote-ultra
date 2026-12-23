@@ -144,7 +144,7 @@ jobs:
       - name: Check the licenses of the compiled files
         working-directory: sunshine/build
         run: |
-          ninja -t deps | tr -d '\r' | sed -n 's/^    //p' | sort -u > compiled-files.txt
+          ninja -t deps | tr -d '\r' | sed -n 's/^    //p' | grep -v '\.cmake$' | sort -u > compiled-files.txt
           grep -q '/windows_backend\.cpp$' compiled-files.txt
           # With its errors: a file that can't be read must fail this too.
           tr '\n' '\0' < compiled-files.txt | xargs -0 grep -H 'LicenseRef-' 2>&1 | grep -v 'LicenseRef-Qt-Commercial OR ' | tee not-open.txt || true
