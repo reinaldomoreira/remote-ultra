@@ -646,17 +646,37 @@ jobs:
         run: |
           set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-      # The release build is unsigned, the signing key is the owner's; it is built to see that shrinking works.
+      # The release builds are unsigned, the signing key is the owner's; stream-android tries the APK.
       - name: Build, lint and test
         # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
-          assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+          assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease bundleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+      - name: Native libraries fit memory pages of 16 KB # or Google Play refuses the app, and newer phones can't start it
+        run: |
+          apk=$(echo app/build/outputs/apk/nonRoot/release/*.apk)
+          zipalign=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/zipalign | sort -V | tail -n 1)
+          "$zipalign" -c -P 16 4 "$apk"
+          unzip -q "$apk" 'lib/arm64-v8a/*' 'lib/x86_64/*' -d "$RUNNER_TEMP/apk"
+          for lib in "$RUNNER_TEMP"/apk/lib/*/*.so; do
+            segments=$(readelf -lW "$lib" | grep '^ *LOAD')
+            # The last column is the alignment: a multiple of 0x4000
+            if grep -vE ' 0x[0-9a-f]*[048c]000$' <<< "$segments"; then
+              echo "$lib is not aligned"
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@v7
-        if: inputs.release
         with:
           name: installer-android-unsigned
           path: moonlight-android/app/build/outputs/apk/nonRoot/release/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: inputs.release
+        with:
+          name: installer-android-bundle # for Google Play
+          path: moonlight-android/app/build/outputs/bundle/nonRootRelease/*.aab
           retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
@@ -1021,6 +1041,11 @@ jobs:
           name: installer-android
           path: app
       - uses: actions/download-artifact@v8
+        if: matrix.api == 35
+        with:
+          name: installer-android-unsigned
+          path: app-release
+      - uses: actions/download-artifact@v8
         with:
           name: android-test-app
           path: test-app
@@ -1063,7 +1088,15 @@ jobs:
           }
           phone moonlight.apk
           adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
+          id=$(jq -r .id packaging/brand.json)
+          phone app/*.apk --package "$id.debug" --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
+          if [ -d app-release ]; then # what users get: shrinking may have removed code that is still needed
+            keytool -genkeypair -keystore throwaway.jks -storepass throwaway -alias test -keyalg RSA -dname CN=test
+            apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+            "$apksigner" sign --ks throwaway.jks --ks-pass pass:throwaway --out release.apk app-release/*.apk
+            adb uninstall "$id.debug"
+            phone release.apk --package "$id"
+          fi
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

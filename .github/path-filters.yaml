@@ -23,6 +23,7 @@ moonlight:
 android:
   - *shared
   - 'moonlight-android/**'
+  - 'packaging/brand.json'
   - *version
 stream: # the unattended stream between host and client
   - *shared
