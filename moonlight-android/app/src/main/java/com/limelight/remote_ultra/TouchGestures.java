@@ -259,6 +259,9 @@ class TouchGestures {
             if (mayTap) {
                 tap(time);
             }
+            else if (state == State.AFTER_TAP) {
+                release();
+            }
             state = State.OVER;
         }
     }

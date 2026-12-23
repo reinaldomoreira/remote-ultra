@@ -660,6 +660,16 @@ public class TouchGesturesTest implements TouchGestures.Host {
     }
 
     @Test
+    public void cancelledFingerAfterATap_releasesTheButton() {
+        trackpad();
+        tap();
+        down(0, 100, 100);
+        touch.cancelFinger(0, now);
+        pass(1000);
+        expect("left down", "left up");
+    }
+
+    @Test
     public void cancelledFinger_isNoTap() {
         trackpad();
         down(0, 100, 100);
