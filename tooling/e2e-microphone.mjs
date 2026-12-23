@@ -4,6 +4,7 @@
 // sound, which must not hold the tone. .github/workflows/ci.yaml sets both up. Presses keys in the client's window, so
 // it needs an X server of its own.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -13,6 +14,7 @@ const RATE = 48000;
 const HZ = 400;
 const WINDOW = RATE / 50; // 20 ms, one packet: whole periods of the tone
 const SOURCE = 'remote-ultra-microphone';
+const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 
 // How well 16-bit samples hold the tone: its amplitude (1 = full scale), its share of all the sound, and the
 // percentage of 20 ms windows where it is missing. The first two are medians of the windows.
@@ -70,7 +72,7 @@ function isRecorded() {
 // The menu item above the last one, as a user would choose it
 async function toggle() {
   const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
-  const window = / (0x[0-9a-f]+) "[^"]* - Moonlight"/.exec(windows);
+  const window = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}"`).exec(windows);
   if (!window) throw new Error(`the stream has no window:\n${windows}`);
   execFileSync('xdotool', ['windowfocus', window[1]]);
   for (const key of ['ctrl+alt+shift+o', 'Up', 'Up', 'Return']) {

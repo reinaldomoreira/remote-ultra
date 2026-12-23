@@ -1,4 +1,4 @@
-#include <QString>
+#include "brand.h"
 
 #import <AVFoundation/AVFoundation.h>
 
@@ -13,6 +13,6 @@ QString microphoneProblem()
         [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL) {}];
         return "Allow the microphone, then turn it on again";
     default:
-        return "macOS blocks the microphone. Allow it for Moonlight in System Settings, Privacy & Security.";
+        return "macOS blocks the microphone. Allow it for " + Brand::value("name") + " in System Settings, Privacy & Security.";
     }
 }

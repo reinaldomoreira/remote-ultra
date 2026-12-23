@@ -1,4 +1,5 @@
 #include "microphone.h"
+#include "backend/nvhttp.h"
 #include "clipboardworker.h"
 
 #include "SDL_compat.h"
@@ -173,21 +174,6 @@ void MicrophoneWorker::start()
     connect(m_CheckTimer, &QTimer::timeout, this, &MicrophoneWorker::check);
     m_Nam = new QNetworkAccessManager(this);
     m_Nam->setProxy(QNetworkProxy::NoProxy);
-
-    // Same checks as ClipboardWorker: only the certificate pinned when pairing is accepted
-    connect(m_Nam, &QNetworkAccessManager::sslErrors, this, [this](QNetworkReply* reply, const QList<QSslError>& errors) {
-        for (const QSslError& error : errors) {
-            if (error.certificate() != m_ServerCert) {
-                return;
-            }
-        }
-        reply->ignoreSslErrors(errors);
-    });
-    connect(m_Nam, &QNetworkAccessManager::encrypted, this, [this](QNetworkReply* reply) {
-        if (reply->sslConfiguration().peerCertificate() != m_ServerCert) {
-            reply->abort();
-        }
-    });
 }
 
 void MicrophoneWorker::setWanted(bool wanted)
@@ -401,6 +387,7 @@ QNetworkReply* MicrophoneWorker::request(const QByteArray& verb, int timeoutMs)
     request.setSslConfiguration(m_SslConfig);
     request.setRawHeader("X-Remote-Ultra-Session", m_Token);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual); // as in NvHTTP
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
     request.setTransferTimeout(timeoutMs);
 #endif
@@ -416,7 +403,9 @@ QNetworkReply* MicrophoneWorker::request(const QByteArray& verb, int timeoutMs)
 #endif
 
     // Not post(), which wants a content type. An empty body still sends its length.
-    return m_Nam->sendCustomRequest(request, verb, QByteArray());
+    QNetworkReply* reply = m_Nam->sendCustomRequest(request, verb, QByteArray());
+    NvHTTP::pinServerCert(reply, m_ServerCert);
+    return reply;
 }
 
 Microphone::Microphone(MicrophoneWorker* worker) :

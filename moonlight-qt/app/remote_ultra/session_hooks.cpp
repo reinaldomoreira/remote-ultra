@@ -55,7 +55,7 @@ void Session::startHooks()
     if (!m_Computer->remoteUltraPlatform.isEmpty()) {
         NvHTTP http(m_Computer);
         m_Microphone = std::make_unique<Microphone>(new MicrophoneWorker(
-            http.m_BaseUrlHttps, IdentityManager::get()->getSslConfig(), http.serverCert(),
+            http.m_BaseUrlHttps, NvHTTP::getSslConfig(http.serverCert()), http.serverCert(),
             QByteArray(m_StreamConfig.remoteInputAesKey, sizeof(m_StreamConfig.remoteInputAesKey)),
             m_Computer->uuid, MicrophoneData::systemSource()));
     }
