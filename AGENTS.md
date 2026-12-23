@@ -48,7 +48,8 @@ moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6
                 Sunshine fetches the same library through CPM (sunshine/package-lock.cmake).
 moonlight-android/  fork of moonlight-stream/moonlight-android (Android client, not released yet). Java, Gradle.
                 It pins its own copy of moonlight-common-c.
-docs/           user guides: remote-access.md
+docs/           remote-access.md (user guide), signing.md (code signing policy)
+PRIVACY.md      every server the programs contact, and the switches
 packaging/      brand.json: the product's name, ids and URLs, the only place that holds them
 tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.mjs (unattended stream test),
                 e2e-android.mjs (the same with a phone in an emulator),
@@ -68,7 +69,7 @@ Each fork keeps its own upstream docs, and `sunshine/AGENTS.md` adds upstream's 
 ## 5. Working in a fork
 
 - **The forks are subtrees**, not submodules: their code is part of this repository, so one PR can change host and clients together. Their own `.gitmodules` files are ignored by git; the root `.gitmodules` redeclares each submodule with the prefixed path (`node tooling/upstream.mjs check`, CI-enforced).
-- **Sync with upstream:** `node tooling/upstream.mjs sync <sunshine|moonlight-qt|moonlight-android>` in a worktree, then build, then a PR of its own (never mixed with feature work). After a sync, compare the upstream workflows named at the top of `.github/workflows/ci.yaml` with our build steps. When the Android sync moves `DEPS_TAG` in `app/build.gradle`, update `DEPS_SHA256` beside it.
+- **Sync with upstream:** `node tooling/upstream.mjs sync <sunshine|moonlight-qt|moonlight-android>` in a worktree, then build, then a PR of its own (never mixed with feature work). After a sync, look for new contacts with servers (`PRIVACY.md` lists all; the client's need `contactInternet`) and compare the upstream workflows named at the top of `.github/workflows/ci.yaml` with our build steps. When the Android sync moves `DEPS_TAG` in `app/build.gradle`, update `DEPS_SHA256` beside it.
 - **Keep the diff to upstream minimal — treat original upstream files as read-only by default.** We sync regularly with every upstream repo, so every edited upstream line is a future merge conflict. Put new remote-ultra code in `sunshine/src/remote_ultra/`, `moonlight-qt/app/remote_ultra/` and, for Android, the package `com.limelight.remote_ultra` (one class per feature, called from `GameHooks`) and `app/remote_ultra.gradle` (our id, name and texts), whose files the build picks up by itself, and limit edits to original upstream files to the smallest possible hook (an include, a call site, or a build-file entry). Never refactor, reformat, or rename upstream code. Match surrounding upstream style (naming, error handling, `sunshine/.clang-format`) whenever you must touch an upstream file.
 - **Upstream-worthy fixes** (a bug that is not specific to us) are noted in the PR so the owner can send them upstream.
 - Never edit files under a fork's submodules (`third-party/`, `moonlight-common-c/moonlight-common-c`, …): a change there needs that library forked first, which is an architecture decision (§1).

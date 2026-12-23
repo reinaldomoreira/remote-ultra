@@ -189,6 +189,40 @@ TEST_F(MonitorInputTest, KeepsSeparateTouchPortsForTwoMonitorsOfOneClient) {
   EXPECT_EQ(context_->mouse_viewport.offset_x, 0);
 }
 
+TEST_F(MonitorInputTest, KeepsThePreparedMouseForTheFirstPosition) {
+  auto mail = std::make_shared<safe::mail_raw_t>();
+  auto session = input::alloc(mail, "client");
+  mail->event<input::touch_port_t>(mail::touch_port)->raise(monitor_port(1920));
+  input::prepare_mouse(monitor_port(1920));
+  ASSERT_NE(context_->mouse, nullptr);
+  EXPECT_EQ(context_->mouse_viewport.offset_x, 1920);
+  const auto prepared = context_->mouse->device_id();
+
+  input::testing::send_absolute_mouse_packet(session, 100, 50, 1920, 1080);
+  EXPECT_EQ(context_->mouse->device_id(), prepared);
+  end_stream(session);
+}
+
+TEST_F(MonitorInputTest, KeepsTheMouseInUseWhenAnotherMonitorStarts) {
+  auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
+  input::prepare_mouse(monitor_port(0));
+  ASSERT_NE(context_->mouse, nullptr);
+  const auto in_use = context_->mouse->device_id();
+
+  auto right = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "right");
+  input::prepare_mouse(monitor_port(1920));
+  EXPECT_EQ(context_->mouse->device_id(), in_use);
+  EXPECT_EQ(context_->mouse_viewport.offset_x, 0);
+  end_stream(right);
+  end_stream(left);
+}
+
+TEST_F(MonitorInputTest, CreatesNoMouseWithoutAStream) {
+  input::prepare_mouse(monitor_port(1920));
+  EXPECT_EQ(context_->mouse, nullptr);
+  EXPECT_EQ(context_->mouse_viewport.offset_x, 0);
+}
+
 TEST_F(MonitorInputTest, ReusesTheStateOfAMonitorOnReconnect) {
   auto first = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
   EXPECT_EQ(input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left"), first);

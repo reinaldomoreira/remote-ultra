@@ -40,7 +40,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 - **3.1** Per-person permissions on a shared screen: view only, gamepad only, full control. Comes before everything else in this phase. *[Built: a stock client gets no notice when its input is refused]*
 - **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland), so GNOME on Wayland waits for a portal version; the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built: the GNOME gap on Wayland is accepted for this version]*
-- **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: a guest whose time ended sees the host as unpaired, without the reason]*
+- **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: only our desktop client tells a guest that their time ended; others show the host as unpaired]*
 - **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Built: typing by character does not work on Linux hosts, accepted for this version]*
 - **3.5** File transfer, without folders; Wayland hosts receive files but do not offer them. *[Built, not yet measured during a stream on real hardware]*
 - **3.6** Client microphone on the host. *[Built: not tried with a real microphone or call app yet]*
@@ -59,7 +59,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 ## Phase 5: Product
 
 - **5.1** One installer and one app, with host and client together. *[Partial: the client opens the page of the host on the same computer]*
-- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the desktop client and the Windows host have their own name; the host also has its own service and installer]*
+- **5.2** Name, icon, code signing, automatic updates and Linux packages. *[Partial: the desktop client and the Windows host have their own name; the host also has its own service and installer; [privacy page](PRIVACY.md) and [signing policy](docs/signing.md) written]*
 
 ## Phase 6: Own mobile app
 

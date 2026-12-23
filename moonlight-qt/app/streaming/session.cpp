@@ -3,6 +3,7 @@
 #include "streaming/streamutils.h"
 #include "backend/richpresencemanager.h"
 #include "remote_ultra/clipboardsync.h"
+#include "remote_ultra/internet.h"
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -102,7 +103,7 @@ void Session::clStageFailed(int stage, int errorCode)
 
     // Perform the port test now, while we're on the async connection thread and not blocking the UI.
     unsigned int portFlags = LiGetPortFlagsFromStage(stage);
-    s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
+    s_ActiveSession->m_PortTestResults = Internet::testClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
 
     char failingPorts[128];
     LiStringifyPortFlags(portFlags, ", ", failingPorts, sizeof(failingPorts));
@@ -1339,7 +1340,7 @@ private:
 
             // Run the port test for unexpected terminations that have associated ports
             // before notifying the UI so sessionFinished() receives the result.
-            m_Session->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
+            m_Session->m_PortTestResults = Internet::testClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
         }
 
         // Notify the UI

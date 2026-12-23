@@ -158,6 +158,7 @@ public:
     Q_PROPERTY(CaptureSysKeysMode captureSysKeysMode MEMBER captureSysKeysMode NOTIFY captureSysKeysModeChanged)
     Q_PROPERTY(bool matchHostShortcuts MEMBER matchHostShortcuts NOTIFY matchHostShortcutsChanged)
     Q_PROPERTY(bool sendCharacters MEMBER sendCharacters NOTIFY sendCharactersChanged)
+    Q_PROPERTY(bool contactInternet MEMBER contactInternet NOTIFY contactInternetChanged)
     Q_PROPERTY(Language language MEMBER language NOTIFY languageChanged);
 
     Q_INVOKABLE bool retranslate();
@@ -193,6 +194,7 @@ public:
     bool keepAwake;
     bool matchHostShortcuts;
     bool sendCharacters;
+    bool contactInternet;
     int packetSize;
     AudioConfig audioConfig;
     VideoCodecConfig videoCodecConfig;
@@ -244,6 +246,7 @@ signals:
     void keepAwakeChanged();
     void matchHostShortcutsChanged();
     void sendCharactersChanged();
+    void contactInternetChanged();
     void languageChanged();
     void rendererSelectionChanged();
 

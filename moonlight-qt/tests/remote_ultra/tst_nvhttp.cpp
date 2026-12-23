@@ -1,5 +1,6 @@
 #include "runner.h"
 
+#include "backend/nvcomputer.h"
 #include "backend/nvhttp.h"
 #include "remote_ultra/clipboardworker.h"
 #include "remote_ultra/fileworker.h"
@@ -8,6 +9,7 @@
 #include <QBuffer>
 #include <QDir>
 #include <QImage>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSslKey>
 #include <QSslSocket>
@@ -91,11 +93,12 @@ namespace
         return QSslKey(der, QSsl::Rsa, QSsl::Der);
     }
 
-    // Answers with an empty list, over TLS
+    // Answers over TLS, with an empty list unless told otherwise
     struct TlsHost : QTcpServer
     {
         QSslCertificate cert;
         QSslKey key;
+        QByteArray body = "<root status_code=\"200\"/>";
         QByteArray received; // decrypted
         int closed = 0;
 
@@ -113,13 +116,22 @@ namespace
             connect(socket, &QSslSocket::readyRead, this, [this, socket]() {
                 received += socket->readAll();
                 if (received.endsWith("\r\n\r\n")) {
-                    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 25\r\n\r\n<root status_code=\"200\"/>");
+                    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
                 }
             });
             connect(socket, &QSslSocket::disconnected, this, [this]() { closed++; });
             socket->startServerEncryption();
         }
     };
+
+    QByteArray serverInfo(const QByteArray& name, const QByteArray& id)
+    {
+        return "<root status_code=\"200\"><PairStatus>1</PairStatus><appversion>7.1.431.0</appversion>"
+               "<hostname>" + name + "</hostname><mac>02:00:00:00:00:0" + id + "</mac><LocalIP>192.0.2." + id + "</LocalIP>"
+               "<ExternalIP>198.51.100." + id + "</ExternalIP><ExternalPort>4000" + id + "</ExternalPort>"
+               "<HttpsPort>5000" + id + "</HttpsPort><RuIPv6>2001:db8::" + id + "</RuIPv6><RuNetwork>network " + id + "</RuNetwork>"
+               "<RemoteUltraPlatform>platform " + id + "</RemoteUltraPlatform></root>";
+    }
 
     struct Client : NvHTTP
     {
@@ -323,6 +335,148 @@ private slots:
 
         QTRY_VERIFY(host.closed > 0);
         QCOMPARE(!host.received.isEmpty(), accepted);
+    }
+
+    void logsRequestsWithoutTheirParameters_data()
+    {
+        QTest::addColumn<QByteArray>("answer");
+        QTest::addColumn<int>("timeoutMs");
+        QTest::newRow("refused") << QByteArray("HTTP/1.1 500 No\r\nContent-Length: 0\r\n\r\n") << 0;
+        QTest::newRow("not answered") << QByteArray() << 1;
+    }
+
+    void logsRequestsWithoutTheirParameters()
+    {
+        QFETCH(QByteArray, answer);
+        QFETCH(int, timeoutMs);
+        Host host("200 OK");
+        host.answer = answer;
+        Client client(host);
+        static QString text; // the log and the error
+        text.clear();
+        const auto previous = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& message) { text += message + '\n'; });
+        const auto restore = qScopeGuard([previous]() { qInstallMessageHandler(previous); });
+
+        try {
+            client.openConnectionToString(host.url(), "launch", "parameter=value", timeoutMs, NvHTTP::NVLL_VERBOSE);
+        }
+        catch (const QtNetworkReplyException& e) {
+            text += "Error: " + e.toQString();
+        }
+
+        QVERIFY2(text.contains("Error: "), qPrintable(text));
+        QVERIFY2(text.contains(host.url().toString() + "/launch"), qPrintable(text));
+        QVERIFY2(!text.contains("parameter") && !text.contains("uniqueid"), qPrintable(text));
+    }
+
+    void learnsWhereAPairedHostIsOnlyOverHttps_data()
+    {
+        QTest::addColumn<bool>("pinned");
+        QTest::addColumn<QByteArray>("overHttps");
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QByteArray>("id"); // of the answer that counts
+        QTest::addColumn<bool>("paired");
+        QTest::newRow("paired") << true << serverInfo("https", "2") << "https" << QByteArray("2") << true;
+        QTest::newRow("pairing removed on the host") << true << QByteArray("<root status_code=\"401\"/>") << "known" << QByteArray("1") << false;
+        QTest::newRow("not paired yet") << false << QByteArray("<root status_code=\"401\"/>") << "http" << QByteArray("3") << true;
+    }
+
+    void learnsWhereAPairedHostIsOnlyOverHttps()
+    {
+        QFETCH(bool, pinned);
+        QFETCH(QByteArray, overHttps);
+        QFETCH(QString, name);
+        QFETCH(QByteArray, id);
+        QFETCH(bool, paired);
+        const KeyPair keys = newKeyPair();
+        const QSslCertificate cert = certificate(keys, 1);
+        trust({});
+        TlsHost https(cert, keys);
+        https.body = overHttps;
+        Host plain("200 OK", {}, serverInfo("http", "3"));
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), plain.server.serverPort()), https.serverPort(),
+                    pinned ? cert : QSslCertificate(), true);
+
+        NvComputer host(http, serverInfo("known", "1"));
+        host.update(NvComputer(http, http.getServerInfo(NvHTTP::NVLL_NONE)));
+
+        QCOMPARE(host.state, NvComputer::CS_ONLINE);
+        QCOMPARE(host.pairState, paired ? NvComputer::PS_PAIRED : NvComputer::PS_NOT_PAIRED);
+        QCOMPARE(host.appVersion, QString("7.1.431.0")); // pairing again needs it
+        QCOMPARE(host.name, name);
+        QCOMPARE(host.macAddress, QByteArray::fromHex("02000000000" + id));
+        QCOMPARE(host.localAddress.address(), QString("192.0.2." + id));
+        QCOMPARE(host.remoteAddress.address(), QString("198.51.100." + id));
+        QCOMPARE(host.ipv6Address.address(), QString("2001:db8::" + id));
+        QCOMPARE(host.hostNetwork, QString("network " + id));
+        QCOMPARE(host.remoteUltraPlatform, QString("platform " + id));
+        QCOMPARE(int(host.activeHttpsPort), overHttps.contains("401") && pinned ? int(https.serverPort()) : ("5000" + id).toInt());
+        host.setRemoteAddress(QHostAddress("198.51.100.9"));
+        QCOMPARE(int(host.remoteAddress.port()), ("4000" + id).toInt());
+    }
+
+    void tellsWhyThePairedHostRefuses_data()
+    {
+        const QByteArray ended = "Your access to this computer has ended. Ask its owner to renew it.";
+        QTest::addColumn<bool>("pinned");
+        QTest::addColumn<QByteArray>("message"); // over HTTPS
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("guest whose time ended") << true << ended << QString(ended);
+        QTest::newRow("stock host") << true << QByteArray("The client is not authorized. Certificate verification failed.") << QString();
+        QTest::newRow("no message") << true << QByteArray() << QString();
+        QTest::newRow("not paired") << false << ended << QString();
+        QTest::newRow("line breaks and other characters") << true << QByteArray("A&#10;B\xE2\x80\xAE!") << "A B!";
+        QTest::newRow("too long") << true << QByteArray(1000, 'a') << QString(300, 'a');
+    }
+
+    void tellsWhyThePairedHostRefuses()
+    {
+        QFETCH(bool, pinned);
+        QFETCH(QByteArray, message);
+        QFETCH(QString, reason);
+        const KeyPair keys = newKeyPair();
+        const QSslCertificate cert = certificate(keys, 1);
+        trust({});
+        TlsHost https(cert, keys);
+        https.body = "<root status_code=\"401\" status_message=\"" + message + "\"/>";
+        Host plain("200 OK", {}, serverInfo("http", "3").replace("\"200\"", "\"200\" status_message=\"Over HTTP\""));
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), plain.server.serverPort()), https.serverPort(),
+                    pinned ? cert : QSslCertificate(), true);
+
+        NvComputer host(http, serverInfo("known", "1"));
+        host.update(NvComputer(http, http.getServerInfo(NvHTTP::NVLL_NONE)));
+
+        QCOMPARE(host.refusalReason, reason);
+    }
+
+    void forgetsWhyThePairedHostRefusedOnceItAccepts()
+    {
+        const KeyPair keys = newKeyPair();
+        const QSslCertificate cert = certificate(keys, 1);
+        trust({});
+        TlsHost https(cert, keys);
+        Host plain("200 OK", {}, serverInfo("http", "3"));
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), plain.server.serverPort()), https.serverPort(), cert, true);
+        https.body = "<root status_code=\"401\" status_message=\"Ended\"/>";
+        NvComputer host(http, http.getServerInfo(NvHTTP::NVLL_NONE));
+        QCOMPARE(host.refusalReason, QString("Ended"));
+
+        https.body = serverInfo("https", "2");
+        host.update(NvComputer(http, http.getServerInfo(NvHTTP::NVLL_NONE)));
+
+        QCOMPARE(host.refusalReason, QString());
+        QCOMPARE(host.pairState, NvComputer::PS_PAIRED);
+    }
+
+    void ignoresAnAnswerFromBeforePairing()
+    {
+        const NvAddress address(QHostAddress(QHostAddress::LocalHost), 47989);
+        NvHTTP before(address, 0, QSslCertificate(), true);
+        NvHTTP after(address, 0, certificate(newKeyPair(), 1), true);
+
+        NvComputer host(after, serverInfo("known", "1"));
+        QVERIFY(!host.update(NvComputer(before, serverInfo("http", "3"))));
+        QCOMPARE(host.name, QString("known"));
     }
 
     void readsServerInfo()

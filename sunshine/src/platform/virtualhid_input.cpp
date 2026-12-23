@@ -579,6 +579,13 @@ namespace platf::virtualhid {
     refresh_mouse(desktop, viewport);
   }
 
+  void input_context_t::prepare_mouse(const touch_port_t &touch_port) {
+    // Another stream may be dragging with the shared mouse.
+    if (active_streams == 1) {
+      update_mouse_viewport(touch_port);
+    }
+  }
+
   client_context_t::client_context_t(input_context_t &input):
       global {&input} {
     if (!global->runtime) {
