@@ -31,7 +31,8 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/adaptive_bitrate.h"
-#include "remote_ultra/clipboard.h"
+#include "remote_ultra/microphone.h"
+#include "remote_ultra/stream_access.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "sync.h"
@@ -586,7 +587,7 @@ namespace stream {
     std::atomic_bool must_reopen;  ///< Whether the client must be told to connect again.
 
     std::atomic<session::state_e> state;  ///< Current lifecycle state observed by stream workers.
-    std::shared_ptr<void> clipboard;  ///< Clipboard access; last, so that it ends before the state it reads is destroyed.
+    std::shared_ptr<void> access;  ///< Access to the clipboard; last, so that it ends before the state it reads is destroyed.
   };
 
   /**
@@ -1628,6 +1629,11 @@ namespace stream {
           return;
         }
 
+        if (buf_elem == 1 && remote_ultra::microphone::is_packet({buf[buf_elem].data(), bytes})) {
+          remote_ultra::microphone::receive({buf[buf_elem].data(), bytes});
+          return;
+        }
+
         if (bytes == 4) {
           // For legacy PING packets, find the matching session by address.
           auto it = peer_to_session.find(peer.address());
@@ -1686,9 +1692,15 @@ namespace stream {
       ctx.message_queue_queue->raise(static_cast<socket_e>(channel), id, queues[channel]);
     }
 
+    // Microphone sound must not pass for a ping, not even one of a session with a matching ID.
+    const auto microphone_packet = "RUM1" + token;
+    const auto microphone_pings = std::make_shared<message_queue_t::element_type>(4);
+    ctx.message_queue_queue->raise(socket_e::audio, av_session_id_t {microphone_packet.substr(0, sizeof(SS_PING::payload))}, microphone_pings);
+
     // Queued packets exercise both initial receives and callback rearming before the next handler runs.
     for (int packet_index = 0; packet_index < 2; ++packet_index) {
       video_sender.send_to(asio::buffer(packet), ctx.video_sock.local_endpoint());
+      audio_sender.send_to(asio::buffer(microphone_packet), ctx.audio_sock.local_endpoint());
       audio_sender.send_to(asio::buffer(packet), ctx.audio_sock.local_endpoint());
     }
 
@@ -1712,7 +1724,7 @@ namespace stream {
     }};
     recvThread(ctx);
     observer.join();
-    return matched;
+    return matched && !microphone_pings->peek();
   }
 
   /**
@@ -2801,7 +2813,7 @@ namespace stream {
       auto is_running = [session = session.get()]() {
         return state(*session) == state_e::RUNNING;
       };
-      session->clipboard = remote_ultra::clipboard::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
+      session->access = remote_ultra::stream_access::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
 
       return session;
     }
