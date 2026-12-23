@@ -24,6 +24,7 @@
   #include <src/remote_ultra/linux/desktop_layout.h>
   #include <src/video.h>
   #ifdef SUNSHINE_BUILD_KWIN
+    #include <src/platform/linux/pipewire.cpp>
     #include <src/remote_ultra/linux/virtual_display_kwin.h>
   #endif
   #if defined(SUNSHINE_BUILD_DRM) && defined(SUNSHINE_BUILD_WAYLAND)
@@ -140,6 +141,15 @@ TEST(DesktopLayoutTests, KmsLearnsFromTheCompositorHowItsMonitorIsTurned) {
   #endif
 
   #ifdef SUNSHINE_BUILD_KWIN
+namespace {
+  class pipewire_picture_t: public pipewire::pipewire_display_t {
+  public:
+    int configure_stream(const std::string &, int &, uint32_t &, uint64_t &) override {
+      return -1;
+    }
+  };
+}  // namespace
+
 // Changes the monitors of the session it runs in: see VirtualDisplayKwinSessionTest.
 class DesktopLayoutKwinSessionTest: public ::testing::Test {
 protected:
@@ -231,15 +241,15 @@ TEST_F(DesktopLayoutKwinSessionTest, FollowsARotatedAndScaledMonitor) {
     return port.logical_width == 720 && port.logical_height == 1280;
   }));
 
-  config::video.capture = "kwin";
-  const auto platform = platf::init();
-  ASSERT_TRUE(platform);
+  // What KWin sends for a real monitor turned like this; it never turns the picture of a virtual one
+  const auto display = std::make_shared<pipewire_picture_t>();
+  display->output_name = name;
+  display->offset_x = port.offset_x;
+  display->offset_y = port.offset_y;
+  display->width = 900;
+  display->height = 1600;
+  display->verify_and_update_display_parameters();
   const video::config_t config {900, 1600, 60, 6000, 4000, 1, 1, 1, 0, 0, 0, 0, name};
-  const auto display = platf::display(platf::mem_type_e::system, name, config);
-  ASSERT_TRUE(display);
-  // KWin sends the picture upright
-  ASSERT_EQ(display->width, 900);
-  ASSERT_EQ(display->height, 1600);
 
   const auto expect_pointer = [&](const int desktop_width) {
     mail->event<input::touch_port_t>(mail::touch_port)->raise(video::make_port(display.get(), config));
