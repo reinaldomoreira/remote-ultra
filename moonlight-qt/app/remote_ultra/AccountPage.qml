@@ -137,7 +137,7 @@ FocusScope {
     }
 
     // Why a computer doesn't have the newest list
-    function hostProblem(code) {
+    function hostProblem(code, removed) {
         switch (code) {
         case "":
         case "accepted":
@@ -162,7 +162,8 @@ FocusScope {
         case "not_allowed":
             return qsTr("Access for this device is turned off there.")
         case "unknown_sender":
-            return qsTr("It doesn't know this device. Look on another device of the account whether this one was removed.")
+            return removed ? qsTr("It doesn't know this device. Leave the account at that computer too.") :
+                             qsTr("It doesn't know this device. Look on another device of the account whether this one was removed.")
         case "conflict":
         case "unknown_key":
             return Account.conflict ? qsTr("It has other changes. Choose \"Compare the changes\".") :
@@ -343,7 +344,7 @@ FocusScope {
                 }
                 Paragraph {
                     visible: accountState === "maybe_removed"
-                    text: qsTr("If you have no other device or computer, don't leave. Turn \"%1\" off, close this app, open it again and remove that computer from the account.").arg(Account.doubtedBy)
+                    text: qsTr("If you have no other device or computer, don't leave. Turn \"%1\" off, close this app, open it again and remove that computer from the account. Then turn it on and leave the account there too, as someone else may have changed it.").arg(Account.doubtedBy)
                 }
                 Buttons {
                     PageButton {
@@ -463,7 +464,7 @@ FocusScope {
                             text: (computer.removed ?
                                        qsTr("\"%1\" was removed, but doesn't know it yet. Until it is on and has the new list, it still lets in the devices it knew, also removed ones. The app keeps trying to tell it, even if you hide this notice.") :
                                        qsTr("\"%1\" doesn't have the newest list of devices yet. Until it is on and has it, it still lets in devices that you removed.")).arg(computer.name || "") +
-                                  " " + hostProblem(computer.code || "")
+                                  " " + hostProblem(computer.code || "", computer.removed === true)
                         }
                         PageButton {
                             objectName: "dismiss" + index

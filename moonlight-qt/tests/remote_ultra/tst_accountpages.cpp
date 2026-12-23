@@ -589,7 +589,8 @@ private slots:
         QVERIFY(app.sheet()->property("visible").toBool());
         app.account->setProperty("unsavedCode", "");
         QMetaObject::invokeMethod(app.account, "changed");
-        QTRY_VERIFY(!app.sheet()->property("visible").toBool());
+        QTRY_VERIFY(app.message().contains("not valid any more"));
+        QVERIFY(!app.sheet()->property("visible").toBool());
         QVERIFY(!app.calls().contains("confirmSheet"));
     }
 
@@ -637,6 +638,21 @@ private slots:
         member(app);
         app.finish("");
         QVERIFY(app.page()->property("recovered").toBool());
+    }
+
+    void doubtThatPassesDoesntHideTheCode()
+    {
+        App app;
+        member(app);
+        app.openPage();
+        go(app, "add");
+        app.account->setProperty("busy", true);
+        app.account->setProperty("state", "maybe_removed");
+        app.account->setProperty("state", "member");
+        app.account->setProperty("busy", false);
+        join(app, { { "state", "code" }, { "code", "7KQM-4XWT-9RBC-2HNP-VD5E" } });
+        app.finish("");
+        QVERIFY(app.item("code"));
     }
 
     void coveredPageLeavesTheKeysAlone()

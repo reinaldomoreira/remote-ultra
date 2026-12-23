@@ -555,12 +555,15 @@ void Account::sendList(const QJsonObject& host)
     m_Sent[key] = version;
     const bool leaves = deviceOf(list(), key).isEmpty();
     ask(host, { { "type", "list" }, { "list", QString::fromLatin1(m_State.list.toBase64()) }, { "signature", hex(m_State.signature) } },
-        [this, host, key, version, leaves](const QJsonObject& answer) {
+        [this, host, key, version, leaves](QJsonObject answer) {
             if (!answer.contains("reply_to")) {
                 m_Sent.remove(key); // it never got there
             }
             else if (answer["code"] == "accepted" || answer["code"] == "same") {
                 confirm(key, version, leaves);
+                if (leaves) {
+                    answer.remove("list"); // it is not asked again, so a made-up one would stay
+                }
                 if (!m_Located.contains(key) && !deviceOf(list(), key).isEmpty()) {
                     ring(host);
                 }

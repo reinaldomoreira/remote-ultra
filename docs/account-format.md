@@ -329,7 +329,8 @@ change one, add a device, or answer for one.
   confirmed; if that host was removed itself, only the device that did it shows this, until the person hides it.
 - A removed host that never confirms it: it goes on getting the newer lists, but no recovery key.
 - A bad host, when it is the only one that answers: it can say that it doesn't know a client, which then changes nothing.
-  The app names it. With that host off and the app started again, it can be removed.
+  The app names it. With that host off and the app started again, it can be removed. As the host may follow somebody
+  else's list, its owner also has to leave the account there.
 - A compromised host: it knows the list, and stays able to spoil recoveries until it is removed. It can't sign a list, nor
   connect to other hosts with its own entry.
 - **Blocked recovery:** whoever has a stolen client of the current list, or the sheet, can listen for the recovery too and

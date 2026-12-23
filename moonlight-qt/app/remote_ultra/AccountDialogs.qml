@@ -141,7 +141,9 @@ Item {
         function onChanged() {
             // The computers answered after the start: another device has replaced this code, and has the newer sheet
             if (sheetDialog.visible && sheetDialog.again && account.unsavedCode !== sheetDialog.code) {
+                const saved = sheetDialog.path
                 sheetDialog.close()
+                say(qsTr("The recovery code that was shown here is not valid any more: another device has made a newer one. Destroy this one and keep the newer sheet.") + (saved ? "\n\n" + saved : ""))
             }
         }
         function onFinished(code) {
@@ -208,7 +210,9 @@ Item {
         Connections {
             target: fileDialog.item
             function onChosen(file) {
-                sheetDialog.saveTo(file)
+                if (sheetDialog.opened) { // it may have closed meanwhile, and has no code then
+                    sheetDialog.saveTo(file)
+                }
             }
         }
     }

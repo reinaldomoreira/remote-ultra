@@ -164,6 +164,10 @@
         <translation>Não deu certo (%1). Tente novamente.</translation>
     </message>
     <message>
+        <source>The recovery code that was shown here is not valid any more: another device has made a newer one. Destroy this one and keep the newer sheet.</source>
+        <translation>O código de recuperação que apareceu aqui não vale mais: outro dispositivo criou um mais novo. Destrua este e guarde a folha mais nova.</translation>
+    </message>
+    <message>
         <source>The new words and the new recovery code are not valid: destroy them. The old ones still are.</source>
         <translation>As novas palavras e o novo código de recuperação não valem: destrua-os. Os antigos continuam valendo.</translation>
     </message>
@@ -382,6 +386,10 @@
         <translation>O acesso deste dispositivo está desativado lá.</translation>
     </message>
     <message>
+        <source>It doesn&apos;t know this device. Leave the account at that computer too.</source>
+        <translation>Ele não conhece este dispositivo. Saia da conta também nesse computador.</translation>
+    </message>
+    <message>
         <source>It doesn&apos;t know this device. Look on another device of the account whether this one was removed.</source>
         <translation>Ele não conhece este dispositivo. Veja em outro dispositivo da conta se este foi removido.</translation>
     </message>
@@ -450,8 +458,8 @@
         <translation>&quot;%1&quot; não conhece mais este dispositivo. Abra Conta em outro dispositivo que está na sua conta e procure este na lista. Se ele não estiver lá, saia da conta aqui. Se estiver, ligue os seus outros computadores e abra de novo a lista de computadores. Até que um deles confirme este dispositivo, ele não pode alterar a conta.</translation>
     </message>
     <message>
-        <source>If you have no other device or computer, don&apos;t leave. Turn &quot;%1&quot; off, close this app, open it again and remove that computer from the account.</source>
-        <translation>Se você não tem outro dispositivo ou computador, não saia da conta. Desligue &quot;%1&quot;, feche este aplicativo, abra-o de novo e remova esse computador da conta.</translation>
+        <source>If you have no other device or computer, don&apos;t leave. Turn &quot;%1&quot; off, close this app, open it again and remove that computer from the account. Then turn it on and leave the account there too, as someone else may have changed it.</source>
+        <translation>Se você não tem outro dispositivo ou computador, não saia da conta. Desligue &quot;%1&quot;, feche este aplicativo, abra-o de novo e remova esse computador da conta. Depois ligue-o e saia da conta também nele, pois outra pessoa pode tê-la alterado.</translation>
     </message>
     <message>
         <source>Leave the account</source>
