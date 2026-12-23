@@ -533,6 +533,19 @@ TEST_F(FilesTest, FileThatAnotherProgramReadsForAMomentGetsItsName) {
   EXPECT_EQ(content(folder / "a.txt"), "abcdef");
 }
 
+TEST_F(FilesTest, NameTakenDuringTheWaitIsLeftToItsFile) {
+  post("abc", {});
+  std::ifstream reader {folder / received().at(0)};
+  ASSERT_TRUE(reader.is_open());
+  on_wait = [this, &reader]() {
+    std::ofstream {folder / "a.txt"} << "mine";
+    reader.close();
+  };
+  EXPECT_EQ(post("def", {.offset = "3"}).name, "a%20%281%29.txt");
+  EXPECT_EQ(content(folder / "a.txt"), "mine");
+  EXPECT_EQ(content(folder / "a (1).txt"), "abcdef");
+}
+
 TEST_F(FilesTest, FileThatAnotherProgramKeepsOpenIsAnErrorAndStaysUnfinished) {
   post("abc", {});
   const auto part = received();
