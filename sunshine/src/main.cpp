@@ -62,6 +62,10 @@ std::map<int, std::function<void()>> signal_handlers;  ///< Signal handlers.
  * @param sig Native signal number being handled.
  */
 void on_signal_forwarder(int sig) {
+#ifdef _WIN32
+  // Windows has reset the signal to its default, and a second one would end the process during the clean-up
+  std::signal(sig, SIG_IGN);
+#endif
   signal_handlers.at(sig)();
 }
 

@@ -532,6 +532,12 @@ namespace proc {
     return begin;
   }
 
+#if defined(_WIN32) || defined(__APPLE__)
+  using apps_environment_t = boost::process::v1::native_environment;  ///< The host's own: programs are looked up in its `PATH`.
+#else
+  using apps_environment_t = boost::process::v1::environment;  ///< A copy: adding to the host's own can crash threads that read it.
+#endif
+
   /**
    * @brief Parse env val.
    *
@@ -539,7 +545,7 @@ namespace proc {
    * @param val_raw Raw value that may contain $(NAME) substitutions.
    * @return Value with recognized environment-variable substitutions expanded.
    */
-  std::string parse_env_val(boost::process::v1::native_environment &env, const std::string_view &val_raw) {
+  std::string parse_env_val(apps_environment_t &env, const std::string_view &val_raw) {
     auto pos = std::begin(val_raw);
     auto dollar = std::find(pos, std::end(val_raw), '$');
 
@@ -776,7 +782,7 @@ namespace proc {
       auto &apps_node = tree.get_child("apps"s);
       auto &env_vars = tree.get_child("env"s);
 
-      auto this_env = boost::this_process::environment();
+      apps_environment_t this_env = boost::this_process::environment();
 
       for (auto &[name, val] : env_vars) {
         this_env[name] = parse_env_val(this_env, val.get_value<std::string>());
@@ -888,7 +894,7 @@ namespace proc {
       }
 
       return proc::proc_t {
-        this_env,
+        std::move(this_env),
         std::move(apps)
       };
     } catch (std::exception &e) {
