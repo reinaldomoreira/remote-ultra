@@ -4,12 +4,12 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 **First usable version:** phases 0, 1, 1B and 2, plus the clipboard (3.2).
 
-**Status marks:** *Tested* ran in real streams (720p at 60 fps), in the cases named. *Built* has code and automated tests, but no check on real machines beyond what the mark says. *Partial* misses what the mark says. *Open* has not started.
+**Status marks:** *Tested* ran in real streams, in the cases named (720p at 60 fps unless they say otherwise). *Built* has code and automated tests, but no check on real machines beyond what the mark says. *Partial* misses what the mark says. *Open* has not started.
 
 ## Phase 0: Reliable base
 
 - **0.1** Validate real streams between two machines, across Windows, macOS and Linux, and from the stock Moonlight apps on Android and iOS. Include the lock screen, UAC prompts, and access before login and after a reboot. *[Partial: Windows and macOS stream to themselves, also with stock Sunshine and Moonlight, macOS only in CI and in software; two machines, Linux and phones not tried]*
-- **0.2** Repeatable latency measurement; set the target from the first results. *[Partial: the tool exists; nothing measured, no target]*
+- **0.2** Repeatable latency measurement; set the target from the first results. *[Partial: with host and client on one Windows PC (RX 7900 XTX), 1080p60, 1440p at 60, 120 and 144 fps, and 4K (scaled up from 1440p) at 60 and 120 fps all reached the requested rate without network loss; two machines not measured, no target]*
 - **0.3** Unsigned installers from CI; Linux build and tests in CI. *[Built]*
 - **0.4** Encryption on the local network: off by default upstream. Measure its cost and turn it on by default if the cost is low. *[Partial: still off by default. At 150 Mbps on one busy Windows PC (host and client together) it added 0.35 ms per frame (95% bounds 0.11 to 0.59), against a limit of 0.2: inconclusive, to repeat on an idle one]*
 - **0.5** Decide on virtual gamepads. Upstream needs a driver with a paid license on macOS, and for modern gamepad profiles on Windows, where the free alternative (ViGEmBus) is limited to Xbox 360 and DualShock 4 and has reached end of life. This conflicts with "free and open". *[Open]*
@@ -49,7 +49,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 - **4A Network, without an account**
   - **4A.1** Direct connection without opening ports (IPv6, UPnP, NAT traversal), with a measured success rate. *[Partial: no NAT traversal; success rate not measured]*
-  - **4A.2** Automatic reconnection and quality adaptation on bad networks. *[Tested: on one Windows PC with a simulated bad network]*
+  - **4A.2** Automatic reconnection and quality adaptation on bad networks. *[Tested: on one Windows PC with a simulated bad network. Changing the quality takes under 0.2 s and costs less than one frame]*
   - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible. *[Built]*
 - **4B Optional account**
   - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Open]*
