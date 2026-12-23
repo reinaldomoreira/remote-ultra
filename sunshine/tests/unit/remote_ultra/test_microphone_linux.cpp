@@ -18,10 +18,6 @@
   // lib includes
   #include <pulse/simple.h>
 
-  // platform includes
-  #include <sys/wait.h>
-  #include <unistd.h>
-
   // local includes
   #include <src/remote_ultra/microphone.h>
 
@@ -64,6 +60,31 @@ namespace {
     app.join();
     return loudest;
   }
+
+  /**
+   * @brief Be a host that is killed while its microphone is on.
+   */
+  void open_and_die() {
+    const auto device = open_device();
+    std::raise(device ? SIGKILL : SIGTERM);
+  }
+
+  /**
+   * @brief Fixture for a second process, a fresh one: PulseAudio refuses to work in a fork. Not BaseTest, which already holds stderr.
+   */
+  class MicrophoneLinuxKillTest: public testing::Test {
+  protected:
+    void SetUp() override {
+      GTEST_FLAG_SET(death_test_style, "threadsafe");
+    }
+
+    void TearDown() override {
+      GTEST_FLAG_SET(death_test_style, saved_style_);
+    }
+
+  private:
+    std::string saved_style_ = GTEST_FLAG_GET(death_test_style);
+  };
 }  // namespace
 
 TEST(MicrophoneLinuxTest, AppsRecordWhatIsPlayedWhileTheDeviceIsOpen) {
@@ -78,19 +99,11 @@ TEST(MicrophoneLinuxTest, AppsRecordWhatIsPlayedWhileTheDeviceIsOpen) {
   EXPECT_EQ(record(), -1) << "the microphone must go away with the device";
 }
 
-TEST(MicrophoneLinuxTest, MicrophoneOfAKilledHostIsReplaced) {
+TEST_F(MicrophoneLinuxKillTest, MicrophoneOfAKilledHostIsReplaced) {
   if (!std::getenv("REMOTE_ULTRA_TEST_PULSE")) {
     GTEST_SKIP() << "Set REMOTE_ULTRA_TEST_PULSE where the sound server is for the tests alone";
   }
-  // Not EXPECT_EXIT: it captures stderr, which the environment of the tests does already.
-  const auto host = fork();
-  if (host == 0) {
-    const auto device = open_device();
-    std::raise(device ? SIGKILL : SIGTERM);
-  }
-  int status = 0;
-  ASSERT_EQ(waitpid(host, &status, 0), host);
-  ASSERT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL) << "it had no microphone";
+  EXPECT_EXIT(open_and_die(), testing::KilledBySignal(SIGKILL), "");
   {
     const auto device = open_device();
     ASSERT_TRUE(device) << device.error();
