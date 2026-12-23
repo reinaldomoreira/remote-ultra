@@ -3,7 +3,10 @@ version: 2
 # The forks' submodule pins are not bumped here: they follow upstream (tooling/upstream.mjs sync).
 updates:
   - package-ecosystem: github-actions
-    directory: "/"
+    directories: # "/" covers only the workflows
+      - "/"
+      - "/.github/actions/ccache-restore"
+      - "/.github/actions/ccache-save"
     schedule: { interval: monthly }
     groups:
       actions:

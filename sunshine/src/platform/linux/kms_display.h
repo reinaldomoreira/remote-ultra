@@ -55,6 +55,7 @@ namespace platf::kms {
     std::vector<output_t> outputs;  ///< Displays in capture order.
     std::vector<card_descriptor_t> cards;  ///< DRM cards in capture order.
     desktop_geometry_t desktop;  ///< Desktop that absolute input is mapped across.
+    unsigned layout_revision = 0;  ///< Revision of the compositor's layout before the enumeration asked for it.
 
     /**
      * @brief Build the absolute input desktop from the compositor layout when it shares an output with KMS, or from the enumerated outputs otherwise.
