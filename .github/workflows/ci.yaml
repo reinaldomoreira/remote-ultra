@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push:
-    branches: [wt/host-leftovers]
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
@@ -148,10 +146,77 @@ jobs:
         env:
           SUNSHINE_CONFIGURE_TRAY_ICONS: '1' # otherwise the only other test that starts the real tray skips itself
         run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+      - name: Package for the stream test and the common installer
+        run: cmake --install build --strip --prefix build/host
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-windows
+          path: sunshine/build/host
+          retention-days: 7
+      - name: Package the installer
+        run: cd build && cpack -G WIX
+      # The download is pinned by hash; this checks who signed what the installer really carries.
+      - name: Check the driver's signature
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\msi"
+          $msi = Convert-Path build/cpack_artifacts/Sunshine.msi
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$out`"" # only extracts
+          if ($p.ExitCode) { throw "msiexec exited with $($p.ExitCode)" }
+          $dir = (Get-ChildItem $out -Recurse -Filter MttVDD.cat | Select-Object -First 1).DirectoryName
+          if (-not $dir) { throw 'The installer has no virtual display driver' }
+          foreach ($file in 'MttVDD.cat', 'MttVDD.dll') {
+            $s = Get-AuthenticodeSignature "$dir\$file"
+            if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') {
+              throw "${file}: $($s.Status), signed by $($s.SignerCertificate.Subject)"
+            }
+          }
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          & $signtool verify /pa /c "$dir\MttVDD.cat" "$dir\MttVDD.inf" "$dir\MttVDD.dll"
+          if ($LASTEXITCODE) { throw 'The catalog does not cover the driver' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-sunshine-windows
+          path: sunshine/build/cpack_artifacts/Sunshine.msi
+          retention-days: 7
+          if-no-files-found: error
+      - name: Test the copy of stock's settings
+        shell: powershell
+        timeout-minutes: 5
+        run: tests/remote_ultra/import-stock-config.test.ps1
+      # The drivers of the real virtual microphones are closed, so a free one stands in for them.
+      # It adds a driver and a certificate, so after everything that is published.
+      - name: Add sound cards for the virtual microphone's test
+        if: needs.changes.outputs.microphone == 'true' && runner.environment == 'github-hosted'
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tests/remote_ultra/sound-cards.ps1
+      - name: Test the virtual microphone
+        if: needs.changes.outputs.microphone == 'true' && runner.environment == 'github-hosted'
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_SOUND_CARDS: '1'
+        run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='MicrophoneWindowsTest.*'
+      # Last: it installs both hosts.
+      - name: Test our host beside stock Sunshine
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: 1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf
+        run: |
+          gh release download $env:SUNSHINE --repo LizardByte/Sunshine --pattern Sunshine-Windows-AMD64-installer.msi --output "$env:RUNNER_TEMP/stock.msi"
+          if ($LASTEXITCODE -or (Get-FileHash "$env:RUNNER_TEMP/stock.msi").Hash -ne $env:SUNSHINE_SHA256) { throw 'Not the stock installer we expect' }
+          tests/remote_ultra/beside-stock.ps1 -Stock "$env:RUNNER_TEMP/stock.msi" -Ours build/cpack_artifacts/Sunshine.msi
 
   sunshine-macos:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -257,27 +322,47 @@ jobs:
         run: ./scripts/linux_build.sh --step=build
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
+      - name: Package the installer
+        run: ./scripts/linux_build.sh --step=package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-sunshine-linux
+          path: sunshine/build/cpack_artifacts/*.deb
+          retention-days: 7
+          if-no-files-found: error
       - name: Test
         timeout-minutes: 15
         working-directory: sunshine/build/tests
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
-      - name: TEMPORARY KMS trial
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
+      - name: Test the virtual microphone
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_PULSE: '1'
         run: |
-          sudo apt-get install -y sway seatd "linux-modules-extra-$(uname -r)"
-          sudo bash tests/unit/remote_ultra/kms-trial.sh "$PWD/build/tests/test_sunshine"
+          sudo apt-get install -y pulseaudio
+          # Its own empty configuration: no hardware, and no fallback to another server.
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinux*'
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
           sudo modprobe vgem # KWin's OpenGL needs a DRM device
           bash tests/unit/remote_ultra/kwin-session.sh
+      - name: Test the clipboard in a GNOME session
+        timeout-minutes: 15
+        run: |
+          sudo apt-get install -y libpipewire-0.3-modules
+          bash tests/unit/remote_ultra/gnome-session.sh
+      - name: Test opening ports on a real router
+        timeout-minutes: 15
+        run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
 
   moonlight:
     needs: changes
-    if: false
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -407,7 +492,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -534,7 +619,6 @@ jobs:
   # One .deb with host and client, for a PR that builds both.
   package-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
     steps:
@@ -580,7 +664,7 @@ jobs:
   # packages and for a release.
   package-linux-other:
     needs: [changes, moonlight-linux]
-    if: false
+    if: needs.changes.outputs.packaging == 'true' || inputs.release
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
     timeout-minutes: 120
     strategy:
@@ -629,7 +713,7 @@ jobs:
 
   android:
     needs: changes
-    if: false
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -709,7 +793,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -889,7 +973,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -1001,7 +1085,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
