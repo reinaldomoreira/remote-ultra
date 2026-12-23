@@ -19,8 +19,11 @@ public static class HiddenStream {
     [DllImport("user32")] static extern bool EnumDesktopWindows(IntPtr desktop, Visit visit, IntPtr data);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32", SetLastError = true)] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
-    [DllImport("user32")] static extern uint MapVirtualKey(uint key, uint kind);
-    [DllImport("user32", CharSet = CharSet.Unicode)] static extern short VkKeyScan(char letter);
+    [DllImport("user32")] static extern uint MapVirtualKeyEx(uint key, uint kind, IntPtr layout);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern short VkKeyScanEx(char letter, IntPtr layout);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string name, uint flags);
+    // The client sends the position of a key, and Windows signs in with the US layout; this session may have another by now
+    static readonly IntPtr US = LoadKeyboardLayout("00000409", 0);
 
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
     [DllImport("user32")] static extern bool GetClientRect(IntPtr window, out Rect rect);
@@ -51,13 +54,13 @@ public static class HiddenStream {
             case "{tab}": return 0x09;
             case "{left}": return 0x25;
         }
-        short key = VkKeyScan(name[0]);
+        short key = VkKeyScanEx(name[0], US);
         if (name.Length > 1 || (key & 0xFF00) != 0) throw new ArgumentException("No key for " + name);
         return (uint)key;
     }
 
     static void Press(IntPtr window, uint key) {
-        uint bits = 1 | MapVirtualKey(key, 0) << 16 | (key == 0x25 ? 1u << 24 : 0);
+        uint bits = 1 | MapVirtualKeyEx(key, 0, US) << 16 | (key == 0x25 ? 1u << 24 : 0);
         foreach (uint up in new uint[] { 0, 1 }) {
             if (!PostMessage(window, 0x0100 + up, (IntPtr)key, (IntPtr)(long)(bits | up * 0xC0000000))) throw new Win32Exception();
             Thread.Sleep(40);

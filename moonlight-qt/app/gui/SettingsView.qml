@@ -1330,6 +1330,8 @@ Flickable {
         width: settingsPage.width / 2
         spacing: 15
 
+        AccountSettings {}
+
         GroupBox {
             id: inputSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))

@@ -111,6 +111,8 @@ CenteredGridView {
         }
     }
 
+    AccountLine {}
+
     model: computerModel
 
     delegate: NavigableItemDelegate {

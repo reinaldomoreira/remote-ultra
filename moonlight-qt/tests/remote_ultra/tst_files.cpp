@@ -94,6 +94,7 @@ namespace
         {
             worker = std::make_unique<FileWorker>(host.url(), QSslConfiguration(), QSslCertificate(), "token",
                                                   directory.filePath("in"), [this]() { measurements++; return 0; });
+            worker->m_StartDelayMs = 0;
             worker->m_RetryMs = 0;
             worker->m_AvailableBytes = [](const QString&) { return 2 * FileRules::RESERVED_BYTES; };
             QObject::connect(worker.get(), &FileWorker::status,
@@ -394,6 +395,15 @@ private slots:
         t.worker->save();
         QVERIFY(t.worker->pending().isEmpty());
         QVERIFY(t.statuses.isEmpty());
+    }
+
+    void leavesTheStartOfTheStreamToTheVideo()
+    {
+        FakeHost host;
+        FileWorker worker(host.url(), QSslConfiguration(), QSslCertificate(), "token", QString(), []() { return 0; });
+        worker.start();
+        QVERIFY(worker.findChildren<QNetworkReply*>().isEmpty());
+        QVERIFY(worker.m_StartDelayMs > 0);
     }
 
     void probeNeverReadsTheClipboard()

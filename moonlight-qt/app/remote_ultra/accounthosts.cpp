@@ -11,6 +11,7 @@
 
 #include <QLocale>
 #include <QReadLocker>
+#include <QStandardPaths>
 #include <QSysInfo>
 #include <QThreadPool>
 #include <QtQml>
@@ -23,6 +24,7 @@ void Account::registerType()
         config.mailbox = MailboxClient::address();
         config.certificate = QSslCertificate(IdentityManager::get()->getCertificate()).toDer();
         config.name = QSysInfo::machineHostName();
+        config.sheets = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation); // OneDrive and iCloud often copy the documents
         config.portuguese = [] {
             const auto language = StreamingPreferences::get()->language;
             return language == StreamingPreferences::LANG_PT || language == StreamingPreferences::LANG_PT_BR ||

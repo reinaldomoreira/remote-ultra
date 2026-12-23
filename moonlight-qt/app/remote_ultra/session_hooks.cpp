@@ -181,11 +181,27 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
         y = geometry->y();
         width = geometry->width();
         height = geometry->height();
+        m_RestoredPosition = geometry->topLeft();
         windowFlags &= ~SDL_WINDOW_MAXIMIZED;
         if (saved && saved->maximized && !m_IsFullScreen) {
             windowFlags |= SDL_WINDOW_MAXIMIZED;
         }
     }
+}
+
+// Called once the renderer is ready, for which SDL may have replaced the window. On X11 the new one is higher by the title
+// bar and to the left by the border, so that a window would creep up each time it opens. From there Openbox takes the
+// right position, which SDL gives for the frame, for the one that the window already has: hence the step beside it.
+// shortcut: a stream that starts maximized or fullscreen is not corrected, so its window may be that much too high once
+// restored; correct it on SDL_WINDOWEVENT_RESTORED if users notice.
+void Session::windowRecreated()
+{
+    const Uint32 placed = SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | m_FullScreenFlag;
+    if (m_RestoredPosition && !(SDL_GetWindowFlags(m_Window) & placed) && strcmp(SDL_GetCurrentVideoDriver(), "x11") == 0) {
+        SDL_SetWindowPosition(m_Window, m_RestoredPosition->x(), m_RestoredPosition->y() + 1);
+        SDL_SetWindowPosition(m_Window, m_RestoredPosition->x(), m_RestoredPosition->y());
+    }
+    m_RestoredPosition.reset();
 }
 
 // Minimizes a window that should open minimized. Called each time it gets a decoder, not before the first: on Windows a
@@ -286,6 +302,16 @@ void Session::showFilesStatus()
     }
 }
 
+// What the status overlay can show of this text, which it would cut off at the window's edge
+static QByteArray fitted(SDL_Window* window, const QString& text)
+{
+    // OverlayManager: each letter of its font, at the size of the status overlay, takes 22 pixels, the outline 8 more,
+    // and beyond 1024 pixels it wraps lines itself and leaves out the outline
+    int width, height;
+    SDL_GetWindowSize(window, &width, &height);
+    return StreamMenu::wrapped(text, (qMin(width, 1024) - 8) / 22).toUtf8();
+}
+
 bool Session::handleMenuEvent(const SDL_Event& event)
 {
     if (event.type == SDL_DROPFILE) {
@@ -296,6 +322,9 @@ bool Session::handleMenuEvent(const SDL_Event& event)
 
     if (event.type == SDL_WINDOWEVENT) {
         rememberWindow();
+        if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && !m_MenuOpen) {
+            refreshStatusOverlay(); // its lines may break elsewhere now
+        }
     }
 
     const FileTransfer::Status files = m_Files->status();
@@ -317,7 +346,7 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         m_MenuOpen = true;
         m_MenuNotice = false;
 
-        QByteArray text = (m_Menu->text() + microphoneLine()).toUtf8();
+        QByteArray text = fitted(m_Window, m_Menu->text() + microphoneLine());
         bool changed = text != m_OverlayManager.getOverlayText(Overlay::OverlayStatusUpdate);
         if (changed) {
             m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
@@ -384,11 +413,12 @@ static QString appArgument(const NvApp& app)
 void Session::relaunch(const NvApp& app, int bitrateKbps)
 {
     if (app.id != m_App.id && !HostLock(m_Computer->uuid, HostLock::Purpose::Window, app.id).tryLock()) {
-        // Stays until the next key or click
+        // Stays until the next key or click.
+        // shortcut: a resize meanwhile does not break its lines again; keep its text if notices ever stay longer.
         m_MenuOpen = true;
         m_MenuNotice = true;
         m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
-                                           ("This monitor is already open in another window" + microphoneLine()).toUtf8().constData());
+                                           fitted(m_Window, "This monitor is already open in another window" + microphoneLine()).constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         return;
     }
@@ -481,6 +511,7 @@ void Session::launchFinished()
         socket.connectToHost(m_Computer->activeAddress.address(), m_Computer->activeAddress.port());
         if (socket.waitForConnected(1000)) {
             m_LocalAddress = socket.localAddress();
+            m_HostAddress = socket.peerAddress();
         }
     }
 }
@@ -525,7 +556,9 @@ bool Session::connectionLost(int errorCode, Uint32 lostTicks)
     const quint32 now = SDL_GetTicks();
     const quint32 silentMs = Reconnect::silentMs(signsOfLife, now);
     const quint32 delayMs = now - lostTicks;
-    if (Reconnect::endedByHost(errorCode, silentMs - qMin(silentMs, delayMs))) {
+    // To the port of the control stream, the one whose failure ends a stream
+    const bool canSend = m_HostAddress.isNull() || Reconnect::canSend(m_HostAddress, m_Computer->activeAddress.port() + 10);
+    if (Reconnect::endedByHost(errorCode, silentMs - qMin(silentMs, delayMs), canSend)) {
         return false;
     }
 
@@ -698,7 +731,7 @@ void Session::refreshStatusOverlay()
         lines << "Gamepad mouse mode active\nLong press Start to deactivate";
     }
     if (!lines.isEmpty()) {
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, lines.join('\n').toUtf8().constData());
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, fitted(m_Window, lines.join('\n')).constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         redrawOverlay();
         return;

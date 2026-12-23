@@ -13,6 +13,7 @@
 
 #include <QCoreApplication>
 #include <QProcess>
+#include <QUdpSocket>
 
 using Reconnect::Attempt;
 
@@ -77,27 +78,43 @@ private slots:
     {
         QTest::addColumn<int>("errorCode");
         QTest::addColumn<quint32>("silentMs");
+        QTest::addColumn<bool>("canSend");
         QTest::addColumn<bool>("ended");
 
-        QTest::newRow("disconnected while video flowed") << -1 << 50u << true;
-        QTest::newRow("disconnected, noticed late") << -1 << 2500u << true;
-        QTest::newRow("timed out") << -1 << 10000u << false;
-        QTest::newRow("refused while video flowed") << REFUSED << 1200u << true;
-        QTest::newRow("refused after an outage") << REFUSED << 10000u << false;
-        QTest::newRow("reason from an old GFE") << 0x0200 << 50u << true;
-        QTest::newRow("network down while video flowed") << UNREACHABLE << 50u << false;
+        QTest::newRow("disconnected while video flowed") << -1 << 50u << true << true;
+        QTest::newRow("disconnected, noticed late") << -1 << 2500u << true << true;
+        QTest::newRow("timed out") << -1 << 10000u << true << false;
+        QTest::newRow("refused while video flowed") << REFUSED << 1200u << true << true;
+        QTest::newRow("refused after an outage") << REFUSED << 10000u << true << false;
+        QTest::newRow("reason from an old GFE") << 0x0200 << 50u << true << true;
+        QTest::newRow("network down while video flowed") << UNREACHABLE << 50u << true << false;
+#ifndef Q_OS_WIN32
+        QTest::newRow("firewall, reported as such") << EPERM << 50u << true << false;
+#endif
+        QTest::newRow("firewall, reported as a disconnect") << -1 << 50u << false << false;
         // Left to afterTermination()
-        QTest::newRow("host asks to reopen while audio flows") << Reconnect::HOST_ASKS_TO_REOPEN << 50u << false;
-        QTest::newRow("no whole frame") << ML_ERROR_NO_VIDEO_FRAME << 50u << false;
+        QTest::newRow("host asks to reopen while audio flows") << Reconnect::HOST_ASKS_TO_REOPEN << 50u << true << false;
+        QTest::newRow("no whole frame") << ML_ERROR_NO_VIDEO_FRAME << 50u << true << false;
     }
 
     void tellsAnEndFromAnOutage()
     {
         QFETCH(int, errorCode);
         QFETCH(quint32, silentMs);
+        QFETCH(bool, canSend);
         QFETCH(bool, ended);
 
-        QCOMPARE(Reconnect::endedByHost(errorCode, silentMs), ended);
+        QCOMPARE(Reconnect::endedByHost(errorCode, silentMs, canSend), ended);
+    }
+
+    void packetThatThisComputerRefusesCantBeSent()
+    {
+        QUdpSocket host;
+        QVERIFY(host.bind(QHostAddress::LocalHost));
+        QVERIFY(Reconnect::canSend(QHostAddress::LocalHost, host.localPort()));
+#ifndef Q_OS_WIN32 // Windows sends to port 0
+        QVERIFY(!Reconnect::canSend(QHostAddress::LocalHost, 0));
+#endif
     }
 
     void newProcessNeedsADisplayToOpenOn()
