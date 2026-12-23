@@ -101,9 +101,17 @@ export async function checkGestures({ adb, shell, reopen }) {
   if (!screen) throw new Error('the phone has no touchscreen');
   const dir = mkdtempSync(join(tmpdir(), 'gestures-'));
   let log = '';
-  const wev = spawn('stdbuf', ['-oL', 'wev'], { stdio: ['ignore', 'pipe', 'inherit'] });
-  wev.on('error', (error) => { log = `wev: ${error.message}`; });
-  wev.stdout.on('data', (part) => { log += part; });
+  let wev;
+  // A new one per stream: each mouse the host creates makes wev print everything once more
+  const startWev = async () => {
+    wev?.kill();
+    log = '';
+    wev = spawn('stdbuf', ['-oL', 'wev'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    wev.on('error', (error) => { log = `wev: ${error.message}`; });
+    wev.stdout.on('data', (part) => { log += part; });
+    await until('wev runs', 20, () => log.includes('xdg_toplevel'));
+    await sleep(2000); // its window reaches the phone
+  };
 
   const box = () => windowBox(adb('exec-out', 'screencap'));
   // Every 16 ms one frame; a number is a pause
@@ -145,8 +153,7 @@ export async function checkGestures({ adb, shell, reopen }) {
   const pinch = ([x, y], from, to) => [...line([from], [to], 10).map(([d]) => [[x - d, y], [x + d, y]]), [null, null]];
 
   try {
-    await until('wev runs', 20, () => log.includes('xdg_toplevel'));
-    await sleep(2000); // its window reaches the phone
+    await startWev();
 
     // Trackpad, how the app starts
     const plain = box();
@@ -192,7 +199,7 @@ export async function checkGestures({ adb, shell, reopen }) {
 
     // Direct touch
     await reopen('<boolean name="checkbox_touchscreen_trackpad" value="false"/>');
-    await sleep(2000);
+    await startWev();
     const direct = box();
     const [x, y] = [0.25, 0.25];
     const [hostX, hostY] = [WINDOW.width * x, WINDOW.height * y];
@@ -216,7 +223,7 @@ export async function checkGestures({ adb, shell, reopen }) {
     got = await gesture(...tap(inWindow(panned, x, y)));
     check('direct: a tap after panning clicks what is under the finger', got.buttons === click(LEFT) && isAt(got.at, hostX, hostY), got);
   } finally {
-    wev.kill();
+    wev?.kill();
   }
   if (problems.length) throw new Error(problems.join('; '));
 }
