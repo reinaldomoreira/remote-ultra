@@ -376,6 +376,7 @@ TEST_F(ClipboardTest, NewStreamNeverReceivesOlderItems) {
 TEST_F(ClipboardTest, ItemsCopiedWithoutAccessStayWithheldOnceItIsGiven) {
   const auto guest = start_stream(1, "a");
   const auto owner = start_stream(2, "b");
+  ask("GET", owner->token);  // the server starts following the desktop
   remote_ultra::access::sync({{cert_of("a"), "", "", true, {remote_ultra::access::level_e::gamepad}}, {cert_of("b"), "", "", true, {}}});
   on_change(text);
   remote_ultra::access::sync({{cert_of("a"), "", "", true, {}}, {cert_of("b"), "", "", true, {}}});
