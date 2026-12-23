@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 // local includes
@@ -82,19 +83,20 @@ namespace {
     /**
      * @brief Start a stream.
      * @param key First byte of its key.
-     * @param cert Certificate of its client.
+     * @param name Its client.
      * @return The stream.
      */
-    std::unique_ptr<stream_t> start_stream(std::uint8_t key, std::string cert) {
+    std::unique_ptr<stream_t> start_stream(std::uint8_t key, const std::string &name) {
       const crypto::aes_t rikey(16, key);
       auto stream = std::make_unique<stream_t>();
       stream->token = session_token(rikey);
+      owners[stream->token] = name;
       stream->access = track([stream = stream.get()]() {
         ++stream->checks;
         return stream->running;
       },
                              rikey,
-                             std::move(cert));
+                             cert_of(name));
       return stream;
     }
 
@@ -112,7 +114,7 @@ namespace {
       if (!content.type.empty()) {
         headers.emplace("Content-Type", content.type);
       }
-      client->request(method, "/remote-ultra/clipboard" + query, content.body, headers, [answer](auto response, const auto &ec) {
+      client_for(token).request(method, "/remote-ultra/clipboard" + query, content.body, headers, [answer](auto response, const auto &ec) {
         answer->done = true;
         if (ec) {
           return;
@@ -184,6 +186,16 @@ TEST_F(ClipboardTest, UnknownTokenIsForbidden) {
   EXPECT_FALSE(answer.seq.empty());
 }
 
+TEST_F(ClipboardTest, TokenOfAnotherClientIsAnsweredAsAWrongOne) {
+  const auto stream = start_stream(1, "a");
+  sender = "b";
+  const auto wrong = ask("POST", session_token(crypto::aes_t(16, 2)), "", text);
+  const auto stolen = ask("POST", stream->token, "", text);
+  EXPECT_EQ(stolen.status, "403");
+  EXPECT_EQ(std::tie(stolen.status, stolen.seq, stolen.type, stolen.body), std::tie(wrong.status, wrong.seq, wrong.type, wrong.body));
+  EXPECT_TRUE(written.empty());
+}
+
 TEST_F(ClipboardTest, StreamThatIsNotRunningIsForbidden) {
   const auto stream = start_stream(1, "a");
   stream->running = false;
@@ -195,7 +207,7 @@ TEST_F(ClipboardTest, HeldPollOfAClientWithLimitedAccessIsForbidden) {
   const auto guest = start_stream(1, "a");
   const auto owner = start_stream(2, "b");
   const auto poll = hold(*guest);
-  remote_ultra::access::sync({{"a", "", "", true, {remote_ultra::access::level_e::gamepad}}, {"b", "", "", true, {}}});
+  remote_ultra::access::sync({{cert_of("a"), "", "", true, {remote_ultra::access::level_e::gamepad}}, {cert_of("b"), "", "", true, {}}});
   on_change(text);
   finish(poll);
   EXPECT_EQ(poll->status, "403");
@@ -417,7 +429,7 @@ TEST_F(ClipboardTest, DestroyingTheGuardReleasesHeldPolls) {
   const auto stream = start_stream(1, "a");
   const auto poll = hold(*stream);
   mounted.reset();
-  client.reset();
+  clients.clear();
   server->stop();
   io->restart();
   io->poll();

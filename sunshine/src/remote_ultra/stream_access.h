@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 
 // lib includes
 #include <Simple-Web-Server/server_http.hpp>
@@ -82,17 +83,19 @@ namespace remote_ultra::stream_access {
    * @brief Find the running stream a request belongs to, whatever it may use. mutex() must be locked.
    *
    * @param headers Headers of the request.
+   * @param cert Certificate of the client that sent it, see nvhttp::client_cert(): the token alone does not prove whose stream it is.
    * @return The stream, valid while the mutex is locked, or null when there is none.
    */
-  const stream_t *find(const SimpleWeb::CaseInsensitiveMultimap &headers);
+  const stream_t *find(const SimpleWeb::CaseInsensitiveMultimap &headers, std::string_view cert);
 
   /**
    * @brief Find the running stream a request belongs to. mutex() must be locked.
    *
    * @param headers Headers of the request.
+   * @param cert Certificate of the client that sent it.
    * @return The stream, valid while the mutex is locked, or null when the request has no access.
    */
-  const stream_t *authorize(const SimpleWeb::CaseInsensitiveMultimap &headers);
+  const stream_t *authorize(const SimpleWeb::CaseInsensitiveMultimap &headers, std::string_view cert);
 
   /**
    * @brief Follow the streams, those there already included, until the process ends. mutex() must not be locked.
