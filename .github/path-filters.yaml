@@ -55,6 +55,8 @@ stream-android: # the unattended stream to a phone
   - 'moonlight-android/**'
   - 'tooling/e2e-android*.mjs'
   - 'tooling/e2e-stream.mjs'
+nat-lab: # the host's ports on a real router, which only the Linux host tests
+  - 'tooling/nat-lab/**'
 packaging: # the Linux package with host and client
   - 'packaging/linux/**'
   - 'packaging/brand.json'
