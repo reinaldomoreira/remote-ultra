@@ -816,10 +816,12 @@ jobs:
       - name: Files during a stream
         if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
         run: |
-          sudo apt-get install -y --allow-downgrades ./built/*.deb xclip xterm > /dev/null
-          # The terminal beside the client's window keeps the screen moving
+          sudo apt-get install -y --allow-downgrades ./built/*.deb xclip xterm trayer > /dev/null
+          # The terminal beside the client's window keeps the screen moving. The host reads the clipboard only with a system tray
           xvfb-run -a -s '-screen 0 1600x720x24' bash -c '
             xterm -geometry 40x40+1290+0 -e "while sleep 0.02; do date +%N; done" &
+            trayer &
+            sleep 2
             node tooling/e2e-files.mjs --host /usr/bin/sunshine --client built/squashfs-root/AppRun'
       - name: Join a stream of a still screen
         if: needs.sunshine-linux.result == 'success'

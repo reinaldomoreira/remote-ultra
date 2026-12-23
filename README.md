@@ -85,7 +85,8 @@ if you closed the stream, send or save the same file again within 7 days and it 
 stream can take a while if the file being sent is on a network drive that stopped answering.
 
 Refused: folders, names that Windows can't have, and saving more than 1000 files at once. The receiving disk always keeps
-1 GB free. Both sides need remote-ultra. A Linux host in a Wayland session receives files but can't offer them.
+1 GB free. Both sides need remote-ultra. A Linux host in a Wayland session or without a system tray
+receives files but can't offer them.
 
 ## Guests
 

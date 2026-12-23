@@ -1,7 +1,7 @@
 // File transfer both ways over the real HTTPS of a real stream, unattended, on top of e2e-stream.mjs and with its options:
 //   node tooling/e2e-files.mjs --host <sunshine> --client <moonlight> [--megabytes 300]
 // Not on a machine in use: it replaces the clipboard, shows the host's tray icon and puts files in Downloads, which it
-// removes at the end. Host and client share that folder. Linux needs xclip; macOS first `sudo ifconfig lo0 alias 127.0.0.2`.
+// removes at the end. Host and client share that folder. Linux needs xclip and a system tray; macOS first `sudo ifconfig lo0 alias 127.0.0.2`.
 // The host's files come from the real clipboard. On Windows the large file is really dropped on the client's window;
 // everything else starts from the record that a stream leaves for the one that continues it, so neither the drop on macOS
 // and Linux nor the menu's *Send copied files* and *Save copied files* are tested.
@@ -300,6 +300,8 @@ async function filesTest(rig, { megabytes }) {
     check(Object.values(refused).every((status) => status === 403), `a view-only guest got ${JSON.stringify(refused)}`);
     check(!received().includes(`${tag} guest.txt`), 'a view-only guest sent a file');
     return problems;
+  } catch (error) {
+    throw new Error([...problems, error.message].join('; '));
   } finally {
     if (motion) motion.kill();
     await close().catch(() => {}); // or a transfer would go on after the cleaning
@@ -319,7 +321,8 @@ async function main() {
     encoder: 'software',
     network: `--kbps ${LINK_KBPS}`,
     // Files need the keyboard's permission; the clipboard of the host is read by the tray's application
-    hostSettings: { keyboard: 'enabled', system_tray: 'enabled' },
+    // On CI's macOS the host hangs in starting to capture sound, and ends itself when such a stream closes
+    hostSettings: { keyboard: 'enabled', system_tray: 'enabled', ...(process.platform === 'darwin' && { stream_audio: 'disabled' }) },
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {
       const problems = await filesTest(rig, { megabytes: Number(opt.megabytes) });
