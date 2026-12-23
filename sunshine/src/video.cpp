@@ -2901,15 +2901,18 @@ namespace video {
 
     // Making or closing an encoder takes several frames. These devices own all they use, the others may be bound to this thread.
     const auto device_type = encoder.platform_formats->dev_type;
-    const auto replacement_policy = device_type == platf::mem_type_e::dxgi || device_type == platf::mem_type_e::system ? std::launch::async : std::launch::deferred;
+    const bool replace_off_thread = device_type == platf::mem_type_e::dxgi || device_type == platf::mem_type_e::system;
+    const auto replacement_policy = replace_off_thread ? std::launch::async : std::launch::deferred;
     std::future<std::unique_ptr<encode_session_t>> next_session;
+    // A new encoder has no previous image to repeat, and a static screen doesn't supply one
+    std::shared_ptr<platf::img_t> latest_img;
     int next_bitrate = 0;
     std::future<void> closing_session;
     const auto close_replaced_session = [&] {
       closing_session = std::async(replacement_policy, [&encoder, old = std::move(replaced_session)]() mutable {
         teardown_encode_session(encoder, std::move(old));
       });
-      if (replacement_policy == std::launch::deferred) {
+      if (!replace_off_thread) {
         closing_session.get();
       }
     };
@@ -2978,46 +2981,59 @@ namespace video {
 
       std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
 
+      bool convert_image = false;
+
       // Encode at a minimum FPS to avoid image quality issues with static content
       if (!requested_idr_frame || images->peek()) {
         if (auto img = images->pop(max_frametime)) {
           frame_timestamp = img->frame_timestamp;
-
-          if (config.bitrate != encoder_bitrate && !next_session.valid() && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
-            next_bitrate = config.bitrate;
-            next_session = std::async(replacement_policy, [disp, &encoder, config] {
-              auto device = make_encode_device(*disp, encoder, config);
-              return device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(device)) : nullptr;
-            });
-          }
-
-          // Only with a new image, because a new encoder has no previous one to repeat
-          if (next_session.valid() && next_session.wait_for(0s) != std::future_status::timeout) {
-            const auto start = std::chrono::steady_clock::now();
-            if (auto new_session = next_session.get()) {
-              // A frame left inside would be lost, and the client would ask for another IDR frame
-              if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(session.get())) {
-                encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, std::nullopt, true);
-              }
-              if (replaced_session) {
-                close_replaced_session();
-              }
-              replaced_session = std::exchange(session, std::move(new_session));
-              replaced_session_end = frame_nr + config.framerate;
-              encoder_bitrate = next_bitrate;
-              BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
-            } else {
-              BOOST_LOG(warning) << "Could not replace the encoder to change its bitrate"sv;
-            }
-          }
-
-          if (session->convert(*img)) {
-            BOOST_LOG(error) << "Could not convert image"sv;
-            return;
-          }
+          latest_img = std::move(img);
+          convert_image = true;
         } else if (!images->running()) {
           break;
         }
+      }
+
+      if (latest_img && config.bitrate != encoder_bitrate && !next_session.valid() && replacements.allow(std::chrono::steady_clock::now(), encoder_bitrate, config.bitrate)) {
+        next_bitrate = config.bitrate;
+        // The first image an encoder converts takes several times longer than the next ones, so do that off this thread too
+        next_session = std::async(replacement_policy, [disp, &encoder, config, first_img = replace_off_thread ? latest_img : nullptr]() -> std::unique_ptr<encode_session_t> {
+          auto device = make_encode_device(*disp, encoder, config);
+          auto made = device ? make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(device)) : nullptr;
+          if (made && first_img && made->convert(*first_img)) {
+            return nullptr;
+          }
+          return made;
+        });
+      }
+
+      if (next_session.valid() && next_session.wait_for(0s) != std::future_status::timeout) {
+        const auto start = std::chrono::steady_clock::now();
+        if (auto new_session = next_session.get()) {
+          // A frame left inside would be lost, and the client would ask for another IDR frame
+          if (auto avcodec_session = dynamic_cast<avcodec_encode_session_t *>(session.get())) {
+            encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, std::nullopt, true);
+          }
+          if (replaced_session) {
+            close_replaced_session();
+          }
+          replaced_session = std::exchange(session, std::move(new_session));
+          replaced_session_end = frame_nr + config.framerate;
+          encoder_bitrate = next_bitrate;
+          convert_image = true;
+          BOOST_LOG(info) << "Replacing the encoder to change its bitrate to "sv << encoder_bitrate << " kbps held up the video for "sv << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms"sv;
+        } else {
+          BOOST_LOG(warning) << "Could not replace the encoder to change its bitrate"sv;
+        }
+      }
+
+      if (convert_image && session->convert(*latest_img)) {
+        BOOST_LOG(error) << "Could not convert image"sv;
+        return;
+      }
+      if (!replace_off_thread) {
+        // These images may hold a buffer of the compositor
+        latest_img.reset();
       }
 
       // Break out of the encoding loop if any of the following are true:
