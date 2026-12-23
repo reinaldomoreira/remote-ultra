@@ -459,7 +459,7 @@ brew uninstall sunshine
 
 ### macOS
 
-A Mac host has no gamepads in this version. Keyboard and mouse input use the standard macOS synthetic-input permission path.
+Keyboard and mouse input use the standard macOS synthetic-input permission path.
 
 #### DMG
 

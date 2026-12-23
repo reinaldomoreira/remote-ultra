@@ -129,6 +129,18 @@ describe('levels of a Mac host, which has no gamepads', () => {
     wrapper.unmount()
   })
 
+  it('drop a choice made before the host told its system', async () => {
+    let answer
+    const system = new Promise(resolve => { answer = resolve })
+    const wrapper = await mountWith(Pin, url => url === './api/config' ? system : { pairings: [{ id: 'a' }] })
+    await wrapper.get('#access-guest').setValue()
+    await wrapper.get('#access-level').setValue('gamepad')
+    answer({ platform: 'macos' })
+    await flushPromises()
+    expect(wrapper.get('#access-level').element.value).toBe('view')
+    wrapper.unmount()
+  })
+
   it.each([['view', ['view', 'full']], ['gamepad', ['view', 'gamepad', 'full']]])('include the one a device with "%s" has', async (access, expected) => {
     const client = { uuid: 'u', name: 'Phone', access }
     const wrapper = await mountWith(DeviceAccess, () => ({}), { client, platform: 'macos' })

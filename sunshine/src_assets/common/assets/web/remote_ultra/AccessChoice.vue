@@ -14,6 +14,9 @@ const platform = ref('')
 onMounted(async () => {
   try {
     platform.value = (await (await apiFetch('./api/config', { method: 'GET' })).json()).platform
+    if (!offeredLevels(platform.value).includes(access.value)) {
+      access.value = 'view'
+    }
   } catch (e) {
     console.error('Could not tell the system of the host', e)
   }

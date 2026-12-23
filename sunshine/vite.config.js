@@ -52,6 +52,15 @@ const emitTrayIconsPlugin = {
                 });
             }
         }
+
+        const virtualHidIcon = process.env.SUNSHINE_LIBVIRTUALHID_ICON;
+        if (process.platform === 'darwin' && virtualHidIcon) {
+            this.emitFile({
+                type: 'asset',
+                fileName: 'images/logo-libvirtualhid.svg',
+                source: fs.readFileSync(virtualHidIcon),
+            });
+        }
     },
 };
 

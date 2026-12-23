@@ -65,7 +65,11 @@ keyboard: # what the client's keys type on the host, which only both sides toget
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/*/input*'
   - 'sunshine/src/platform/linux/input/**'
+  - 'sunshine/src/platform/virtualhid_input.cpp'
   - 'sunshine/src/remote_ultra/**/keys*'
+  - 'sunshine/cmake/remote_ultra/open_libvirtualhid.cmake' # what we take out of the library that types
+  - 'sunshine/cmake/remote_ultra/libvirtualhid/**'
+  - 'sunshine/package-lock.cmake' # its version
   - 'moonlight-qt/app/streaming/input/input.cpp'
   - 'moonlight-qt/app/streaming/input/keyboard.cpp'
   - 'moonlight-qt/app/remote_ultra/keymap*'

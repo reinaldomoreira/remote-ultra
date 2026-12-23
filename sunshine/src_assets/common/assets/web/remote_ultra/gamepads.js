@@ -13,7 +13,7 @@ export function gamepadDriver(platform, configured) {
   return platform === 'windows' && configured !== 'none' ? 'vigembus' : configured || ''
 }
 
-/** Settings a Mac host doesn't show. `controller` is not here: a search for it finds the sentence that says why. */
+/** Settings a Mac host doesn't show. `controller` is not here: a search for "controller" finds the sentence that says why. */
 export const gamepadOptions = [
   'gamepad_driver',
   'gamepad',

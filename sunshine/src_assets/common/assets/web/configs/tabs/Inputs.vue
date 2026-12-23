@@ -120,7 +120,7 @@ watch(
 
 <template>
   <div id="input" class="config-page">
-    <p id="controller" class="form-text" v-if="platform === 'macos'">{{ $t('config.gamepads_macos') }}</p>
+    <p id="controller" class="mb-3 form-text" v-if="platform === 'macos'">{{ $t('config.gamepads_macos') }}</p>
     <template v-else>
     <!-- Enable Gamepad Input -->
     <Checkbox class="mb-3"
