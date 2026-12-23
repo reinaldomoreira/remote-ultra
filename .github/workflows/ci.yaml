@@ -357,7 +357,7 @@ jobs:
         working-directory: sunshine/build/tests
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
-        run: xvfb-run -a ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*' # without -noreset the server restarts when its last client leaves, and may refuse the next test
       - name: Test the virtual microphone
         timeout-minutes: 5
         working-directory: sunshine/build/tests
