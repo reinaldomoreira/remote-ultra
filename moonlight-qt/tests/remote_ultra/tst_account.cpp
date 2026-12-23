@@ -63,12 +63,14 @@ public:
     bool pins = true; // whether the computers' certificates are the ones known
 
     QString words, code; // of the last sheet
+    bool keepsWords = true;
 
     Client(const QUrl& mailbox, const QString& name) : Account(config(mailbox, name, &added, &pins)), m_Name(name)
     {
         connect(this, &Account::sheetMade, this, [this](const QString& newWords, const QString& newCode) {
             words = newWords.isEmpty() ? words : newWords;
             code = newCode;
+            confirmWords(keepsWords);
         });
     }
 
@@ -251,11 +253,13 @@ class TestAccount : public QObject
         [&]() { QTRY_VERIFY(agree(*fork.phone, *fork.desk) && agree(*fork.phone, *fork.attic)); }();
         fork.phone->code = fork.laptop->code;
         fork.attic->setOnline(false);
+        m_Mailbox->missed.clear();
         // Each edit asks the host that is offline and then sends to it. Once both failed nothing is on its way
         byLaptop(fork);
         [&]() { QTRY_VERIFY(m_Mailbox->missed[fork.attic->topic()] >= 2); }();
         fork.attic->setOnline(true);
         fork.desk->setOnline(false);
+        m_Mailbox->missed.clear();
         byPhone(fork);
         [&]() { QTRY_VERIFY(m_Mailbox->missed[fork.desk->topic()] >= 2 * phoneEdits); }();
         fork.desk->setOnline(true);
@@ -383,9 +387,11 @@ private slots:
         Client client(m_Mailbox->url(), "laptop");
 
         const QString code = client.run([&]() { client.create(); });
+        const QString after = client.run([&]() { client.changeWords(OTHER_WORDS); }); // Qt may still give what was not saved
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_Dir.path());
 
         QCOMPARE(code, QString("not_saved"));
+        QCOMPARE(after, QString("no_account"));
         QCOMPARE(client.state(), QString("none"));
         QVERIFY(client.words.isEmpty());
     }
@@ -438,6 +444,63 @@ private slots:
         QCOMPARE(client->run([&]() { client->changeWords("one two"); }), QString("bad_words"));
 
         QCOMPARE(client->list(), before);
+    }
+
+    void newWordsAreUsedOnlyOnceThePersonHasThem()
+    {
+        const auto client = create("laptop");
+        const QByteArray before = client->list();
+        const QString words = client->words;
+        client->keepsWords = false;
+
+        QCOMPARE(client->run([&]() { client->changeWords(words); }), QString("cancelled"));
+
+        QVERIFY(client->words != words);
+        QCOMPARE(client->list(), before);
+        QVERIFY(!client->busy());
+    }
+
+    // Windows would give the login of its user
+    void mailboxCantAskForALogin_data()
+    {
+        QTest::addColumn<QByteArray>("method");
+        QTest::newRow("NTLM") << QByteArray("NTLM");
+        QTest::newRow("Negotiate") << QByteArray("Negotiate");
+    }
+
+    void mailboxCantAskForALogin()
+    {
+        QFETCH(QByteArray, method);
+        const auto client = create("laptop");
+        m_Mailbox->refusal = "WWW-Authenticate: " + method;
+
+        QCOMPARE(client->run([&]() { client->showCode(); }), QString());
+        QTRY_VERIFY(m_Mailbox->heads.size() >= 2); // it also comes again
+        client->cancelJoin();
+        client->leave();
+        for (const QByteArray& head : m_Mailbox->heads) {
+            QVERIFY(head.contains("authorization: bearer ") && head.count("authorization:") == 1);
+        }
+        m_Mailbox->heads.clear();
+        QCOMPARE(client->run([&]() { client->enterCode("7KQM-4XWT-9RBC-2HNP-VD5E"); }), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(client->join()["reason"].toString(), QString("no_mailbox"), 15000);
+
+        QCOMPARE(m_Mailbox->heads.size(), 3); // one for each try
+        for (const QByteArray& head : m_Mailbox->heads) {
+            QVERIFY(!head.contains("authorization:"));
+        }
+    }
+
+    void staleWindowDoesntEraseANewerAccount()
+    {
+        const auto stale = create("laptop");
+        Client other(m_Mailbox->url(), "laptop");
+        other.leave();
+        QCOMPARE(other.run([&]() { other.create(); }), QString());
+
+        stale->leave();
+
+        QCOMPARE(Client(m_Mailbox->url(), "laptop").state(), QString("member"));
     }
 
     void secondDeviceSpendsTheCode_data()
@@ -803,6 +866,7 @@ private slots:
         refresh(*both.laptop);
         QTRY_VERIFY(both.laptop->conflict());
         const QByteArray before = both.laptop->list();
+        const Signed theirs { both.attic->list, both.attic->signature };
 
         QCOMPARE(both.laptop->run([&]() { both.laptop->merge(both.laptop->words); }), QString("undecided"));
         QCOMPARE(both.laptop->list(), before);
@@ -815,6 +879,12 @@ private slots:
 
         QCOMPARE(namesIn(both.laptop->list()), stays ? QStringList({ "attic", "desk", "laptop", "phone", "shed" }) : QStringList({ "attic", "laptop", "phone", "shed" }));
         QTRY_VERIFY(agree(*both.laptop, *both.attic) && agree(*both.laptop, shed) && agree(*both.laptop, *both.desk));
+
+        // A host that goes on with the other list has nothing new
+        both.attic->instead = [&](const QJsonObject&) {
+            return QJsonObject { { "code", "older" }, { "list", QString::fromLatin1(theirs.list.toBase64()) }, { "signature", hex(theirs.signature) } };
+        };
+        QCOMPARE(both.laptop->run([&]() { both.laptop->remove(both.attic->key(), both.laptop->words); }), QString());
     }
 
     void recoversWithTheNewestList()
@@ -927,11 +997,18 @@ private slots:
         AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
         addHost(*client, host);
         client->run([&]() { client->changeWords("one two"); });
+        const QJsonObject secrets = client->saved();
         QSettings().setValue("account-laptop", "x");
         Client broken(m_Mailbox->url(), "laptop");
         qInstallMessageHandler(previous);
 
-        QCOMPARE(s_Log, QStringList("The saved account is not usable: malformed"));
+        QCOMPARE(broken.state(), QString("damaged"));
+        QCOMPARE(broken.run([&]() { broken.create(); }), QString("damaged")); // it could be the only seed
+        const QString log = s_Log.join('\n').toLower();
+        QVERIFY(log.contains("the saved account is not usable: malformed"));
+        for (const QString& secret : { client->words, client->code, client->code.left(4), host.topic(), host.key(), secrets["device"].toString(), secrets["seed"].toString() }) {
+            QVERIFY(!secret.isEmpty() && !log.contains(secret.toLower()));
+        }
     }
 };
 

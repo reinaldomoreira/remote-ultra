@@ -965,11 +965,11 @@ JoinStep AccountFormat::recoveryAnswer(const Secret& mine, const QString& key, c
 {
     const Opened opened = openDevice(mine, envelope);
     const QJsonObject answer = parse(opened.text);
-    if (answer["reply_to"] != id || !answer["code"].isString()) {
+    if (answer["reply_to"] != id || (answer["code"] != "recovered" && answer["code"] != "wrong_words")) {
         refuse("wrong_answer");
     }
     if (answer["code"] != "recovered") {
-        return { answer["code"].toString(), {}, {} };
+        return { "wrong_words", {}, {} };
     }
     const auto list = readSigned(answer);
     if (!list) {

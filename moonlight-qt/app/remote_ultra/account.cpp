@@ -140,7 +140,7 @@ bool Account::available() const
 
 QString Account::state() const
 {
-    return m_State.list.isEmpty() ? "none" : m_State.seed.isEmpty() ? "rejoin" : "member";
+    return m_Damaged ? "damaged" : m_State.list.isEmpty() ? "none" : m_State.seed.isEmpty() ? "rejoin" : "member";
 }
 
 QJsonObject Account::list() const
@@ -235,8 +235,8 @@ bool Account::begin(bool member, bool contacts)
         return false;
     }
     load(); // another window of this app may have changed it
-    if (member == m_State.list.isEmpty()) {
-        emit finished(member ? "no_account" : "has_account");
+    if (m_Damaged || member == m_State.list.isEmpty()) {
+        emit finished(m_Damaged ? "damaged" : member ? "no_account" : "has_account");
         return false;
     }
     m_Busy = true;
@@ -256,6 +256,7 @@ void Account::load()
     State state;
     const Secret saved = QSettings().value(m_Config.setting).toByteArray();
     m_Saved = saved;
+    m_Damaged = false;
     try {
         if (!saved.isEmpty()) {
             const QJsonObject from = parse(saved);
@@ -272,10 +273,12 @@ void Account::load()
                 state.confirmed[it.key()] = it.value().toInt();
             }
             state.leaving = from["leaving"].toArray();
+            state.merged = from["merged"].toVariant().toStringList();
         }
     } catch (const Refusal& refusal) {
         qWarning() << "The saved account is not usable:" << refusal.code;
         state = State();
+        m_Damaged = true;
     }
     if (state.list != m_State.list) {
         m_Generation++;
@@ -292,9 +295,10 @@ bool Account::save(const State& state)
     for (auto it = state.confirmed.begin(); it != state.confirmed.end(); ++it) {
         confirmed[it.key()] = it.value();
     }
+    // shortcut: two windows that write in the same instant can still undo each other, take a HostLock if that ever happens.
     // One value, so that a crash can't leave half of a change
     const Secret bytes = write({ { "device", hex(state.device) }, { "seed", hex(state.seed) }, { "list", QString::fromLatin1(state.list.toBase64()) },
-                                 { "signature", hex(state.signature) }, { "confirmed", confirmed }, { "leaving", state.leaving } });
+                                 { "signature", hex(state.signature) }, { "confirmed", confirmed }, { "leaving", state.leaving }, { "merged", QJsonArray::fromStringList(state.merged) } });
     QSettings settings;
     settings.sync();
     if (settings.value(m_Config.setting).toByteArray() != m_Saved) {
@@ -305,6 +309,8 @@ bool Account::save(const State& state)
     settings.sync();
     if (settings.status() != QSettings::NoError) {
         qWarning() << "Unable to save the account";
+        // Otherwise Qt would go on giving the value that was not saved
+        m_Saved.isEmpty() ? settings.remove(m_Config.setting) : settings.setValue(m_Config.setting, m_Saved);
         return false;
     }
     m_Saved = bytes;
@@ -316,10 +322,15 @@ void Account::erase(const QString& code)
 {
     m_Generation++;
     QSettings settings;
-    settings.remove(m_Config.setting);
     settings.sync();
+    if (settings.value(m_Config.setting).toByteArray() == m_Saved) { // not what another window of this app has now
+        settings.remove(m_Config.setting);
+        settings.sync();
+    }
     m_State = State();
     m_Saved = Secret();
+    m_Damaged = false;
+    m_Pending = {};
     m_Codes.clear();
     m_Sent.clear();
     m_Rung.clear();
@@ -395,8 +406,8 @@ void Account::refresh()
     m_RefreshedAt = m_Config.steady();
     if (!m_Busy) {
         load(); // another window of this app may have changed it
+        emit changed();
         if (m_State.list.isEmpty()) {
-            emit changed();
             return;
         }
     }
@@ -470,13 +481,14 @@ void Account::sendList(const QJsonObject& host)
         return;
     }
     m_Sent[key] = version;
+    const bool leaves = deviceOf(list(), key).isEmpty();
     ask(host, { { "type", "list" }, { "list", QString::fromLatin1(m_State.list.toBase64()) }, { "signature", hex(m_State.signature) } },
-        [this, host, key, version](const QJsonObject& answer) {
+        [this, host, key, version, leaves](const QJsonObject& answer) {
             if (!answer.contains("reply_to")) {
                 m_Sent.remove(key); // it never got there
             }
             else if (answer["code"] == "accepted" || answer["code"] == "same") {
-                confirm(key, version);
+                confirm(key, version, leaves);
                 if (!m_Located.contains(key) && !deviceOf(list(), key).isEmpty()) {
                     ring(host);
                 }
@@ -495,16 +507,17 @@ void Account::sendToAll()
     }
 }
 
-void Account::confirm(const QString& host, int version)
+// leaves: that list has removed the host
+void Account::confirm(const QString& host, int version, bool leaves)
 {
     State next = m_State;
     next.confirmed[host] = qMax(next.confirmed.value(host), version);
     for (int i = next.leaving.size() - 1; i >= 0; i--) {
-        if (next.leaving.at(i)["key"] == host && version == versionOf(list())) { // an older one didn't say that it is out
+        if (leaves && next.leaving.at(i)["key"] == host) {
             next.leaving.removeAt(i);
         }
     }
-    if (save(next)) {
+    if ((next.confirmed != m_State.confirmed || next.leaving != m_State.leaving) && save(next)) {
         m_State = next;
     }
 }
@@ -562,7 +575,7 @@ void Account::consider(const QJsonObject& host, const Signed& theirs)
             return;
         }
     }
-    else if (mergeAsks(mine, read).nothing) {
+    else if (mergeAsks(mine, read).nothing || m_State.merged.contains(hex(sha256(theirs.list)))) {
         sendList(host);
         return;
     }
@@ -601,24 +614,30 @@ void Account::takeOver(const Signed& theirs)
     }
     m_State = next;
 
-    if (m_Showing && !m_Showing->session.over && !m_Showing->session.approvedAt && after["key"] != before["key"]) {
-        endShowing("account_changed");
-    }
-    for (const QJsonObject& device : devicesOf(after)) {
-        if (deviceOf(before, device["key"].toString()).isEmpty()) {
-            emit deviceAdded(device["name"].toString(), device["kind"].toString());
-            if (device["kind"] == "host") {
-                ring(device);
-            }
-        }
-    }
-
     // What the others have means something else now
     const auto others = std::exchange(m_Others, {});
     for (auto it = others.begin(); it != others.end() && !m_State.list.isEmpty(); ++it) {
         const QJsonObject host = deviceOf(list(), it.key());
         if (!host.isEmpty()) {
             consider(host, it->list);
+        }
+    }
+
+    // Last, as whoever hears of it may leave the account
+    const int generation = m_Generation;
+    QList<QJsonObject> added = devicesOf(after);
+    added.removeIf([&](const QJsonObject& device) { return !deviceOf(before, device["key"].toString()).isEmpty(); });
+    for (const QJsonObject& device : added) {
+        if (device["kind"] == "host" && !m_State.list.isEmpty()) {
+            ring(device);
+        }
+    }
+    if (m_Showing && !m_Showing->session.over && !m_Showing->session.approvedAt && after["key"] != before["key"]) {
+        endShowing("account_changed");
+    }
+    for (const QJsonObject& device : added) {
+        if (generation == m_Generation) {
+            emit deviceAdded(device["name"].toString(), device["kind"].toString());
         }
     }
 }
@@ -650,9 +669,45 @@ void Account::gather(std::function<void()> done, int round)
     }
 }
 
-bool Account::hasTrustedOther() const
+QString Account::trustedOther() const
 {
-    return std::any_of(m_Others.begin(), m_Others.end(), [](const Other& other) { return other.trusted; });
+    const auto other = std::find_if(m_Others.begin(), m_Others.end(), [](const Other& other) { return other.trusted; });
+    return other == m_Others.end() ? QString() : other.key();
+}
+
+// theirWords: those that made the lists of the others
+void Account::makeKeys(const Secret& words, const Secret& theirWords, const Secret& nextWords, const Secret& nextSeed, std::function<void(const Keys&)> then)
+{
+    Keys given;
+    given.words = words;
+    given.theirWords = theirWords;
+    given.nextWords = nextWords;
+    given.nextSeed = nextSeed;
+    given.before = m_State.list;
+    inBackground([given, state = m_State, others = m_Others, key = key()]() {
+        Keys keys = given;
+        try {
+            keys.mine = accountKey(keys.words, state.seed);
+            if (hex(publicOf(KeyType::Sign, keys.mine)) != key) {
+                keys.error = "wrong_words";
+                return keys;
+            }
+            for (auto it = others.begin(); it != others.end() && keys.host.isEmpty(); ++it) {
+                keys.theirs = mergeKey(key, keys.mine, state.device, keys.theirWords, it->list);
+                keys.host = keys.theirs.isEmpty() ? QString() : it.key();
+            }
+            keys.next = keys.nextSeed == state.seed ? keys.mine : accountKey(keys.nextWords, keys.nextSeed);
+        } catch (const Refusal& refusal) {
+            keys.error = refusal.code;
+        }
+        return keys;
+    }, [this, then](const Keys& keys) {
+        if (m_Others.contains(keys.host)) {
+            m_Others[keys.host].trusted = true;
+        }
+        const QString error = !keys.error.isEmpty() ? keys.error : m_State.list != keys.before ? "list_changed" : QString();
+        error.isEmpty() ? then(keys) : finish(error);
+    });
 }
 
 // Changes the list. The words are checked by the key they give
@@ -666,73 +721,19 @@ void Account::edit(const QString& typed, KeyChange keyChange, bool gathered, Cha
         return;
     }
 
-    struct Keys
-    {
-        QString error;
-        Secret now, next;
-        QStringList trusted;
-    };
     const auto make = [=]() {
-        if (hasTrustedOther() || m_State.seed.isEmpty()) {
+        if (!trustedOther().isEmpty() || m_State.seed.isEmpty()) {
             finish(m_State.seed.isEmpty() ? "rejoin" : "merge_first");
             return;
         }
-        const Secret nextWords = keyChange == KeyChange::NewWords ? newWords() : words;
-        const Secret nextSeed = keyChange == KeyChange::None ? m_State.seed : Secret(randomBytes(16));
-        const auto work = [=, state = m_State, others = m_Others, key = key()]() {
-            Keys keys;
-            try {
-                keys.now = accountKey(words, state.seed);
-                if (hex(publicOf(KeyType::Sign, keys.now)) != key) {
-                    keys.error = "wrong_words";
-                    return keys;
-                }
-                for (auto it = others.begin(); it != others.end(); ++it) {
-                    if (!mergeKey(key, keys.now, state.device, words, it->list).isEmpty()) {
-                        keys.trusted.append(it.key());
-                    }
-                }
-                keys.next = keyChange == KeyChange::None ? keys.now : accountKey(nextWords, nextSeed);
-            } catch (const Refusal& refusal) {
-                keys.error = refusal.code;
-            }
-            return keys;
-        };
-        inBackground(work, [=, before = m_State.list](const Keys& keys) {
-            for (const QString& host : keys.trusted) {
-                if (m_Others.contains(host)) {
-                    m_Others[host].trusted = true;
-                }
-            }
-            QString error = !keys.error.isEmpty() ? keys.error : hasTrustedOther() ? "merge_first" : m_State.list != before ? "list_changed" : QString();
-            QJsonObject list = this->list();
-            if (error.isEmpty()) {
-                error = change(list);
-            }
-            if (!error.isEmpty()) {
-                finish(error);
+        makeKeys(words, words, keyChange == KeyChange::NewWords ? newWords() : words, keyChange == KeyChange::None ? m_State.seed : Secret(randomBytes(16)),
+                 [=](const Keys& keys) {
+            if (keyChange != KeyChange::NewWords || !keys.host.isEmpty()) {
+                apply(keys, keyChange, change, done);
                 return;
             }
-
-            State next = m_State;
-            try {
-                list["version"] = qMax(list["version"].toInteger(), m_Floor) + 1;
-                if (keyChange != KeyChange::None) {
-                    append(list, "links", signLink(keys.now, publicOf(KeyType::Sign, keys.next)), MAX_LINKS);
-                    sealForAll(list, nextSeed);
-                    next.seed = nextSeed;
-                }
-                error = commit(next, list, keys.next);
-            } catch (const Refusal& refusal) {
-                error = refusal.code;
-            }
-            if (error.isEmpty()) {
-                done();
-                if (keyChange != KeyChange::None) {
-                    emit sheetMade(keyChange == KeyChange::NewWords ? QString::fromLatin1(nextWords) : QString(), recoveryCode(nextSeed));
-                }
-            }
-            finish(error);
+            m_Pending = [=]() { apply(keys, keyChange, change, done); };
+            emit sheetMade(QString::fromLatin1(keys.nextWords), recoveryCode(keys.nextSeed));
         });
     };
     if (gathered) {
@@ -740,6 +741,46 @@ void Account::edit(const QString& typed, KeyChange keyChange, bool gathered, Cha
     }
     else {
         gather(make);
+    }
+}
+
+void Account::apply(const Keys& keys, KeyChange keyChange, const Change& change, const std::function<void()>& done)
+{
+    QString error = !trustedOther().isEmpty() ? "merge_first" : m_State.list != keys.before ? "list_changed" : QString();
+    QJsonObject list = this->list();
+    if (error.isEmpty()) {
+        error = change(list);
+    }
+    if (!error.isEmpty()) {
+        finish(error);
+        return;
+    }
+
+    State next = m_State;
+    try {
+        list["version"] = qMax(list["version"].toInteger(), m_Floor) + 1;
+        if (keyChange != KeyChange::None) {
+            append(list, "links", signLink(keys.mine, publicOf(KeyType::Sign, keys.next)), MAX_LINKS);
+            sealForAll(list, keys.nextSeed);
+            next.seed = keys.nextSeed;
+        }
+        error = commit(next, list, keys.next);
+    } catch (const Refusal& refusal) {
+        error = refusal.code;
+    }
+    if (error.isEmpty()) {
+        done();
+        if (keyChange == KeyChange::NewSeed) {
+            emit sheetMade(QString(), recoveryCode(keys.nextSeed));
+        }
+    }
+    finish(error);
+}
+
+void Account::confirmWords(bool kept)
+{
+    if (const auto pending = std::exchange(m_Pending, {})) {
+        kept ? pending() : finish("cancelled");
     }
 }
 
@@ -858,8 +899,8 @@ void Account::leave()
 QVariantList Account::questions() const
 {
     QVariantList questions;
-    const auto other = std::find_if(m_Others.begin(), m_Others.end(), [](const Other& other) { return other.trusted; });
-    if (other == m_Others.end()) {
+    const auto other = m_Others.constFind(trustedOther());
+    if (other == m_Others.constEnd()) {
         return questions;
     }
     const QJsonObject mine = list();
@@ -893,8 +934,8 @@ QVariantList Account::questions() const
 
 void Account::answer(const QString& key, bool stays)
 {
-    const auto other = std::find_if(m_Others.begin(), m_Others.end(), [](const Other& other) { return other.trusted; });
-    if (other == m_Others.end()) {
+    const auto other = m_Others.constFind(trustedOther());
+    if (other == m_Others.constEnd()) {
         return;
     }
     if (m_Answered != other->list.list) {
@@ -925,83 +966,65 @@ void Account::merge(const QString& typed, const QString& typedTheirs)
         return;
     }
 
-    struct Keys
-    {
-        QString error;
-        Secret mine, theirs, next;
-        QString host;
-    };
     gather([=]() {
         if (m_Others.isEmpty() || m_State.seed.isEmpty()) {
             finish(m_State.seed.isEmpty() ? "rejoin" : "nothing_to_merge");
             return;
         }
-        const Secret nextWords = words == theirWords ? words : newWords(); // one of the two may be known to somebody
-        const Secret nextSeed = randomBytes(16);
-        const auto work = [=, state = m_State, others = m_Others, key = key()]() {
-            Keys keys;
-            try {
-                keys.mine = accountKey(words, state.seed);
-                if (hex(publicOf(KeyType::Sign, keys.mine)) != key) {
-                    keys.error = "wrong_words";
-                    return keys;
-                }
-                for (auto it = others.begin(); it != others.end() && keys.host.isEmpty(); ++it) {
-                    keys.theirs = mergeKey(key, keys.mine, state.device, theirWords, it->list);
-                    if (!keys.theirs.isEmpty()) {
-                        keys.host = it.key();
-                    }
-                }
-                keys.next = accountKey(nextWords, nextSeed);
-            } catch (const Refusal& refusal) {
-                keys.error = refusal.code;
-            }
-            if (keys.error.isEmpty() && keys.host.isEmpty()) {
-                keys.error = "no_match"; // other words, or a list that a computer made up
-            }
-            return keys;
-        };
-        inBackground(work, [=, before = m_State.list](const Keys& keys) {
-            if (!keys.error.isEmpty() || m_State.list != before || !m_Others.contains(keys.host)) {
-                finish(keys.error.isEmpty() ? "list_changed" : keys.error);
-                return;
-            }
-            // Only this one is asked about, now that it is known to be real
-            const Other other { m_Others[keys.host].list, true };
-            m_Others = { { keys.host, other } };
-
-            State next = m_State;
-            QString error, validWords;
-            try {
-                const QJsonObject theirs = readList(other.list.list);
-                Merged merged = mergeLists(list(), theirs, m_Answered == other.list.list ? m_Answers : QMap<QString, bool>());
-                Secret signer = keys.mine;
-                if (merged.signer == "theirs") {
-                    signer = keys.theirs;
-                    next.seed = openSecret("seed", next.device, raw(ownEntryIn(theirs)["seed"].toString()));
-                    validWords = words == theirWords ? QString() : QString::fromLatin1(theirWords);
-                }
-                else if (merged.signer == "new") {
-                    signer = keys.next;
-                    next.seed = nextSeed;
-                    validWords = words == nextWords ? QString() : QString::fromLatin1(nextWords);
-                    append(merged.list, "links", signLink(keys.theirs, publicOf(KeyType::Sign, signer)), MAX_LINKS);
-                    if (keys.theirs != keys.mine) {
-                        append(merged.list, "links", signLink(keys.mine, publicOf(KeyType::Sign, signer)), MAX_LINKS);
-                    }
-                }
-                sealForAll(merged.list, next.seed);
-                merged.list["version"] = qMax(merged.list["version"].toInteger(), m_Floor + 1);
-                error = commit(next, merged.list, signer, other.list);
-                if (error.isEmpty() && merged.signer != "mine") {
-                    emit sheetMade(validWords, recoveryCode(next.seed));
-                }
-            } catch (const Refusal& refusal) {
-                error = refusal.code;
-            }
-            finish(error);
-        });
+        // One of the two may be known to somebody
+        makeKeys(words, theirWords, words == theirWords ? words : newWords(), randomBytes(16), [this](const Keys& keys) { applyMerge(keys, false); });
     });
+}
+
+// shown: the person has the new words, if there are any
+void Account::applyMerge(const Keys& keys, bool shown)
+{
+    if (m_State.list != keys.before || !m_Others.contains(keys.host)) {
+        finish(keys.host.isEmpty() ? "no_match" : "list_changed"); // no_match: other words, or a list that a computer made up
+        return;
+    }
+    // Only this one is asked about, now that it is known to be real
+    const Other other = m_Others[keys.host];
+    m_Others = { { keys.host, other } };
+
+    State next = m_State;
+    QString error;
+    try {
+        const QJsonObject theirs = readList(other.list.list);
+        Merged merged = mergeLists(list(), theirs, m_Answered == other.list.list ? m_Answers : QMap<QString, bool>());
+        const bool newWords = merged.signer == "new" && keys.nextWords != keys.words;
+        if (newWords && !shown) {
+            m_Pending = [=]() { applyMerge(keys, true); };
+            emit sheetMade(QString::fromLatin1(keys.nextWords), recoveryCode(keys.nextSeed));
+            return;
+        }
+
+        Secret signer = keys.mine;
+        if (merged.signer == "theirs") {
+            signer = keys.theirs;
+            next.seed = openSecret("seed", next.device, raw(ownEntryIn(theirs)["seed"].toString()));
+        }
+        else if (merged.signer == "new") {
+            signer = keys.next;
+            next.seed = keys.nextSeed;
+            append(merged.list, "links", signLink(keys.theirs, publicOf(KeyType::Sign, signer)), MAX_LINKS);
+            if (keys.theirs != keys.mine) {
+                append(merged.list, "links", signLink(keys.mine, publicOf(KeyType::Sign, signer)), MAX_LINKS);
+            }
+        }
+        sealForAll(merged.list, next.seed);
+        merged.list["version"] = qMax(merged.list["version"].toInteger(), m_Floor + 1);
+        next.merged.append(hex(sha256(other.list.list)));
+        next.merged = next.merged.mid(qMax(0, int(next.merged.size()) - MAX_LINKS));
+        error = commit(next, merged.list, signer, other.list);
+        if (error.isEmpty() && merged.signer != "mine" && !newWords) {
+            const bool theirWords = merged.signer == "theirs" && keys.words != keys.theirWords;
+            emit sheetMade(theirWords ? QString::fromLatin1(keys.theirWords) : QString(), recoveryCode(next.seed));
+        }
+    } catch (const Refusal& refusal) {
+        error = refusal.code;
+    }
+    finish(error);
 }
 
 void Account::setJoin(const QVariantMap& values)
@@ -1022,7 +1045,7 @@ void Account::showCode()
             finish("cancelled");
             return;
         }
-        if (hasTrustedOther() || m_State.seed.isEmpty()) {
+        if (!trustedOther().isEmpty() || m_State.seed.isEmpty()) {
             setJoin({});
             finish(m_State.seed.isEmpty() ? "rejoin" : "merge_first");
             return;
@@ -1183,8 +1206,8 @@ void Account::enterCode(const QString& typed)
     m_Typing.reset(new Typing { { code, {}, randomBytes(32), randomBytes(32), {}, false }, joinKeys(code), startWatch() });
     m_Typing->session.join = write({ { "type", "join" }, { "id", hex(randomBytes(16)) }, { "commit", joinCommit(m_Typing->session.nonce) },
                                      { "device", selfAs(m_Typing->session.device) } });
-    setJoin({ { "state", "looking" } });
     sendJoin();
+    setJoin({ { "state", "looking" } });
     finish();
 }
 
@@ -1202,8 +1225,8 @@ void Account::sendJoin()
         if (status == 200) {
             receiveJoin(body);
         }
-        else if (status == 404 && m_Typing->session.waiting.isEmpty() && ++m_Typing->misses == JOIN_MISSES) {
-            endTyping("nobody"); // a wrong or old code, or the other side is gone
+        else if (status != 429 && m_Typing->session.waiting.isEmpty() && ++m_Typing->misses == JOIN_MISSES) {
+            endTyping(status == 404 ? "nobody" : statusCode(status)); // nobody: a wrong or old code, or the other side is gone
         }
         if (m_Typing && m_Typing->list.list.isEmpty()) {
             QTimer::singleShot(status == 429 ? LIMITED_INTERVAL_MS : JOIN_INTERVAL_MS, this, guarded([this]() { sendJoin(); }));
@@ -1245,7 +1268,9 @@ void Account::confirmDigits()
     if (m_Typing && m_Join["state"] == "compare") {
         m_Typing->confirmed = true;
         setJoin({ { "state", "waiting" } });
-        useJoined();
+        if (m_Typing) { // whoever heard of it may have cancelled
+            useJoined();
+        }
     }
 }
 

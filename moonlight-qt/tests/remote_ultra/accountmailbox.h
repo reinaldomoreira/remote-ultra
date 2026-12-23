@@ -24,6 +24,8 @@ public:
     std::function<void(QByteArray&)> onRequest;
     std::function<void(QByteArray&)> onAnswer;
     int connections = 0;
+    QList<QByteArray> heads; // of every HTTP request
+    QByteArray refusal; // the headers of a 401 to everything
     QHash<QString, int> missed; // requests to a topic where nobody listened
 
     FakeMailbox() : m_WebSockets(QString(), QWebSocketServer::NonSecureMode)
@@ -84,6 +86,11 @@ private:
             return;
         }
         const QByteArray head = data.left(end).toLower();
+        if (!refusal.isEmpty()) {
+            heads.append(head);
+            respond(socket, "401 Unauthorized\r\n" + refusal);
+            return;
+        }
         const QString topic = QString::fromLatin1(head.split(' ')[1].mid(4));
         if (head.startsWith("get")) {
             const auto secret = head.indexOf("authorization: bearer ");
@@ -235,6 +242,9 @@ private:
                 list = brought->list;
                 signature = brought->signature;
                 account = readList(list)["key"].toString();
+                if (deviceOf(readList(list), key()).isEmpty()) {
+                    setOnline(false); // it has left, and never answers again
+                }
             }
             answer["code"] = code == "accepted" || member ? code : "unknown_sender";
             if (code == "accepted" || code == "same" || !member) {

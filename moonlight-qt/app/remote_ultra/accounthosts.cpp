@@ -7,6 +7,8 @@
 
 #include <Limelight.h>
 
+#include <atomic>
+
 #include <QLocale>
 #include <QReadLocker>
 #include <QSysInfo>
@@ -99,17 +101,21 @@ bool ComputerManager::addAccountHost(const QSslCertificate& certificate, const Q
     handleComputerStateChanged(computer);
 
     // More addresses than a computer has places for: the first that answers with this certificate becomes its address
+    const auto found = std::make_shared<std::atomic_bool>(false);
     for (const NvAddress& address : addresses) {
-        QThreadPool::globalInstance()->start([computer, certificate, address, addresses]() {
+        QThreadPool::globalInstance()->start([computer, certificate, address, addresses, found]() {
             {
                 QReadLocker lock(&computer->lock);
-                if (computer->state == NvComputer::CS_ONLINE || computer->isDeleted()) {
+                if (*found || computer->state == NvComputer::CS_ONLINE || computer->isDeleted()) {
                     return;
                 }
             }
             try {
                 (void)NvHTTP(address, 0, certificate, true).getServerInfo(NvHTTP::NVLL_NONE, true);
             } catch (...) {
+                return;
+            }
+            if (found->exchange(true)) {
                 return;
             }
             QWriteLocker lock(&computer->lock);

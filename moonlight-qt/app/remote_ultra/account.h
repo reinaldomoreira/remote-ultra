@@ -25,7 +25,8 @@ class Account : public QObject
     // False while this product has no mailbox: then nothing here does anything
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
-    // "none", "member", or "rejoin": this device has to join again before it can change anything
+    // "none", "member", "rejoin": this device has to join again before it can change anything, or "damaged": what is saved can't
+    // be read, and leave() gives it up
     Q_PROPERTY(QString state READ state NOTIFY changed)
     // { key, kind, name, self, confirmed, code, otherCertificate }. otherCertificate: this computer was paired with another
     // one, which stays until the person deletes it from the list of computers
@@ -86,6 +87,8 @@ public:
     Q_INVOKABLE void recover(const QString& code, const QString& words);
     Q_INVOKABLE void remove(const QString& key, const QString& words);
     Q_INVOKABLE void changeWords(const QString& words);
+    // After sheetMade() with new words that nothing uses yet, `busy` stays true until this: whether the person wrote them down
+    Q_INVOKABLE void confirmWords(bool kept);
     // Forgets the account on this device only
     Q_INVOKABLE void leave();
     Q_INVOKABLE void answer(const QString& key, bool stays);
@@ -96,7 +99,8 @@ public:
 signals:
     void changed();
     void finished(const QString& code);
-    // For paper, once: nothing keeps them. words: empty if those that the person typed are still right
+    // For paper, once: nothing keeps them. words: empty if those that the person typed are still right. Before new words
+    // replace others it waits for confirmWords(), as losing them would lock the account
     void sheetMade(const QString& words, const QString& recoveryCode);
     void deviceAdded(const QString& name, const QString& kind);
     // Another device removed this one: the account is gone from here
@@ -114,6 +118,7 @@ private:
         QByteArray signature;
         QMap<QString, int> confirmed; // the version that each host has
         QJsonArray leaving; // removed hosts that don't know it yet
+        QStringList merged; // SHA-256 of lists that are part of ours: who still has one is only behind
     };
     struct Watch
     {
@@ -142,6 +147,15 @@ private:
         AccountFormat::Signed list;
         bool trusted; // somebody with the words of this account made it
     };
+    // What scrypt gives for an edit or a merge
+    struct Keys
+    {
+        QString error;
+        Secret words, theirWords, nextWords, nextSeed;
+        Secret mine, theirs, next;
+        QString host; // of the first list that the words fit, which theirs signed
+        QByteArray before; // the list that all this is for
+    };
 
     template<typename Function> auto guarded(Function function);
     template<typename Work, typename Then> void inBackground(Work work, Then then);
@@ -167,11 +181,15 @@ private:
     void takeAnswer(const QJsonObject& host, const QJsonObject& answer);
     void consider(const QJsonObject& host, const AccountFormat::Signed& theirs);
     void takeOver(const AccountFormat::Signed& theirs);
-    void confirm(const QString& host, int version);
+    void confirm(const QString& host, int version, bool leaves = false);
     void gather(std::function<void()> done, int round = 0);
-    bool hasTrustedOther() const;
+    // By host; empty if there is none
+    QString trustedOther() const;
 
     using Change = std::function<QString(QJsonObject& list)>;
+    void makeKeys(const Secret& words, const Secret& theirWords, const Secret& nextWords, const Secret& nextSeed, std::function<void(const Keys&)> then);
+    void apply(const Keys& keys, KeyChange keyChange, const Change& change, const std::function<void()>& done);
+    void applyMerge(const Keys& keys, bool shown);
     void edit(const QString& words, KeyChange keyChange, bool gathered, Change change, std::function<void()> done = [] {});
     QString commit(State next, const QJsonObject& list, const Secret& key, const AccountFormat::Signed& alsoAfter = {});
     void sendToAll();
@@ -196,6 +214,8 @@ private:
     Secret m_Saved; // m_State as it was last read or written
     int m_Generation = 0; // answers for an account that is gone are dropped
     bool m_Busy = false;
+    bool m_Damaged = false;
+    std::function<void()> m_Pending; // the change that waits for confirmWords()
 
     QHash<QString, QString> m_Codes; // the last answer of each host
     QHash<QString, int> m_Sent; // the version sent to each host since the last refresh

@@ -21,6 +21,7 @@ moonlight:
   - 'packaging/linux/icon.svg'
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
+  - 'mailbox/*.mjs' # the client's tests join through it
   - *account
   - 'packaging/account-words*.txt'
 android:
