@@ -82,7 +82,8 @@ install $xvfb
 check_client
 
 step 'stream with the installed programs'
-as_tester xvfb-run -a -s '-screen 0 1280x720x24' node /tooling/e2e-stream.mjs --encoder software --decoder software \
+# Arch's Xvfb 26.1 calls its monitor 1280x1024 whatever its screen is, and the host can't capture more than the screen
+as_tester xvfb-run -a -s '-screen 0 1280x1024x24' node /tooling/e2e-stream.mjs --encoder software --decoder software \
   --host /usr/bin/sunshine --client "/usr/bin/$slug" || {
   for log in /tmp/remote-ultra-e2e-*/*.out; do
     echo "== $log"
