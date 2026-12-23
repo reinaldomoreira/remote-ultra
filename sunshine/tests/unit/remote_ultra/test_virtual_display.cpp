@@ -206,6 +206,13 @@ TEST_F(VirtualDisplayTest, IsInUseUntilTheMonitorIsRemoved) {
   EXPECT_FALSE(manager->in_use());
 }
 
+TEST_F(VirtualDisplayTest, SelectorsNameTheMonitorsThatExist) {
+  EXPECT_TRUE(manager->selectors().empty());
+  auto asked = session("a");
+  ASSERT_FALSE(manager->attach(asked, false));
+  EXPECT_EQ(manager->selectors(), std::vector {asked.output_name});
+}
+
 TEST_F(VirtualDisplayTest, MissingClientModeFallsBackTo1080p60) {
   auto asked = session("a");
   asked.width = asked.height = asked.fps = 0;

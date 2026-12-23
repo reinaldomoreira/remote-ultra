@@ -333,6 +333,15 @@ namespace remote_ultra::virtual_display {
     return in_use_;
   }
 
+  std::vector<std::string> manager_t::selectors() {
+    std::scoped_lock lock {mutex_};
+    std::vector<std::string> selectors;
+    for (const auto &slot : slots_) {
+      selectors.push_back(slot.monitor->selector());
+    }
+    return selectors;
+  }
+
   void manager_t::shutdown() {
     std::scoped_lock lock {mutex_};
     while (!slots_.empty()) {
@@ -371,7 +380,8 @@ namespace remote_ultra::virtual_display {
     app.put("IsHdrSupported", video::active_hevc_mode >= 3 ? 1 : 0);
     app.put("AppTitle", "Virtual monitor");
     app.put("ID", ENTRY_APPID);
-    app.put("RemoteUltraMonitor", 1);
+    // Not 1, a real monitor: opening it creates one, so the client leaves it out of "Open All Monitors"
+    app.put("RemoteUltraMonitor", 2);
     apps.push_back({"App", app});
   }
 
@@ -381,6 +391,10 @@ namespace remote_ultra::virtual_display {
 
   bool in_use() {
     return manager().in_use();
+  }
+
+  std::vector<std::string> selectors() {
+    return manager().selectors();
   }
 
   void shutdown() {

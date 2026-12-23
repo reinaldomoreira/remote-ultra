@@ -576,7 +576,7 @@ namespace stream {
     std::uint32_t launch_session_id;  ///< RTSP launch-session ID associated with this stream.
     std::string client_cert;  ///< PEM certificate for the paired client owning the stream.
     bool is_monitor {};  ///< Whether the session shows a monitor and outlives the app.
-    std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive; null without one.
+    std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive, or its real one in the client's app list.
     std::string input_session_id;  ///< Stable client identity used to retain input devices across resume.
 
     safe::mail_raw_t::event_t<bool> shutdown_event;  ///< Event raised when the stream should shut down.

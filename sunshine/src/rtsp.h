@@ -110,7 +110,7 @@ namespace rtsp_stream {
     std::string client_cert;  ///< PEM certificate for the paired Moonlight client.
     std::string output_name;  ///< Monitor this session is pinned to; empty follows the configured output.
     bool is_monitor {};  ///< Whether the client opened a monitor, not an app, so the session outlives the app.
-    std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive; null without one.
+    std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive, or its real one in the client's app list.
   };
 
   /**

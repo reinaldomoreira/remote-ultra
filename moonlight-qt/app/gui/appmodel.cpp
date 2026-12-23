@@ -77,7 +77,7 @@ QString AppModel::openAllMonitors()
 
     for (int i = 0; i < m_VisibleApps.count(); i++) {
         const NvApp& app = m_VisibleApps.at(i);
-        if (app.isMonitor && !app.hidden && !isMonitorOpen(app)) {
+        if (app.isMonitor && !app.isVirtualMonitor && !app.hidden && !isMonitorOpen(app)) {
             const QString monitorError = openMonitor(i);
             if (!monitorError.isEmpty()) {
                 error = monitorError;
@@ -93,7 +93,7 @@ int AppModel::monitorCount() const
     int count = 0;
 
     for (const NvApp& app : m_VisibleApps) {
-        if (app.isMonitor && !app.hidden) {
+        if (app.isMonitor && !app.isVirtualMonitor && !app.hidden) {
             count++;
         }
     }
