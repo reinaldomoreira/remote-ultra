@@ -157,7 +157,7 @@ async function main() {
     const network = (flag, { silent: quiet = false } = {}) => {
       const rules = ['INPUT -s 10.0.2.2 -p udp', ...[port - 5, port, port + 21].map((p) => `OUTPUT -d 10.0.2.2 -p tcp --dport ${p}`)];
       if (!quiet) rules.push('OUTPUT -d 10.0.2.2 -p udp');
-      for (const rule of rules) shell(`iptables ${flag} ${rule} -j DROP`);
+      for (const rule of rules) shell(`iptables -w ${flag} ${rule} -j DROP`);
     };
     const search = () => find('the search for the host', 40, ({ text }) => text === `Looking for ${HOST_NAME}…`);
 
