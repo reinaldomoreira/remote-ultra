@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $script = "$PSScriptRoot\..\..\src_assets\windows\remote_ultra\import-stock-config.ps1"
 $root = Join-Path ([IO.Path]::GetTempPath()) "remote-ultra-import-$PID"
 $ourName = 'Our Host'
-$stock = "$root\Stock (x) `$1"  # signs that mean something in a pattern
+$stock = "$root\2024 (x) `$1"  # signs that mean something in a pattern
 
 function Assert($Condition, [string]$What) { if (-not $Condition) { throw "FAILED: $What" } }
 function Write-File([string]$Path, [string]$Text) {
@@ -28,9 +28,12 @@ try {
     Write-File "$stock\config\sunshine.log" 'log'
     Write-File "$stock\config\sunshine.log.1" 'log'
     Write-File "$root\elsewhere\cert.pem" 'certificate elsewhere'
-    Write-File "$stock\config\sunshine.conf" "sunshine_name = Caf$unusual`r`ncert = $root\elsewhere\cert.pem`r`nlog_path = $root\elsewhere\my.log`r`npkey = credentials/cakey.pem`r`n"
+    Write-File "$stock\config\sunshine.conf" "sunshine_name = Caf$unusual`r`ncert = $root\elsewhere\cert.pem # mine`r`nfile_apps = $root\elsewhere\apps.json`r`nlog_path = $root\elsewhere\my.log`r`npkey = credentials/cakey.pem`r`n"
     $json = "$stock".Replace('\', '\\')
     Write-File "$stock\config\apps.json" "{`"a`":`"$json\\config\/covers\/1.png`",`"b`":`"$($stock.Replace('\', '\/'))\/assets\/steam.png`",`"c`":`"$json\\my script.bat`"}"
+    Write-File "$root\elsewhere\apps.json" "{`"a`":`"$json\\config\/covers\/2.png`"}"
+    Write-File "$stock\config\display_device.state" 'screens'
+    [IO.File]::SetAttributes("$stock\config\apps.json", 'ReadOnly')
     $before = Get-Hashes $stock
 
     Write-Host 'copies everything but the logs'
@@ -40,6 +43,8 @@ try {
     Assert ([IO.File]::ReadAllText("$ours\config\sunshine_state.json") -match 'stock') 'pairings'
     Assert ([IO.File]::Exists("$ours\config\covers\1.png")) 'covers'
     Assert (-not [IO.File]::Exists("$ours\config\sunshine.log") -and -not [IO.File]::Exists("$ours\config\sunshine.log.1")) 'logs stay behind'
+    Assert (-not [IO.File]::Exists("$ours\config\display_device.state")) 'so do the screens of a stream'
+    Assert ([IO.File]::ReadAllText("$ours\config\credentials\cert-cert.pem") -eq 'certificate elsewhere') 'files kept elsewhere'
     Assert (-not (Test-Path "$ours\config.importing")) 'nothing left over'
 
     Write-Host 'protects the credentials'
@@ -52,11 +57,12 @@ try {
     $apps = [IO.File]::ReadAllText("$ours\config\apps.json")
     $json = $ours.Replace('\', '\\')
     Assert $apps.Contains("`"$json\\config\/covers\/1.png`"") 'cover'
+    Assert ([IO.File]::ReadAllText("$ours\config\credentials\file_apps-apps.json").Contains("$json\\config\/covers\/2.png")) 'cover in apps kept elsewhere'
     Assert $apps.Contains("`"$($ours.Replace('\', '\/'))\/assets\/steam.png`"") 'asset'
     Assert $apps.Contains('\\my script.bat') 'own files stay where they are'
     Assert (-not $apps.Contains("$json\\my script.bat")) 'own files stay where they are'
     $conf = [IO.File]::ReadAllText("$ours\config\sunshine.conf")
-    Assert ($conf -ceq "sunshine_name = Caf$unusual`r`ncert = credentials/cert-cert.pem`r`nlog_path = sunshine.log`r`npkey = credentials/cakey.pem`r`n") "settings: $conf"
+    Assert ($conf -ceq "sunshine_name = Caf$unusual`r`ncert = credentials/cert-cert.pem # mine`r`nfile_apps = credentials/file_apps-apps.json`r`nlog_path = sunshine.log`r`npkey = credentials/cakey.pem`r`n") "settings: $conf"
 
     Write-Host 'leaves the files of stock Sunshine alone'
     Assert ((Get-Hashes $stock) -eq $before) 'stock files'
@@ -93,5 +99,6 @@ try {
     Assert (-not (Test-Path "$root\alone\config")) 'no folder'
     Write-Host 'All passed'
 } finally {
+    if ([IO.File]::Exists("$stock\config\apps.json")) { [IO.File]::SetAttributes("$stock\config\apps.json", 'Normal') }
     if (Test-Path -LiteralPath $root) { [IO.Directory]::Delete($root, $true) }
 }

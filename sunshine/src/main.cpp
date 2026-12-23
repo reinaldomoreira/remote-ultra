@@ -296,8 +296,8 @@ int main(int argc, char *argv[]) {
   }
 
 #ifdef _WIN32
-  if (remote_ultra::stock::blocks_start()) {
-    return ERROR_SHUTDOWN_IN_PROGRESS;  // sunshinesvc stops instead of trying again
+  if (const auto exit_code = remote_ultra::stock::blocks_start()) {
+    return exit_code;
   }
 
   config::select_all_gamepad_drivers_if_licensed(lvh::get_license_status().license.licensed());

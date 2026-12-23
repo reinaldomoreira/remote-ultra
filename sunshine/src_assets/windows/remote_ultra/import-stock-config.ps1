@@ -1,7 +1,8 @@
 # Copies the settings and pairings of stock Sunshine into this program's config folder, once: only while ours has no files.
 # Run it as administrator, before the first start and with stock Sunshine stopped. It never changes stock's files.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File import-stock-config.ps1 [-Target <our folder>] [-Source <stock's folder>]
-# Exit code 0: copied, or nothing to do. 1: failed; ours is still empty, so it can run again.
+# Exit code 0: copied, or nothing to do. 1: failed; ours is still empty, so it can run again until the first start,
+# which creates files there.
 param(
     [string]$Target = (Split-Path -Parent $PSScriptRoot),
     [string]$Source
@@ -25,6 +26,11 @@ function New-CredentialsFolder([string]$Path) {
     if ($LASTEXITCODE) { throw "Couldn't protect $Path" }
 }
 
+function Copy-File([string]$From, [string]$To) {
+    [IO.File]::Copy($From, $To)
+    [IO.File]::SetAttributes($To, 'Normal')  # a read-only copy could be neither changed nor deleted
+}
+
 function Copy-Folder([string]$From, [string]$To) {
     [void][IO.Directory]::CreateDirectory($To)
     foreach ($item in Get-ChildItem -LiteralPath $From -Force) {
@@ -32,23 +38,24 @@ function Copy-Folder([string]$From, [string]$To) {
         if (Test-Link $item.FullName) { Write-Output "Skipped the link $($item.FullName)"; continue }
         $path = Join-Path $To $item.Name
         if ($item.PSIsContainer) { Copy-Folder $item.FullName $path }
-        elseif ($item.Name -notmatch '\.log(\.\d+)?$') { [IO.File]::Copy($item.FullName, $path) }
+        # display_device.state undoes what stock's own stream changed on the screens.
+        elseif ($item.Name -notmatch '\.log(\.\d+)?$|^display_device\.state$') { Copy-File $item.FullName $path }
     }
 }
 
 # Files that the settings keep outside of the config folder: ours get copies, or both programs would write to the same ones.
 function Copy-OutsideFiles([string]$Text, [string]$StockConfig, [string]$Staging) {
     foreach ($key in 'file_state', 'credentials_file', 'file_apps', 'pkey', 'cert', 'log_path') {
-        $line = [regex]"(?m)^[ \t]*$key[ \t]*=[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)"
+        $line = [regex]"(?m)^[ \t]*$key[ \t]*=[ \t]*([^#\r\n]*?)(?=[ \t]*(#|\r?$))"
         $match = $line.Match($Text)
         if (-not $match.Success -or -not $match.Groups[1].Value) { continue }
         $file = [IO.Path]::GetFullPath([IO.Path]::Combine($StockConfig, $match.Groups[1].Value))
         if ($file.StartsWith("$StockConfig\", 'OrdinalIgnoreCase')) { continue }
         $ours = "credentials/$key-$([IO.Path]::GetFileName($file))"
         if ($key -eq 'log_path') { $ours = 'sunshine.log' }
-        elseif ([IO.File]::Exists($file)) {
+        else {
             if (Test-Link $file) { throw "$file is a link" }
-            [IO.File]::Copy($file, (Join-Path $Staging $ours))
+            Copy-File $file (Join-Path $Staging $ours)
         }
         $Text = $Text.Remove($match.Index, $match.Length).Insert($match.Index, "$key = $ours")
     }
@@ -64,6 +71,8 @@ try {
     $stockConfig = "$Source\config"
 
     if ($Source -eq $Target) { Write-Output 'No other Sunshine to copy settings from'; exit 0 }
+    # What an interrupted run left. Directory.Delete doesn't follow links; Remove-Item may.
+    if (Test-Path -LiteralPath $staging) { [IO.Directory]::Delete($staging, $true) }
     if ((Test-Path -LiteralPath $config) -and (Get-ChildItem -LiteralPath $config -Recurse -Force -File | Select-Object -First 1)) {
         Write-Output 'There are settings already: nothing copied'
         exit 0
@@ -71,20 +80,20 @@ try {
     if (-not (Test-Path -LiteralPath $stockConfig -PathType Container)) { Write-Output 'No settings of stock Sunshine found'; exit 0 }
     if (Test-Link $stockConfig) { throw "$stockConfig is a link" }
 
-    # What an interrupted run left. Directory.Delete doesn't follow links; Remove-Item may.
-    if (Test-Path -LiteralPath $staging) { [IO.Directory]::Delete($staging, $true) }
     New-CredentialsFolder "$staging\credentials"
     Copy-Folder $stockConfig $staging
 
     # Covers and assets are stored with their full path: C:\a, C:/a, or in JSON C:\\a and C:\/a.
     $parts = $Source.Split('\') | ForEach-Object { [regex]::Escape($_) }
-    $stockPath = [regex]"(?i)$($parts[0])(\\\\|\\/|\\|/)$($parts[1..$parts.Count] -join '\1')(?=(\\\\|\\/|\\|/)(config|assets)(\\|/))"
+    $stockPath = [regex]"(?i)$($parts[0])(\\\\|\\/|\\|/)$($parts[1..$parts.Count] -join '\k<1>')(?=(\\\\|\\/|\\|/)(config|assets)(\\|/))"
     $ourPath = { param($match) $Target.Replace('\', $match.Groups[1].Value) }
-    foreach ($file in Get-ChildItem -LiteralPath $staging -File -Force | Where-Object { $_.Extension -in '.conf', '.json' }) {
+    $conf = "$staging\sunshine.conf"
+    if (Test-Path -LiteralPath $conf) {
+        [IO.File]::WriteAllText($conf, (Copy-OutsideFiles ([IO.File]::ReadAllText($conf)) $stockConfig $staging))
+    }
+    foreach ($file in Get-ChildItem -LiteralPath $staging, "$staging\credentials" -File -Force | Where-Object { $_.Extension -in '.conf', '.json' }) {
         $text = [IO.File]::ReadAllText($file.FullName)
-        $new = $text
-        if ($file.Name -eq 'sunshine.conf') { $new = Copy-OutsideFiles $new $stockConfig $staging }
-        $new = $stockPath.Replace($new, [Text.RegularExpressions.MatchEvaluator]$ourPath)
+        $new = $stockPath.Replace($text, [Text.RegularExpressions.MatchEvaluator]$ourPath)
         if ($new -cne $text) { [IO.File]::WriteAllText($file.FullName, $new) }
     }
 

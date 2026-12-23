@@ -14,8 +14,10 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // local includes
@@ -34,12 +36,27 @@ namespace remote_ultra::stock {
     constexpr auto SERVICE = L"SunshineService";
     constexpr auto PROGRAM = L"sunshine.exe";  // of both products
 
+    /**
+     * @brief Check stock's service.
+     *
+     * @return `true` when it runs, or when Windows is still going to start it after this boot.
+     */
     bool is_service_active() {
       using handle_t = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, decltype(&CloseServiceHandle)>;
       const handle_t manager {OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), CloseServiceHandle};
-      const handle_t service {manager ? OpenServiceW(manager.get(), SERVICE, SERVICE_QUERY_STATUS) : nullptr, CloseServiceHandle};
+      const handle_t service {manager ? OpenServiceW(manager.get(), SERVICE, SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG) : nullptr, CloseServiceHandle};
       SERVICE_STATUS status {};
-      return service && QueryServiceStatus(service.get(), &status) && status.dwCurrentState != SERVICE_STOPPED;
+      if (!service || !QueryServiceStatus(service.get(), &status)) {
+        return false;
+      }
+      if (status.dwCurrentState != SERVICE_STOPPED) {
+        return true;
+      }
+
+      std::array<QUERY_SERVICE_CONFIGW, 8192 / sizeof(QUERY_SERVICE_CONFIGW)> config;  // 8 KiB is the most Windows returns
+      DWORD size = 0;
+      return status.dwWin32ExitCode == ERROR_SERVICE_NEVER_STARTED && QueryServiceConfigW(service.get(), config.data(), sizeof(config), &size) &&
+             config.front().dwStartType == SERVICE_AUTO_START;
     }
 
     /**
@@ -104,37 +121,28 @@ namespace remote_ultra::stock {
       return false;
     }
 
-    /**
-     * @brief Find out why the host can't start.
-     *
-     * @param as_service Whether it starts as a service. Stock's service then counts from the moment Windows
-     *                   starts it: at boot, neither of the two has opened its ports yet.
-     * @return Sentence for the user, or an empty string.
-     */
-    std::string reason(bool as_service) {
-      if (as_service && is_service_active()) {
-        return "Sunshine is running on this computer, and " PROJECT_NAME " can't run at the same time. In the Windows Services app, stop \"Sunshine Service\" and set its startup type to Disabled. Then open " PROJECT_NAME " again."s;
-      }
-      if (are_ports_taken()) {
-        return "Sunshine or another copy of " PROJECT_NAME " is running on this computer and uses the same ports. Close it, then open " PROJECT_NAME " again."s;
-      }
-      return {};
-    }
+    constexpr auto SERVICE_IN_CHARGE = "Sunshine is running on this computer or starts with Windows, and " PROJECT_NAME " can't run at the same time. In the Windows Services app, stop \"Sunshine Service\" and set its startup type to Disabled. Then open " PROJECT_NAME " again."sv;
+    constexpr auto PORTS_TAKEN = "Sunshine or another copy of " PROJECT_NAME " is running on this computer and uses the same ports. Close it, then open " PROJECT_NAME " again."sv;
   }  // namespace
 
-  bool blocks_start() {
-    // As platf::restart() tells them apart: a service has no console.
-    const auto text = reason(GetConsoleWindow() == nullptr);
-    if (!text.empty()) {
-      BOOST_LOG(fatal) << text;
+  int blocks_start() {
+    // As platf::restart() tells them apart: a service has no console. Only a service competes with stock's from boot on,
+    // before either has opened its ports.
+    if (GetConsoleWindow() == nullptr && is_service_active()) {
+      BOOST_LOG(fatal) << SERVICE_IN_CHARGE;
+      return ERROR_SHUTDOWN_IN_PROGRESS;
     }
-    return !text.empty();
+    if (are_ports_taken()) {
+      BOOST_LOG(fatal) << PORTS_TAKEN;
+      return EXIT_FAILURE;
+    }
+    return 0;
   }
 
   bool warn_user() {
-    const auto text = reason(true);
+    const auto text = is_service_active() ? SERVICE_IN_CHARGE : are_ports_taken() ? PORTS_TAKEN : ""sv;
     if (!text.empty()) {
-      MessageBoxW(nullptr, utf_utils::from_utf8(text).c_str(), utf_utils::from_utf8(PROJECT_NAME).c_str(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+      MessageBoxW(nullptr, utf_utils::from_utf8(std::string {text}).c_str(), utf_utils::from_utf8(PROJECT_NAME).c_str(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
     }
     return !text.empty();
   }
