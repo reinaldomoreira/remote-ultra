@@ -22,7 +22,7 @@ namespace
     {
         QByteArrayList requests; // verb and path
         QByteArrayList answers;  // to the next POSTs; a DELETE gets 204
-        QTcpSocket* held = nullptr;
+        bool held = false;
         QUdpSocket audio;
 
         FakeHost()
@@ -41,7 +41,7 @@ namespace
                         answer(socket, "204 No Content\r\n\r\n");
                     }
                     else if (answers.isEmpty()) {
-                        held = socket;
+                        held = true;
                     }
                     else {
                         answer(socket, answers.takeFirst());
@@ -273,7 +273,6 @@ private slots:
         QTRY_VERIFY(host.held);
 
         window.worker->setWanted(false);
-        FakeHost::answer(host.held, host.accept());
 
         QTRY_COMPARE(host.requests.size(), 2);
         QCOMPARE(host.requests.last(), QByteArray("DELETE /remote-ultra/microphone"));

@@ -5,6 +5,7 @@
 #include <QMutex>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QPointer>
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QThread>
@@ -91,6 +92,7 @@ private:
     std::unique_ptr<OpusEncoder, void (*)(OpusEncoder*)> m_Encoder;
 
     QNetworkAccessManager* m_Nam = nullptr;
+    QPointer<QNetworkReply> m_Post;
     QUdpSocket* m_Socket = nullptr;
     QByteArray m_Sound; // less than one packet
     quint64 m_Sequence = 0;

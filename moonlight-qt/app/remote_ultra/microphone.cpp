@@ -205,7 +205,10 @@ void MicrophoneWorker::setWanted(bool wanted)
     emit changed(State::Off, QString());
     if (wasOn) {
         release();
-    } // else the answer that is on its way does it
+    }
+    else if (m_Post) {
+        m_Post->abort(); // answered() tells the host
+    }
 }
 
 void MicrophoneWorker::ask()
@@ -217,6 +220,7 @@ void MicrophoneWorker::ask()
 
     m_Busy = true;
     QNetworkReply* reply = request("POST", ASK_TIMEOUT_MS);
+    m_Post = reply;
     connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received) {
         if (received > MAX_ERROR_BYTES) {
             reply->abort();

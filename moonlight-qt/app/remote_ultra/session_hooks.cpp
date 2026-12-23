@@ -177,10 +177,11 @@ bool Session::handleMenuEvent(const SDL_Event& event)
 {
     // The event only makes an open menu show the new state, and wakes updateMicrophone()
     const bool microphoneEvent = event.type == SDL_USEREVENT && event.user.code == SDL_CODE_MICROPHONE;
+    StreamMenu::Result result = m_Menu->handleEvent(event);
     if (m_Microphone) {
+        // After the event, which was a choice between the items last drawn
         m_Menu->setMicrophone(m_Microphone->state());
     }
-    StreamMenu::Result result = m_Menu->handleEvent(event);
     bool open = m_Menu->isOpen();
 
     if (open) {
@@ -200,7 +201,7 @@ bool Session::handleMenuEvent(const SDL_Event& event)
             redrawOverlay();
         }
     }
-    else if (m_MenuOpen && (!m_MenuNotice || event.type == SDL_MOUSEBUTTONDOWN ||
+    else if (m_MenuOpen && (!m_MenuNotice || microphoneEvent || event.type == SDL_MOUSEBUTTONDOWN ||
                             (event.type == SDL_KEYDOWN && !event.key.repeat))) {
         m_MenuOpen = false;
         m_MenuNotice = false;
