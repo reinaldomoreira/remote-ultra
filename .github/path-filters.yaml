@@ -11,6 +11,7 @@ sunshine:
 moonlight: # TEMPORARY: without the shared files, so that wt/access builds only the host
   - 'moonlight-qt/**'
 stream: # the unattended stream between host and client
+  - 'sunshine/**'
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/perf.mjs'
