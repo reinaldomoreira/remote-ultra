@@ -25,6 +25,12 @@ public abstract class MdnsDiscoveryAgent {
         LimeLog.info("mDNS: "+name+" has "+v4Addrs.length+" IPv4 addresses");
         LimeLog.info("mDNS: "+name+" has "+v6Addrs.length+" IPv6 addresses");
 
+        // remote_ultra: no address to connect to
+        if (port <= 0) {
+            LimeLog.warning("mDNS: "+name+" has no port");
+            return;
+        }
+
         Inet6Address v6GlobalAddr = getBestIpv6Address(v6Addrs);
 
         // Add a computer object for each IPv4 address reported by the PC

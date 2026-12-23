@@ -20,14 +20,22 @@ public class ServerInfoTest {
     @Rule
     public final Timeout timeout = Timeout.seconds(60);
 
+    private interface Question<T> {
+        T ask(NvHTTP http) throws Exception;
+    }
+
     private static ComputerDetails poll(String httpsPort, String externalPort) throws Exception {
+        return ask(httpsPort, externalPort, http -> http.getComputerDetails(false));
+    }
+
+    private static <T> T ask(String httpsPort, String externalPort, Question<T> question) throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse.Builder().body("<root status_code=\"200\"><hostname>office</hostname>" +
                     "<HttpsPort>" + httpsPort + "</HttpsPort><ExternalPort>" + externalPort + "</ExternalPort>" +
                     "<ExternalIP>203.0.113.2</ExternalIP><PairStatus>0</PairStatus><state>FREE</state></root>").build());
             server.start();
-            return new NvHTTP(new ComputerDetails.AddressTuple("127.0.0.1", server.getPort()), 0, null, null,
-                    new HostTrustTest.NoClientCertificate()).getComputerDetails(false);
+            return question.ask(new NvHTTP(new ComputerDetails.AddressTuple("127.0.0.1", server.getPort()), 0, null, null,
+                    new HostTrustTest.NoClientCertificate()));
         }
     }
 
@@ -49,5 +57,20 @@ public class ServerInfoTest {
     @Test
     public void externalPortThatIsNone_isAnUnreadableAnswer() {
         assertThrows(IOException.class, () -> poll("47984", "-1"));
+    }
+
+    @Test
+    public void pairingWithAnHttpsPortThatIsNoNumber_fails() {
+        assertThrows(IOException.class, () -> ask("x", "47989", NvHTTP::getPairState));
+    }
+
+    @Test
+    public void requestToAnHttpsPortThatIsTooHigh_fails() {
+        assertThrows(IOException.class, () -> ask("65536", "47989", NvHTTP::getAppListRaw));
+    }
+
+    @Test
+    public void streamFromAHostWithAnExternalPortThatIsNoNumber_fails() {
+        assertThrows(IOException.class, () -> ask("47984", "x", http -> http.getComputerDetails(http.getServerInfo(true))));
     }
 }
