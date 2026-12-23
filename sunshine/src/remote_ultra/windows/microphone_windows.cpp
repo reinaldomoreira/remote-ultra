@@ -123,12 +123,17 @@ namespace remote_ultra::microphone {
           defaults.emplace_back(role, default_device(devices, flow, role));
         }
       }
-      if (!install(nullptr, path.data(), 0, nullptr)) {
+      BOOL needs_reboot = FALSE;  // asked for, or Windows would show a dialog and wait for it
+      if (!install(nullptr, path.data(), 0, &needs_reboot)) {
         BOOST_LOG(warning) << "Couldn't install Steam's microphone driver: "sv << GetLastError();
         return false;
       }
-      // Windows lists the new device, and may prefer it, a moment later.
-      std::this_thread::sleep_for(5s);
+      BOOST_LOG(info) << "Installed Steam's microphone driver"sv << (needs_reboot ? "; Windows needs a restart to use it"sv : ""sv);
+      // Windows lists the new device a moment later.
+      for (int tries = 0; tries < 20 && !choose(list_devices(devices, eRender), std::span {WANTED}.first(1), {}); ++tries) {
+        std::this_thread::sleep_for(250ms);
+      }
+      // By now it may have become a default device.
       com_t<IPolicyConfig> policy;
       if (SUCCEEDED(CoCreateInstance(CLSID_CPolicyConfigClient, nullptr, CLSCTX_ALL, IID_IPolicyConfig, reinterpret_cast<void **>(&policy)))) {
         for (const auto &[role, id] : defaults) {

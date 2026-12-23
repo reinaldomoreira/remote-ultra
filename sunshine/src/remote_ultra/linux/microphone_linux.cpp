@@ -111,6 +111,7 @@ namespace remote_ultra::microphone {
         return true;
       }
 
+      // shortcut: blocks for as long as someone suspends the output by hand; use the asynchronous API if that ever happens
       bool play(std::span<const float> samples) override {
         return pa_simple_write(stream.get(), samples.data(), samples.size_bytes(), nullptr) >= 0;
       }

@@ -248,7 +248,9 @@ namespace {
     std::mutex mutex;  ///< Protects the other members.
     std::condition_variable changed;  ///< Signals a new sound.
     std::size_t samples = 0;  ///< Samples played.
-    int opened = 0;  ///< Times the device was opened.
+    int asked = 0;  ///< Times the device was asked for.
+    bool held = false;  ///< Whether opening it takes until this is cleared.
+    bool broken = false;  ///< Whether the next sound fails.
     int closed = 0;  ///< Times it was closed.
   };
 
@@ -256,8 +258,6 @@ namespace {
   public:
     explicit fake_device_t(speaker_t &speaker):
         speaker {speaker} {
-      const std::scoped_lock lock {speaker.mutex};
-      ++speaker.opened;
       microphone = "Micr\u00f3fono (Test)";
     }
 
@@ -271,7 +271,7 @@ namespace {
       const std::scoped_lock lock {speaker.mutex};
       speaker.samples += samples.size();
       speaker.changed.notify_all();
-      return true;
+      return !std::exchange(speaker.broken, false);
     }
 
   private:
@@ -304,6 +304,14 @@ namespace {
 
       server = nvhttp::test_support::make_https_server(certificate_file.string(), private_key_file.string(), handler_scope);
       mounted = mount(*server, [this]() -> opened_t {
+        {
+          std::unique_lock lock {speaker.mutex};
+          ++speaker.asked;
+          speaker.changed.notify_all();
+          speaker.changed.wait(lock, [this]() {
+            return !speaker.held;
+          });
+        }
         if (!missing.empty()) {
           return std::unexpected {missing};
         }
@@ -345,6 +353,14 @@ namespace {
      * @return The answer.
      */
     answer_t ask(const std::string &method, const crypto::aes_t &rikey) {
+      return finish(send(method, rikey));
+    }
+
+    /**
+     * @brief Send a request without waiting for the answer. Takes the arguments of ask().
+     * @return Answer, filled when it arrives.
+     */
+    std::shared_ptr<answer_t> send(const std::string &method, const crypto::aes_t &rikey) {
       const auto answer = std::make_shared<answer_t>();
       const SimpleWeb::CaseInsensitiveMultimap headers {{"X-Remote-Ultra-Session", remote_ultra::stream_access::session_token(rikey)}};
       client->request(method, "/remote-ultra/microphone", "", headers, [answer](auto response, const auto &ec) {
@@ -361,6 +377,15 @@ namespace {
         answer->device = header("X-Remote-Ultra-Microphone-Device");
         answer->body = response->content.string();
       });
+      return answer;
+    }
+
+    /**
+     * @brief Wait for an answer.
+     * @param answer Answer to wait for.
+     * @return The answer.
+     */
+    answer_t finish(const std::shared_ptr<answer_t> &answer) {
       while (!answer->done && io->run_one_for(10s) > 0) {
       }
       EXPECT_TRUE(answer->done);
@@ -381,6 +406,24 @@ namespace {
         rikey,
         std::move(cert)
       );
+    }
+
+    /**
+     * @brief Check whether the playback thread asked for the device.
+     * @return Whether it did.
+     */
+    bool asked() {
+      const std::scoped_lock lock {speaker.mutex};
+      return speaker.asked > 0;
+    }
+
+    /**
+     * @brief Let the device open.
+     */
+    void release() {
+      const std::scoped_lock lock {speaker.mutex};
+      speaker.held = false;
+      speaker.changed.notify_all();
     }
 
     /**
@@ -466,6 +509,49 @@ TEST_F(MicrophoneTest, EndOfTheStreamFreesTheMicrophone) {
   EXPECT_EQ(ask("POST", second).status, "204");
 }
 
+TEST_F(MicrophoneTest, StreamThatEndsWhileTheDeviceOpensIsForbidden) {
+  speaker.held = true;
+  auto stream = start_stream(first, "a");
+  const auto answer = send("POST", first);
+  while (!answer->done && !asked()) {
+    io->run_one_for(10ms);
+  }
+  stream.reset();
+  EXPECT_EQ(finish(answer).status, "403");
+
+  const auto other = start_stream(second, "b");
+  const auto next = send("POST", second);
+  release();
+  EXPECT_EQ(finish(next).status, "204");
+}
+
+TEST_F(MicrophoneTest, OffAndOnWhileTheDeviceOpensAnswersEveryRequest) {
+  speaker.held = true;
+  const auto stream = start_stream(first, "a");
+  const auto before = send("POST", first);
+  while (!before->done && !asked()) {
+    io->run_one_for(10ms);
+  }
+  EXPECT_EQ(ask("DELETE", first).status, "204");
+  EXPECT_EQ(finish(before).status, "409");
+
+  const auto after = send("POST", first);
+  release();
+  EXPECT_EQ(finish(after).status, "204");
+}
+
+TEST_F(MicrophoneTest, BrokenDeviceIsOpenedAgain) {
+  const auto stream = start_stream(first, "a");
+  EXPECT_EQ(ask("POST", first).status, "204");
+  speaker.broken = true;
+  for (std::uint64_t sequence = 1; sequence <= 3; ++sequence) {
+    receive(seal(first, sequence, "\xf8\xff\xfe"));  // 20 ms of silence
+  }
+  EXPECT_TRUE(eventually([this]() {
+    return speaker.asked == 2;
+  }));
+}
+
 TEST_F(MicrophoneTest, SoundReachesTheDeviceAndIsNotReplayedAfterOffAndOn) {
   int error = OPUS_OK;
   const std::unique_ptr<OpusEncoder, decltype(&opus_encoder_destroy)> encoder {opus_encoder_create(SAMPLE_RATE, 1, OPUS_APPLICATION_VOIP, &error), opus_encoder_destroy};
@@ -475,8 +561,8 @@ TEST_F(MicrophoneTest, SoundReachesTheDeviceAndIsNotReplayedAfterOffAndOn) {
   const auto size = opus_encode_float(encoder.get(), silence.data(), FRAME_SAMPLES, encoded.data(), encoded.size());
   ASSERT_GT(size, 0);
   const std::string_view opus {reinterpret_cast<const char *>(encoded.data()), static_cast<std::size_t>(size)};
-  const auto send = [&](std::uint64_t from) {
-    for (auto sequence = from; sequence < from + 3; ++sequence) {
+  const auto send = [&](std::uint64_t from, int count = 3) {
+    for (auto sequence = from; sequence < from + count; ++sequence) {
       receive(seal(first, sequence, opus));
     }
   };
@@ -496,11 +582,12 @@ TEST_F(MicrophoneTest, SoundReachesTheDeviceAndIsNotReplayedAfterOffAndOn) {
   }));
 
   EXPECT_EQ(ask("POST", first).status, "204");
+  // Replays that got through would complete the three packets that playback waits for.
   send(4);
-  send(7);
+  send(7, 2);
+  EXPECT_EQ(ask("DELETE", first).status, "204");
   EXPECT_TRUE(eventually([this]() {
-    return speaker.samples >= 12 * FRAME_SAMPLES;
+    return speaker.closed == 2;
   }));
-  mounted.reset();
-  EXPECT_EQ(speaker.samples, 12 * FRAME_SAMPLES) << "only the new packets play";
+  EXPECT_EQ(speaker.samples, 6 * FRAME_SAMPLES);
 }

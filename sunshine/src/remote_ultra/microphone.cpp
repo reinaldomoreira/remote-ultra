@@ -237,9 +237,8 @@ namespace remote_ultra::microphone {
         }
         length = decoded;
         if (!(*device)->play({samples.data(), static_cast<std::size_t>(decoded)})) {
-          BOOST_LOG(warning) << "The virtual microphone stopped working"sv;
-          give_up({});
-          break;
+          BOOST_LOG(warning) << "The virtual microphone stopped working; opening it again"sv;
+          break;  // still this stream's turn, so run() starts over
         }
       }
       BOOST_LOG(info) << "The client's microphone is off"sv;

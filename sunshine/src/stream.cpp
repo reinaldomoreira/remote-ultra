@@ -1695,6 +1695,7 @@ namespace stream {
     // Queued packets exercise both initial receives and callback rearming before the next handler runs.
     for (int packet_index = 0; packet_index < 2; ++packet_index) {
       video_sender.send_to(asio::buffer(packet), ctx.video_sock.local_endpoint());
+      audio_sender.send_to(asio::buffer("RUM1" + token), ctx.audio_sock.local_endpoint());
       audio_sender.send_to(asio::buffer(packet), ctx.audio_sock.local_endpoint());
     }
 

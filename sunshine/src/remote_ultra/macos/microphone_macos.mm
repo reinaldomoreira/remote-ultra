@@ -16,6 +16,7 @@
 #include "src/config.h"
 #include "src/logging.h"
 #include "src/platform/macos/coreaudio_helpers.h"
+#include "microphone_macos.h"
 #include "src/remote_ultra/microphone.h"
 
 using namespace std::literals;
@@ -154,6 +155,18 @@ namespace remote_ultra::microphone {
       AudioQueueRef queue = nullptr;
     };
   }  // namespace
+
+  NSArray *own_audio_process() {
+    const auto address = global(kAudioHardwarePropertyTranslatePIDToProcessObject);
+    const pid_t pid = getpid();
+    AudioObjectID process = kAudioObjectUnknown;
+    UInt32 size = sizeof(process);
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, sizeof(pid), &pid, &size, &process) != noErr || process == kAudioObjectUnknown) {
+      BOOST_LOG(warning) << "Core Audio doesn't know this process: the client may hear its own microphone"sv;
+      return @[];
+    }
+    return @[@(process)];
+  }
 
   opened_t open_device() {
     constexpr std::array wanted {"BlackHole 2ch"sv, "BlackHole"sv};
