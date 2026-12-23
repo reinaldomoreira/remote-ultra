@@ -42,6 +42,7 @@
 #include "remote_ultra/reachability.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
+#include "stream.h"
 #include "string_hash.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -1430,6 +1431,16 @@ namespace nvhttp {
   }
 
   /**
+   * @brief Check whether a new session may apply the display settings.
+   *
+   * @param session Session about to start.
+   * @return False beside other app sessions, or when the settings could turn off a virtual monitor in use.
+   */
+  bool may_configure_display(const rtsp_stream::launch_session_t &session) {
+    return !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed();
+  }
+
+  /**
    * @brief Launch the requested application for a GameStream session.
    *
    * @param host_audio Host audio.
@@ -1475,8 +1486,7 @@ namespace nvhttp {
 
     const auto monitor = remote_ultra::monitors::find((int) appid);
     const bool is_monitor = monitor || remote_ultra::virtual_display::is_entry((int) appid);
-    const auto plan = remote_ultra::monitors::plan_launch(is_monitor, proc::proc.running(), rtsp_stream::app_session_count());
-    if (!plan.accept) {
+    if (proc::proc.running() > 0 && !is_monitor) {
       tree.put("root.resume", 0);
       tree.put("root.<xmlattr>.status_code", 400);
       tree.put("root.<xmlattr>.status_message", "An app is already running on this host");
@@ -1500,7 +1510,7 @@ namespace nvhttp {
       return;
     }
 
-    if (plan.configure_display && !launch_session->display_lease) {
+    if (may_configure_display(*launch_session)) {
       // The display should be restored in case something fails as there are no other app sessions.
       revert_display_configuration = true;
 
@@ -1631,8 +1641,7 @@ namespace nvhttp {
     // We want to prepare display only if there are no active app sessions at
     // the moment. This should be done before probing encoders as it could
     // change the active displays.
-    const auto plan = remote_ultra::monitors::plan_launch(launch_session->is_monitor, 0, rtsp_stream::app_session_count());
-    if (plan.configure_display && !launch_session->display_lease) {
+    if (may_configure_display(*launch_session)) {
       display_device::configure_display(config::video, *launch_session);
     }
 
