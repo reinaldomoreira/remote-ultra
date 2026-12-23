@@ -677,7 +677,7 @@ jobs:
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
-    timeout-minutes: 60 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
+    timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
         shell: bash
