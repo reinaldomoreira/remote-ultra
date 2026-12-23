@@ -21,7 +21,7 @@ const VPN_HOST = '10.66.0.10';
 
 const TCP = [47984, 47989, 48010];
 const UDP = [47998, 47999, 48000];
-const WEB_UI = 47990; // must stay closed
+const WEB_UI = 47990; // the host never asks a router to open it
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -230,27 +230,41 @@ class Lab {
   }
 
   // Tries every port from the client. The host answers with where it thinks the client is.
-  reaches(address, { ports = 'closed', web = 'closed', origin = 'internet', ...others } = {}) {
+  reaches(address, { from = 'client', ports = 'closed', web = 'closed', origin = 'internet', ...others } = {}) {
     const wanted = Object.fromEntries([
       ...TCP.map((port) => [`TCP ${port}`, ports === 'open' ? origin : ports]),
       [`TCP ${WEB_UI}`, web === 'open' ? origin : web],
       ...UDP.map((port) => [`UDP ${port}`, ports === 'open' ? 'host' : ports]),
     ]);
     Object.assign(wanted, others);
-    const found = JSON.parse(this.run('client', `node /lab.mjs --part probe ${address}`));
+    const found = JSON.parse(this.run(from, `node /lab.mjs --part probe ${address}`));
     if (!isDeepStrictEqual(found, wanted)) throw new Error(`${address}: wanted ${JSON.stringify(wanted)}, found ${JSON.stringify(found)}`);
+  }
+
+  // Whether two destinations see the same port for one socket of the host
+  keepsPort() {
+    this.start('client', 'mirror', ['node', '/lab.mjs', '--part', 'mirror']);
+    const [first, second] = JSON.parse(this.run('host', 'node /lab.mjs --part ports'));
+    return first === second;
+  }
+
+  // The router's rules that lead to the host. nft prints the address of an IPv6 pinhole as a plain number.
+  openings() {
+    const lines = this.run('router', 'nft list ruleset').split('\n');
+    return { v4: lines.filter((line) => /192\.168\.1\.10\b/.test(line)), v6: lines.filter((line) => /2001:db8:2:|20010db80002/.test(line)) };
   }
 
   // Ends the host, which must close what it opened
   async finish() {
+    const { v4, v6 } = JSON.parse(readFileSync(`${this.folder}/state.json`, 'utf8'));
+    const before = this.openings();
+    if ((this.router && v4 === 'mapped' && !before.v4.length) || (v6 === 'pinholed' && !before.v6.length)) throw new Error('the open ports are not among the rules of the router');
     writeFileSync(`${this.folder}/stop`, '');
     let code;
     this.host.ended.then((result) => (code = result));
     await until('the host ends', 30, () => code !== undefined);
     if (code !== 0 || !readFileSync(`${this.folder}/host.log`, 'utf8').includes('[  PASSED  ] 1 test')) throw new Error(`the host's test failed: ${code}`);
-    const rules = this.run('router', 'nft list ruleset');
-    // nft prints the address of an IPv6 pinhole as a plain number
-    const left = rules.split('\n').filter((line) => /192\.168\.1\.10\b|2001:db8:2:|20010db80002/.test(line));
+    const left = Object.values(this.openings()).flat();
     if (left.length) throw new Error(`left open on the router: ${left.join('; ')}`);
   }
 }
@@ -269,6 +283,7 @@ const rows = {
   },
   async upnp(lab) {
     lab.build();
+    if (!lab.keepsPort()) throw new Error('this NAT is symmetric');
     await lab.openRouter(UPNP);
     lab.startHost();
     await lab.reports(mapped);
@@ -291,9 +306,7 @@ const rows = {
   },
   async symmetric(lab) {
     lab.build({ nat: 'random,fully-random' });
-    lab.start('client', 'mirror', ['node', '/lab.mjs', '--part', 'mirror']);
-    const [first, second] = JSON.parse(lab.run('host', 'node /lab.mjs --part ports'));
-    if (first === second) throw new Error('this NAT is not symmetric');
+    if (lab.keepsPort()) throw new Error('this NAT is not symmetric');
     await lab.openRouter(UPNP);
     lab.startHost();
     await lab.reports(mapped);
@@ -305,6 +318,7 @@ const rows = {
     await lab.openRouter({ ...UPNP, ext_allow_private_ipv4: 'yes', ext_ip: '100.64.0.2' });
     lab.startHost();
     await lab.reports({ v4: 'cgnat' });
+    lab.reaches('100.64.0.2', { from: 'carrier', ports: 'open' }); // the home router did open them
     lab.reaches(ROUTER);
   },
   // A router that refuses to open ports, because it sees that its own address is not public
@@ -313,6 +327,7 @@ const rows = {
     await lab.openRouter(UPNP);
     lab.startHost();
     await lab.reports({ v4: 'cgnat' });
+    lab.reaches('100.64.0.2', { from: 'carrier' });
     lab.reaches(ROUTER);
   },
   async 'ipv6-open'(lab) {
@@ -404,7 +419,7 @@ async function runRow(name) {
   console.log(`${error ? 'FAILED' : 'ok    '} ${name} (${Math.round((Date.now() - started) / 1000)} s)`);
   if (error) {
     console.log(error.stderr || error.message);
-    for (const log of ['host', 'router']) {
+    for (const log of ['host', 'test_sunshine', 'router']) {
       const file = `${lab.folder}/${log}.log`;
       if (existsSync(file)) console.log(`--- ${name}: end of ${log}.log\n${readFileSync(file, 'utf8').split('\n').slice(-40).join('\n')}`);
     }

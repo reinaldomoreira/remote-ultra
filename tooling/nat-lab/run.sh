@@ -10,7 +10,10 @@ libs=$(mktemp -d)
 trap 'rm -rf "$libs"' EXIT
 # The image's own libraries are not the ones that the binary was built with
 ldd "$binary" | grep -o '/[^ ]*' | xargs cp -Lt "$libs"
-timeout 600 docker build --tag remote-ultra-nat-lab "$here"
+for try in 1 2 3; do
+  timeout 200 docker build --tag remote-ultra-nat-lab "$here" && break
+  [ "$try" -lt 3 ] || exit 1
+done
 # The capabilities and options are for network namespaces and their settings
 timeout 300 docker run --rm --init --network none --cap-add NET_ADMIN --cap-add SYS_ADMIN \
   --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
