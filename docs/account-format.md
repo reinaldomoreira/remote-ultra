@@ -160,7 +160,8 @@ If two clients removed each other at once, each host keeps the first, and the pe
 
 A client that is no longer in an accepted list erases seed and account. Hosts don't send it that list (section 4), so it
 usually only sees `unknown_sender` from a host that had confirmed a list with it. That may mean a removal, or a bad host:
-the client erases nothing, says so, and changes nothing until a host answers with its own list or a newer one that has it.
+the client erases nothing, says so, and changes nothing until a host answers with its own list or a newer one that has it,
+or until the app starts again.
 Each client also tells the hosts that a list it takes over no longer has. It pins the certificate of each `host`, and never
 replaces a different one it already pinned without asking.
 
@@ -231,6 +232,9 @@ T asks the hosts for the newest list before it shows the code, not again at the 
 it says before the words which device this one replaces. A `device` with a wrong field, or with a key of low order, ends
 the join.
 
+A host listens at its own address only once it has the list. So T rings it from the first `joined` on, every 5 s until it
+answers or for 120 s.
+
 **One code, one device.** A second `join` with other bytes, an `open` that doesn't match, or any other message ends it: T
 answers `refused` to everything from then on and tells the person to start again with a new code. If that happens after
 the approval, T tells them to check the new device. What doesn't open, or isn't a JSON object, does nothing. Sending the
@@ -260,8 +264,9 @@ the sheet needs only the code and works while any host is online.
 
 A host that missed a change of the key listens only at the address of the old sheet. The app says so when nobody answers.
 
-It works at once; every device shows that one was added, once it reaches a host. The sheet alone gives nothing but the
-chance to try words at a host. If its thief also listens at the address while the owner recovers, they can go on offline, at the cost in section 2.
+It works at once; every device shows once that one was added, when it gets the new list from a host. The sheet alone
+gives nothing but the chance to try words at a host. If its thief also listens at the address while the owner recovers,
+they can go on offline, at the cost in section 2.
 An old request sent again only gives its first sender the same answer. `wrong_words` may come from a thief who listens
 there: the app says that the words are wrong *or* someone interferes. Without sheet or words, or with no host left, the
 person starts a new account at each computer.
@@ -321,7 +326,10 @@ change one, add a device, or answer for one.
 - A device that was limited at a host: its limits end when it is removed.
 - What was in memory: a crash dump of the system can hold it. A portable copy protects the seed only as its folder does.
 - A host that nobody has reached since a removal: it accepts the removed device until then. The app shows it as not
-  confirmed.
+  confirmed; if that host was removed itself, only the device that did it shows this, until the person hides it.
+- A removed host that never confirms it: it goes on getting the newer lists, but no recovery key.
+- A bad host, when it is the only one that answers: it can say that it doesn't know a client, which then changes nothing.
+  The app names it. With that host off and the app started again, it can be removed.
 - A compromised host: it knows the list, and stays able to spoil recoveries until it is removed. It can't sign a list, nor
   connect to other hosts with its own entry.
 - **Blocked recovery:** whoever has a stolen client of the current list, or the sheet, can listen for the recovery too and

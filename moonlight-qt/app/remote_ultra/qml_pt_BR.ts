@@ -32,6 +32,10 @@
 <context>
     <name>AccountDialogs</name>
     <message>
+        <source>After you added &quot;%1&quot;, another device used the same code. Check that &quot;%1&quot; works. If it doesn&apos;t, or you don&apos;t know it, open Account in the settings, remove it and get new words.</source>
+        <translation>Depois que você adicionou &quot;%1&quot;, outro dispositivo usou o mesmo código. Verifique se &quot;%1&quot; funciona. Se não funcionar, ou se você não o conhece, abra Conta nas configurações, remova-o e obtenha novas palavras.</translation>
+    </message>
+    <message>
         <source>These are not five words of an account. Check the spelling, and leave a space between the words.</source>
         <translation>Estas não são cinco palavras de uma conta. Confira a ortografia e deixe um espaço entre as palavras.</translation>
     </message>
@@ -144,8 +148,8 @@
         <translation>Não há nada para comparar agora. Se o aviso continuar, ligue todos os seus computadores e tente novamente.</translation>
     </message>
     <message>
-        <source>The words don&apos;t fit the other list. If you changed the words, type the old and the new ones. If they are right, one of your computers sent a list that isn&apos;t yours: remove that computer.</source>
-        <translation>As palavras não combinam com a outra lista. Se você trocou as palavras, digite as antigas e as novas. Se elas estão certas, um dos seus computadores enviou uma lista que não é sua: remova esse computador.</translation>
+        <source>The words don&apos;t fit the other list. If you changed the words, type the old and the new ones. If they are right, a computer sent a list that isn&apos;t yours. Remove it: %1</source>
+        <translation>As palavras não combinam com a outra lista. Se você trocou as palavras, digite as antigas e as novas. Se elas estão certas, um computador enviou uma lista que não é sua. Remova-o: %1</translation>
     </message>
     <message>
         <source>The account was changed on another device. Answer the questions, then type the words again.</source>
@@ -314,6 +318,10 @@
         <translation>O código valia por 10 minutos, que já passaram. Comece de novo com um código novo.</translation>
     </message>
     <message>
+        <source>The other device ended this, or the connection was disturbed. Look there: if this device was added anyway, remove it. Then start again with a new code, and show it to nobody.</source>
+        <translation>O outro dispositivo encerrou isto, ou a conexão sofreu interferência. Verifique lá: se este dispositivo foi adicionado mesmo assim, remova-o. Depois comece de novo com um código novo e não o mostre a ninguém.</translation>
+    </message>
+    <message>
         <source>Another device used the same code, or the connection was disturbed. Nothing was added. Start again with a new code, and show it to nobody.</source>
         <translation>Outro dispositivo usou o mesmo código, ou a conexão sofreu interferência. Nada foi adicionado. Comece de novo com um código novo e não o mostre a ninguém.</translation>
     </message>
@@ -438,8 +446,12 @@
         <translation>A conta foi alterada de um jeito que este dispositivo não consegue acompanhar. Ele ainda encontra os seus computadores, mas não pode alterar a conta. Saia da conta aqui e depois adicione este dispositivo de novo a partir de outro.</translation>
     </message>
     <message>
-        <source>One of your computers doesn&apos;t know this device any more. Open Account on another device that is in your account and look for this one in the list. If it isn&apos;t there, leave the account here. If it is, turn on your other computers and open the list of computers again. Until one of them confirms this device, it can&apos;t change the account.</source>
-        <translation>Um dos seus computadores não conhece mais este dispositivo. Abra Conta em outro dispositivo que está na sua conta e procure este na lista. Se ele não estiver lá, saia da conta aqui. Se estiver, ligue os seus outros computadores e abra de novo a lista de computadores. Até que um deles confirme este dispositivo, ele não pode alterar a conta.</translation>
+        <source>&quot;%1&quot; doesn&apos;t know this device any more. Open Account on another device that is in your account and look for this one in the list. If it isn&apos;t there, leave the account here. If it is, turn on your other computers and open the list of computers again. Until one of them confirms this device, it can&apos;t change the account.</source>
+        <translation>&quot;%1&quot; não conhece mais este dispositivo. Abra Conta em outro dispositivo que está na sua conta e procure este na lista. Se ele não estiver lá, saia da conta aqui. Se estiver, ligue os seus outros computadores e abra de novo a lista de computadores. Até que um deles confirme este dispositivo, ele não pode alterar a conta.</translation>
+    </message>
+    <message>
+        <source>If you have no other device or computer, don&apos;t leave. Turn &quot;%1&quot; off, close this app, open it again and remove that computer from the account.</source>
+        <translation>Se você não tem outro dispositivo ou computador, não saia da conta. Desligue &quot;%1&quot;, feche este aplicativo, abra-o de novo e remova esse computador da conta.</translation>
     </message>
     <message>
         <source>Leave the account</source>
@@ -468,6 +480,10 @@
     <message>
         <source>One of your computers has a list of devices that doesn&apos;t fit this one. Usually two of your devices changed the account at the same time.</source>
         <translation>Um dos seus computadores tem uma lista de dispositivos que não combina com esta. Normalmente, dois dos seus dispositivos alteraram a conta ao mesmo tempo.</translation>
+    </message>
+    <message>
+        <source>It is on: %1</source>
+        <translation>Ela está em: %1</translation>
     </message>
     <message>
         <source>Compare the changes</source>
@@ -526,8 +542,8 @@
         <translation>Ocultar</translation>
     </message>
     <message>
-        <source>Getting a code…</source>
-        <translation>Obtendo um código…</translation>
+        <source>Getting a code… If this takes long, check the internet connection of this device.</source>
+        <translation>Obtendo um código… Se demorar, verifique a conexão deste dispositivo com a internet.</translation>
     </message>
     <message>
         <source>On a computer that you want to control, choose &quot;This computer&quot; at the top of the app, open &quot;Troubleshooting&quot; and look for Account. On any other device, open Account in the settings of the app. Then type this code there:</source>
@@ -562,8 +578,12 @@
         <translation>Suas cinco palavras</translation>
     </message>
     <message>
-        <source>&quot;%1&quot; is in your account. In a moment it appears in the list of computers.</source>
-        <translation>&quot;%1&quot; está na sua conta. Em instantes ele aparece na lista de computadores.</translation>
+        <source>&quot;%1&quot; is being added. Leave it on: in a moment it appears in the list of computers.</source>
+        <translation>&quot;%1&quot; está sendo adicionado. Deixe-o ligado: em instantes ele aparece na lista de computadores.</translation>
+    </message>
+    <message>
+        <source>&quot;%1&quot; is in your account. You find it in the list of computers.</source>
+        <translation>&quot;%1&quot; está na sua conta. Você o encontra na lista de computadores.</translation>
     </message>
     <message>
         <source>&quot;%1&quot; is in your account and can control your computers.</source>
@@ -678,8 +698,8 @@
         <translation>Digite as suas palavras, para que o aplicativo verifique se a outra lista é mesmo sua. Depois ele pergunta sobre cada diferença.</translation>
     </message>
     <message>
-        <source>Answer for each device. If you don&apos;t know one, don&apos;t keep it.</source>
-        <translation>Responda para cada dispositivo. Se você não conhece algum, não o mantenha.</translation>
+        <source>Answer for each device. If you don&apos;t know one, don&apos;t keep it, and get new words afterwards.</source>
+        <translation>Responda para cada dispositivo. Se você não conhece algum, não o mantenha e depois obtenha novas palavras.</translation>
     </message>
     <message>
         <source>&quot;%1&quot; joined the account again, in place of &quot;%2&quot;. Did you do that?</source>
@@ -720,6 +740,10 @@
     <message>
         <source>Your computers still let this device in. To stop that, remove it on another device instead.</source>
         <translation>Os seus computadores ainda deixam este dispositivo entrar. Para impedir isso, remova-o em outro dispositivo em vez de sair aqui.</translation>
+    </message>
+    <message>
+        <source>If no other device has it, the account is then gone.</source>
+        <translation>Se nenhum outro dispositivo tem a conta, ela deixa de existir.</translation>
     </message>
     <message>
         <source>No other device of yours can change the account. Without this one, only the recovery code together with your five words gets it back.</source>

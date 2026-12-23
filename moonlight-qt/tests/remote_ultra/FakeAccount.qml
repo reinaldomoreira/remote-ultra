@@ -9,6 +9,8 @@ QtObject {
     property var unconfirmed: []
     property var join: ({})
     property bool conflict: false
+    property var conflictWith: []
+    property string doubtedBy: ""
     property var questions: []
     property string unsavedCode: ""
 

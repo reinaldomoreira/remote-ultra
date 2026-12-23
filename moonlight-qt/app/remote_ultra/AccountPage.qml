@@ -44,27 +44,37 @@ FocusScope {
         leaveJoin()
     }
 
-    onAccountStateChanged: {
-        if (step !== "join" && step !== "recover") {
-            step = ""
-        }
-    }
+    onAccountStateChanged: leaveStep()
     onStepChanged: Qt.callLater(focusFirst)
     onJoinStateChanged: {
         if (joinState === "code") {
             secondsLeft = 600
+        }
+        else if (!joinState && step === "add" && !Account.busy) {
+            step = "" // the time to answer the new device is over
         }
         Qt.callLater(focusFirst)
     }
 
     Keys.onEscapePressed: (event) => {
         event.accepted = step !== ""
-        if (step) {
+        // What is running goes on, and its end needs this step
+        if (step && (!Account.busy || joinState === "connecting")) {
             back()
         }
     }
 
+    // While something runs the state may be back in a moment
+    function leaveStep() {
+        if (!Account.busy && accountState !== "member" && step !== "join" && step !== "recover") {
+            step = ""
+        }
+    }
+
     function focusFirst() {
+        if (page.StackView.status !== StackView.Active) {
+            return // another page is over this one
+        }
         const first = content.nextItemInFocusChain(true)
         for (let item = first; item; item = item.parent) {
             if (item === page) {
@@ -105,7 +115,9 @@ FocusScope {
         case "expired":
             return qsTr("The code was valid for 10 minutes, and they are over. Start again with a new code.")
         case "interrupted":
-            return qsTr("Another device used the same code, or the connection was disturbed. Nothing was added. Start again with a new code, and show it to nobody.")
+            return step === "join" ?
+                        qsTr("The other device ended this, or the connection was disturbed. Look there: if this device was added anyway, remove it. Then start again with a new code, and show it to nobody.") :
+                        qsTr("Another device used the same code, or the connection was disturbed. Nothing was added. Start again with a new code, and show it to nobody.")
         case "check_device":
             return qsTr("After you added \"%1\", another device used the same code. Check that \"%1\" works. If it doesn't, or you don't know it, remove it and get new words.").arg(Account.join.name)
         case "account_changed":
@@ -163,6 +175,7 @@ FocusScope {
         target: Account
         function onFinished(code) {
             clearWords()
+            leaveStep()
             if (!code && (step === "recover" || step === "remove" || step === "words" || step === "merge")) {
                 recovered = step === "recover"
                 step = ""
@@ -326,7 +339,11 @@ FocusScope {
                               qsTr("What was saved here is damaged. Your other devices still have the account. Leave it here, then add this device again from another one. If there is no other one, choose \"I lost my devices\" after leaving.") :
                           accountState === "rejoin" ?
                               qsTr("The account was changed in a way that this device can't follow. It still finds your computers, but can't change the account. Leave the account here, then add this device again from another one.") :
-                              qsTr("One of your computers doesn't know this device any more. Open Account on another device that is in your account and look for this one in the list. If it isn't there, leave the account here. If it is, turn on your other computers and open the list of computers again. Until one of them confirms this device, it can't change the account.")
+                              qsTr("\"%1\" doesn't know this device any more. Open Account on another device that is in your account and look for this one in the list. If it isn't there, leave the account here. If it is, turn on your other computers and open the list of computers again. Until one of them confirms this device, it can't change the account.").arg(Account.doubtedBy)
+                }
+                Paragraph {
+                    visible: accountState === "maybe_removed"
+                    text: qsTr("If you have no other device or computer, don't leave. Turn \"%1\" off, close this app, open it again and remove that computer from the account.").arg(Account.doubtedBy)
                 }
                 Buttons {
                     PageButton {
@@ -380,6 +397,9 @@ FocusScope {
                     }
                     Paragraph {
                         text: qsTr("One of your computers has a list of devices that doesn't fit this one. Usually two of your devices changed the account at the same time.")
+                    }
+                    Paragraph {
+                        text: qsTr("It is on: %1").arg(Account.conflictWith.join(", "))
                     }
                     PageButton {
                         objectName: "merge"
@@ -465,7 +485,7 @@ FocusScope {
                 }
                 Paragraph {
                     visible: joinState === "connecting"
-                    text: qsTr("Getting a code…")
+                    text: qsTr("Getting a code… If this takes long, check the internet connection of this device.")
                 }
 
                 Paragraph {
@@ -525,7 +545,8 @@ FocusScope {
 
                 Paragraph {
                     visible: joinState === "approved"
-                    text: (Account.join.kind === "host" ? qsTr("\"%1\" is in your account. In a moment it appears in the list of computers.") :
+                    text: (Account.join.adding ? qsTr("\"%1\" is being added. Leave it on: in a moment it appears in the list of computers.") :
+                           Account.join.kind === "host" ? qsTr("\"%1\" is in your account. You find it in the list of computers.") :
                                                           qsTr("\"%1\" is in your account and can control your computers.")).arg(Account.join.name || "")
                 }
                 Paragraph {
@@ -756,7 +777,7 @@ FocusScope {
                 }
                 Paragraph {
                     visible: questions.length > 0
-                    text: qsTr("Answer for each device. If you don't know one, don't keep it.")
+                    text: qsTr("Answer for each device. If you don't know one, don't keep it, and get new words afterwards.")
                 }
                 Repeater {
                     model: questions.length
@@ -769,7 +790,7 @@ FocusScope {
                                    question.added && question.kind === "host" ? qsTr("The computer \"%1\" was added on another device. Keep it?") :
                                    question.added ? qsTr("The device \"%1\" was added on another device and could control your computers. Keep it?") :
                                                     qsTr("\"%1\" was removed on another device. Keep it anyway?"))
-                                      .replace("%1", () => question.name).replace("%2", () => question.replaces)
+                                      .replace(/%[12]/g, mark => mark === "%1" ? question.name : question.replaces)
                         }
                         RowLayout {
                             RadioButton {
@@ -835,7 +856,8 @@ FocusScope {
         standardButtons: Dialog.Yes | Dialog.No
         text: qsTr("Leave the account on this device? Your other devices keep it.") + "\n\n" +
               qsTr("Your computers still let this device in. To stop that, remove it on another device instead.") +
-              (accountState === "member" && !devices.some(device => device.kind === "client" && !device.self) ?
+              (!hasComputer && accountState === "member" ? "\n\n" + qsTr("If no other device has it, the account is then gone.") :
+               (accountState === "member" || accountState === "maybe_removed") && !devices.some(device => device.kind === "client" && !device.self) ?
                    "\n\n" + qsTr("No other device of yours can change the account. Without this one, only the recovery code together with your five words gets it back.") : "")
         onAccepted: Account.leave()
     }

@@ -174,7 +174,7 @@ class TestAccount : public QObject
     }
 
     // Puts a computer into the list of the client, by hand
-    void joinHost(Client& client, AccountHost& host)
+    void joinHost(Client& client, AccountHost& host, bool listens = true)
     {
         host.now = s_Now;
         const QString code = showCode(client);
@@ -189,7 +189,9 @@ class TestAccount : public QObject
         host.signature = joined.list.signature;
         host.account = keyOf(host.list);
         client.cancelJoin();
-        host.setOnline(true);
+        if (listens) {
+            host.setOnline(true);
+        }
     }
 
     void addHost(Client& client, AccountHost& host)
@@ -435,6 +437,41 @@ private slots:
         QVERIFY(!client->added.isEmpty());
         QCOMPARE(client->added.last().certificate, QByteArray::fromBase64(host.certificate.toLatin1()));
         QCOMPARE(client->added.last().addresses, QStringList("192.0.2.7:47989")); // no other one may be tried
+    }
+
+    void computerThatListensOnlyLaterIsFound()
+    {
+        const auto client = create("laptop");
+        AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
+        joinHost(*client, host, false);
+        m_Mailbox->missed.clear();
+        QTRY_VERIFY(m_Mailbox->missed[host.topic()] >= 1);
+        host.setOnline(true);
+        s_Steady += 5;
+
+        QTRY_VERIFY(!client->added.isEmpty() && agree(*client, host)); // nobody opened the list again
+    }
+
+    void computerIsBeingAddedUntilItAnswers()
+    {
+        const auto client = create("laptop");
+        AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
+        const QString code = showCode(*client);
+        Joiner joiner(*m_Mailbox, code, host.entry(), host.device);
+        joiner.send(joiner.session.join);
+        joiner.send(joiner.opening());
+        QCOMPARE(client->run([&]() { client->approve(client->words); }), QString());
+        QVERIFY(client->join()["adding"].toBool());
+        joiner.send(joiner.opening());
+        host.now = s_Now;
+        host.list = client->list();
+        host.signature = raw(client->saved()["signature"].toString());
+        host.account = keyOf(host.list);
+        host.setOnline(true);
+        s_Steady += 5;
+
+        QTRY_VERIFY(!client->join()["adding"].toBool());
+        QCOMPARE(client->join()["state"].toString(), QString("approved"));
     }
 
     void clientJoinsAClient()
@@ -698,6 +735,7 @@ private slots:
 
         refresh(*laptop);
         QTRY_COMPARE(laptop->state(), QString("maybe_removed"));
+        QCOMPARE(laptop->doubtedBy(), QString("desk"));
         QCOMPARE(removed.count(), 0);
 
         // Another computer has our list, with this device
@@ -1082,6 +1120,10 @@ private slots:
         refresh(*client);
         QTRY_VERIFY(host.received.size() >= 2);
         QTRY_COMPARE(client->conflict(), conflict);
+        QCOMPARE(client->conflictWith(), conflict ? QStringList("desk") : QStringList());
+        if (conflict) {
+            QCOMPARE(client->unconfirmed().size(), 1);
+        }
         QVERIFY(client->questions().isEmpty());
         QCOMPARE(client->run([&]() { client->merge(client->words); }), QString(conflict ? "no_match" : "nothing_to_merge"));
         QCOMPARE(client->list(), before);

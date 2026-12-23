@@ -9,6 +9,7 @@
 
 #ifdef Q_OS_WIN32
 #include <qt_windows.h>
+#include <io.h>
 #include <sddl.h>
 #else
 #include <fcntl.h>
@@ -16,22 +17,25 @@
 #include <unistd.h>
 #endif
 
-// Fails if there is one with that name
-static bool createForOwner(const QString& path)
+// A descriptor of a new file, or -1. Fails if there is one with that name
+static int createForOwner(const QString& path)
 {
 #ifdef Q_OS_WIN32
     // Nothing from the folder, whose permissions may let others read
     SECURITY_ATTRIBUTES attributes { sizeof(attributes), nullptr, FALSE };
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &attributes.lpSecurityDescriptor, nullptr)) {
-        return false;
+        return -1;
     }
     const HANDLE file = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()), GENERIC_WRITE, 0, &attributes, CREATE_NEW,
                                     FILE_ATTRIBUTE_NORMAL, nullptr);
     LocalFree(attributes.lpSecurityDescriptor);
-    return file != INVALID_HANDLE_VALUE && CloseHandle(file);
+    const int descriptor = file == INVALID_HANDLE_VALUE ? -1 : _open_osfhandle(reinterpret_cast<intptr_t>(file), 0);
+    if (file != INVALID_HANDLE_VALUE && descriptor < 0) {
+        CloseHandle(file);
+    }
+    return descriptor;
 #else
-    const int file = open(QFile::encodeName(path).constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
-    return file >= 0 && close(file) == 0;
+    return open(QFile::encodeName(path).constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
 #endif
 }
 
@@ -52,13 +56,14 @@ bool RecoverySheet::save(const QString& path, const QString& text)
     }
     // A new file, as one that is there may be open to others
     const QString temporary = path + "." + QUuid::createUuid().toString(QUuid::Id128) + ".tmp";
-    if (!createForOwner(temporary)) {
+    const int descriptor = createForOwner(temporary);
+    if (descriptor < 0) {
         qWarning() << "Unable to create the file of the recovery sheet";
         return false;
     }
-    QFile file(temporary);
+    QFile file; // by the descriptor, as another one may have that name by now
     const QByteArray bytes = text.toUtf8();
-    bool saved = file.open(QIODevice::WriteOnly | QIODevice::Text) && file.write(bytes) == bytes.size() && file.flush();
+    bool saved = file.open(descriptor, QIODevice::WriteOnly | QIODevice::Text, QFileDevice::AutoCloseHandle) && file.write(bytes) == bytes.size() && file.flush();
     file.close();
     if (saved) {
         std::error_code error;
@@ -67,7 +72,7 @@ bool RecoverySheet::save(const QString& path, const QString& text)
     }
     if (!saved) {
         qWarning() << "Unable to write the recovery sheet";
-        file.remove();
+        QFile::remove(temporary);
     }
     return saved;
 }

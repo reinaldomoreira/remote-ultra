@@ -15,6 +15,7 @@ Item {
     property bool started: false
     property bool newWordsInUse: true // false from the person's yes until they are
     property var messages: []
+    readonly property string joinReason: account ? account.join.reason || "" : ""
 
     onListOpenChanged: {
         if (!listOpen || !account.available) {
@@ -27,6 +28,13 @@ Item {
         started = true
     }
 
+    // It can happen up to two minutes after the page said that all is done
+    onJoinReasonChanged: {
+        if (joinReason === "check_device") {
+            say(qsTr("After you added \"%1\", another device used the same code. Check that \"%1\" works. If it doesn't, or you don't know it, open Account in the settings, remove it and get new words.").arg(account.join.name))
+        }
+    }
+
     function say(message) {
         messages.push(message)
         next()
@@ -36,6 +44,23 @@ Item {
         if (messages.length > 0 && !messageDialog.visible && !sheetDialog.visible) {
             messageDialog.text = messages.shift()
             messageDialog.open()
+        }
+    }
+
+    // A dialog that closes over one of these gives the keys to the page behind both
+    function keepFocus() {
+        if (stackView.activeFocus && sheetDialog.opened) {
+            sheetDialog.focusStep()
+        }
+        else if (stackView.activeFocus && messageDialog.opened) {
+            messageDialog.footer.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
+        }
+    }
+
+    Connections {
+        target: stackView
+        function onActiveFocusChanged() {
+            Qt.callLater(keepFocus)
         }
     }
 
@@ -99,7 +124,7 @@ Item {
         case "nothing_to_merge":
             return qsTr("There is nothing to compare now. If the notice stays, turn on all your computers and try again.")
         case "no_match":
-            return qsTr("The words don't fit the other list. If you changed the words, type the old and the new ones. If they are right, one of your computers sent a list that isn't yours: remove that computer.")
+            return qsTr("The words don't fit the other list. If you changed the words, type the old and the new ones. If they are right, a computer sent a list that isn't yours. Remove it: %1").arg(account.conflictWith.join(", "))
         case "undecided":
             return qsTr("The account was changed on another device. Answer the questions, then type the words again.")
         case "refused":
@@ -113,6 +138,12 @@ Item {
     Connections {
         target: account
 
+        function onChanged() {
+            // The computers answered after the start: another device has replaced this code, and has the newer sheet
+            if (sheetDialog.visible && sheetDialog.again && account.unsavedCode !== sheetDialog.code) {
+                sheetDialog.close()
+            }
+        }
         function onFinished(code) {
             const lost = !newWordsInUse
             newWordsInUse = true
@@ -172,6 +203,7 @@ Item {
 
     Loader {
         id: fileDialog
+        active: account !== null && account.available
         source: "AccountFileDialog.qml"
         Connections {
             target: fileDialog.item

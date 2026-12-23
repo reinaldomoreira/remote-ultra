@@ -283,10 +283,10 @@ class TestAccountPages : public QObject
                 app.account->setProperty("devices", QVariantList { device("a", "client", "Laptop", true) });
                 app.openPage();
             } },
-            { "member", [](App& app) { member(app); app.account->setProperty("conflict", true); app.openPage(); } },
+            { "member", [](App& app) { member(app); app.account->setProperty("conflict", true); app.account->setProperty("conflictWith", QStringList("Attic")); app.openPage(); } },
             { "recovered", [](App& app) { member(app); app.openPage(); app.page()->setProperty("recovered", true); } },
             { "rejoin", [](App& app) { member(app); app.account->setProperty("state", "rejoin"); app.openPage(); } },
-            { "maybe-removed", [](App& app) { member(app); app.account->setProperty("state", "maybe_removed"); app.openPage(); } },
+            { "maybe-removed", [](App& app) { member(app); app.account->setProperty("state", "maybe_removed"); app.account->setProperty("doubtedBy", "Attic"); app.openPage(); } },
             { "damaged", [](App& app) { app.account->setProperty("state", "damaged"); app.openPage(); } },
             { "leave", [](App& app) { member(app); app.openPage(); app.press("leave"); QTRY_VERIFY(app.window->findChild<QObject*>("leaveDialog")->property("opened").toBool()); } },
             { "add-connecting", [](App& app) { member(app); join(app, { { "state", "connecting" } }); app.openPage(); } },
@@ -294,6 +294,7 @@ class TestAccountPages : public QObject
             { "add-unreached", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" }, { "unreached", true } }); } },
             { "add-opening", [](App& app) { member(app); join(app, { { "state", "opening" } }); app.openPage(); } },
             { "add-compare", [](App& app) { member(app); join(app, { { "state", "compare" }, { "digits", "042917" }, { "name", "Attic" }, { "kind", "host" }, { "replaces", "Old attic" } }); app.openPage(); } },
+            { "add-adding", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "approved" }, { "name", "Attic" }, { "kind", "host" }, { "adding", true } }); } },
             { "add-approved", [](App& app) { member(app); app.openPage(); go(app, "add"); join(app, { { "state", "approved" }, { "name", "Attic" }, { "kind", "host" } }); } },
             { "add-failed", [](App& app) { member(app); join(app, { { "state", "failed" }, { "reason", "check_device" }, { "name", "Attic" } }); app.openPage(); } },
             { "join-code", [](App& app) { app.openPage(); app.press("join"); } },
@@ -315,8 +316,9 @@ class TestAccountPages : public QObject
             { "sheet-words", [](App& app) { member(app); app.account->setProperty("busy", true); app.makeSheet(WORDS); } },
             { "sheet-code", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); } },
             { "sheet-saved", [](App& app) { member(app); app.makeSheet(""); App::evalIn(app.sheet(), "sheetDialog.saveTo(account.sheetFile())"); } },
+            { "sheet-again", [](App& app) { member(app); App::evalIn(app.sheet(), QString("sheetDialog.show('', '%1', true)").arg(CODE)); App::evalIn(app.sheet(), "sheetDialog.saveTo(account.sheetFile())"); QTRY_VERIFY(app.sheet()->property("opened").toBool()); } },
             { "sheet-check", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); app.press("codeNext"); app.press("checkButton"); } },
-            { "message", [](App& app) { app.finish("no_match"); QTRY_VERIFY(App::evalIn(app.sheet(), "messageDialog.opened").toBool()); } },
+            { "message", [](App& app) { app.account->setProperty("conflictWith", QStringList("Attic")); app.finish("no_match"); QTRY_VERIFY(App::evalIn(app.sheet(), "messageDialog.opened").toBool()); } },
         };
         return pages;
     }
@@ -574,6 +576,90 @@ private slots:
         app.press("codeNext");
         QTRY_VERIFY(!app.sheet()->property("visible").toBool());
         QVERIFY(app.calls().contains("confirmSheet"));
+    }
+
+    void codeThatAnotherDeviceReplacedIsNotShown()
+    {
+        App app([](QObject* account) {
+            account->setProperty("state", "member");
+            account->setProperty("unsavedCode", CODE);
+        });
+        QTRY_VERIFY(app.sheet()->property("opened").toBool());
+        QMetaObject::invokeMethod(app.account, "changed");
+        QVERIFY(app.sheet()->property("visible").toBool());
+        app.account->setProperty("unsavedCode", "");
+        QMetaObject::invokeMethod(app.account, "changed");
+        QTRY_VERIFY(!app.sheet()->property("visible").toBool());
+        QVERIFY(!app.calls().contains("confirmSheet"));
+    }
+
+    void sheetGetsTheKeysBackFromAnotherDialog()
+    {
+        App app;
+        app.makeSheet("");
+        const std::unique_ptr<QObject> other(App::evalIn(app.sheet(), "Qt.createQmlObject('NavigableMessageDialog { standardButtons: Dialog.Ok }', stackView)").value<QObject*>());
+        QVERIFY2(other, qPrintable(app.all.join('\n')));
+        QMetaObject::invokeMethod(other.get(), "open");
+        QTRY_VERIFY(other->property("opened").toBool());
+        QMetaObject::invokeMethod(other.get(), "close");
+        QTRY_VERIFY(!other->property("visible").toBool());
+        QTRY_COMPARE(app.window->activeFocusItem(), app.item("saveButton"));
+    }
+
+    void misusedCodeIsToldOnAnyPage()
+    {
+        App app;
+        join(app, { { "state", "approved" }, { "name", "Attic" }, { "kind", "host" } });
+        QVERIFY(app.message().isEmpty());
+        join(app, { { "state", "failed" }, { "reason", "check_device" }, { "name", "Attic" } });
+        QTRY_VERIFY(app.message().contains("another device used the same code"));
+    }
+
+    void endOfTheAdditionLeadsToTheDevices()
+    {
+        App app;
+        pages()["add-approved"](app);
+        app.settle();
+        join(app, {});
+        app.settle();
+        QVERIFY(app.item("add"));
+    }
+
+    void escapeDoesntHideAChangeThatGoesOn()
+    {
+        App app;
+        app.openPage();
+        app.press("recover");
+        app.account->setProperty("busy", true);
+        app.key(Qt::Key_Escape);
+        QVERIFY(app.item("recoverNow"));
+        app.account->setProperty("busy", false);
+        member(app);
+        app.finish("");
+        QVERIFY(app.page()->property("recovered").toBool());
+    }
+
+    void coveredPageLeavesTheKeysAlone()
+    {
+        App app;
+        join(app, { { "state", "waiting" } });
+        app.openPage();
+        app.eval("stackView.push('qrc:/gui/SettingsView.qml')");
+        app.settle();
+        QQuickItem* focused = app.window->activeFocusItem();
+        join(app, { { "state", "joined" } });
+        app.settle();
+        QCOMPARE(app.window->activeFocusItem(), focused);
+    }
+
+    void namesStayWhereTheyBelong()
+    {
+        App app;
+        member(app);
+        app.account->setProperty("questions", QVariantList { question("r", "host", "New %2", true, "Old") });
+        app.openPage();
+        go(app, "merge");
+        QVERIFY(App::find(app.root(), [](QQuickItem* item) { return item->property("text").toString().startsWith("\"New %2\" joined the account again, in place of \"Old\""); }));
     }
 
     void refusedNewWordsStayOut()

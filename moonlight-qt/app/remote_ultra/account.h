@@ -35,13 +35,17 @@ class Account : public QObject
     Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
     // Computers that don't have the newest list yet: { key, name, removed, code }. Without those of dismiss()
     Q_PROPERTY(QVariantList unconfirmed READ unconfirmed NOTIFY changed)
+    // With "maybe_removed": the name of that computer
+    Q_PROPERTY(QString doubtedBy READ doubtedBy NOTIFY changed)
     // Joining. After showCode(): "connecting", "code" (with code), "opening", "compare" (digits, name, kind, replaces),
-    // "approved". unreached: no computer answered, so the list may be old. After enterCode(): "looking", "compare" (digits),
+    // "approved" (name, kind, adding). adding: this computer has not answered as one of the account yet. unreached: no computer answered, so the list may be old. After enterCode(): "looking", "compare" (digits),
     // "waiting", "joined". Both: "failed" (reason). Empty otherwise
     Q_PROPERTY(QVariantMap join READ join NOTIFY changed)
     // A computer has a list that doesn't follow from ours: merge() makes one of both. Until merge() has
     // checked it with the words, it may also be one that the computer made up, and has no questions
     Q_PROPERTY(bool conflict READ conflict NOTIFY changed)
+    // The names of the computers with such a list
+    Q_PROPERTY(QStringList conflictWith READ conflictWith NOTIFY changed)
     // What merge() needs to know: { key, name, kind, added, replaces, stays }. added: only the other list has it; otherwise
     // the other list removed it. replaces: the name of the device that goes if this one stays. stays: undefined without an answer
     Q_PROPERTY(QVariantList questions READ questions NOTIFY changed)
@@ -76,6 +80,8 @@ public:
     QVariantList unconfirmed() const;
     QVariantMap join() const { return m_Join; }
     bool conflict() const { return !m_Others.isEmpty(); }
+    QStringList conflictWith() const;
+    QString doubtedBy() const;
     QVariantList questions() const;
     QString unsavedCode() const;
 
@@ -98,7 +104,7 @@ public:
     Q_INVOKABLE void confirmWords(bool kept);
     // The person has the last sheet
     Q_INVOKABLE void confirmSheet();
-    // Writes a sheet to a file that only its owner can read, in place of one with that name, and returns its path.
+    // Writes a sheet to a file that only its owner can read, where the drive has permissions, in place of one with that name, and returns its path.
     // Empty if that failed
     Q_INVOKABLE QString saveSheet(const QUrl& file, const QString& text) const;
     // A name for it that no file has yet
@@ -115,8 +121,8 @@ public:
 signals:
     void changed();
     void finished(const QString& code);
-    // For paper, once: nothing keeps the words, and the code can be had again only until confirmSheet(). words: empty if those that the person typed are still right. Before new words
-    // replace others it waits for confirmWords(), as losing them would lock the account
+    // For paper, once: nothing keeps the words, and the code can be had again only until confirmSheet(). words: empty if
+    // those that the person typed are still right. Before new words replace others it waits for confirmWords(), as losing them would lock the account
     void sheetMade(const QString& words, const QString& recoveryCode);
     void deviceAdded(const QString& name, const QString& kind);
     // Another device removed this one: the account is gone from here
@@ -164,6 +170,7 @@ private:
     {
         AccountFormat::Signed list;
         bool trusted; // somebody with the words of this account made it
+        QString name; // of the host, which may be in no list of ours any more
     };
     // What scrypt gives for an edit or a merge
     struct Keys
@@ -244,7 +251,8 @@ private:
     QSet<QString> m_Located;
     QSet<QString> m_OtherCertificate;
     QSet<QString> m_UpToDate; // hosts that answered with our list since the last refresh
-    bool m_MaybeRemoved = false;
+    QString m_DoubtedBy; // the key of the host that makes it "maybe_removed"
+    QHash<QString, Watch> m_Joining; // hosts that were just told they joined, until they answer a ring
     bool m_Unreached = false; // there are hosts, and none answered the last gather()
     qint64 m_Floor = 0; // the highest version of a list that is ours, from any host
     std::optional<qint64> m_RefreshedAt;

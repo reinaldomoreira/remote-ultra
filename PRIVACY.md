@@ -34,7 +34,7 @@ Its server is not published, so the programs hide the account and contact nobody
 - **Who runs it:** we do, on Cloudflare. It passes sealed messages between your devices that are online, and has no list of
   users. It asks for no name, e-mail or password.
 - **When the desktop client contacts it:** only on a device that is in an account, or while you add or recover one: when you
-  open the list of your computers, connect to one, or change the account.
+  open the list of your computers, connect to one, or change the account, and when one of them stops answering.
 - **When the host contacts it:** while its computer is in an account, it stays connected, so that your devices find it.
 - **What it sees:** internet addresses, times, the size of the messages, the public key of the device that sends, and which
   of its mailboxes send to and answer each other. So it can tell which devices belong together.
@@ -78,7 +78,8 @@ Android's cloud backup gets neither the list of your computers nor the key that 
   system's temporary folder. On Windows, a crash also leaves a file there with part of the program's memory.
 - **Client, only with an [account](#the-optional-account-not-available-yet):** the keys of this device, the account's list
   of devices with their names, and what the recovery code is made from. The five words are never saved. *Save as a file* puts the
-  recovery code where you choose, readable by your user only. A service such as OneDrive or iCloud may copy that folder to
+  recovery code where you choose, readable by your user only if the drive has permissions, which a USB stick often
+  doesn't. A service such as OneDrive or iCloud may copy that folder to
   its servers. Print the file and delete it, there too.
 - **Client, the record of connections:** for each of the last 500 attempts to stream, when it was, the kind of path
   (local network, IPv4, IPv6, VPN or not reachable), how the host says its router is set up, whether it continued
