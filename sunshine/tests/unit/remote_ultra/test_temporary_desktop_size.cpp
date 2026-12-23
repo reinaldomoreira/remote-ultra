@@ -1,4 +1,5 @@
 // TEMPORARY proof, driven by tooling/temporary-desktop-size.mjs; dropped before the PR
+#ifdef __linux__
 #include "../../tests_common.h"
 
 #include <array>
@@ -91,3 +92,4 @@ TEST(TemporaryDesktopSize, Stream) {
   packets->stop();
   counter.join();
 }
+#endif
