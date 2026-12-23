@@ -798,4 +798,10 @@ namespace {
     ASSERT_TRUE(nvhttp::unpair_client(guest_uuid));
     EXPECT_TRUE(guest_connection.get("/remote-ultra/clipboard?after=0", headers).contains("status_code=\"401\""));
   }
+
+  TEST(LaunchKeyTest, AlwaysHasTheSizeOfTheCipher) {
+    for (const auto *const rikey : {"", "00", "00000000000000000000000000000000", "0000000000000000000000000000000000"}) {
+      EXPECT_EQ(nvhttp::test_support::request_key_size(rikey), 16U) << rikey;
+    }
+  }
 }  // namespace

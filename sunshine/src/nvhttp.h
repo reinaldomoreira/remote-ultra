@@ -469,6 +469,14 @@ namespace nvhttp {
     std::string request_client_cert();
 
     /**
+     * @brief Get the size of the stream key that a launch request leads to.
+     *
+     * @param rikey Key as the request has it, in hexadecimal.
+     * @return Size in bytes.
+     */
+    std::size_t request_key_size(const std::string &rikey);
+
+    /**
      * @brief Dispatch a plain-HTTP pairing request through the production handler.
      *
      * @param response HTTP response object to populate.
