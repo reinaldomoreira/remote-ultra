@@ -90,8 +90,8 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
 
   const listenTcp = async (port) => {
     const sockets = new Set();
-    const server = createServer({ allowHalfOpen: true, noDelay: !!process.env.NODELAY }, (client) => {
-      const host = connect({ host: HOST, port, allowHalfOpen: true, noDelay: !!process.env.NODELAY });
+    const server = createServer({ allowHalfOpen: true }, (client) => {
+      const host = connect({ host: HOST, port, allowHalfOpen: true });
       const join = (from, to, way) => {
         sockets.add(from);
         from.on('data', (data) => {

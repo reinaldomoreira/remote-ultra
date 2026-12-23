@@ -583,9 +583,7 @@ void FileWorker::uploaded(int status, QNetworkReply* reply, qint64 sent)
             return;
         }
         m_Corrected = !expected;
-        const int pause = m_Pacing.pauseMs(sent, m_RequestTime.elapsed(), m_RttMs());
-        qInfo("PACE up %lld answered %.1f rtt %u pause %d rate %lld", (long long)sent, m_AnsweredNs / 1e6, m_RttMs(), pause, (long long)m_Pacing.bitsPerSecond());
-        later(pause, &FileWorker::upload);
+        later(m_Pacing.pauseMs(sent, m_RequestTime.elapsed(), m_RttMs()), &FileWorker::upload);
         return;
     }
     case 400:
@@ -684,9 +682,7 @@ void FileWorker::downloaded(int status, const QByteArray& body)
     // How long the network was busy with the body, from the speed of what followed its first piece, if that is enough to tell
     const qint64 rest = body.size() - m_FirstBytes;
     const qint64 burstMs = rest * 4 >= body.size() ? (m_AnsweredNs - m_FirstNs) * body.size() / rest / 1000000 : 0;
-    const int pause = m_Pacing.pauseMs(body.size(), m_RequestTime.elapsed(), m_RttMs(), burstMs);
-    qInfo("PACE down %lld first %lld at %.1f answered %.1f burst %lld rtt %u pause %d rate %lld", (long long)body.size(), (long long)m_FirstBytes, m_FirstNs / 1e6, m_AnsweredNs / 1e6, (long long)burstMs, m_RttMs(), pause, (long long)m_Pacing.bitsPerSecond());
-    later(pause, &FileWorker::download);
+    later(m_Pacing.pauseMs(body.size(), m_RequestTime.elapsed(), m_RttMs(), burstMs), &FileWorker::download);
 }
 
 void FileWorker::finishDownload()
