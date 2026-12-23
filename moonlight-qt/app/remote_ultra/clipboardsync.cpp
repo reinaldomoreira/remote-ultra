@@ -107,7 +107,7 @@ ClipboardSync::ClipboardSync(NvComputer* computer, const char* rikey, bool enabl
 #endif
 
     NvHTTP http(computer);
-    m_Worker = new ClipboardWorker(http.m_BaseUrlHttps, IdentityManager::get()->getSslConfig(), http.serverCert(),
+    m_Worker = new ClipboardWorker(http.m_BaseUrlHttps, NvHTTP::getSslConfig(http.serverCert()), http.serverCert(),
                                    ClipboardData::sessionToken(QByteArray(rikey, 16)));
     m_Worker->moveToThread(&m_Thread);
     QObject::connect(&m_Thread, &QThread::started, m_Worker, &ClipboardWorker::start);
