@@ -29,11 +29,11 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 2: Virtual monitors
 
-- **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection. *[Built]*
+- **2.1** Windows: an existing open-source driver, creating and removing monitors with the connection. *[Tested on Windows Server 2022 and 2025 in CI, in software: the stream shows the new monitor, which goes away after the client closes or dies and after the host is killed; two clients at once. Not tried on Windows 11 or with a GPU]*
 - **2.2** macOS: `CGVirtualDisplay`. *[Built]*
 - **2.3** Linux: one desktop environment first. *[Built: KDE Plasma]*
-- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Built]*
-- **2.5** A host without a monitor gets a virtual one automatically. *[Built]*
+- **2.4** The virtual monitor matches the client's resolution and refresh rate. *[Tested on Windows in CI: 720p at 60 and 120 Hz, 900p at 30, 1080p and 1440p at 60. Built on macOS and Linux]*
+- **2.5** A host without a monitor gets a virtual one automatically. *[Built: on Windows, tested in CI with the only screen turned off while another client streams a virtual one, not a host that starts without any screen]*
 - **2.6** Privacy mode: physical screens go dark during remote use, with an option to lock the host on disconnect. *[Partial: not on Windows, whose hosts refuse connections while it is on; accepted for this version]*
 
 ## Phase 3: Work and sharing

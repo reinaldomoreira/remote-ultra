@@ -12,8 +12,6 @@ name: CI
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
     - cron: '17 5 * * *'
-  push:
-    branches: [wt/ci-virtual-windows]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -29,75 +27,7 @@ permissions:
   pull-requests: read # dorny/paths-filter lists the PR's files
 
 jobs:
-  virtual-windows:
-    needs: sunshine-windows
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-2022, build: old }
-          - { os: windows-2022, build: new }
-          - { os: windows-2025, build: new }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@v8
-        with:
-          name: host-windows
-          path: built/host-windows
-          run-id: ${{ matrix.build == 'old' && 51330408554 || github.run_id }}
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: client-windows
-          path: built/client-windows
-          run-id: 51330408554
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: installer-sunshine-windows
-          path: built
-          run-id: ${{ matrix.build == 'old' && 51330408554 || github.run_id }}
-          github-token: ${{ github.token }}
-      - name: Install
-        shell: pwsh
-        run: |
-          Set-ItemProperty 'HKCU:/Control Panel/Desktop' MonitorRemovalRecalcBehavior 1 -Type DWord
-          $s = Get-AuthenticodeSignature built/host-windows/drivers/virtual-display/MttVDD.cat
-          if ($s.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'signer' }
-          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
-          $store.Open('ReadWrite'); $store.Add($s.SignerCertificate); $store.Close()
-          if ('${{ matrix.os }}' -eq 'windows-2025') {
-            $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$(Convert-Path built/Sunshine.msi)`" /qn /norestart /l*v msi.log"
-            if ($p.ExitCode) { throw $p.ExitCode }
-            'HOST=C:/Program Files/Remote Ultra/sunshine.exe', "SERVICE=--service=$((Get-Content packaging/brand.json | ConvertFrom-Json).windowsService)" >> $env:GITHUB_ENV
-          } else {
-            built/host-windows/tools/remote_ultra_vdd.exe install --silent
-            'HOST=built/host-windows/sunshine.exe' >> $env:GITHUB_ENV
-          }
-      - name: Virtual monitors
-        shell: bash
-        run: |
-          for i in 1 2 3; do node tooling/e2e-sessions.mjs virtual $SERVICE --host "$HOST" --client built/client-windows/Moonlight.exe || bad=1; sleep 5; done
-          exit ${bad:-0}
-      - name: Logs
-        if: always()
-        shell: bash
-        run: mkdir logs-all && cp -r "$(cygpath "$TEMP")"/remote-ultra-e2e-* logs-all/ || true
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: logs-${{ matrix.os }}-${{ matrix.build }}
-          path: logs-*
-          retention-days: 1
-
   changes:
-    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
@@ -150,7 +80,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: ${{ !cancelled() }}
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2022' }}
     timeout-minutes: 90
     defaults:
@@ -210,7 +140,6 @@ jobs:
           shell: msys2 {0}
       # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
       - name: Test
-        if: false
         timeout-minutes: 15
         working-directory: sunshine/build/tests
         env:
@@ -256,7 +185,7 @@ jobs:
         run: tests/remote_ultra/import-stock-config.test.ps1
       # Last: it installs both hosts.
       - name: Test our host beside stock Sunshine
-        if: false
+        if: runner.environment == 'github-hosted'
         shell: pwsh
         timeout-minutes: 15
         env:
@@ -270,7 +199,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -349,7 +278,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -410,7 +339,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: false
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.packaging-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -525,7 +454,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -651,7 +580,6 @@ jobs:
 
   # One .deb with host and client, for a PR that builds both.
   package-linux:
-    if: false
     needs: [changes, sunshine-linux, moonlight-linux]
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
@@ -696,7 +624,7 @@ jobs:
 
   android:
     needs: changes
-    if: false
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -756,7 +684,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -861,6 +789,25 @@ jobs:
           }
           packaging/windows/test.ps1 -Older older.msi -Newer (Get-Item installer/*.msi) -HostOnly host-only/Sunshine.msi `
             -StockHost stock-host.msi -StockClient stock-client.exe
+      # Last: it installs the virtual display driver and changes the desktop.
+      - name: Virtual monitors
+        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          CLIENT: ${{ needs.moonlight.result == 'success' && 'built/client-windows/Moonlight.exe' || 'stock-client/Moonlight.exe' }}
+          STOCK_CLIENT: ${{ needs.moonlight.result != 'success' && '--stock-client' || '' }}
+        run: |
+          # Windows asks before it installs a driver whose signer it doesn't trust; the build has checked this one
+          $signature = Get-AuthenticodeSignature built/host-windows/drivers/virtual-display/MttVDD.cat
+          $trusted = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+          $trusted.Open('ReadWrite')
+          $trusted.Add($signature.SignerCertificate)
+          $trusted.Close()
+          Set-ItemProperty 'HKCU:/Control Panel/Desktop' MonitorRemovalRecalcBehavior 1 -Type DWord
+          built/host-windows/tools/remote_ultra_vdd.exe install --silent
+          if ($LASTEXITCODE) { throw "The driver was not installed: $LASTEXITCODE" }
+          node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $env:CLIENT $env:STOCK_CLIENT
       - name: Logs
         if: failure()
         run: |
@@ -873,7 +820,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -969,7 +916,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1072,7 +1019,7 @@ jobs:
 
   stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux, android]
-    if: false
+    if: needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
