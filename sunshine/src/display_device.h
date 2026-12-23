@@ -129,6 +129,13 @@ namespace display_device {
   bool finish_pending_revert();
 
   /**
+   * @brief Drop a scheduled revert; the caller answers for a later one.
+   *
+   * @return Whether one was still pending.
+   */
+  bool cancel_pending_revert();
+
+  /**
    * @brief Reset persisted display state and the captured initial state.
    *
    * This is normally used to get out of the "broken" state where the algorithm wants

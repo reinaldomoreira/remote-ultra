@@ -295,9 +295,12 @@
             url="https://moonlight-stream.org/privacy.html"/>
     </PreferenceCategory-->
     <PreferenceCategory android:title="@string/remote_ultra_about">
-        <com.limelight.preferences.WebLauncherPreference
+        <com.limelight.remote_ultra.HomepagePreference
             android:title="@string/remote_ultra_credit_title"
             android:summary="@string/remote_ultra_credit"
-            url="https://github.com/reinaldomoreira/remote-ultra"/>
+            path=""/>
+        <com.limelight.remote_ultra.HomepagePreference
+            android:title="@string/title_privacy_policy"
+            path="/blob/main/PRIVACY.md"/>
     </PreferenceCategory>
 </PreferenceScreen>

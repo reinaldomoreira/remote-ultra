@@ -133,6 +133,14 @@ TEST_F(AppExitRevertTest, AppExitKeepsTheVirtualMonitorsOfOtherSessions) {
   EXPECT_EQ(reverts, 0);
 }
 
+TEST_F(AppExitRevertTest, AppExitKeepsTheVirtualMonitorOfALaunch) {
+  stream::session::pretend_virtual_monitor_for_testing(true);
+  rtsp_stream::launch_session_raise(std::make_shared<rtsp_stream::launch_session_t>());
+  proc::proc.terminate();
+  rtsp_stream::launch_session_clear(0);
+  EXPECT_EQ(reverts, 0);
+}
+
 TEST_F(AppExitRevertTest, FirstAppLaunchConfiguresTheDisplays) {
   EXPECT_TRUE(nvhttp::may_configure_display(session_of(level_e::full)));
 }

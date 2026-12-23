@@ -12,8 +12,10 @@
 #include <vector>
 
 // local includes
+#include <src/config.h>
 #include <src/remote_ultra/access.h>
 #include <src/remote_ultra/stream_access.h>
+#include <src/utility.h>
 
 namespace {
   using namespace remote_ultra::stream_access;
@@ -107,6 +109,15 @@ TEST_F(StreamAccessTest, ViewAndGamepadGuestsAreRefusedByEveryFeatureBesideTheSt
     remote_ultra::access::sync({{"cert", "", "", true, {level}}});
     EXPECT_EQ(owner_of(session_token(key)), owner) << remote_ultra::access::to_string(level);
   }
+}
+
+TEST_F(StreamAccessTest, HostThatRefusesTypingRefusesEveryFeatureBesideTheStream) {
+  const auto stream = track(running, key, "cert");
+  const auto restore = util::fail_guard([keyboard = config::input.keyboard]() {
+    config::input.keyboard = keyboard;
+  });
+  config::input.keyboard = false;
+  EXPECT_EQ(owner_of(session_token(key)), "none");
 }
 
 TEST_F(StreamAccessTest, UnpairedClientIsRefused) {

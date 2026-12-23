@@ -438,6 +438,17 @@ protected:
   std::shared_ptr<input::input_t> input_;  ///< Its input.
 };
 
+TEST_F(GuestSessionTest, PrivacyModeWithoutAVirtualMonitorEndsTheStream) {
+  set_access(level_e::view);
+  ASSERT_EQ(stream::session::state(*session_), stream::session::state_e::RUNNING);
+  config::virtual_display.privacy_mode = true;
+  const auto restore = util::fail_guard([]() {
+    config::virtual_display.privacy_mode = false;
+  });
+  set_access(level_e::view);
+  EXPECT_EQ(stream::session::state(*session_), stream::session::state_e::STOPPING);
+}
+
 TEST_F(GuestSessionTest, GamepadAccessLetsTheControllerThrough) {
   set_access(level_e::gamepad);
   send_controller();

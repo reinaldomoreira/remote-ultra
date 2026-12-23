@@ -647,6 +647,7 @@
     "access_guest": "A guest",
     "access_level": "What it may do",
     "access_no_end": "Until I remove it",
+    "access_none": "Switched off",
     "access_own": "My device: full control, always",
     "access_renew": "Change the end...",
     "access_until": "Until",

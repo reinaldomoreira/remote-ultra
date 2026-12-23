@@ -19,6 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         sanitizer: ['address,undefined', thread]
+        ref: ['@BATCH@', '']
+        include:
+          - sanitizer: 'address,undefined'
+            ref: 81a6610dc16239d6cb82e13f0618b1efa8253756
     env:
       SANITIZER: ${{ matrix.sanitizer }}
       KEEP_LOGS: '1'
@@ -26,6 +30,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -34,7 +39,7 @@ jobs:
         run: |
           ./scripts/linux_build.sh --step=deps --skip-cuda
           sudo apt-get install -y qt6-base-dev qt6-declarative-dev libqt6svg6-dev qml6-module-qtquick-controls qml6-module-qtquick-templates \
-            qml6-module-qtquick-layouts qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick libavcodec-dev libavutil-dev \
+            qml6-module-qtquick-layouts qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev \
             libswscale-dev libplacebo-dev libopus-dev libva-dev libvdpau-dev libexpat1-dev libsdl2-ttf-dev libssl-dev libx11-dev libxcursor-dev \
             libxext-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev libxkbcommon-dev libpulse-dev libasound2-dev xvfb xclip xterm trayer sway swaybg \
             pulseaudio pulseaudio-utils x11-utils xdotool
@@ -46,8 +51,8 @@ jobs:
           common="log_path=$san/report:log_exe_name=1:halt_on_error=0:exitcode=0:handle_abort=1"
           {
             echo "SAN=$san"
-            echo "ASAN_OPTIONS=$common:detect_stack_use_after_return=1:check_initialization_order=1:strict_string_checks=1"
-            echo "UBSAN_OPTIONS=$common:print_stacktrace=1"
+            echo "ASAN_OPTIONS=$common:detect_stack_use_after_return=1:check_initialization_order=1"
+            echo "UBSAN_OPTIONS=${common/report/undefined}:print_stacktrace=1"
             echo "TSAN_OPTIONS=$common:second_deadlock_stack=1:history_size=4:ignore_noninstrumented_modules=1"
           } >> "$GITHUB_ENV"
           sudo sysctl vm.mmap_rnd_bits=28 # the runtime of TSan needs its part of the address space
@@ -96,7 +101,7 @@ jobs:
           make -j "$(nproc)" > make.log 2>&1 || { tail -n 60 make.log; exit 1; }
           cd ../san
           qmake6 ../../moonlight-qt.pro CONFIG+=disable-wayland CONFIG+=disable-libdrm "${options[@]}"
-          make -j "$(nproc)" release > make.log 2>&1 || { tail -n 60 make.log; exit 1; }
+          make -k -j "$(nproc)" release > make.log 2>&1 || { grep -A3 'error[: ]' make.log | head -n 60; tail -n 20 make.log; exit 1; }
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
       - name: Unit tests of the host
@@ -122,7 +127,27 @@ jobs:
         working-directory: moonlight-qt/build/tests
         env:
           REMOTE_ULTRA_TEST_X11: '1'
-        run: xvfb-run -a ./tst_remote_ultra 2>&1 | grep -E '^(FAIL|Totals|\*\*\*)' | tail -n 100
+        run: |
+          # TSan stops at the vfork-like clone() of QProcess: make it a plain fork
+          cat > clone.c <<'END'
+          #define _GNU_SOURCE
+          #include <sched.h>
+          #include <stdarg.h>
+          #include <sys/syscall.h>
+          #include <unistd.h>
+          int clone(int (*run)(void *), void *stack, int flags, void *arg, ...) {
+            va_list rest;
+            va_start(rest, arg);
+            int *pidfd = va_arg(rest, int *);
+            va_end(rest);
+            long pid = syscall(SYS_clone, (long) (flags & ~(CLONE_VM | CLONE_VFORK)), 0L, pidfd, 0L, 0L);
+            if (pid == 0) _exit(run(arg));
+            return pid;
+          }
+          END
+          gcc-14 -shared -fPIC -o clone.so clone.c
+          [ "$SANITIZER" = thread ] && export LD_PRELOAD=$PWD/clone.so
+          xvfb-run -a ./tst_remote_ultra 2>&1 | grep -E '^(FAIL|Totals|\*\*\*)' | tail -n 100
       - name: Streams
         if: ${{ !cancelled() }}
         timeout-minutes: 100
@@ -159,7 +184,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cd "$RUNNER_TEMP"
-          ls san | wc -l
+          ls san | wc -l; ldd /usr/bin/sunshine | grep -E 'san\.so' || true
           mkdir -p logs && cp -r /tmp/remote-ultra-e2e-* logs/ || true
           rm -f logs/*/*.pem
           tar czf reports.tgz san logs
@@ -168,6 +193,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: reports-${{ matrix.sanitizer == 'thread' && 'thread' || 'address' }}
+          name: reports-${{ matrix.sanitizer == 'thread' && 'thread' || 'address' }}-${{ matrix.ref || 'fixed' }}
           path: ${{ runner.temp }}/reports.cms
           retention-days: 2

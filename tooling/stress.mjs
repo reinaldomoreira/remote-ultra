@@ -94,7 +94,9 @@ const tests = {
         await sleep(i * 400);
         term('TERM', 'sunshine');
         await until('the host stops', 60, () => spawnSync('pgrep', ['-x', 'sunshine']).status !== 0);
-      } }));
+      } }).catch((error) => {
+        if (error.message !== 'the host stopped with code 0') throw error;
+      }));
     }
   },
 };
