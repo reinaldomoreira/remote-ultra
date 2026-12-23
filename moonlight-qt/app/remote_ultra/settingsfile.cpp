@@ -17,8 +17,9 @@ void SettingsFile::limitToOwner(const QSettings& settings)
     QFile file(settings.fileName());
     if (!file.exists()) {
         QDir().mkpath(QFileInfo(file).path());
-        file.open(QIODevice::Append);
-        file.close();
+        if (file.open(QIODevice::Append)) {
+            file.close();
+        }
     }
     const QFileDevice::Permissions owner = QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner;
     if (!file.setPermissions(file.permissions() & owner)) {
