@@ -1,0 +1,130 @@
+// The reference of docs/account-format.md against the shared vectors, read from the files as host, client and mailbox do.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import * as account from './account-format.mjs';
+import { vectorFile, vectors } from './account-vectors.mjs';
+
+const files = Object.fromEntries(Object.keys(vectors).map((name) => [name, JSON.parse(readFileSync(vectorFile(name), 'utf8'))]));
+const hex = (text) => Buffer.from(text, 'hex');
+const envelopeOf = (row) => Buffer.concat([hex(row.envelope), Buffer.alloc(row.zeros ?? 0)]);
+// Every row: its expected value, or the refusal it names
+const each = (rows, run) => {
+  assert.ok(rows.length > 0);
+  for (const row of rows) {
+    const name = row.name ?? row.input;
+    if (row.error) assert.throws(() => run(row), { message: row.error }, name);
+    else run(row, name);
+  }
+};
+const memberOf = ({ key, list }) => ({ key, list: list === null ? null : Buffer.from(list) });
+
+test('the vector files are what the generator makes', () => {
+  assert.deepEqual(files, JSON.parse(JSON.stringify(vectors)), 'run: node tooling/account-vectors.mjs');
+});
+
+test('the word list is the English one of BIP 39', () => {
+  assert.equal(createHash('sha256').update(`${account.WORDS.join('\n')}\n`).digest('hex'), '2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda');
+});
+
+test('words, codes and the account key', () => {
+  each(files.codes.words, ({ input, expect }) => assert.equal(account.normalizeWords(input), expect));
+  each(files.codes.account, ({ words, seed, private: key, key: shown }) => {
+    assert.equal(account.accountKey(words, hex(seed)).toString('hex'), key);
+    assert.equal(account.publicOf('ed25519', hex(key)).toString('hex'), shown);
+  });
+  each(files.codes.recovery, ({ input, printed, seed }) => {
+    assert.equal(account.readRecoveryCode(input).toString('hex'), seed);
+    assert.equal(account.recoveryCode(hex(seed)), printed);
+  });
+  each(files.codes.join, ({ input, expect }) => assert.equal(account.normalizeCode(input, 20), expect));
+});
+
+test('the recovery code notices every wrong or swapped character', () => {
+  const [{ printed }] = files.codes.recovery;
+  const code = printed.replaceAll('-', '');
+  for (let i = 0; i < code.length; i++) {
+    const wrong = code.slice(0, i) + (code[i] === '0' ? '2' : '0') + code.slice(i + 1);
+    assert.throws(() => account.readRecoveryCode(wrong), { message: 'bad_code' }, wrong);
+  }
+});
+
+test('mailbox addresses', () => {
+  each(files.mailbox.listen, ({ topic, secret, status }, name) => {
+    const valid = /^[0-9a-f]{32}$/.test(topic);
+    const owned = /^[0-9a-f]{64}$/.test(secret) && account.topicOf(hex(secret)) === topic;
+    assert.equal(!valid ? 400 : owned ? 101 : 401, status, name);
+  });
+});
+
+test('envelopes', () => {
+  each(files.envelope.seal, ({ from, to, nonce, text, envelope }) =>
+    assert.equal(account.sealDevice({ from: hex(from), to: hex(to), nonce: hex(nonce), text }).toString('hex'), envelope));
+  each(files.envelope.open, (row) => {
+    const { sender, text } = account.openDevice(hex(row.private), envelopeOf(row));
+    assert.deepEqual([sender, text.toString()], [row.sender, row.text]);
+  });
+  each(files.envelope.answer, (row) => assert.equal(account.readAnswer({ privateKey: hex(row.private), host: row.host, id: row.id }, hex(row.envelope)), row.expect));
+  each(files.envelope.seed, (row) => assert.equal(account.openSeed(hex(row.private), hex(row.sealed)).toString('hex'), row.seed));
+  const { given, usable } = files.envelope.addresses;
+  assert.deepEqual(account.usableAddresses(given), given.slice(0, usable));
+  assert.equal(account.usableAddresses(Array(17).fill(given[0])).length, account.MAX.addresses);
+});
+
+test('lists', () => {
+  each(files.list.judge, ({ mine, list, spaces = 0, signature, expect }, name) => {
+    const run = () => account.judgeList(memberOf({ key: mine.key, list: mine.list && files.list.lists[mine.list] }), Buffer.from(list + ' '.repeat(spaces)), hex(signature));
+    if (['malformed', 'too_large', 'newer_format'].includes(expect)) assert.throws(run, { message: expect }, name);
+    else assert.equal(run(), expect, name);
+  });
+  each(files.list.changes, ({ before, after, pair, unpair }, name) =>
+    assert.deepEqual(account.hostChanges(before === null ? null : account.readList(Buffer.from(before)), account.readList(Buffer.from(after))), { pair, unpair }, name));
+  each(files.list.merge, ({ mine, theirs, expect }, name) => {
+    const merged = account.mergeLists(account.readList(Buffer.from(mine)), account.readList(Buffer.from(theirs)));
+    assert.equal(merged.version, expect.version, name);
+    assert.deepEqual(merged.devices.map((device) => device.name).sort(), expect.devices.toSorted(), name);
+    assert.deepEqual(merged.removed.map((entry) => entry.key).sort(), expect.removed.toSorted(), name);
+    assert.equal(merged.links.length, expect.links, name);
+    assert.ok(!expect.keeps || merged.devices.some((device) => device.key === expect.keeps), name);
+  });
+});
+
+test('what a host answers', () => {
+  each(files.host, (run, title) => {
+    const host = { privateKey: hex(run.private), ...memberOf(run), seen: new Map() };
+    each(run.steps, (row) => {
+      const { code, attach = false } = account.hostReceive(host, row.now, hex(row.envelope));
+      assert.deepEqual([code, attach], [row.code, row.attach ?? false], `${title}: ${row.name}`);
+      if (row.version) assert.equal(account.readList(host.list).version, row.version, `${title}: ${row.name}`);
+      if (row.key) assert.equal(host.key, row.key);
+    });
+  });
+});
+
+test('joining', () => {
+  const { keys, commit, check, receive, finish } = files.join;
+  const made = account.joinKeys(keys.code);
+  assert.deepEqual([made.listen, made.request, made.answer].map((key) => key.toString('hex')), [keys.listen, keys.request, keys.answer]);
+  assert.equal(account.topicOf(made.listen), keys.topic);
+  assert.equal(account.joinCommit(hex(commit.nonce)), commit.commit);
+  assert.equal(account.joinCheck(Buffer.from(check.join), Buffer.from(check.waiting), hex(check.nonce)), check.check);
+  each(receive, (run, title) => {
+    const session = { code: run.code, waiting: Buffer.from(run.waiting), startedAt: 0 };
+    each(run.steps, (row) => {
+      session.approved = row.approved;
+      const { code, check: number } = account.joinReceive(session, row.at, hex(row.envelope));
+      assert.deepEqual([code, number], [row.expect, row.check], `${title}: ${row.name}`);
+    });
+  });
+  each(finish, (row, name) => assert.equal(account.joinFinish(row, Buffer.from(row.list), hex(row.signature)), row.expect, name));
+});
+
+test('recovery', () => {
+  const { keys, receive } = files.recovery;
+  assert.equal(account.recoveryKey(hex(keys.seed)).toString('hex'), keys.recovery);
+  const made = account.recoveryKeys(hex(keys.recovery));
+  assert.deepEqual([made.listen, made.request].map((key) => key.toString('hex')), [keys.listen, keys.request]);
+  assert.equal(account.topicOf(made.listen), keys.topic);
+  each(receive, (row, name) => assert.equal(account.recoveryReceive(memberOf(row), envelopeOf(row)).code, row.expect, name));
+});

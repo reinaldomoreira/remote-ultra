@@ -1,0 +1,411 @@
+// Makes the shared vectors of docs/account-format.md with fixed keys, nonces and times:
+//   node tooling/account-vectors.mjs
+// `expect` and `error` are written here by hand; account-format.test.mjs checks that the reference agrees.
+import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import * as account from './account-format.mjs';
+
+const fixed = (name, bytes = 32) => createHash('sha256').update(`fixed ${name}`).digest().subarray(0, bytes);
+const id = (name) => fixed(`id ${name}`, 16).toString('hex');
+const nonce = (name) => fixed(`nonce ${name}`, 12);
+const NOW = 1_800_000_000;
+const WORDS = 'river candy oxygen salute jungle';
+
+// Only the certificates: their private keys were thrown away
+const CERTIFICATES = {
+  laptop: 'MIIBODCB66ADAgECAhQWM0XumoSk06veKSF3uU7My6rpAzAFBgMrZXAwETEPMA0GA1UEAwwGbGFwdG9wMCAXDTI2MTIyMzE2MjExN1oYDzIxMjYxMTI5MTYyMTE3WjARMQ8wDQYDVQQDDAZsYXB0b3AwKjAFBgMrZXADIQDdKjCH51L3NT/ZhBXyZIq9rKVFGNwJBCJyWRUko9tUxKNTMFEwHQYDVR0OBBYEFK0WCMGRsmgrcls9m/qHP+kXYYhKMB8GA1UdIwQYMBaAFK0WCMGRsmgrcls9m/qHP+kXYYhKMA8GA1UdEwEB/wQFMAMBAf8wBQYDK2VwA0EAUtwSp2g/cxY1BStkBo9xnCPlSIcZg1XqxQFte1dYEPdlO89eeHVRpu9/gKnJB4BL9gaV31kwIoUktCUV0cCUAg==',
+  phone: 'MIIBNjCB6aADAgECAhR7xheHGvfl9zAdiwfrwGYCufkguDAFBgMrZXAwEDEOMAwGA1UEAwwFcGhvbmUwIBcNMjYxMjIzMTYyMTE3WhgPMjEyNjExMjkxNjIxMTdaMBAxDjAMBgNVBAMMBXBob25lMCowBQYDK2VwAyEAac0xn3LzqZrhXU6qA+fwtn6RUsEvTlZWBsT6i3PmzeujUzBRMB0GA1UdDgQWBBSZ02nxqR7W46zgfa5dhmCk4EudgDAfBgNVHSMEGDAWgBSZ02nxqR7W46zgfa5dhmCk4EudgDAPBgNVHRMBAf8EBTADAQH/MAUGAytlcANBAODJOUckveOQ6dPkK5d8X6dKj9aZ1TbJZ+Qi1njEcQjZGyE/DfFACoHAglx9sNNxBmmK5SChJc7B/EOdke3JOwA=',
+  desk: 'MIIBNDCB56ADAgECAhQjInz6uVAbGFbt0fa3kZcWyotwxDAFBgMrZXAwDzENMAsGA1UEAwwEZGVzazAgFw0yNjEyMjMxNjIxMTdaGA8yMTI2MTEyOTE2MjExN1owDzENMAsGA1UEAwwEZGVzazAqMAUGAytlcAMhAD5plKpvtR5/gjW5KpqE5bNN9LRmU9It4XyqjIUxfpEHo1MwUTAdBgNVHQ4EFgQUnw/jFL4N0tSiucHtCQZnC+0ZXZowHwYDVR0jBBgwFoAUnw/jFL4N0tSiucHtCQZnC+0ZXZowDwYDVR0TAQH/BAUwAwEB/zAFBgMrZXADQQCHpmxYpXfmV+w04qhQ7mh2gwSn9lMDKgaeOKjG+TT7JBq0sPC3cq5UNmOKKa5EGkul0DJhCMw9Pr42oK9pUUsC',
+  attic: 'MIIBNjCB6aADAgECAhReMSYHEQ2lRtZoxZaUllozCmnXUTAFBgMrZXAwEDEOMAwGA1UEAwwFYXR0aWMwIBcNMjYxMjIzMTYyMTE3WhgPMjEyNjExMjkxNjIxMTdaMBAxDjAMBgNVBAMMBWF0dGljMCowBQYDK2VwAyEAZ5rF0kYqleLYVz8MsfSRiMyJbjI45yL4SJKp2FME2nejUzBRMB0GA1UdDgQWBBSiZ2g3NgMxLhUSY8AixxodN1+gCjAfBgNVHSMEGDAWgBSiZ2g3NgMxLhUSY8AixxodN1+gCjAPBgNVHRMBAf8EBTADAQH/MAUGAytlcANBAOaQadqgorRI0DCuaYMjTKH6bYhLdvwVxiJWYaqdBTfSlbHxfmAfcy4Bb10+jgem5OsS9t0NacGEdV8B0KSgxwo=',
+  tablet: 'MIIBODCB66ADAgECAhR/JpEhDbDzUX+fPsfZ9yT7eP//DjAFBgMrZXAwETEPMA0GA1UEAwwGdGFibGV0MCAXDTI2MTIyMzE2MjExN1oYDzIxMjYxMTI5MTYyMTE3WjARMQ8wDQYDVQQDDAZ0YWJsZXQwKjAFBgMrZXADIQCWSPh+ozyqqR0TIEdo7948O22YolrdWu+RPoXh8orBgKNTMFEwHQYDVR0OBBYEFAKNpQsqrY6aesrpnkzO5XWWfvjYMB8GA1UdIwQYMBaAFAKNpQsqrY6aesrpnkzO5XWWfvjYMA8GA1UdEwEB/wQFMAMBAf8wBQYDK2VwA0EA7RqqqyoWpEUbbn+PerqTh7X+iudIDBXGEidG6XdHCFAbd4ByUl0/Eihlqt3f70lC1uEP8v2OYCh+GEMMvB3BCw==',
+};
+const fingerprint = (name) => createHash('sha256').update(Buffer.from(CERTIFICATES[name], 'base64')).digest('hex');
+const secretOf = (name) => fixed(`device ${name}`);
+const keyOf = (name) => account.publicOf('x25519', secretOf(name)).toString('hex');
+const listenOf = (name) => fixed(`listen ${name}`);
+
+// Account keys: K1 is the first; K2A and K2B replaced it on two computers at once; K3 joins both again
+const SEEDS = Object.fromEntries(['K1', 'K2A', 'K2B', 'K3'].map((name) => [name, fixed(`seed ${name}`, 16)]));
+const KEYS = Object.fromEntries(Object.entries(SEEDS).map(([name, seed]) => [name, account.accountKey(WORDS, seed)]));
+KEYS.STRANGER = fixed('stranger');
+const publicKey = (name) => account.publicOf('ed25519', KEYS[name]);
+const link = (from, to) => account.signLink(KEYS[from], publicKey(to));
+
+const client = (name, seed, extra) => ({
+  kind: 'client', name, certificate: CERTIFICATES[name], key: keyOf(name),
+  seed: account.sealSeed({ seed: SEEDS[seed], to: Buffer.from(keyOf(name), 'hex'), ephemeral: fixed(`ephemeral ${name} ${seed}`) }).toString('hex'), ...extra,
+});
+const host = (name, extra) => ({ kind: 'host', name, certificate: CERTIFICATES[name], key: keyOf(name), topic: account.topicOf(listenOf(name)), ...extra });
+const gone = (name) => ({ key: keyOf(name), certificate: fingerprint(name) });
+const content = (version, seed, devices, extra) => ({ version, recovery: account.recoveryKey(SEEDS[seed] ?? SEEDS.K1).toString('hex'), devices, removed: [], links: [], ...extra });
+const make = (key, unsigned) => account.signList(unsigned, KEYS[key]);
+const signText = (key, text) => ({ list: Buffer.from(text), signature: account.signBytes(KEYS[key], Buffer.from(text)) });
+
+const everyone = (seed) => [client('laptop', seed), client('phone', seed), host('desk'), host('attic')];
+const V5 = make('K1', content(5, 'K1', everyone('K1')));
+const V6 = make('K1', content(6, 'K1', [...everyone('K1'), client('tablet', 'K1')]));
+const V6_OTHER = make('K1', content(6, 'K1', everyone('K1').slice(0, 3), { removed: [gone('attic')] }));
+const without = (name, seed) => everyone(seed).filter((device) => device.name !== name);
+const V6A = make('K2A', content(6, 'K2A', without('phone', 'K2A'), { removed: [gone('phone')], links: [link('K1', 'K2A')] }));
+const V6B = make('K2B', content(6, 'K2B', [...without('laptop', 'K2B'), client('tablet', 'K2B')], { removed: [gone('laptop')], links: [link('K1', 'K2B')] }));
+const V7 = make('K3', content(7, 'K3', [client('tablet', 'K3'), host('desk'), host('attic')], {
+  removed: [gone('laptop'), gone('phone')], links: [link('K1', 'K2A'), link('K1', 'K2B'), link('K2A', 'K3'), link('K2B', 'K3')],
+}));
+
+const text = (signed) => signed.list.toString();
+const LISTS = { V5, V6, V6A, V6B };
+const member = (key, name) => ({ key: publicKey(key).toString('hex'), list: name });
+const judge = (name, mine, signed, expect, extra) => ({ name, mine, list: text(signed), signature: signed.signature.toString('hex'), ...extra, expect });
+const edited = (name, change, expect = 'malformed') => {
+  const list = JSON.parse(text(V6));
+  return judge(name, member('K1', 'V5'), signText('K1', JSON.stringify(change(list) ?? list)), expect);
+};
+const flip = (bytes, at) => {
+  const copy = Buffer.from(bytes);
+  copy[at < 0 ? copy.length + at : at] ^= 1;
+  return copy;
+};
+const signedBy = (signed, key) => ({ list: signed.list, signature: account.signBytes(KEYS[key], signed.list) });
+const many = (count, make) => Array.from({ length: count }, (_, i) => make(i));
+
+function lists() {
+  const forged = make('K1', content(9, 'K1', [client('laptop', 'K1'), host('desk')]));
+  return {
+    lists: Object.fromEntries(Object.entries(LISTS).map(([name, signed]) => [name, text(signed)])), // the lists that `mine` names
+    judge: [
+      judge('first list after joining', member('K1', null), V5, 'accepted'),
+      judge('next version', member('K1', 'V5'), V6, 'accepted'),
+      judge('same bytes again', member('K1', 'V6'), V6, 'same'),
+      judge('lower version', member('K1', 'V6'), V5, 'older'),
+      judge('same version with other content', member('K1', 'V6'), V6_OTHER, 'conflict'),
+      judge('changed byte', member('K1', 'V5'), { list: Buffer.from(text(V6).replace('"name":"phone"', '"name":"phony"')), signature: V6.signature }, 'bad_signature'),
+      judge('changed signature', member('K1', 'V5'), { list: V6.list, signature: flip(V6.signature, 5) }, 'bad_signature'),
+      judge('short signature', member('K1', 'V5'), { list: V6.list, signature: V6.signature.subarray(0, 63) }, 'bad_signature'),
+      judge('signature by another key than the one named', member('K1', 'V5'), signedBy(V6, 'STRANGER'), 'bad_signature'),
+      judge('signature of a link used for a list', member('K1', 'V5'), { list: V6.list, signature: Buffer.from(link('K1', 'K2A').signature, 'hex') }, 'bad_signature'),
+      judge('another account', member('K1', 'V5'), make('STRANGER', content(9, 'K1', everyone('K1'))), 'unknown_key'),
+      judge('the account key was replaced', member('K1', 'V5'), V6A, 'accepted'),
+      judge('a host that missed two replacements', member('K1', 'V5'), V7, 'accepted'),
+      judge('a replaced key signs a higher version', member('K2A', 'V6A'), forged, 'unknown_key'),
+      judge('the other of two replacements made at once', member('K2B', 'V6B'), V6A, 'unknown_key'),
+      judge('the repair seen from one side', member('K2A', 'V6A'), V7, 'accepted'),
+      judge('the repair seen from the other side', member('K2B', 'V6B'), V7, 'accepted'),
+      judge('a link with a wrong signature', member('K1', 'V5'), make('K2A', content(6, 'K2A', everyone('K2A'), { links: [{ ...link('K1', 'K2A'), signature: link('K1', 'K2B').signature }] })), 'unknown_key'),
+      judge('a link signed by the new key itself', member('K1', 'V5'), make('STRANGER', content(6, 'K1', everyone('K1'), { links: [{ ...link('STRANGER', 'STRANGER'), from: publicKey('K1').toString('hex') }] })), 'unknown_key'),
+      judge('links in a circle', member('K1', 'V5'), make('K3', content(6, 'K3', everyone('K3'), { links: [link('K1', 'K2A'), link('K2A', 'K1')] })), 'unknown_key'),
+      edited('unknown fields are ignored', (list) => { list.color = { deep: [1] }; list.devices[0].icon = 'x'; }, 'accepted'),
+      edited('unknown kind of device', (list) => { list.devices.push({ kind: 'watch', key: keyOf('watch') }); }, 'accepted'),
+      edited('no device at all', (list) => { list.devices = []; }, 'accepted'),
+      edited('newer format', (list) => { list.format = 2; }, 'newer_format'),
+      edited('newer format with other fields', () => ({ format: 2 }), 'newer_format'),
+      edited('format as text', (list) => { list.format = '1'; }),
+      edited('version zero', (list) => { list.version = 0; }),
+      edited('version too high', (list) => { list.version = 2 ** 31; }),
+      edited('version with a fraction', (list) => { list.version = 6.5; }),
+      edited('version as text', (list) => { list.version = '6'; }),
+      edited('missing recovery key', (list) => { delete list.recovery; }),
+      edited('missing links', (list) => { delete list.links; }),
+      edited('key in capitals', (list) => { list.devices[0].key = list.devices[0].key.toUpperCase(); }),
+      edited('short key', (list) => { list.devices[0].key = list.devices[0].key.slice(2); }),
+      edited('certificate without padding', (list) => { list.devices[0].certificate = list.devices[0].certificate.replace(/=+$/, ''); }),
+      edited('certificate with a line break', (list) => { list.devices[0].certificate = `${list.devices[0].certificate}\n`; }),
+      edited('certificate too long', (list) => { list.devices[0].certificate = Buffer.alloc(2049, 1).toString('base64'); }),
+      edited('host without an address', (list) => { delete list.devices[2].topic; }),
+      edited('client without a seed', (list) => { delete list.devices[0].seed; }),
+      edited('empty name', (list) => { list.devices[0].name = ''; }),
+      edited('name of 65 bytes', (list) => { list.devices[0].name = 'x'.repeat(65); }),
+      edited('name of 64 bytes', (list) => { list.devices[0].name = 'é'.repeat(32); }, 'accepted'),
+      edited('name with a line break', (list) => { list.devices[0].name = 'a\nb'; }),
+      edited('name that reverses the text', (list) => { list.devices[0].name = 'a\u202eb'; }),
+      edited('two devices with one key', (list) => { list.devices[1].key = list.devices[0].key; }),
+      edited('two devices with one certificate', (list) => { list.devices[2].certificate = list.devices[0].certificate; }),
+      edited('two hosts with one address', (list) => { list.devices[3].topic = list.devices[2].topic; }),
+      edited('33 devices', (list) => { list.devices = many(33, (i) => ({ kind: 'watch', key: keyOf(`watch ${i}`) })); }),
+      edited('32 devices', (list) => { list.devices = many(32, (i) => ({ kind: 'watch', key: keyOf(`watch ${i}`) })); }, 'accepted'),
+      edited('65 removed devices', (list) => { list.removed = many(65, (i) => ({ key: keyOf(`gone ${i}`), certificate: fixed(`gone ${i}`).toString('hex') })); }),
+      edited('33 links', (list) => { list.links = many(33, () => link('K1', 'K2A')); }),
+      judge('not an object', member('K1', 'V5'), signText('K1', '[]'), 'malformed'),
+      judge('not JSON', member('K1', 'V5'), signText('K1', '{"format":1,'), 'malformed'),
+      judge('byte order mark', member('K1', 'V5'), signText('K1', `\ufeff${text(V6)}`), 'malformed'),
+      judge('65536 bytes', member('K1', 'V5'), signText('K1', text(V6).padEnd(65536)), 'accepted', { list: text(V6), spaces: 65536 - V6.list.length }),
+      judge('65537 bytes', member('K1', 'V5'), signText('K1', text(V6).padEnd(65537)), 'too_large', { list: text(V6), spaces: 65537 - V6.list.length }),
+    ],
+    changes: changes(),
+    merge: [
+      { name: 'two changes under one key', mine: text(V6), theirs: text(V6_OTHER), expect: { version: 7, devices: ['laptop', 'phone', 'desk', 'tablet'], removed: ['attic'], links: 0 } },
+      { name: 'two replacements of the key', mine: text(V6A), theirs: text(V6B), expect: { version: 7, devices: ['desk', 'attic', 'tablet'], removed: ['laptop', 'phone'], links: 2 } },
+      {
+        name: 'one device that joined on both sides',
+        mine: text(make('K1', content(6, 'K1', [...everyone('K1'), client('tablet', 'K1', { key: keyOf('tablet again') })]))), theirs: text(V6),
+        expect: { version: 7, devices: ['laptop', 'phone', 'desk', 'attic', 'tablet'], removed: ['tablet'], links: 0, keeps: keyOf('tablet again') },
+      },
+    ].map((entry) => ({ ...entry, expect: { ...entry.expect, removed: entry.expect.removed.map((name) => keyOf(name)) } })),
+  };
+}
+
+function changes() {
+  const row = (name, before, after, pair, unpair) => ({ name, before: before && text(before), after: text(after), pair: pair.map(fingerprint), unpair: unpair.map(fingerprint) });
+  const again = make('K1', content(7, 'K1', [client('laptop', 'K1'), client('phone', 'K1', { key: keyOf('phone again') }), host('desk')], { removed: [gone('phone')] }));
+  return [
+    row('a host that just joined pairs clients only', null, V5, ['laptop', 'phone'], []),
+    row('a new client', V5, V6, ['tablet'], []),
+    row('a removed client', V5, V6A, [], ['phone']),
+    row('a host that joined later still removes it', null, V6A, ['laptop'], ['phone']),
+    row('a removed host loses a pairing it may also have', V5, V6_OTHER, [], ['attic']),
+    row('one removed and one new', V5, V6B, ['tablet'], ['laptop']),
+    row('missing without being listed as removed', V5, make('K1', content(6, 'K1', without('phone', 'K1'))), [], ['phone']),
+    row('both present and removed', V5, make('K1', content(6, 'K1', everyone('K1'), { removed: [gone('phone')] })), [], ['phone']),
+    row('added and removed in the same change', V5, make('K1', content(6, 'K1', [...everyone('K1'), client('tablet', 'K1')], { removed: [gone('tablet')] })), [], ['tablet']),
+    row('came back with a new key', V5, again, ['phone'], []),
+    row('a removal acts once', V6A, make('K2A', content(8, 'K2A', without('phone', 'K2A'), { removed: [gone('phone')] })), [], []),
+    row('a client that became a host', V5, make('K1', content(6, 'K1', [client('laptop', 'K1'), { ...host('desk'), name: 'phone', certificate: CERTIFICATES.phone }])), [], ['phone']),
+  ];
+}
+
+const request = (type, name, extra) => ({ type, id: id(name), ts: NOW, ...extra });
+const carry = (signed) => ({ list: signed.list.toString('base64'), signature: signed.signature.toString('hex') });
+const seal = (from, to, message, name = `${from} ${to} ${message.id ?? message.reply_to}`) =>
+  account.sealDevice({ from: secretOf(from), to: Buffer.from(keyOf(to), 'hex'), nonce: nonce(name), text: typeof message === 'string' ? message : JSON.stringify(message) }).toString('hex');
+
+function envelopes() {
+  const ring = request('ring', 'ring', { list_version: 5 });
+  const good = seal('laptop', 'desk', ring);
+  const bytes = Buffer.from(good, 'hex');
+  const open = (name, envelope, expect, extra) => ({ name, private: secretOf('desk').toString('hex'), envelope, ...extra, ...expect });
+  const unreadable = { error: 'unreadable' };
+  const at = (index) => ({ envelope: flip(bytes, index).toString('hex') });
+  const lowOrder = Buffer.concat([Buffer.of(1), Buffer.alloc(32), bytes.subarray(33)]).toString('hex');
+  const answer = { reply_to: id('ring'), code: 'ring_ok', list_version: 5, network: '1;v4=mapped;v6=none', addresses: [{ ip: '203.0.113.7', port: 47989 }] };
+  const read = (name, envelope, expect, extra) => ({ name, private: secretOf('laptop').toString('hex'), host: keyOf('desk'), id: id('ring'), envelope, ...extra, ...expect });
+  const sealed = client('laptop', 'K1').seed;
+  const recovered = { reply_to: id('recover'), code: 'recovered', ...carry(V5) };
+  return {
+    seal: [{ from: secretOf('laptop').toString('hex'), to: keyOf('desk'), nonce: nonce(`laptop desk ${ring.id}`).toString('hex'), text: JSON.stringify(ring), envelope: good }],
+    open: [
+      open('good', good, { sender: keyOf('laptop'), text: JSON.stringify(ring) }),
+      open('for another host', good, unreadable, { private: secretOf('attic').toString('hex') }),
+      open('sent back to its sender', good, unreadable, { private: secretOf('laptop').toString('hex') }),
+      open('changed version', '', unreadable, at(0)),
+      open('changed sender', '', unreadable, at(1)),
+      open('changed nonce', '', unreadable, at(33)),
+      open('changed text', '', unreadable, at(45)),
+      open('changed tag', '', unreadable, at(-1)),
+      open('cut short', bytes.subarray(0, -1).toString('hex'), unreadable),
+      open('shorter than its header', bytes.subarray(0, 60).toString('hex'), unreadable),
+      open('empty', '', unreadable),
+      open('sender key of low order', lowOrder, unreadable),
+      open('98305 bytes', '01', { error: 'too_large' }, { zeros: 98304 }),
+      open('98304 bytes of nothing', '01', unreadable, { zeros: 98303 }),
+    ],
+    answer: [
+      read('good', seal('desk', 'laptop', answer), { expect: 'ring_ok' }),
+      read('answer to another request', seal('desk', 'laptop', { ...answer, reply_to: id('older') }), { error: 'wrong_answer' }),
+      read('answer from another host', seal('attic', 'laptop', answer), { error: 'wrong_sender' }),
+      read('the request itself', good, unreadable),
+      read('a request instead of an answer', seal('desk', 'laptop', ring), { error: 'wrong_answer' }),
+      read('recovery, from a host of the list', seal('desk', 'laptop', recovered), { expect: 'recovered' }, { host: null, id: id('recover') }),
+      read('recovery, from a client of the list', seal('phone', 'laptop', recovered), { error: 'wrong_sender' }, { host: null, id: id('recover') }),
+      read('recovery, from a stranger', seal('stranger', 'laptop', recovered), { error: 'wrong_sender' }, { host: null, id: id('recover') }),
+    ],
+    seed: [
+      { name: 'good', private: secretOf('laptop').toString('hex'), sealed, ephemeral: fixed('ephemeral laptop K1').toString('hex'), seed: SEEDS.K1.toString('hex') },
+      { name: 'of another device', private: secretOf('phone').toString('hex'), sealed, error: 'unreadable' },
+      { name: 'changed byte', private: secretOf('laptop').toString('hex'), sealed: flip(Buffer.from(sealed, 'hex'), 40).toString('hex'), error: 'unreadable' },
+    ],
+    addresses: {
+      given: [
+        { ip: '203.0.113.7', port: 47989 }, { ip: '192.168.1.5', port: 1 }, { ip: '100.64.0.9', port: 65535 }, { ip: '2001:db8::7', port: 47989 }, { ip: 'fd00::7', port: 47989 },
+        { ip: '127.0.0.1', port: 47989 }, { ip: '0.0.0.0', port: 47989 }, { ip: '169.254.1.1', port: 47989 }, { ip: '224.0.0.251', port: 47989 }, { ip: '255.255.255.255', port: 47989 },
+        { ip: '::1', port: 47989 }, { ip: '::', port: 47989 }, { ip: '::ffff:127.0.0.1', port: 47989 }, { ip: 'fe80::1', port: 47989 }, { ip: 'fe80::1%eth0', port: 47989 }, { ip: 'ff02::1', port: 47989 },
+        { ip: 'example.com', port: 47989 }, { ip: '203.0.113.8', port: 0 }, { ip: '203.0.113.8', port: 65536 }, { ip: '203.0.113.8', port: '47989' }, { ip: '203.0.113.08', port: 47989 }, { port: 47989 }, null,
+      ],
+      usable: 5,
+    },
+  };
+}
+
+function hosts() {
+  const step = (name, from, message, code, extra) => ({ name, now: NOW, envelope: seal(from, 'desk', message, name), code, ...extra });
+  const run = (name, key, list, steps) => ({ name, private: secretOf('desk').toString('hex'), key: publicKey(key).toString('hex'), list: text(list), steps });
+  const ring = request('ring', 'one', { list_version: 5 });
+  return [
+    run('requests', 'K1', V5, [
+      step('a client rings', 'laptop', ring, 'ring_ok'),
+      step('the same request again', 'laptop', ring, 'replay'),
+      step('the same id from another client', 'phone', ring, 'ring_ok'),
+      step('a host rings', 'attic', request('ring', 'two'), 'not_allowed'),
+      step('a host sends a list', 'attic', request('list', 'three', carry(V6)), 'not_allowed'),
+      step('a stranger rings', 'tablet', request('ring', 'four'), 'unknown_sender'),
+      step('a stranger asks for the list', 'tablet', request('list', 'five'), 'unknown_sender'),
+      step('a client asks for the list', 'laptop', request('list', 'six'), 'current', { attach: true }),
+      step('unknown type', 'laptop', request('dance', 'seven'), 'unknown_type'),
+      step('clock 600 s behind', 'laptop', { ...ring, id: id('eight'), ts: NOW - 600 }, 'ring_ok'),
+      step('clock 601 s behind', 'laptop', { ...ring, id: id('nine'), ts: NOW - 601 }, 'clock'),
+      step('clock 601 s ahead', 'laptop', { ...ring, id: id('ten'), ts: NOW + 601 }, 'clock'),
+      step('no id', 'laptop', { type: 'ring', ts: NOW }, null, { error: 'malformed' }),
+      step('time as text', 'laptop', { ...ring, id: id('eleven'), ts: `${NOW}` }, null, { error: 'malformed' }),
+      step('an answer instead of a request', 'laptop', { reply_to: id('one'), code: 'ring_ok' }, null, { error: 'malformed' }),
+      step('not JSON', 'laptop', '\u0000', null, { error: 'malformed' }),
+    ]),
+    run('a request from the future is remembered as long as it is valid', 'K1', V5, [
+      step('sent 600 s ahead', 'laptop', { ...ring, ts: NOW + 600 }, 'ring_ok'),
+      step('again after 1200 s', 'laptop', { ...ring, ts: NOW + 600 }, 'replay', { now: NOW + 1200 }),
+      step('again after 1201 s', 'laptop', { ...ring, ts: NOW + 600 }, 'clock', { now: NOW + 1201 }),
+    ]),
+    run('too many requests of one client', 'K1', V5, [
+      ...many(64, (i) => step(`request ${i}`, 'laptop', { ...ring, id: id(`many ${i}`) }, 'ring_ok')),
+      step('request 65', 'laptop', { ...ring, id: id('many 64') }, 'busy'),
+      step('another client is not affected', 'phone', ring, 'ring_ok'),
+      step('later', 'laptop', { ...ring, id: id('many 65'), ts: NOW + 601 }, 'ring_ok', { now: NOW + 601 }),
+    ]),
+    run('lists', 'K1', V5, [
+      step('a new client brings the list that adds it', 'tablet', request('list', 'one', carry(V6)), 'accepted', { version: 6 }),
+      step('now it may ring', 'tablet', request('ring', 'two'), 'ring_ok'),
+      step('an older list is answered with the newer', 'laptop', request('list', 'three', carry(V5)), 'older', { attach: true, version: 6 }),
+      step('another list of the same version', 'laptop', request('list', 'four', carry(V6_OTHER)), 'conflict', { attach: true, version: 6 }),
+      step('the same list', 'laptop', request('list', 'five', carry(V6)), 'same', { version: 6 }),
+      step('wrong signature', 'laptop', request('list', 'six', { ...carry(V7), signature: carry(V6).signature }), 'bad_signature', { attach: true, version: 6 }),
+      step('newer format', 'laptop', request('list', 'seven', carry(signText('K1', '{"format":2}'))), 'newer_format', { attach: true, version: 6 }),
+      step('list without a signature', 'laptop', request('list', 'eight', { list: carry(V7).list }), null, { error: 'malformed', version: 6 }),
+      step('two replacements of the key later', 'tablet', request('list', 'nine', carry(V7)), 'accepted', { version: 7, key: publicKey('K3').toString('hex') }),
+      step('a removed client rings', 'laptop', request('ring', 'ten'), 'unknown_sender'),
+      step('a removed client brings an old list and learns nothing', 'laptop', request('list', 'eleven', carry(V6)), 'unknown_sender', { version: 7 }),
+    ]),
+    run('a client removed at another computer is not known here yet', 'K2B', V6B, [
+      step('the list of the other side', 'laptop', request('list', 'one', carry(V6A)), 'unknown_sender', { version: 6 }),
+      step('the repaired list', 'tablet', request('list', 'two', carry(V7)), 'accepted', { version: 7 }),
+    ]),
+  ];
+}
+
+const CODE = '7KQM-4XWT-9RBC-2HNP-VD5E';
+function joins() {
+  const keys = account.joinKeys(CODE);
+  const device = (name, kind = 'client') => ({ kind, name, certificate: CERTIFICATES[name], key: keyOf(name), ...(kind === 'host' && { topic: account.topicOf(listenOf(name)) }) });
+  const join = (name, who = device(name)) => JSON.stringify({ type: 'join', id: id(name), commit: account.joinCommit(fixed(`open ${name}`)), device: who });
+  const open = (name, secret = name) => JSON.stringify({ type: 'open', id: id(name), nonce: fixed(`open ${secret}`).toString('hex') });
+  const waiting = JSON.stringify({ reply_to: id('tablet'), code: 'waiting', nonce: fixed('waiting').toString('hex'), account: publicKey('K1').toString('hex') });
+  const sealTo = (key, message, name) => account.sealShared({ kind: 2, key, nonce: nonce(name), text: message }).toString('hex');
+  const step = (name, message, expect, extra) => ({ name, at: 30, envelope: sealTo(keys.request, message, name), ...extra, ...expect });
+  const run = (name, steps) => ({ name, code: CODE, waiting, steps: steps.map((entry, i) => ({ ...entry, name: entry.name ?? `step ${i}` })) });
+  const number = account.joinCheck(Buffer.from(join('tablet')), Buffer.from(waiting), fixed('open tablet'));
+  const refused = { expect: 'refused' };
+  const [first, second] = [step('join', join('tablet'), { expect: 'waiting' }), step('open', open('tablet'), { expect: 'waiting', check: number })];
+  const finish = (name, signed, expect, extra) => ({ name, account: publicKey('K1').toString('hex'), device: device('tablet'), list: text(signed), signature: signed.signature.toString('hex'), expect, ...extra });
+  return {
+    keys: { code: CODE, listen: keys.listen.toString('hex'), topic: account.topicOf(keys.listen), request: keys.request.toString('hex'), answer: keys.answer.toString('hex') },
+    commit: { nonce: fixed('open tablet').toString('hex'), commit: account.joinCommit(fixed('open tablet')) },
+    check: { join: join('tablet'), waiting, nonce: fixed('open tablet').toString('hex'), check: number },
+    receive: [
+      run('approved', [first, step('join again with another nonce', join('tablet'), { expect: 'waiting' }), second, step('after the approval', open('tablet'), { expect: 'joined', check: number }, { approved: true })]),
+      run('a host joins', [step('join', join('desk', device('desk', 'host')), { expect: 'waiting' })]),
+      run('a second device with the same code', [first, step('another device', join('phone'), refused), step('the first one, afterwards', open('tablet'), refused)]),
+      run('the same id with another key', [first, step('changed', join('tablet', { ...device('tablet'), key: keyOf('phone') }), refused)]),
+      run('opened with another number than promised', [first, step('open', open('tablet', 'phone'), refused), step('the right one is too late', open('tablet'), refused)]),
+      run('opened before joining', [step('open', open('tablet'), refused), step('join', join('tablet'), refused)]),
+      run('in the last second', [{ ...first, at: 599 }, { ...second, at: 600, expect: 'refused', check: undefined }]),
+      run('without the code', [step('wrong key', join('tablet'), { error: 'unreadable' }, { envelope: sealTo(account.joinKeys('7KQM-4XWT-9RBC-2HNP-VD5F').request, join('tablet'), 'wrong') }), first]),
+      run('an answer sent back as a request', [step('reflected', waiting, { error: 'unreadable' }, { envelope: sealTo(keys.answer, waiting, 'reflected') })]),
+      run('a recovery message at the address of a join', [step('kind 3', '', { error: 'unreadable' }, { envelope: account.sealShared({ kind: 3, key: keys.request, nonce: nonce('kind'), text: join('tablet') }).toString('hex') })]),
+      run('unknown kind of device', [step('join', join('tablet', { ...device('tablet'), kind: 'watch' }), refused)]),
+      run('host without an address', [step('join', join('desk', device('desk')).replace('"kind":"client"', '"kind":"host"'), refused)]),
+      run('certificate that is none', [step('join', join('tablet', { ...device('tablet'), certificate: 'AAAA' }), refused)]),
+      run('certificate followed by other bytes', [step('join', join('tablet', { ...device('tablet'), certificate: Buffer.concat([Buffer.from(CERTIFICATES.tablet, 'base64'), Buffer.alloc(3)]).toString('base64') }), refused)]),
+    ],
+    finish: [
+      finish('good', V6, 'accepted'),
+      finish('list of another account', make('STRANGER', content(6, 'K1', [client('tablet', 'K1')])), 'unknown_key'),
+      finish('list that leads to another account', make('STRANGER', content(6, 'K1', [client('tablet', 'K1')], { links: [link('K1', 'STRANGER')] })), 'not_included'),
+      finish('list without the new device', V5, 'not_included'),
+      finish('list with another certificate for it', V6, 'not_included', { device: { ...device('tablet'), certificate: CERTIFICATES.phone } }),
+      finish('list with another kind for it', V6, 'not_included', { device: { ...device('tablet'), kind: 'host' } }),
+      finish('list that also removes it', make('K1', content(6, 'K1', [client('tablet', 'K1')], { removed: [gone('tablet')] })), 'not_included'),
+    ],
+  };
+}
+
+function recoveries() {
+  const { request: key, listen } = account.recoveryKeys(account.recoveryKey(SEEDS.K1));
+  const deviceKey = Buffer.from(keyOf('tablet'), 'hex');
+  const message = (signer, extra) => JSON.stringify({
+    type: 'recover', id: id('recover'), key: keyOf('tablet'), signature: account.signRecovery(signer, Buffer.from(id('recover'), 'hex'), deviceKey), ...extra,
+  });
+  const seal3 = (text, name, shared = { kind: 3, key }) => account.sealShared({ ...shared, nonce: nonce(name), text }).toString('hex');
+  const row = (name, envelope, expect) => ({ name, key: publicKey('K1').toString('hex'), list: text(V5), envelope, ...expect });
+  const good = message(KEYS.K1);
+  return {
+    keys: { seed: SEEDS.K1.toString('hex'), recovery: account.recoveryKey(SEEDS.K1).toString('hex'), listen: listen.toString('hex'), topic: account.topicOf(listen), request: key.toString('hex') },
+    receive: [
+      row('good', seal3(good, 'good'), { expect: 'recovered' }),
+      row('wrong words', seal3(message(account.accountKey('river candy oxygen salute jacket', SEEDS.K1)), 'words'), { expect: 'wrong_words' }),
+      row('signature for another key', seal3(message(KEYS.K1, { key: keyOf('phone') }), 'other'), { expect: 'wrong_words' }),
+      row('signature for another request', seal3(message(KEYS.K1, { id: id('other') }), 'id'), { expect: 'wrong_words' }),
+      row('wrong code', seal3(good, 'code', { kind: 3, key: account.recoveryKeys(account.recoveryKey(SEEDS.K3)).request }), { error: 'unreadable' }),
+      row('sent as a join', seal3(good, 'join', { kind: 2, key }), { error: 'unreadable' }),
+      row('no signature', seal3(message(KEYS.K1, { signature: undefined }), 'none'), { error: 'malformed' }),
+      row('98305 bytes', `03${'00'.repeat(4)}`, { zeros: 98300, error: 'too_large' }),
+    ],
+  };
+}
+
+function codes() {
+  const seed = SEEDS.K1;
+  const sheet = account.recoveryCode(seed);
+  const typo = `${sheet.slice(0, 10)}${sheet[10] === 'X' ? 'Y' : 'X'}${sheet.slice(11)}`;
+  const zero = account.recoveryCode(Buffer.alloc(16));
+  const badWords = { error: 'bad_words' };
+  const badCode = { error: 'bad_code' };
+  return {
+    words: [
+      { input: WORDS, expect: WORDS },
+      { input: '  River, CANDY\n oxygen-salute   jungle ', expect: WORDS },
+      { input: 'river candy oxygen salute', ...badWords },
+      { input: `${WORDS} river`, ...badWords },
+      { input: 'river candy oxygen salute jungl', ...badWords },
+      { input: '', ...badWords },
+    ],
+    account: Object.entries(SEEDS).map(([name, value]) => ({ words: WORDS, seed: value.toString('hex'), private: KEYS[name].toString('hex'), key: publicKey(name).toString('hex') })),
+    recovery: [
+      { input: sheet, printed: sheet, seed: seed.toString('hex') },
+      { input: zero.toLowerCase().replaceAll('0', 'o').replaceAll('1', 'l').replaceAll('-', ' '), printed: zero, seed: '00'.repeat(16) },
+      { input: typo, ...badCode },
+      { input: sheet.slice(0, -1), ...badCode },
+      { input: `${sheet}0`, ...badCode },
+      { input: `U${sheet.slice(1)}`, ...badCode },
+      { input: CODE, ...badCode },
+    ],
+    join: [
+      { input: '7kqm 4xwt 9rbc 2hnp vd5e', expect: CODE.replaceAll('-', '') },
+      { input: 'OIL0-1111-1111-1111-1111', expect: '01101111111111111111' },
+      { input: '7KQM-4XWT-9RBC-2HNP-VD5U', ...badCode },
+      { input: '7KQM-4XWT-9RBC-2HNP-VD5', ...badCode },
+      { input: sheet, ...badCode },
+    ],
+  };
+}
+
+function mailbox() {
+  const listen = (name, topic, secret, status) => ({ name, topic, secret, status });
+  const secret = listenOf('desk').toString('hex');
+  const topic = account.topicOf(listenOf('desk'));
+  return {
+    listen: [
+      listen('good', topic, secret, 101),
+      listen('secret of another address', topic, listenOf('attic').toString('hex'), 401),
+      listen('no secret', topic, '', 401),
+      listen('short secret', topic, secret.slice(2), 401),
+      listen('secret in capitals', topic, secret.toUpperCase(), 401),
+      listen('address in capitals', topic.toUpperCase(), secret, 400),
+      listen('short address', topic.slice(1), secret, 400),
+    ],
+    frame: { tag: id('frame'), body: '0102', frame: `${id('frame')}0102` },
+  };
+}
+
+export const vectors = { codes: codes(), mailbox: mailbox(), envelope: envelopes(), list: lists(), host: hosts(), join: joins(), recovery: recoveries() };
+export const vectorFile = (name) => new URL(`account-vectors/${name}.json`, import.meta.url);
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  for (const [name, value] of Object.entries(vectors)) writeFileSync(vectorFile(name), `${JSON.stringify(value, null, 1)}\n`);
+}

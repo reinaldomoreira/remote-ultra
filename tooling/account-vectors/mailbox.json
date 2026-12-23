@@ -1,0 +1,51 @@
+{
+ "listen": [
+  {
+   "name": "good",
+   "topic": "44afb89c11fdcb19cd8768b8c1361afe",
+   "secret": "3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8",
+   "status": 101
+  },
+  {
+   "name": "secret of another address",
+   "topic": "44afb89c11fdcb19cd8768b8c1361afe",
+   "secret": "9c2eb48a9528b09882ba2387ca79160f7d158536b24b52987a0db38c3506e4fc",
+   "status": 401
+  },
+  {
+   "name": "no secret",
+   "topic": "44afb89c11fdcb19cd8768b8c1361afe",
+   "secret": "",
+   "status": 401
+  },
+  {
+   "name": "short secret",
+   "topic": "44afb89c11fdcb19cd8768b8c1361afe",
+   "secret": "1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8",
+   "status": 401
+  },
+  {
+   "name": "secret in capitals",
+   "topic": "44afb89c11fdcb19cd8768b8c1361afe",
+   "secret": "3E1F14EFEB3D9F62C11FA853A7CEE2FBADA281CA1828532AC5996B944B8C11D8",
+   "status": 401
+  },
+  {
+   "name": "address in capitals",
+   "topic": "44AFB89C11FDCB19CD8768B8C1361AFE",
+   "secret": "3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8",
+   "status": 400
+  },
+  {
+   "name": "short address",
+   "topic": "4afb89c11fdcb19cd8768b8c1361afe",
+   "secret": "3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8",
+   "status": 400
+  }
+ ],
+ "frame": {
+  "tag": "2771d7f75d512f8ec99ceb67df96e906",
+  "body": "0102",
+  "frame": "2771d7f75d512f8ec99ceb67df96e9060102"
+ }
+}

@@ -49,10 +49,10 @@ moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6
                 Sunshine fetches the same library through CPM (sunshine/package-lock.cmake).
 moonlight-android/  fork of moonlight-stream/moonlight-android (Android client, not released yet). Java, Gradle.
                 It pins its own copy of moonlight-common-c.
-docs/           remote-access.md (user guide), releasing.md (how the owner makes a release), signing.md (code signing policy)
+docs/           remote-access.md (user guide), account-format.md (the bytes of the optional account), releasing.md (how the owner makes a release), signing.md (code signing policy)
 PRIVACY.md      every server the programs contact, and the switches
 packaging/      brand.json: the product's name, ids and URLs, the only place that holds them;
-                updates.json (feed and public keys of the updater); release.sh (collects and signs); macos/ (one app with client and host, and its test);
+                account-words.txt (the words that confirm a device); updates.json (feed and public keys of the updater); release.sh (collects and signs); macos/ (one app with client and host, and its test);
                 linux/ (the .deb with host and client, and its test; icon); windows/ (the .msi with both, and its test)
 tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.mjs (unattended stream test),
                 e2e-android.mjs (the same with a phone in an emulator; its parts: e2e-android-clipboard.mjs,
@@ -60,6 +60,8 @@ tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.m
                 e2e-microphone.mjs (the client's microphone, on Linux),
                 e2e-sessions.mjs (several monitors, reconnection, a guest who joins), latency.mjs (capture-to-present latency),
                 perf.mjs (is our build slower than stock?),
+                account-format.mjs (reference of docs/account-format.md, for tests; account-vectors.mjs makes the cases in
+                account-vectors/ that host, client and mailbox share),
                 bad-network.mjs (proxy that adds loss, delay, a rate limit and outages), check-dmg.sh (macOS
                 installers in CI), nat-lab/ (the host's ports on a real router, on Linux) and the .ps1 helpers of the stream tests
 .agents/        pipeline.json: this project's entry for the agent pipeline (§7)

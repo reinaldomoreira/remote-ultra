@@ -1,0 +1,108 @@
+{
+ "words": [
+  {
+   "input": "river candy oxygen salute jungle",
+   "expect": "river candy oxygen salute jungle"
+  },
+  {
+   "input": "  River, CANDY\n oxygen-salute   jungle ",
+   "expect": "river candy oxygen salute jungle"
+  },
+  {
+   "input": "river candy oxygen salute",
+   "error": "bad_words"
+  },
+  {
+   "input": "river candy oxygen salute jungle river",
+   "error": "bad_words"
+  },
+  {
+   "input": "river candy oxygen salute jungl",
+   "error": "bad_words"
+  },
+  {
+   "input": "",
+   "error": "bad_words"
+  }
+ ],
+ "account": [
+  {
+   "words": "river candy oxygen salute jungle",
+   "seed": "d11d895c4125048fa69d69dd66e8e63f",
+   "private": "86a0ce5d9087e14cf0b1ae76af86333c764e64b9cd0a5acb714b1a15fcca4ee5",
+   "key": "5a98e361b1188547a7d8163e3513147f0dec267305455094148dab912fb215ba"
+  },
+  {
+   "words": "river candy oxygen salute jungle",
+   "seed": "a6033335bc76aafefde22465bfde0f67",
+   "private": "61ab3467322c3af4741301024e6645f146e470c9537fe161763cca148cdece87",
+   "key": "d0ca85844bb0c693a8028c4647f42739c5d84c74dcc79d77c8e13d115341071a"
+  },
+  {
+   "words": "river candy oxygen salute jungle",
+   "seed": "b6c4f5c5124554fe109e9f2b1993e66e",
+   "private": "a85b68ced27f6e109d086f76300949da440b703e497c52104e19c2d0c8016833",
+   "key": "2be806168a22223bcefc109bda4e67d3086008a8dcfae9f13c79f498ceaf19d4"
+  },
+  {
+   "words": "river candy oxygen salute jungle",
+   "seed": "940466d7ed4b2c1b7b50dbdb3ab8ec71",
+   "private": "6010f11e74ad882f94bd861f5e189516d0f2e78fd46d8f482619878ef1a12190",
+   "key": "819cce2592360f25f7fccf08876ca9bf9a9cd99f66b6d29fd423e45477ee8771"
+  }
+ ],
+ "recovery": [
+  {
+   "input": "T4ER-JQ21-4M28-Z9MX-D7EP-DT76-7YGD",
+   "printed": "T4ER-JQ21-4M28-Z9MX-D7EP-DT76-7YGD",
+   "seed": "d11d895c4125048fa69d69dd66e8e63f"
+  },
+  {
+   "input": "oooo oooo oooo oooo oooo oooo ol9a",
+   "printed": "0000-0000-0000-0000-0000-0000-019A",
+   "seed": "00000000000000000000000000000000"
+  },
+  {
+   "input": "T4ER-JQ21-XM28-Z9MX-D7EP-DT76-7YGD",
+   "error": "bad_code"
+  },
+  {
+   "input": "T4ER-JQ21-4M28-Z9MX-D7EP-DT76-7YG",
+   "error": "bad_code"
+  },
+  {
+   "input": "T4ER-JQ21-4M28-Z9MX-D7EP-DT76-7YGD0",
+   "error": "bad_code"
+  },
+  {
+   "input": "U4ER-JQ21-4M28-Z9MX-D7EP-DT76-7YGD",
+   "error": "bad_code"
+  },
+  {
+   "input": "7KQM-4XWT-9RBC-2HNP-VD5E",
+   "error": "bad_code"
+  }
+ ],
+ "join": [
+  {
+   "input": "7kqm 4xwt 9rbc 2hnp vd5e",
+   "expect": "7KQM4XWT9RBC2HNPVD5E"
+  },
+  {
+   "input": "OIL0-1111-1111-1111-1111",
+   "expect": "01101111111111111111"
+  },
+  {
+   "input": "7KQM-4XWT-9RBC-2HNP-VD5U",
+   "error": "bad_code"
+  },
+  {
+   "input": "7KQM-4XWT-9RBC-2HNP-VD5",
+   "error": "bad_code"
+  },
+  {
+   "input": "T4ER-JQ21-4M28-Z9MX-D7EP-DT76-7YGD",
+   "error": "bad_code"
+  }
+ ]
+}
