@@ -53,7 +53,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
   - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible. *[Built]*
 - **4B Optional account**
   - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Open]*
-  - **4B.2** A stolen password is not enough: an already trusted device approves each new one. Two-factor login, and a recovery path for someone who loses their only device. *[Open]*
+  - **4B.2** No e-mail and no password: an already trusted device approves each new one, and the person confirms with five words. Someone who loses their only device recovers with a printed code plus the five words ([format](docs/account-format.md)). *[Open]*
   - **4B.3** Invitation links over the internet. *[Open]*
 
 ## Phase 5: Product

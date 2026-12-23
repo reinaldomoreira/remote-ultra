@@ -12,6 +12,7 @@ sunshine:
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
   - &version 'moonlight-qt/app/version.txt'
+  - &account 'tooling/account-vectors/**' # what host, client and mailbox must agree on
 moonlight:
   - *shared
   - 'packaging/brand.json'
@@ -20,6 +21,8 @@ moonlight:
   - 'packaging/linux/icon.svg'
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
+  - *account
+  - 'packaging/account-words*.txt'
 android:
   - *shared
   - 'moonlight-android/**'
@@ -90,6 +93,7 @@ packaging-windows: # the Windows installer with host and client, and the update 
   - 'sunshine/tests/remote_ultra/stock.ps1'
 tooling:
   - 'tooling/**'
+  - 'mailbox/**'
   - '.githooks/**'
   - 'packaging/**'
   - *version

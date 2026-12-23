@@ -75,7 +75,7 @@ jobs:
       - name: Tooling tests and submodule declarations
         if: steps.filter.outputs.tooling == 'true'
         run: |
-          node --test "tooling/*.test.mjs"
+          node --test "tooling/*.test.mjs" "mailbox/*.test.mjs"
           node tooling/upstream.mjs check
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/kde-session.sh tooling/nat-lab/run.sh
 

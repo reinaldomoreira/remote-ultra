@@ -1,0 +1,164 @@
+{
+ "topic": {
+  "secret": "3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8",
+  "topic": "44afb89c11fdcb19cd8768b8c1361afe"
+ },
+ "requests": [
+  {
+   "name": "listen",
+   "method": "GET",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "upgrade": "websocket",
+    "authorization": "Bearer 3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8"
+   },
+   "status": 0
+  },
+  {
+   "name": "listen with the secret of another address",
+   "method": "GET",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "upgrade": "websocket",
+    "authorization": "Bearer 9c2eb48a9528b09882ba2387ca79160f7d158536b24b52987a0db38c3506e4fc"
+   },
+   "status": 401
+  },
+  {
+   "name": "listen without a secret",
+   "method": "GET",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "upgrade": "websocket"
+   },
+   "status": 401
+  },
+  {
+   "name": "listen with a short secret",
+   "method": "GET",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "upgrade": "websocket",
+    "authorization": "Bearer 1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8"
+   },
+   "status": 401
+  },
+  {
+   "name": "listen with a secret in capitals",
+   "method": "GET",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "upgrade": "websocket",
+    "authorization": "Bearer 3E1F14EFEB3D9F62C11FA853A7CEE2FBADA281CA1828532AC5996B944B8C11D8"
+   },
+   "status": 401
+  },
+  {
+   "name": "listen without a WebSocket",
+   "method": "GET",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "authorization": "Bearer 3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8"
+   },
+   "status": 426
+  },
+  {
+   "name": "address in capitals",
+   "method": "GET",
+   "path": "/v1/44AFB89C11FDCB19CD8768B8C1361AFE",
+   "headers": {
+    "upgrade": "websocket",
+    "authorization": "Bearer 3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8"
+   },
+   "status": 400
+  },
+  {
+   "name": "short address",
+   "method": "GET",
+   "path": "/v1/4afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "upgrade": "websocket",
+    "authorization": "Bearer 3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8"
+   },
+   "status": 400
+  },
+  {
+   "name": "from a web page",
+   "method": "GET",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "upgrade": "websocket",
+    "authorization": "Bearer 3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8",
+    "origin": "https://example.com"
+   },
+   "status": 403
+  },
+  {
+   "name": "other path",
+   "method": "GET",
+   "path": "/v2/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "upgrade": "websocket",
+    "authorization": "Bearer 3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8"
+   },
+   "status": 404
+  },
+  {
+   "name": "path below",
+   "method": "GET",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe/x",
+   "headers": {
+    "upgrade": "websocket",
+    "authorization": "Bearer 3e1f14efeb3d9f62c11fa853a7cee2fbada281ca1828532ac5996b944b8c11d8"
+   },
+   "status": 404
+  },
+  {
+   "name": "send",
+   "method": "POST",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {},
+   "length": 61,
+   "status": 0
+  },
+  {
+   "name": "send 196608 bytes",
+   "method": "POST",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {},
+   "length": 196608,
+   "status": 0
+  },
+  {
+   "name": "send 196609 bytes",
+   "method": "POST",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {},
+   "length": 196609,
+   "status": 413
+  },
+  {
+   "name": "send from a web page",
+   "method": "POST",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {
+    "origin": "null"
+   },
+   "length": 61,
+   "status": 403
+  },
+  {
+   "name": "other method",
+   "method": "PUT",
+   "path": "/v1/44afb89c11fdcb19cd8768b8c1361afe",
+   "headers": {},
+   "length": 61,
+   "status": 405
+  }
+ ],
+ "frame": {
+  "tag": "2771d7f75d512f8ec99ceb67df96e906",
+  "body": "0102",
+  "frame": "2771d7f75d512f8ec99ceb67df96e9060102"
+ }
+}
