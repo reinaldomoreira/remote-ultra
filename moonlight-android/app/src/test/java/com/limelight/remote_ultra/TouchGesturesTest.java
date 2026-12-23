@@ -20,6 +20,7 @@ public class TouchGesturesTest implements TouchGestures.Host {
     private final List<String> sent = new ArrayList<>();
     private int movedX, movedY, scrolledX, scrolledY;
     private long now = 10_000;
+    private boolean otherFingers;
 
     private void trackpad() {
         touch = new TouchGestures(view, this, true, 1, 1280, 720);
@@ -72,7 +73,7 @@ public class TouchGesturesTest implements TouchGestures.Host {
     }
 
     private void down(int id, float x, float y) {
-        touch.down(id, x, y, now);
+        if (id == 0 && !otherFingers) touch.firstDown(id, x, y, now); else touch.down(id, x, y, now);
     }
 
     private void up(int id) {
@@ -625,6 +626,71 @@ public class TouchGesturesTest implements TouchGestures.Host {
             expect();
             assertEquals(TouchGestures.NEVER, touch.nextTick());
         }
+    }
+
+    @Test
+    public void cancel_ignoresNewFingersUntilTheScreenWasEmpty() {
+        direct();
+        down(0, 100, 100);
+        touch.cancel();
+        otherFingers = true;
+        down(1, 200, 100);
+        move(20, 1, 300, 100);
+        up(1);
+        up(0);
+        expect();
+        otherFingers = false;
+        tap();
+        expect("at 100,100", "left down");
+    }
+
+    @Test
+    public void cancelledPalm_doesNotDropTheDrag() {
+        trackpad();
+        tap();
+        down(0, 100, 100);
+        move(20, 0, 120, 100);
+        down(1, 500, 500);
+        touch.cancelFinger(1, now);
+        move(1000, 0, 130, 100);
+        expect("left down");
+        assertEquals(10, movedX);
+        touch.cancelFinger(0, now);
+        expect("left up");
+    }
+
+    @Test
+    public void cancelledFinger_isNoTap() {
+        trackpad();
+        down(0, 100, 100);
+        touch.cancelFinger(0, now);
+        pass(1000);
+        expect();
+    }
+
+    @Test
+    public void pinchBackToAlmostNothing_scrollsAgain() {
+        direct();
+        view.zoom(1.04f, 640, 360, 640, 360);
+        down(0, 600, 360);
+        down(1, 700, 360);
+        move(20, 0, 580, 360, 1, 720, 360);
+        up(0);
+        up(1);
+        assertFalse(view.isZoomed());
+    }
+
+    @Test
+    public void cancelledPinch_bringsThePointerIntoView() {
+        trackpad();
+        view.pointerX = 0;
+        zoomIn();
+        down(0, 600, 360);
+        down(1, 700, 360);
+        move(20, 0, 580, 360, 1, 720, 360);
+        touch.cancel();
+        assertEquals(1, sent.size());
+        assertTrue(view.pointerX > view.toPictureX(0));
     }
 
     @Test

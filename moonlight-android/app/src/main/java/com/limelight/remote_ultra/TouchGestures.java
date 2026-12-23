@@ -71,6 +71,8 @@ class TouchGestures {
     /** How many fingers were down at the last touch. */
     private int touches;
     private boolean mayTap;
+    /** After a cancel, until the screen was empty: the next finger would pass for the first. */
+    private boolean ignoring;
     private int dragFinger;
     /** The middle of the fingers and the distance between two, at the last touch or already handled. */
     private float x, y, span;
@@ -96,10 +98,14 @@ class TouchGestures {
         if (!fingers.isEmpty()) {
             cancel();
         }
+        ignoring = false;
         down(id, x, y, time);
     }
 
     void down(int id, float x, float y, long time) {
+        if (ignoring) {
+            return;
+        }
         tick(time);
         boolean first = fingers.isEmpty();
         // A finger that comes back while another stayed is no tap
@@ -283,9 +289,17 @@ class TouchGestures {
         }
     }
 
+    /** Android takes one finger back, such as the palm of a hand. */
+    void cancelFinger(int id, long time) {
+        mayTap = false;
+        up(id, time);
+    }
+
     /** Forgets the fingers and lets go of the button. */
     void cancel() {
+        endPinch();
         fingers.clear();
+        ignoring = true;
         state = State.OVER;
         pressTime = NEVER;
         release();
@@ -389,7 +403,13 @@ class TouchGestures {
     }
 
     private void endPinch() {
-        if (state == State.PINCH && trackpad && view.isZoomed()) {
+        if (state != State.PINCH) {
+            return;
+        }
+        if (view.scale < 1.05f) {
+            view.reset(); // looks like no zoom, but would still pan instead of scroll
+        }
+        if (trackpad && view.isZoomed()) {
             view.bringPointerIntoView();
             host.position(view.pointerX, view.pointerY);
         }

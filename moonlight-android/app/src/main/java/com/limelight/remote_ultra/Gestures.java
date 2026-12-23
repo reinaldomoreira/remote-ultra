@@ -95,7 +95,7 @@ public class Gestures implements TouchGestures.Host {
             case MotionEvent.ACTION_POINTER_UP:
             case MotionEvent.ACTION_UP:
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0) {
-                    touch.cancel();
+                    touch.cancelFinger(id, time);
                 }
                 else {
                     touch.up(id, time);
