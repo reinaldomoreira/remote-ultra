@@ -80,7 +80,7 @@ export async function checkClipboard({ shell, packageName }) {
   copyOnPhone(`--es text ${quoted(first)}`);
   await pcShows('text', first);
 
-  copyOnPhone('--es text secret --ez sensitive true');
+  copyOnPhone('--es text hunter2 --ez sensitive true');
   await pcKeeps('a sensitive text', first);
 
   openPeer('--es text unfocused --ez stay true');
@@ -117,5 +117,6 @@ export async function checkClipboard({ shell, packageName }) {
   // The host marks what it writes, which would replace this
   if (onPc('--list-types').toString().includes('application/x-remote-ultra')) throw new Error('the phone sent the image back');
   const log = shell('logcat -d -s com.limelight.LimeLog');
-  if (/olá|secret|unfocused|ação/.test(log)) throw new Error('the app logged what was copied');
+  const logged = /.*(olá|hunter2|unfocused|ação).*/.exec(log);
+  if (logged) throw new Error(`the app logged what was copied: ${logged[0]}`);
 }
