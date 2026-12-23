@@ -1106,7 +1106,7 @@ jobs:
           VULKAN_IS_SLOW: '1'
         run: |
           set -x
-          which sox SwitchAudioSource swiftc || true
+          brew install sox switchaudio-osx
           SwitchAudioSource -a -f cli || true
           for kind in input output system; do SwitchAudioSource -c -t $kind || true; done
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access where service in ('kTCCServiceMicrophone','kTCCServiceAudioCapture','kTCCServiceAccessibility')" || true
@@ -1117,7 +1117,7 @@ jobs:
           done
           sudo killall coreaudiod || true
           sleep 5
-          SwitchAudioSource -a -f cli
+          SwitchAudioSource -a -f cli || true
           for kind in input output system; do SwitchAudioSource -c -t $kind || true; done
           system_profiler SPAudioDataType
           SwitchAudioSource -t input -s 'BlackHole 16ch'
@@ -1149,22 +1149,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          Get-Service AudioSrv, AudioEndpointBuilder | Format-Table -AutoSize
-          Get-PnpDevice -Class MEDIA, AudioEndpoint -ErrorAction SilentlyContinue | Format-Table -AutoSize
+          Confirm-SecureBootUEFI
+          $ErrorActionPreference = 'Continue'
           gh release download 4.0 --repo duncanthrax/scream --pattern Scream4.0.zip --output scream.zip
-          (Get-FileHash scream.zip).Hash
+          if ((Get-FileHash scream.zip).Hash -ne 'FA33E25F9A46C61E4E0CD83362C51C3D2A45C6FE4091AAD7507E240E40F1A520') { throw 'hash' }
           Expand-Archive scream.zip scream
-          Get-ChildItem scream -Recurse -File | ForEach-Object FullName
           $driver = 'scream/Install/driver/x64'
-          Get-ChildItem $driver | ForEach-Object { $s = Get-AuthenticodeSignature $_; "$($_.Name) $($s.Status) $($s.SignerCertificate.Subject) $($s.SignerCertificate.Thumbprint) $($s.SignerCertificate.NotAfter)" }
-          Get-Content $driver/Scream.inf
-          $cert = (Get-AuthenticodeSignature $driver/scream.cat).SignerCertificate
-          [IO.File]::WriteAllBytes("$PWD/scream.cer", $cert.Export('Cert'))
-          Import-Certificate -FilePath scream.cer -CertStoreLocation Cert:/LocalMachine/TrustedPublisher
-          & scream/Install/helpers/devcon-x64.exe install $driver/Scream.inf *Scream
-          & scream/Install/helpers/devcon-x64.exe install $driver/Scream.inf *Scream
+          $signed = Get-AuthenticodeSignature $driver/Scream.sys
+          $signed | Format-List *
+          $chain = [Security.Cryptography.X509Certificates.X509Chain]::new()
+          $chain.Build($signed.SignerCertificate)
+          $chain.ChainElements | ForEach-Object { "$($_.Certificate.Subject) <- $($_.Certificate.Issuer): $($_.ChainElementStatus.StatusInformation)" }
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Test sound card' -CertStoreLocation Cert:/LocalMachine/My
+          Export-Certificate -Cert $cert -FilePath test.cer
+          foreach ($store in 'Root', 'TrustedPublisher') { Import-Certificate -FilePath test.cer -CertStoreLocation Cert:/LocalMachine/$store }
+          Set-AuthenticodeSignature $driver/scream.cat $cert -HashAlgorithm SHA256 | Format-List *
+          foreach ($i in 1, 2) {
+            $p = Start-Process -PassThru -NoNewWindow scream/Install/helpers/devcon-x64.exe "install $driver/Scream.inf *Scream"
+            if (-not $p.WaitForExit(60000)) { 'devcon hangs'; $p.Kill() }
+          }
           Start-Service AudioEndpointBuilder, AudioSrv
           Start-Sleep 5
           Get-PnpDevice -Class MEDIA, AudioEndpoint -ErrorAction SilentlyContinue | Format-List Status, Class, FriendlyName, InstanceId, Problem
           Get-ChildItem HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/MMDevices/Audio/Render | ForEach-Object { $_.Name; Get-ItemProperty "$($_.PSPath)/Properties" | Format-List }
+          Get-Content C:/Windows/INF/setupapi.dev.log -Tail 80
           exit 0
