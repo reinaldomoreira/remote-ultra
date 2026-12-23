@@ -1,6 +1,7 @@
 package com.limelight.nvstream.http;
 
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.remote_ultra.PairingRefusal;
 
 import java.security.cert.X509Certificate;
 import java.util.Objects;
@@ -81,6 +82,7 @@ public class ComputerDetails {
     public boolean nvidiaServer;
     public String legacyUniqueId;
     public String remoteUltraPlatform; // windows, macos or linux; null on a stock host
+    public String refusal; // null unless the paired host refuses us; empty if it gave no reason
 
     public static boolean isCaTrustedServerId(String id) {
         return id != null && id.startsWith(MoonBridge.LI_SID_PREFIX_CA);
@@ -122,6 +124,9 @@ public class ComputerDetails {
     }
 
     public void update(ComputerDetails details) {
+        if (PairingRefusal.handleUpdate(this, details)) {
+            return;
+        }
         this.state = details.state;
         this.name = details.name;
         if (this.uuid == null && details.uuid != null) {
@@ -167,6 +172,7 @@ public class ComputerDetails {
         this.externalPort = details.externalPort;
         this.httpsPort = details.httpsPort;
         this.pairState = details.pairState;
+        this.refusal = details.refusal;
         this.runningGameId = details.runningGameId;
         this.nvidiaServer = details.nvidiaServer;
         if (details.rawAppList != null) {
