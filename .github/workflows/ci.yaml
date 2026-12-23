@@ -1082,22 +1082,6 @@ jobs:
       - run: tar -xzf bundle/bundle.tgz
       - name: KDE
         run: bash tooling/temporary-kde.sh
-  temporary-kde-before:
-    needs: [changes, sunshine-linux]
-    if: ${{ !cancelled() && !failure() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: test-bundle
-          path: bundle
-          github-token: ${{ github.token }}
-          run-id: 51364518324
-      - run: tar -xzf bundle/bundle.tgz
-      - name: KDE
-        run: bash tooling/temporary-kde.sh
   temporary-kwin:
     needs: [changes, sunshine-linux]
     if: ${{ !cancelled() && !failure() }}

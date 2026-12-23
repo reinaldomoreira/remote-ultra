@@ -9,9 +9,9 @@ let W = 1280, H = 720;
 const T = `/tmp/${CAPTURE}`;
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 60000, ...opts });
 const inside = (...args) => run('docker', ['exec', '-u', process.env.TESTER, 'remote-ultra-kde', ...args]);
-const OUTPUT = basename(readlinkSync(`${DIR}/connector`)).replace(/^card\d+-/, '');
+let OUTPUT = basename(readlinkSync(`${DIR}/connector`)).replace(/^card\d+-/, '');
 const doctor = (...args) => { const r = inside('kscreen-doctor', ...args); if (r.status) console.log('kscreen-doctor', args, r.stderr.slice(-300)); return r.stdout; };
-const state = () => JSON.parse(doctor('--json')).outputs.filter((o) => o.enabled);
+const state = () => JSON.parse(doctor('--json')).outputs.filter((o) => o.enabled !== false);
 const rect = () => { const o = state().find((m) => m.name === OUTPUT); return { x: o.pos.x, y: o.pos.y, w: o.size.width, h: o.size.height, all: state().map((m) => `${m.name} ${m.pos.x},${m.pos.y} size ${m.size.width}x${m.size.height} scale ${m.scale} rotation ${m.rotation}`) }; };
 
 const COLORS = { red: [255, 0, 0], green: [0, 255, 0], blue: [0, 0, 255], white: [255, 255, 255] };
@@ -116,30 +116,6 @@ const set = async (rotation, scale) => { doctor(`output.${OUTPUT}.rotation.${rot
 const mode = state().find((m) => m.name === OUTPUT);
 const { width, height } = mode.modes.find((m) => m.id === mode.currentModeId).size;
 console.log('monitor', OUTPUT, width, height);
-for (const scale of ['1', '1.25']) {
-  for (const rotation of ['none', 'left', 'inverted', 'right']) {
-    await set(rotation, scale);
-    const portrait = CAPTURE === 'kwin' && /left|right/.test(rotation);
-    await (portrait ? start(height, width) : start(width, height));
-    await report(`${CAPTURE} new stream, ${rotation}, scale ${scale}`);
-    if (rotation === 'left') {
-      await send('add');
-      await sleep(4000);
-      console.log('   ', JSON.parse(doctor('--json')).outputs.map((m) => `${m.name} enabled ${m.enabled} connected ${m.connected} ${m.pos.x},${m.pos.y} ${m.size.width}x${m.size.height} rotation ${m.rotation}`).join(' | '));
-      await report(`${CAPTURE} the same, a monitor added`);
-      await send('remove');
-      await sleep(2000);
-    }
-    await send('stop');
-  }
-}
-await set('none', '1');
-await start(width, height);
-for (const rotation of ['left', 'inverted', 'right', 'none']) {
-  await set(rotation, '1.25');
-  await report(`${CAPTURE} same stream, ${rotation}, scale 1.25`);
-}
-await send('stop');
 // Which node does a stream of a virtual monitor get, beside KWin's own stream of it?
 const nodes = () => JSON.parse(inside('pw-dump').stdout).filter((n) => /Node$/.test(n.type) && /Video/.test(n.info?.props?.['media.class'] ?? '')).map((n) => { const f = n.info.params?.Format?.[0]?.size ?? n.info.params?.EnumFormat?.[0]?.size; return `${n.id} serial ${n.info.props['object.serial']} ${n.info.props['node.name']} ${n.info.props['media.name']} ${n.info.state} target ${n.info.props['target.object']} ${f?.width}x${f?.height}`; }).join('\n    ');
 await send('add');
@@ -147,13 +123,16 @@ await sleep(3000);
 const virtual = JSON.parse(doctor('--json')).outputs.find((m) => m.name !== OUTPUT)?.name;
 console.log('virtual', virtual);
 doctor(`output.${virtual}.enable`);
-for (const [rotation, scale] of [['none', 1], ['left', 1.25], ['left', 1.25], ['right', 1], ['none', 1.25]]) {
-  doctor(`output.${virtual}.rotation.${rotation}`, `output.${virtual}.scale.${scale}`);
-  await sleep(2500);
-  console.log('before', virtual, rotation, scale, '\n   ', nodes());
-  await send(`start ${virtual} 1920 1080 ${T}.h264`);
-  await sleep(3000);
-  console.log('streaming\n   ', nodes(), '\n', inside('pw-link', '-l').stdout);
+OUTPUT = virtual;
+run('docker', ['exec', 'remote-ultra-kde', 'pkill', 'mpv']);
+await sleep(500);
+spawn('docker', ['exec', '-u', process.env.TESTER, 'remote-ultra-kde', 'mpv', '--no-config', '--fs', `--fs-screen-name=${virtual}`, '--no-keepaspect', '--vo=wlshm', '--image-display-duration=inf', '--no-osc', '--really-quiet', `${DIR}/bg.png`], { stdio: 'inherit' }).unref();
+await sleep(4000);
+for (const [rotation, scale] of [['none', 1], ['left', 1], ['left', 1.25], ['inverted', 1], ['right', 1.25]]) {
+  await set(rotation, scale);
+  await start(1920, 1080);
+  await report(`virtual monitor, new stream, ${rotation}, scale ${scale}`);
+  console.log('   ', nodes());
   await send('stop');
   await sleep(500);
 }
