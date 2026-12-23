@@ -260,7 +260,7 @@ namespace {
     const auto choice = read_choice({{"access", "gamepad"}});
     EXPECT_EQ(choice.level, level_e::gamepad);
     EXPECT_FALSE(choice.expires_in);
-    EXPECT_EQ(read_choice({{"expires_in", 0}}).expires_in, 0);
+    EXPECT_EQ(read_choice(nlohmann::json::parse(R"({"expires_in": 0})")).expires_in, 0);
   }
 
   TEST_F(AccessTest, InvalidChoicesAreRejected) {

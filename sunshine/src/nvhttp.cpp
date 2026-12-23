@@ -1520,7 +1520,7 @@ namespace nvhttp {
    * @return False beside other app sessions, without full access, or when the settings could turn off a virtual monitor in use.
    */
   bool may_configure_display(const rtsp_stream::launch_session_t &session) {
-    return client_access() == remote_ultra::access::level_e::full && !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed() && !remote_ultra::virtual_display::leased();
+    return remote_ultra::access::handle(session.client_cert)->level() == remote_ultra::access::level_e::full && !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed() && !remote_ultra::virtual_display::leased();
   }
 
   /**
