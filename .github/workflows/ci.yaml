@@ -982,16 +982,17 @@ jobs:
             Get-Content C:\Windows\INF\setupapi.dev.log -Tail 80
             throw "The virtual display driver was not installed: $code"
           }
+      # Before the next one, after which Windows gives these screens a size too small for any scaling.
+      - name: The client's windows on screens with different scaling
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        timeout-minutes: 5
+        run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       - name: Virtual monitors
         if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
         timeout-minutes: 10
         env:
           CLIENT: ${{ needs.moonlight.result == 'success' && 'built/client-windows/Moonlight.exe' || 'stock-client/Moonlight.exe --stock-client' }}
         run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $CLIENT
-      - name: The client's windows on screens with different scaling
-        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
-        timeout-minutes: 5
-        run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
       # The update test leaves it installed from a file of another name, over which Windows doesn't install this one.
       # A step of its own: if the machine is lost here, as it was before while installing, its name is all that is left.
       - name: Install both again
