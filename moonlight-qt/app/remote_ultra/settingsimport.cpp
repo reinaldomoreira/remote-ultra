@@ -1,13 +1,10 @@
 #include "settingsimport.h"
 #include "hostlock.h"
+#include "settingsfile.h"
 
 #include <QCoreApplication>
 #include <QSettings>
 #include <QtDebug>
-
-#ifdef Q_OS_UNIX
-#include <sys/stat.h>
-#endif
 
 #define UNFINISHED "remote-ultra-import-unfinished"
 
@@ -38,6 +35,8 @@ void SettingsImport::copy(QSettings& stock, QSettings& ours)
         ours.remove(UNFINISHED);
         return;
     }
+
+    SettingsFile::limitToOwner(ours); // the private key is among them
 
     // On disk before the first value, and gone only once all of them are
     ours.setValue(UNFINISHED, true);
@@ -77,14 +76,7 @@ void SettingsImport::run(const QString& stockOrganization, const QString& stockA
     QSettings stock(QSettings::defaultFormat(), QSettings::UserScope, stockOrganization, stockApplication);
     stock.setFallbacksEnabled(false);
 
-#ifdef Q_OS_UNIX
-    // The settings hold the private key, and Qt would let everyone read a new file
-    const mode_t mask = umask(077);
     copy(stock, ours);
-    umask(mask);
-#else
-    copy(stock, ours);
-#endif
 
     if (ours.status() != QSettings::NoError) {
         // Qt forgets what it could not save with the last object, and a new key would then take the place of the copied one.

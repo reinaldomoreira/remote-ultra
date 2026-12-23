@@ -71,9 +71,47 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
   each, no files. A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
+- **Microphone:** in the stream menu (Ctrl+Alt+Shift+O), *Turn microphone on* sends this computer's microphone to a
+  remote-ultra host, and the overlay says so while it is on. It is off at the start of every stream, also after a
+  reconnection, and only one window per host can use it. In the host's apps, pick the virtual microphone that the overlay
+  names as the input. The host needs one:
+  - Windows: *Steam Streaming Microphone*. If Steam is installed, turning the microphone on for the first time installs its
+    driver ([install_steam_audio_drivers](sunshine/docs/configuration.md#install_steam_audio_drivers)). Without Steam,
+    install [VB-CABLE](https://vb-audio.com/Cable/) and pick *CABLE Output*.
+  - macOS: install [BlackHole 2ch](https://existential.audio/blackhole/).
+  - Linux: nothing to install; *Remote-Ultra-Microphone* exists while the microphone is on.
+
+  The device can't be the one the host streams its own sound from, or you would hear yourself.
+  A host that [refuses the client's keyboard](sunshine/docs/configuration.md#keyboard) also refuses its microphone.
 - **Privacy:** the host can turn its screens off while you are connected ([privacy_mode](sunshine/docs/configuration.md#privacy_mode))
   and lock itself afterwards ([lock_on_disconnect](sunshine/docs/configuration.md#lock_on_disconnect)). Leave privacy mode off
   on a Windows host: it can't do it yet and refuses every connection.
+
+## Guests
+
+When a device pairs, the host asks whose it is. Your own gets full control, with no end. A guest gets one of these, for
+2 hours unless you choose otherwise:
+
+| Access | May |
+|---|---|
+| **View only** | See and hear a stream |
+| **Gamepad only** | Also play with a gamepad. It is not a hard barrier: Steam and Game Bar accept a gamepad on the desktop too |
+| **Full control** | Do anything you can, including approving other devices |
+
+- With view or gamepad access, a guest joins what is running, or opens a monitor or the desktop (unless you set global
+  commands, which run with it). They can't start games or apps that run commands, use the clipboard or their
+  microphone, create virtual monitors, close a game or change your screens, but quitting closes the plain desktop once
+  nobody streams it. A monitor nobody else is watching can stay black until something moves on it.
+- You approve a guest once; until their time ends they can connect again without asking, even while you are away.
+- *Troubleshooting* in the web page `https://localhost:47990` changes, renews or removes the access of each device, at once
+  even during a stream, and shows who connected: the last 100 streams of each device, up to 90 days.
+- When a guest's time ends, their stream closes and our desktop client tells them why. In other clients, and for a host
+  with a certificate from a public authority, the computer looks unpaired. Renew the time there; they don't need to pair again.
+- While a guest streams, your own connection can't mute the host's speakers or apply its display settings.
+- Stock Sunshine shows guests as disabled devices, because it would give them full control. If you ran it with the same
+  state file, check each disabled device before you enable it again.
+- Guests connect on your network or VPN ([remote access](docs/remote-access.md)). Their Moonlight needs no changes, but it
+  says nothing when a view-only guest presses a key.
 
 ## Coming from Sunshine or Moonlight
 
@@ -116,4 +154,6 @@ when you are done, and its logs contain stream keys, so do not publish them.
 ## More
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
+Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).
+[Code signing policy](docs/signing.md).
 What comes next: [ROADMAP.md](ROADMAP.md). How to work in this repository: [AGENTS.md](AGENTS.md). License: GPL-3.0, as the upstreams.

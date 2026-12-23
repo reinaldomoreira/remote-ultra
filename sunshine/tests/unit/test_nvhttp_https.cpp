@@ -20,6 +20,10 @@
 #include <vector>
 
 // lib includes
+#include <boost/process/v1.hpp>
+#ifdef _WIN32
+  #include <boost/process/v1/windows.hpp>
+#endif
 #include <Simple-Web-Server/client_https.hpp>
 
 #ifdef _WIN32
@@ -30,11 +34,26 @@
 // local includes
 #include <src/config.h>
 #include <src/crypto.h>
+#include <src/globals.h>
+#include <src/input.h>
 #include <src/nvhttp.h>
+#include <src/platform/virtualhid_input.h>
 #include <src/process.h>
+#include <src/remote_ultra/access.h>
 #include <src/remote_ultra/clipboard.h>
+#include <src/remote_ultra/stream_access.h>
+#include <src/rtsp.h>
+#include <src/stream.h>
 #include <src/utility.h>
 #include <src/uuid.h>
+
+namespace rtsp_stream {
+  void test_insert_session(const std::shared_ptr<stream::session_t> &session);
+}  // namespace rtsp_stream
+
+namespace stream {
+  std::shared_ptr<session_t> test_monitor_session(const std::string &cert);
+}  // namespace stream
 
 namespace {
   using namespace std::chrono_literals;
@@ -548,16 +567,132 @@ namespace {
   }
 
   /**
+   * @brief A guest whose access ended is told so, unlike a stranger.
+   */
+  TEST_F(ClientIdentityTest, ExpiredGuestIsToldWhy) {
+    remote_ultra::access::sync({{guest.x509, guest_uuid, "guest", true, {remote_ultra::access::level_e::view, 1, 2}}});
+    const auto answer = connection_t {port, guest}.get("/whoami");
+    EXPECT_TRUE(answer.contains("status_code=\"401\"")) << answer;
+    EXPECT_TRUE(answer.contains("Your access to this computer has ended")) << answer;
+  }
+
+  /**
+   * @brief A guest with limited access neither sees nor starts an app that runs a command.
+   */
+  TEST_F(ClientIdentityTest, LimitedGuestCannotStartAGame) {
+    proc::ctx_t desktop;
+    desktop.name = "Plain Desktop";
+    desktop.id = "11";
+    proc::ctx_t game;
+    game.name = "Some Game";
+    game.id = "12";
+    game.cmd = "game";
+    std::vector apps {desktop, game};
+    apps.swap(proc::proc.get_apps());
+    const auto restore = util::fail_guard([&apps]() {
+      apps.swap(proc::proc.get_apps());
+    });
+    ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::gamepad, std::nullopt));
+
+    const auto list = connection_t {port, guest}.get("/applist");
+    EXPECT_TRUE(list.contains("Plain Desktop")) << list;
+    EXPECT_FALSE(list.contains("Some Game")) << list;
+    const auto answer = connection_t {port, guest}.get("/launch?rikey=00000000000000000000000000000000&rikeyid=1&localAudioPlayMode=0&appid=12");
+    EXPECT_TRUE(answer.contains("status_code=\"403\"")) << answer;
+    EXPECT_TRUE(answer.contains("limited access")) << answer;
+  }
+
+  /**
+   * @brief A guest with limited access gets no picture of an app that the list hides.
+   */
+  TEST_F(ClientIdentityTest, LimitedGuestGetsNoPictureOfAHiddenApp) {
+    const auto image = fs::path {SUNSHINE_TEST_BIN_DIR} / ("cover-" + uuid_util::uuid_t::generate().string() + ".png");
+    std::ofstream {image, std::ios::binary} << "\x{89}PNG\r\n\x{1a}\nimage";
+    proc::ctx_t desktop;
+    desktop.id = "11";
+    desktop.image_path = image.string();
+    auto game = desktop;
+    game.id = "12";
+    game.cmd = "game";
+    std::vector apps {desktop, game};
+    apps.swap(proc::proc.get_apps());
+    const auto restore = util::fail_guard([&apps, &image]() {
+      apps.swap(proc::proc.get_apps());
+      std::error_code ec;
+      fs::remove(image, ec);
+    });
+    ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::view, std::nullopt));
+
+    EXPECT_FALSE((connection_t {port, owner}.get("/appasset?appid=12").empty()));
+    EXPECT_FALSE((connection_t {port, guest}.get("/appasset?appid=11").empty()));
+    EXPECT_TRUE((connection_t {port, guest}.get("/appasset?appid=12").empty()));
+  }
+
+  /**
+   * @brief A guest with limited access who quits does not close the app of the owner.
+   */
+  TEST_F(ClientIdentityTest, LimitedGuestCannotCloseTheApp) {
+    // Windows refuses to let a test launch an app as execute() does, so adopt a process that outlives the test.
+#ifdef _WIN32
+    boost::process::v1::child child {"ping -n 60 127.0.0.1", boost::process::v1::std_out > boost::process::v1::null, boost::process::v1::windows::create_no_window};
+#else
+    boost::process::v1::child child {"/bin/sleep 60"};
+#endif
+    proc::proc.adopt_for_testing(42, std::move(child));
+    const auto stop_app = util::fail_guard([]() {
+      proc::proc.terminate();
+    });
+    ASSERT_EQ(proc::proc.running(), 42);
+    ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::gamepad, std::nullopt));
+    EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(proc::proc.running(), 42);
+
+    // Unless it is one they could have opened themselves
+    proc::ctx_t desktop;
+    desktop.id = "42";
+    std::vector apps {desktop};
+    apps.swap(proc::proc.get_apps());
+    const auto restore = util::fail_guard([&apps]() {
+      apps.swap(proc::proc.get_apps());
+    });
+    auto original_input = config::input;
+    config::input.controller = false;
+    auto platform_input = platf::input();
+    ASSERT_TRUE(platform_input);
+    platf::virtualhid::get_input_context(platform_input) = platf::virtualhid::input_context_t {lvh::BackendKind::fake};
+    input::testing::set_platform_input(std::move(platform_input));
+    const auto restore_input = util::fail_guard([&original_input]() {
+      rtsp_stream::terminate_sessions();
+      while (auto task = task_pool.pop()) {
+        (*task)->run();
+      }
+      input::testing::set_platform_input({});
+      config::input = std::move(original_input);
+    });
+    rtsp_stream::test_insert_session(stream::test_monitor_session(owner.x509));
+    EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(proc::proc.running(), 42) << "closed what the owner is watching";
+    rtsp_stream::terminate_sessions_by_cert(owner.x509);
+
+    rtsp_stream::launch_session_raise(std::make_shared<rtsp_stream::launch_session_t>());
+    EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(proc::proc.running(), 42) << "closed what the owner is opening";
+    rtsp_stream::launch_session_clear(0);
+    EXPECT_TRUE((connection_t {port, guest}.get("/cancel").contains("status_code=\"200\"")));
+    EXPECT_EQ(proc::proc.running(), 0);
+  }
+
+  /**
    * @brief Removing a client closes the clipboard to its open connection, even with its stream still running.
    */
   TEST_F(ClientIdentityTest, UnpairedClientLosesTheClipboardOnItsOpenConnection) {
     const crypto::aes_t key(16, 1);
-    const auto stream = remote_ultra::clipboard::track([]() {
+    const auto stream = remote_ultra::stream_access::track([]() {
       return true;
     },
-                                                       key,
-                                                       guest.x509);
-    const auto headers = std::format("X-Remote-Ultra-Session: {}\r\n", remote_ultra::clipboard::session_token(key));
+                                                           key,
+                                                           guest.x509);
+    const auto headers = std::format("X-Remote-Ultra-Session: {}\r\n", remote_ultra::stream_access::session_token(key));
     connection_t guest_connection {port, guest};
     guest_connection.get("/remote-ultra/clipboard", headers);
     copy_on_host({remote_ultra::clipboard::text_type, "first"});

@@ -146,6 +146,31 @@ private slots:
         QCOMPARE(menu.text(), QString("> Monitor\n  Quality\n  Quit"));
     }
 
+    void microphoneIsOfferedOnceItHasAState()
+    {
+        StreamMenu menu({}, QString(), 30000);
+        menu.setMicrophone(MicrophoneData::State::Off);
+        menu.handleEvent(combo());
+        QCOMPARE(menu.text(), QString("> Quality\n  Turn microphone on\n  Quit"));
+
+        const StreamMenu::Result result = press(menu, { SDLK_DOWN, SDLK_RETURN });
+        QCOMPARE(result.action, Action::SetMicrophone);
+        QVERIFY(result.microphoneOn);
+        QVERIFY(!menu.isOpen());
+    }
+
+    void microphoneThatIsOnCanBeTurnedOff()
+    {
+        StreamMenu menu({}, QString(), 30000, false);
+        menu.setMicrophone(MicrophoneData::State::On);
+        menu.handleEvent(combo());
+
+        QCOMPARE(menu.text(), QString("> Turn microphone off\n  Quit"));
+        const StreamMenu::Result result = press(menu, { SDLK_RETURN });
+        QCOMPARE(result.action, Action::SetMicrophone);
+        QVERIFY(!result.microphoneOn);
+    }
+
     void escapeGoesBackThenCloses()
     {
         StreamMenu menu(MONITORS, "Monitor 1", 30000);

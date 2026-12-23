@@ -19,6 +19,7 @@
 #include "src/rtsp.h"
 #include "src/thread_pool.h"
 #include "src/video.h"
+#include "access.h"
 #include "virtual_display_manager.h"
 
 using namespace std::literals;
@@ -374,6 +375,10 @@ namespace remote_ultra::virtual_display {
   }
 
   std::optional<std::string> attach(rtsp_stream::launch_session_t &session) {
+    if (access::handle(session.client_cert)->level() != access::level_e::full) {
+      // A new monitor or dark screens would change what the owner is doing.
+      return is_entry(session.appid) ? std::optional {"The owner of this computer gave you limited access, which cannot create virtual monitors."s} : std::nullopt;
+    }
     // Counted first: it ends finished sessions, whose leases need the manager.
     const bool others_streaming = rtsp_stream::session_count() > 0;
     return manager().attach(session, others_streaming);
