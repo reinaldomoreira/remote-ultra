@@ -19,7 +19,7 @@ stream: # the unattended stream between host and client
   - 'tooling/e2e-stream.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
-android: # the unattended stream to a phone
+stream-android: # the unattended stream to a phone
   - *shared
   - 'sunshine/**'
   - 'tooling/e2e-android.mjs'

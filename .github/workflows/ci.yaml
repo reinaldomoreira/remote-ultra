@@ -13,7 +13,6 @@ on:
     - cron: '17 5 * * *'
   push: # TEMPORARY
     branches: [wt/stream-linux]
-    paths: ['.github/workflows/ci.yaml']
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
 
 concurrency:
@@ -32,7 +31,7 @@ jobs:
       sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
       moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
       stream: ${{ steps.filter.outputs.stream }}
-      android: ${{ steps.filter.outputs.android }}
+      stream-android: ${{ steps.filter.outputs.stream-android }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -247,7 +246,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -706,7 +705,7 @@ jobs:
 
   stream-android: # stock Moonlight on an emulated phone against our host, which offers its monitors as apps
     needs: [changes, sunshine-linux]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.android == 'true' }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream-android == 'true' }}
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -715,34 +714,23 @@ jobs:
         with:
           node-version: 22
       - uses: actions/download-artifact@v8
-        if: needs.sunshine-linux.result == 'success'
         with:
           name: installer-sunshine-linux
           path: host
       - name: Install the programs
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILT_HOST: ${{ needs.sunshine-linux.result == 'success' }}
-          SUNSHINE: v2026.914.233613
-          SUNSHINE_SHA256: c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21
           MOONLIGHT: v12.2
           MOONLIGHT_SHA256: a871f6190365386ef3ac5722a016d4da015ee1555631ec257f6e5dc3f4a45fe0
         run: |
           gh release download "$MOONLIGHT" --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
           echo "$MOONLIGHT_SHA256 *moonlight.apk" | sha256sum -c
-          if ! $BUILT_HOST; then
-            mkdir host
-            gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --output host/host.deb
-            echo "$SUNSHINE_SHA256 *host/host.deb" | sha256sum -c
-          fi
           sudo apt-get update
           sudo apt-get install -y ./host/*.deb sway swaybg
       - uses: ./.github/actions/android-emulator
         with:
           api: 35
       - name: Stream
-        env:
-          BUILT_HOST: ${{ needs.sunshine-linux.result == 'success' }}
         run: |
           # Two monitors, each of its own color. Twice the stream's 30 Hz would make the host send only what changes
           cat > sway.conf <<'EOF'
@@ -754,12 +742,8 @@ jobs:
           WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
           export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
           timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
-          test=(node tooling/e2e-android.mjs --apk moonlight.apk --host /usr/bin/sunshine)
-          if $BUILT_HOST; then
-            "${test[@]}" --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
-          else # the stock host has no monitors in its list
-            "${test[@]}" --color c06020
-          fi
+          node tooling/e2e-android.mjs --apk moonlight.apk --host /usr/bin/sunshine \
+            --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
       - name: Logs
         if: failure()
         run: |

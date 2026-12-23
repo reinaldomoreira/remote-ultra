@@ -91,7 +91,7 @@ async function main() {
       await tap('the address field', 60, ({ id }) => id.endsWith('/hostTextView'));
       shell(`input text 10.0.2.2:${address.split(':')[1]}`); // this machine, seen from the emulator
       shell('input keyevent ENTER');
-      await sleep(5000);
+      await sleep(5000); // leaving this screen earlier would drop the new host
       shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
       await tap('the host', 60, ({ text }) => text === HOST_NAME);
       const { text } = await find('the PIN', 60, (node) => /PIN on the target PC: \d{4}/.test(node.text));
