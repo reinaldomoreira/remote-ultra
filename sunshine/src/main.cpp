@@ -580,7 +580,14 @@ int main(int argc, char *argv[]) {
   mainThreadLoop(shutdown_event);
 
   // First, so that the displays are restored even if a later step runs into the forced shutdown
-  if (!std::getenv("EXIT_LOOP_OLD")) display_device_deinit_guard = nullptr;
+  if (!std::getenv("EXIT_LOOP_OLD")) {
+  display_device_deinit_guard = nullptr;
+
+  // Quit in the tray menu runs on the tray's thread, which can't wait for itself
+  if (tray_is_enabled && config::sunshine.system_tray) {
+    system_tray::end_tray();
+  }
+  }
 
   update_worker.request_stop();
 

@@ -27,6 +27,7 @@ def hold_pairing():
     try: print('pairing answered at once:', s.recv(300))
     except socket.timeout: pass
     return s
+if WIN: ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)  # a child inherits 'ignore Ctrl+C'
 ends, times, bad, restored = collections.Counter(), [], 0, 0
 want = {'tray-nowindow': 1115}.get(how, 0)
 for i in range(count):
@@ -43,13 +44,14 @@ for i in range(count):
         if host.poll() is None: host.kill()
         if bad > 3: break
         continue
+    if not WIN and how != 'early': time.sleep(1)  # a signal while the main thread creates the tray never ends: that is 'early'
     held = hold_pairing() if how.startswith('pair') else None
     began = time.monotonic()
     if how in ('close', 'pair', 'ctrlc') and WIN: helper(host.pid, 'ctrlc' if how == 'ctrlc' else 'close')
     elif 'tray' in how: helper(host.pid, 'tray')
     else: host.send_signal(signal.SIGINT if how == 'int' else signal.SIGTERM)
     try: code = host.wait(40)
-    except subprocess.TimeoutExpired: host.kill(); code = 'hung'
+    except subprocess.TimeoutExpired: host.kill(); host.wait(); time.sleep(1); code = 'hung'
     took = time.monotonic() - began; times.append(took)
     if isinstance(code, int) and WIN: code &= 0xffffffff
     ends[hex(code) if isinstance(code, int) and code >= 0 else code] += 1

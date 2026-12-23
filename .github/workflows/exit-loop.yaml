@@ -3,25 +3,24 @@ name: exit loop
 on:
   push:
     branches: ['wt/host-exit']
+  workflow_call:
+    inputs:
+      proof: {type: boolean, default: false}
 concurrency:
-  group: exit-loop
+  group: exit-loop-${{ inputs.proof }}
   cancel-in-progress: true
 permissions:
   contents: read
 env:
-  RUN: 51260414996
-  N: 2
+  RUN: ${{ inputs.proof && github.run_id || '51260414996' }}
 jobs:
   windows:
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {ways: 'close pair tray-nowindow', heap: 0}
-          - {ways: 'tray ctrlc', heap: 0}
-          - {ways: 'close tray pair', heap: 1}
+      matrix: # each entry: old order (1 or empty):slow display clean-up in ms:way:times
+        include: ${{ fromJSON(inputs.proof && '[{"heap":0,"ways":"1:2000:close:5 1:2000:tray:5 :2000:close:5 :2000:tray:5 1:30:close:100"},{"heap":0,"ways":"::close:100 ::pair:20 ::tray-nowindow:20 ::ctrlc:20"},{"heap":0,"ways":"::tray:100 1::tray:20"},{"heap":1,"ways":"::close:25 ::tray:25 ::pair:10 1:30:close:15 1::tray:10"}]' || '[{"heap":0,"ways":"::close:100 ::pair:20 ::ctrlc:20"},{"heap":0,"ways":"::tray:100 ::tray-nowindow:20"}]') }}
     defaults: {run: {shell: bash}}
     steps:
       - uses: actions/checkout@v7
@@ -32,33 +31,29 @@ jobs:
         run: |
           $w = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
           New-Item "$w\LocalDumps\sunshine.exe" -Force | Out-Null
-          Set-ItemProperty "$w\LocalDumps\sunshine.exe" DumpFolder C:\dumps; Set-ItemProperty "$w\LocalDumps\sunshine.exe" DumpType 2 -Type DWord; Set-ItemProperty "$w\LocalDumps\sunshine.exe" DumpCount 10 -Type DWord
+          Set-ItemProperty "$w\LocalDumps\sunshine.exe" DumpFolder C:\dumps; Set-ItemProperty "$w\LocalDumps\sunshine.exe" DumpType 2 -Type DWord; Set-ItemProperty "$w\LocalDumps\sunshine.exe" DumpCount 12 -Type DWord
           Set-ItemProperty $w DontShowUI 1 -Type DWord
           if (${{ matrix.heap }}) { $i = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sunshine.exe'; New-Item $i -Force | Out-Null; Set-ItemProperty $i GlobalFlag 0x02000000 -Type DWord; Set-ItemProperty $i PageHeapFlags 3 -Type DWord }
-      - run: for way in ${{ matrix.ways }}; do PYTHONUNBUFFERED=1 python tooling/exit-loop/loop.py host/sunshine.exe $way $N; done
+      - run: |
+          for entry in ${{ matrix.ways }}; do
+            IFS=: read -r old slow way n <<< "$entry"
+            unset EXIT_LOOP_OLD EXIT_LOOP_SLOW_MS
+            [ -z "$old" ] || export EXIT_LOOP_OLD=$old; [ -z "$slow" ] || export EXIT_LOOP_SLOW_MS=$slow
+            PYTHONUNBUFFERED=1 python tooling/exit-loop/loop.py host/sunshine.exe $way $n
+          done
       - name: Stacks
         if: always()
-        shell: pwsh
         run: |
-          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"; Test-Path $cdb
-          foreach ($d in Get-ChildItem C:\dumps -ErrorAction Ignore | Select-Object -First 4) { "==== $($d.Name)"; & $cdb -z $d.FullName -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -c '.lastevent; .ecxr; k 40; ~*k 25; q' | Select-Object -Last 260 }
-  alarm:
-    runs-on: windows-2022
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
-        with: {msystem: ucrt64, update: true, install: mingw-w64-ucrt-x86_64-gcc}
-      - shell: msys2 {0}
-        run: |
-          g++ --version | head -1
-          for v in '' '-DFIXED'; do g++ -std=c++23 -O2 -Isunshine $v tooling/exit-loop/stress.cpp -static -o "stress$v.exe" || exit 1; done
-          for v in '' '-DFIXED'; do for n in 1 2 3; do echo "== stress$v"; timeout 200 "./stress$v.exe" || echo "exit $?"; done; done
-      - name: The same with every freed block unmapped
-        shell: pwsh
-        run: |
-          foreach ($e in 'stress.exe', 'stress-DFIXED.exe') { $i = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$e"; New-Item $i -Force | Out-Null; Set-ItemProperty $i GlobalFlag 0x02000000 -Type DWord; Set-ItemProperty $i PageHeapFlags 3 -Type DWord; "== page heap $e"; $p = Start-Process ".\$e" -PassThru -NoNewWindow; if (-not $p.WaitForExit(300000)) { 'still no crash after 300 s'; $p.Kill() } else { "exit 0x{0:x}" -f $p.ExitCode } }
-          exit 0
+          cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
+          a=$(ls /c/mingw64/bin/addr2line.exe /c/Strawberry/c/bin/addr2line.exe 2>/dev/null | head -1); echo "addr2line: $a"
+          base=$("${a%addr2line.exe}objdump.exe" -p host/sunshine.exe | awk '/^ImageBase/{print $2}'); echo "base $base"
+          for d in $(ls /c/dumps/*.dmp 2>/dev/null | head -8); do
+            echo "==== $d"
+            "$cdb" -z "$(cygpath -w "$d")" -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -c '.lastevent; .ecxr; k 40; .echo OTHERS; ~*k 25; q' > stack.txt 2>&1
+            sed -n '/^Last event/,/^OTHERS/p' stack.txt | cut -c1-170
+            for o in $(sed -n '/^Last event/,/^OTHERS/p' stack.txt | grep -oE 'sunshine\+0x[0-9a-f]+' | cut -d+ -f2 | awk '!s[$0]++'); do printf '%s ' "$o"; "$a" -Cfpi -e host/sunshine.exe "$(printf '%x' $((0x$base + o)))" | cut -c1-260; done
+            echo "-- threads of the host itself"; for o in $(sed -n '/^OTHERS/,$p' stack.txt | grep -oE 'sunshine\+0x[0-9a-f]+' | cut -d+ -f2 | awk '!s[$0]++' | head -40); do printf '%s ' "$o"; "$a" -Cfpi -e host/sunshine.exe "$(printf '%x' $((0x$base + o)))" | head -2 | cut -c1-200; done
+          done
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -70,5 +65,6 @@ jobs:
           sudo apt-get update -qq; sudo apt-get install -y -qq ./host/*.deb gdb xvfb avahi-daemon > /dev/null
           sudo systemctl start avahi-daemon || true
           sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p; ulimit -c unlimited
-          for way in term int pair; do PYTHONUNBUFFERED=1 xvfb-run -a -s '-screen 0 1280x720x24' python3 tooling/exit-loop/loop.py /usr/bin/sunshine $way $N; done
-          for c in $(ls /tmp/core.* 2>/dev/null | head -4); do echo "==== $c"; gdb -batch -ex bt -ex 'thread apply all bt 12' "$(readlink -f /usr/bin/sunshine)" "$c" 2>/dev/null | tail -n 150; done
+          for way in term:100 int:100 pair:20 early:10; do PYTHONUNBUFFERED=1 xvfb-run -a -s '-screen 0 1280x720x24' python3 tooling/exit-loop/loop.py /usr/bin/sunshine ${way%:*} ${way#*:}; done
+          if [ '${{ inputs.proof }}' = true ]; then for old in 1 ''; do EXIT_LOOP_OLD=$old; [ -z "$old" ] && unset EXIT_LOOP_OLD || export EXIT_LOOP_OLD; EXIT_LOOP_SLOW_MS=2000 PYTHONUNBUFFERED=1 xvfb-run -a -s '-screen 0 1280x720x24' python3 tooling/exit-loop/loop.py /usr/bin/sunshine term 5; done; fi
+          for c in $(ls /tmp/core.* 2>/dev/null | tail -3); do echo "==== $c"; gdb -batch -ex bt "$(readlink -f /usr/bin/sunshine)" "$c" 2>/dev/null | tail -n 45 | cut -c1-240; done

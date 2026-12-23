@@ -19,7 +19,10 @@ def windows():
 if what in ('close', 'ctrlc'):
     k.FreeConsole()
     if not k.AttachConsole(pid): sys.exit(f'no console: {ctypes.get_last_error()}')
-    if what == 'close': sys.exit(0 if u.PostMessageW(k.GetConsoleWindow(), 0x10, 0, 0) else f'not closed: {ctypes.get_last_error()}')
+    if what == 'close':
+        window = k.GetConsoleWindow(); k.FreeConsole()
+        if not window or not u.PostMessageW(window, 0x10, 0, 0): sys.exit(f'not closed: {window} {ctypes.get_last_error()} {windows()}')
+        sys.exit(0)
     k.SetConsoleCtrlHandler(None, True); k.GenerateConsoleCtrlEvent(0, 0); sys.exit(0)
 tray = [h for h, name, _ in windows() if 'TrayIcon' in name]
 if not tray: sys.exit(f'no tray window: {windows()}')

@@ -171,6 +171,12 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  exit-loop: # TEMPORARY
+    needs: [sunshine-windows, sunshine-linux]
+    uses: ./.github/workflows/exit-loop.yaml
+    with:
+      proof: true
+
   sunshine-macos:
     needs: changes
     if: needs.changes.outputs.sunshine == 'true'
