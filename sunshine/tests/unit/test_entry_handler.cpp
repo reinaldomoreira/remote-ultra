@@ -42,13 +42,13 @@ protected:
 };
 
 /**
- * @brief Test that Web UI URLs use localhost when no bind address is configured.
+ * @brief Test that Web UI URLs use the IPv4 loopback address when no bind address is configured.
  */
-TEST_F(LaunchUiUrlTest, UsesLocalhostWithoutBindAddress) {
+TEST_F(LaunchUiUrlTest, UsesLoopbackAddressWithoutBindAddress) {
   config::sunshine.bind_address = "";
 
-  EXPECT_EQ(get_launch_ui_url(), "https://localhost:47990");
-  EXPECT_EQ(get_launch_ui_url("/pin"), "https://localhost:47990/pin");
+  EXPECT_EQ(get_launch_ui_url(), "https://127.0.0.1:47990");
+  EXPECT_EQ(get_launch_ui_url("/pin"), "https://127.0.0.1:47990/pin");
 }
 
 /**

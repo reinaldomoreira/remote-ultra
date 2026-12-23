@@ -186,7 +186,7 @@ namespace net {
 
   std::string get_bind_address_url_host() {
     if (config::sunshine.bind_address.empty()) {
-      return "localhost";
+      return "127.0.0.1";  // "localhost" can also mean ::1, where only address_family "both" listens
     }
 
     boost::system::error_code ec;

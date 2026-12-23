@@ -409,10 +409,6 @@ int main(int argc, char *argv[]) {
     };
     force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
 
-    if (tray_is_enabled && config::sunshine.system_tray) {
-      system_tray::end_tray();
-    }
-
     // Break out of the main loop. Must come last: main() may return while this thread still runs.
     shutdown_event->raise(true);
   });
@@ -426,10 +422,6 @@ int main(int argc, char *argv[]) {
       lifetime::debug_trap();
     };
     force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
-
-    if (tray_is_enabled && config::sunshine.system_tray) {
-      system_tray::end_tray();
-    }
 
     // Break out of the main loop. Must come last: main() may return while this thread still runs.
     shutdown_event->raise(true);
@@ -563,6 +555,11 @@ int main(int argc, char *argv[]) {
 
   // First, so that the displays are restored even if a later step runs into the forced shutdown
   display_device_deinit_guard = nullptr;
+
+  // On Windows the tray has its own thread, which must be gone before its data is
+  if (tray_is_enabled && config::sunshine.system_tray) {
+    system_tray::end_tray();
+  }
 
   update_worker.request_stop();
 
