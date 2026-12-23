@@ -27,12 +27,18 @@ public final class PairingRefusal {
     }
 
     public static boolean hasReason(ComputerDetails computer) {
-        return computer.refusal != null && !computer.refusal.isEmpty();
+        return !reasonOf(computer).isEmpty();
     }
 
     /** Why a computer that is not paired can't be used. */
     public static String message(Context context, ComputerDetails computer) {
-        return hasReason(computer) ? computer.refusal : context.getString(R.string.scut_not_paired);
+        String reason = reasonOf(computer);
+        return !reason.isEmpty() ? reason : context.getString(R.string.scut_not_paired);
+    }
+
+    private static String reasonOf(ComputerDetails computer) {
+        String refusal = computer.refusal; // read once: the polling thread changes it
+        return refusal != null ? refusal : "";
     }
 
     /** Before a known host's answer over HTTPS is taken: no address of the first one, over HTTP, may fill its gaps. */
@@ -56,6 +62,7 @@ public final class PairingRefusal {
         known.state = answer.state;
         known.pairState = PairingManager.PairState.NOT_PAIRED;
         known.refusal = answer.refusal;
+        known.runningGameId = 0; // not ours to know any more
         known.httpsPort = answer.httpsPort;
         if (answer.serverCert != null) {
             known.serverCert = answer.serverCert; // renewed with the same key

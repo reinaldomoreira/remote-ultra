@@ -93,6 +93,7 @@ public class PairingRefusalTest {
         known.remoteAddress = new ComputerDetails.AddressTuple("203.0.113.2", 47989);
         known.macAddress = "02:00:00:00:00:02";
         known.externalPort = 47989;
+        known.runningGameId = 5;
         return known;
     }
 
@@ -114,6 +115,13 @@ public class PairingRefusalTest {
     @Test
     public void messageForEveryUnpairedClient_isNoReason() throws Exception {
         assertEquals("", pollRefused(NOT_PAIRED).refusal);
+    }
+
+    @Test
+    public void nameOfAnHttpStatus_isNoReason() throws Exception {
+        https.enqueue(new MockResponse.Builder().status("HTTP/1.1 401 Unauthorized").build());
+        answer(http, serverInfo("evil"));
+        assertEquals("", poll().refusal);
     }
 
     @Test
@@ -150,7 +158,10 @@ public class PairingRefusalTest {
     @Test
     public void refusal_changesNothingElseWeKnow() throws Exception {
         ComputerDetails known = known();
-        known.update(pollRefused(ENDED));
+        ComputerDetails answer = pollRefused(ENDED);
+        // Reached from outside, by someone who claims that this is the address at home
+        answer.activeAddress = new ComputerDetails.AddressTuple("10.6.6.6", http.getPort());
+        known.update(answer);
 
         assertEquals(ENDED, known.refusal);
         assertEquals(PairState.NOT_PAIRED, known.pairState);

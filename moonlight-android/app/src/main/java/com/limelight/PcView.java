@@ -770,7 +770,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                     // Open the context menu if a PC is offline or refreshing
                     openContextMenu(arg1);
                 } else if (PairingRefusal.hasReason(computer.details)) {
-                    Dialog.displayDialog(PcView.this, getResources().getString(R.string.conn_error_title), computer.details.refusal, false);
+                    Dialog.displayDialog(PcView.this, getResources().getString(R.string.conn_error_title), PairingRefusal.message(PcView.this, computer.details), false);
                 } else if (computer.details.pairState != PairState.PAIRED) {
                     // Pair an unpaired machine by default
                     doPair(computer.details);

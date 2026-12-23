@@ -476,7 +476,7 @@ public class NvHTTP {
     }
     
     public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
-        String resp;
+        String resp = null;
         refusal = null;
 
         // If we believe the PC is online, give it a little extra time to respond
@@ -501,7 +501,8 @@ public class NvHTTP {
             }
             catch (HostHttpResponseException e) {
                 if (e.getErrorCode() == 401) {
-                    refusal = serverCert != null ? PairingRefusal.reason(e.getErrorMessage()) : null;
+                    // Without a body the message is only the name of the HTTP status
+                    refusal = serverCert == null ? null : PairingRefusal.reason(resp != null ? e.getErrorMessage() : null);
                     // Client is not paired (TLS succeeded, HTTP returned 401), fallback to HTTP
                     return openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
                 }
@@ -548,7 +549,7 @@ public class NvHTTP {
         details.macAddress = getXmlString(serverInfo, "mac", false);
 
         // FIXME: Do we want to use the current port?
-        details.localAddress = makeTuple(getXmlString(serverInfo, "LocalIP", false), baseUrlHttp.port());
+        details.localAddress = refusal != null ? null : makeTuple(getXmlString(serverInfo, "LocalIP", false), baseUrlHttp.port());
 
         // This is missing on on recent GFE versions, but it's present on Sunshine
         details.externalPort = getExternalPort(serverInfo);
