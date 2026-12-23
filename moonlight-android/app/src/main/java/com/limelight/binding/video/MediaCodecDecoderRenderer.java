@@ -1373,6 +1373,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
+            perfListener.onVideoStats(initialWidth, initialHeight, activeWindowVideoStats.getFps().renderedFps,
+                    activeWindowVideoStats.framesLost, activeWindowVideoStats.totalFrames);
             if (prefs.enablePerfOverlay) {
                 VideoStats lastTwo = new VideoStats();
                 lastTwo.add(lastWindowVideoStats);

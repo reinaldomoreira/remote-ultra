@@ -50,4 +50,10 @@
         android:preferKeepClear="true"
         android:visibility="gone" />
 
+    <FrameLayout
+        android:id="@+id/remoteUltraLayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
 </merge>

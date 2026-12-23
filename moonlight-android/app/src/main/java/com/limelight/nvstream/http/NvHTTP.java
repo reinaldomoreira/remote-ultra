@@ -58,6 +58,7 @@ import com.limelight.LimeLog;
 import com.limelight.nvstream.ConnectionContext;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.remote_ultra.Monitors;
 
 import okhttp3.ConnectionPool;
 import okhttp3.Handshake;
@@ -581,6 +582,11 @@ public class NvHTTP {
         }
     }
 
+    // Presents our certificate and accepts only the paired host's
+    public OkHttpClient getPinnedClient() {
+        return performAndroidTlsHack(httpClientLongConnectTimeout);
+    }
+
     private HttpUrl getCompleteUrl(HttpUrl baseUrl, String path, String query) {
         return baseUrl.newBuilder()
                 .addPathSegment(path)
@@ -887,6 +893,7 @@ public class NvHTTP {
                 break;
             case (XmlPullParser.TEXT):
                 NvApp app = appList.getLast();
+                Monitors.readField(app, currentTag.peek(), xpp.getText());
                 if (currentTag.peek().equals("AppTitle")) {
                     app.setAppName(xpp.getText());
                 } else if (currentTag.peek().equals("ID")) {

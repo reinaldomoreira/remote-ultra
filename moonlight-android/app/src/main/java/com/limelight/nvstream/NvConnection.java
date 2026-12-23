@@ -39,6 +39,7 @@ import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.remote_ultra.Monitors;
 
 public class NvConnection {
     // Context parameters
@@ -88,6 +89,10 @@ public class NvConnection {
         }
     }
     
+    public SecretKey getRiKey() {
+        return context.riKey;
+    }
+
     private static int generateRiKeyId() {
         return new SecureRandom().nextInt();
     }
@@ -314,7 +319,7 @@ public class NvConnection {
         }
         
         // If there's a game running, resume it
-        if (h.getCurrentGame(serverInfo) != 0) {
+        if (h.getCurrentGame(serverInfo) != 0 && !Monitors.opensBesideRunningApp(app)) {
             try {
                 if (h.getCurrentGame(serverInfo) == app.getAppId()) {
                     if (!h.launchApp(context, "resume", app.getAppId(), context.negotiatedHdr)) {

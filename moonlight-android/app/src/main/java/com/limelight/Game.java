@@ -29,6 +29,8 @@ import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.remote_ultra.GameHooks;
+import com.limelight.remote_ultra.Monitors;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
 import com.limelight.utils.Dialog;
@@ -118,6 +120,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private SharedPreferences tombstonePrefs;
 
     private NvConnection conn;
+    private final GameHooks remoteUltra = new GameHooks(this);
     private SpinnerDialog spinner;
     private boolean displayedFailureDialog = false;
     private boolean connecting = false;
@@ -322,6 +325,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         boolean preferHttps = Game.this.getIntent().getBooleanExtra(EXTRA_PREFER_HTTPS, false);
 
         app = new NvApp(appName != null ? appName : "app", appId, appSupportsHdr);
+        Monitors.readExtras(getIntent(), app);
 
         X509Certificate serverCert = null;
         try {
@@ -489,6 +493,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(this), serverCert, preferHttps);
+        remoteUltra.onCreate(conn, streamView);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator();
 
@@ -772,6 +777,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // With Android native pointer capture, capture is lost when focus is lost,
         // so it must be requested again when focus is regained.
         inputCaptureProvider.onWindowFocusChanged(hasFocus);
+
+        remoteUltra.clipboard.onWindowFocusChanged(hasFocus);
     }
 
     private boolean isRefreshRateEqualMatch(float refreshRate) {
@@ -1171,6 +1178,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
+        remoteUltra.onStop();
         finish();
     }
 
@@ -1402,6 +1410,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 return false;
             }
 
+            if (remoteUltra.keyboard.onKey(event, getModifierState(event))) {
+                return true;
+            }
+
             // We'll send it as a raw key event if we have a key mapping, otherwise we'll send it
             // as UTF-8 text (if it's a printable character).
             short translated = keyboardTranslator.translate(event.getKeyCode(), event.getDeviceId());
@@ -1483,6 +1495,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // Pass through keyboard input if we're not grabbing
             if (!grabbedInput) {
                 return false;
+            }
+
+            if (remoteUltra.keyboard.onKey(event, getModifierState(event))) {
+                return true;
             }
 
             short translated = keyboardTranslator.translate(event.getKeyCode(), event.getDeviceId());
@@ -2035,6 +2051,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     return true;
                 }
 
+                if (remoteUltra.gestures.onTouch(view, event)) {
+                    return true;
+                }
+
                 // If this is the parent view, we'll offset our coordinates to appear as if they
                 // are relative to the StreamView like our StreamView touch events are.
                 float xOffset, yOffset;
@@ -2185,8 +2205,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         else {
             // For the containing background view, we must subtract the origin
             // of the StreamView to get video-relative coordinates.
-            eventX = event.getX(0) - streamView.getX();
-            eventY = event.getY(0) - streamView.getY();
+            eventX = remoteUltra.gestures.toStreamX(event.getX(0));
+            eventY = remoteUltra.gestures.toStreamY(event.getY(0));
         }
 
         if (event.getPointerCount() == 1 && event.getActionIndex() == 0 &&
@@ -2325,6 +2345,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionTerminated(final int errorCode) {
+        if (remoteUltra.reconnect.onConnectionTerminated(errorCode)) {
+            return;
+        }
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
@@ -2455,6 +2479,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 updatePipAutoEnter();
+                remoteUltra.onConnected();
 
                 // Hide the mouse cursor now after a short delay.
                 // Doing it before dismissing the spinner seems to be undone
@@ -2699,6 +2724,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         else if ((visibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0) {
             hideSystemUi(2000);
         }
+    }
+
+    @Override
+    public void onVideoStats(int width, int height, float shownFps, int framesLost, int framesTotal) {
+        remoteUltra.menu.onVideoStats(width, height, shownFps, framesLost, framesTotal);
     }
 
     @Override

@@ -5,6 +5,10 @@ import android.content.Context;
 import android.util.AttributeSet;
 import android.view.KeyEvent;
 import android.view.SurfaceView;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+
+import com.limelight.remote_ultra.Keyboard;
 
 public class StreamView extends SurfaceView {
     private double desiredAspectRatio;
@@ -76,6 +80,11 @@ public class StreamView extends SurfaceView {
         }
 
         return super.onKeyPreIme(keyCode, event);
+    }
+
+    @Override
+    public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+        return Keyboard.createInputConnection(this, outAttrs);
     }
 
     public interface InputCallbacks {
