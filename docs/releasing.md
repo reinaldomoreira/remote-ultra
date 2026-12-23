@@ -34,7 +34,7 @@ the stock package beside `fedora` in `ci.yaml`, and the number in the README and
 
 Windows and macOS installers are not signed yet: the certificates are still to be chosen. Without one, each update takes Screen
 Recording and Accessibility from the macOS host, and the app says so before. Signed with the same certificate every time, it
-keeps them. For that, not for opening without a warning, one that we make ourselves is enough. The update from the last
+keeps them. For that, not for opening without a warning, one that we make ourselves is enough (tried on macOS 26). The update from the last
 unsigned version to the first signed one, and any change of certificate, still takes them; at a change the app does not warn.
 
 ## Google Play
