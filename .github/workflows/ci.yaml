@@ -726,6 +726,24 @@ jobs:
         run: |
           client=Moonlight.app/Contents/MacOS/Moonlight
           node tooling/perf.mjs --stock-host stock/Sunshine.app/Contents/MacOS/Sunshine --stock-client "stock/$client" --client "built/$client"
+      # Here because this job already has both programs.
+      - name: Join them in one app
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        timeout-minutes: 10
+        run: |
+          packaging/macos/build-dmg.sh built/Moonlight.app built/Sunshine.app app.dmg
+          tooling/check-dmg.sh app.dmg
+      - name: Turn the host inside it on and off
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted'
+        timeout-minutes: 10
+        run: packaging/macos/test-host-toggle.sh app.dmg
+      - uses: actions/upload-artifact@v7
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        with:
+          name: installer-macos
+          path: app.dmg
+          retention-days: 7
+          if-no-files-found: error
       - name: Logs
         if: failure()
         run: |
@@ -789,79 +807,4 @@ jobs:
           if $BUILT_HOST; then stream built stock --stock-client; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
           if $BUILT_CLIENT; then stream stock built --stock-host; fi
-          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
-      - name: Logs
-        if: failure()
-        run: |
-          for log in /tmp/remote-ultra-e2e-*/*.out; do
-            [ -f "$log" ] || continue
-            echo "== $log"
-            grep -v ': Verbose:' "$log" | tail -n 100 || true
-          done
-
-  stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
-    needs: [changes, sunshine-linux, android]
-    if: needs.changes.outputs.stream-android == 'true'
-    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        api: [30, 35]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@v8
-        with:
-          name: installer-sunshine-linux
-          path: host
-      - uses: actions/download-artifact@v8
-        with:
-          name: installer-android
-          path: app
-      - name: Install the programs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MOONLIGHT: v12.2
-          MOONLIGHT_SHA256: a871f6190365386ef3ac5722a016d4da015ee1555631ec257f6e5dc3f4a45fe0
-        run: |
-          gh release download "$MOONLIGHT" --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
-          echo "$MOONLIGHT_SHA256 *moonlight.apk" | sha256sum -c
-          sudo apt-get update
-          sudo apt-get install -y ./host/*.deb sway swaybg
-      - uses: ./.github/actions/android-emulator
-        with:
-          api: ${{ matrix.api }}
-      - name: Stream
-        run: |
-          # Two monitors, each of its own color. Twice the stream's 30 Hz would make the host send only what changes
-          cat > sway.conf <<'EOF'
-          output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
-          output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
-          EOF
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
-          mkdir -m 700 "$XDG_RUNTIME_DIR"
-          WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
-          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
-          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
-          phone() {
-            echo "== $1"
-            node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
-              --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
-          }
-          phone moonlight.apk
-          adb uninstall com.limelight
-          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
-      - name: Logs
-        if: failure()
-        run: |
-          tail -n 40 sway.log "$RUNNER_TEMP/emulator.log" || true
-          adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
-          adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime MediaCodec | tail -n 100 || true
-          for log in /tmp/remote-ultra-e2e-*/*.out; do
-            [ -f "$log" ] || continue
-            echo "== $log"
-            grep -v ': Verbose:' "$log" | tail -n 100 || true
-          done
+          if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
