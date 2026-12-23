@@ -300,7 +300,7 @@ jobs:
           gh run download 51330408554 -n installer-moonlight-linux -D built
           (cd built && chmod +x ./*.AppImage && ./*.AppImage --appimage-extract > /dev/null)
           sudo apt-get update
-          sudo apt-get install -y ./built/*.deb xclip x11-apps x11-utils xdotool libpipewire-0.3-common libspa-0.2-modules > /dev/null
+          sudo apt-get install -y ./built/*.deb xclip x11-apps x11-utils xdotool pipewire-bin > /dev/null; dpkg -S client.conf || true
       - name: KDE
         run: |
           sudo modprobe vkms
@@ -308,7 +308,7 @@ jobs:
           echo 'SUBSYSTEM=="input", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kde.rules
           sudo udevadm control --reload
           session=$RUNNER_TEMP/kde
-          bash sunshine/tests/unit/remote_ultra/kwin-session.sh serve "$session"
+          bash tooling/kde-session.sh "$session"
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-kde.mjs --session "$session" --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Logs
         if: failure()

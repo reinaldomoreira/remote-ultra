@@ -1,6 +1,6 @@
 // Virtual monitors, privacy mode and the clipboard of a KDE Plasma host, streamed for real and unattended, on top of
 // e2e-stream.mjs. Only on a machine for tests: it adds a monitor to the kernel (vkms), and reads and moves real pointers.
-//   sunshine/tests/unit/remote_ultra/kwin-session.sh serve <dir>
+//   tooling/kde-session.sh <dir>
 //   DISPLAY=<X server for the client, 1280x720> node tooling/e2e-kde.mjs --session <dir> --host <sunshine> --client <AppRun>
 // .github/workflows/ci.yaml prepares the rest. Needs xdotool, xwininfo, xwd and xclip. The monitor of the machine is the one of
 // vkms, whose state the kernel tells, so a dark one is really off. Not tested: a GPU, HDR, real monitors.
@@ -15,7 +15,7 @@ import { stream, until } from './e2e-stream.mjs';
 
 // Unlike the machine's monitor (1024x768 at 60 Hz) and KWin's start value (60 Hz)
 const MODE = { width: 1280, height: 720, hz: 75 };
-// The background that kwin-session.sh gives every monitor but the machine's
+// The background that kde-session.sh gives every monitor but the machine's
 const OUR_COLOR = '2060c0';
 const POINTS = [[0.25, 0.25], [0.9, 0.2], [0.5, 0.75]];
 const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
