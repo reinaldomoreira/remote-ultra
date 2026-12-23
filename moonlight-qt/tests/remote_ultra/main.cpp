@@ -125,7 +125,12 @@ int main(int argc, char* argv[])
 {
     // Never touch the real screen or clipboard of the machine that runs the tests, unless it is a throwaway one
     const bool usesClipboard = argc >= 2 && (!strncmp(argv[1], "--copy", 6) || !strcmp(argv[1], "--paste"));
-    qputenv("QT_QPA_PLATFORM", usesClipboard && qEnvironmentVariableIsSet("REMOTE_ULTRA_TEST_X11") ? "xcb" : "offscreen");
+    if (usesClipboard || !qEnvironmentVariableIsSet("REMOTE_ULTRA_TEST_PICTURES")) { // pictures of the pages need a screen for their shadows
+        qputenv("QT_QPA_PLATFORM", usesClipboard && qEnvironmentVariableIsSet("REMOTE_ULTRA_TEST_X11") ? "xcb" : "offscreen");
+    }
+#ifdef Q_OS_WIN32
+    qputenv("QT_QPA_FONTDIR", qgetenv("WINDIR") + "\\Fonts"); // offscreen has none of its own
+#endif
     // Without a console, as in CI, Qt on Windows would send the results to the debugger
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
     // As the client does: without it, TLS may use the keychain of the machine

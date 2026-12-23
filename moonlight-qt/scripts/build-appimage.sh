@@ -68,7 +68,7 @@ pushd $BUILD_FOLDER
 make install || fail "Make install failed!"
 popd
 
-export QML_SOURCES_PATHS=$SOURCE_ROOT/app/gui
+export QML_SOURCES_PATHS=$SOURCE_ROOT/app/gui:$SOURCE_ROOT/app/remote_ultra
 export QMAKE=qmake6
 
 # Stage the build-environment libva in opt/libva-fallback (outside usr/, so linuxdeploy

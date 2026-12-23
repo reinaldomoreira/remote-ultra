@@ -504,6 +504,7 @@ ApplicationWindow {
     }
 
     UpdateDialog {}
+    AccountDialogs {}
 
     // This dialog appears when quitting via keyboard or gamepad button
     NavigableMessageDialog {

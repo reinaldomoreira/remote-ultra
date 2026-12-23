@@ -20,7 +20,7 @@ SHARED = backend/boxartmanager backend/computermanager backend/identitymanager b
     backend/nvcomputer backend/nvhttp backend/nvpairingmanager settings/compatfetcher settings/streamingpreferences \
     remote_ultra/account remote_ultra/accountformat remote_ultra/brand remote_ultra/clipboardworker remote_ultra/connectionpath \
     remote_ultra/hostlock remote_ultra/hostrequest remote_ultra/internet remote_ultra/launcher remote_ultra/mailboxclient \
-    remote_ultra/microphone remote_ultra/reconnect remote_ultra/settingsfile
+    remote_ultra/microphone remote_ultra/reconnect remote_ultra/recoverysheet remote_ultra/settingsfile
 for(name, SHARED) {
     HEADERS += $$APP/$${name}.h
     SOURCES += $$APP/$${name}.cpp
