@@ -33,7 +33,7 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: 'false' # TEMPORARY
+      sunshine: 'true' # TEMPORARY
       moonlight: 'false' # TEMPORARY
       android: 'false' # TEMPORARY
       stream: 'false' # TEMPORARY

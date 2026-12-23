@@ -41,7 +41,7 @@ namespace {
     };
 
     fake_router_t(std::initializer_list<answer_t> answers):
-        answers {answers} {
+        answers(answers) {
       next();
       thread = std::thread {[this]() {
         io.run();
