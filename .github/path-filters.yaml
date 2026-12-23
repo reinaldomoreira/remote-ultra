@@ -12,6 +12,9 @@ moonlight:
   - *shared
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
+android:
+  - *shared
+  - 'moonlight-android/**'
 stream: # the unattended stream between host and client
   - *shared
   - 'sunshine/**'
