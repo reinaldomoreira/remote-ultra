@@ -18,7 +18,7 @@ void ComputerModel::initialize(ComputerManager* computerManager)
 }
 
 // Caller must hold the computer's lock
-static ConnectionPath connectionPath(const NvComputer* computer)
+static ConnectionPath connectionPath(const QSharedPointer<NvComputer>& computer)
 {
     switch (computer->state) {
     case NvComputer::CS_ONLINE:
