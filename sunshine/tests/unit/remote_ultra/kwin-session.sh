@@ -71,6 +71,13 @@ for filter in 'DesktopLayoutKwinSessionTest.*' 'VirtualDisplayKwinSessionTest.*:
     exit 1
   }
 done
+# GoogleTest passes when no test matches
+for suite in DesktopLayoutKwinSessionTest VirtualDisplayKwinSessionTest ClipboardWaylandSessionTest; do
+  grep -q "tests\? from $suite" out.log || {
+    echo "No test of $suite ran"
+    exit 1
+  }
+done
 if grep -q SKIPPED out.log; then
   echo "The session tests were skipped"
   exit 1

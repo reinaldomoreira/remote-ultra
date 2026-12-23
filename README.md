@@ -7,15 +7,27 @@ Working name. Free, open-source remote desktop for games and work, built on fork
 
 ## First use
 
-There are no releases yet: use the [installers](#installers) of a `CI` run. They have no paid certificate, so the system
-warns about them. Download them only from this repository, from a run of a merged pull request, and never turn the protection off for the whole system.
+There are no releases yet. Sign in to GitHub, which it asks for to download, open the latest
+[nightly run on `main`](https://github.com/reinaldomoreira/remote-ultra/actions/workflows/ci.yaml?query=branch%3Amain+event%3Aschedule+is%3Asuccess)
+and take the file of your system under *Artifacts*:
+
+| System | Artifact |
+|---|---|
+| Windows (x64) | `installer-windows` |
+| Windows on ARM, client only | `installer-moonlight-windows` |
+| macOS | `installer-macos`, [one app](#one-app-on-macos) with both |
+| Ubuntu 24.04 | `installer-linux` |
+| Other Linux, client only | `installer-moonlight-linux` |
+| Android | `installer-android` |
+
+The [installers](#installers) have no paid certificate, so the system warns about them. Download them only from there,
+and never turn the protection off for the whole system.
 They replace an installed stock Sunshine or Moonlight, except on Windows, where the one installer for both
 (*Remote Ultra*, a working name) installs next to them and [takes over their settings](#coming-from-sunshine-on-windows).
 The client's own `.exe`, for Windows on ARM, can't replace Moonlight, as its version number is lower: uninstall Moonlight, or
 an earlier test build, first. That deletes Moonlight's paired computers and preferences, unless you [save them](#coming-from-moonlight) before.
 
-1. **Install** Sunshine on the computer you want to control (the host) and Moonlight, which then calls itself
-   *Remote Ultra*, on the one you will use (the client). On Windows one *Remote Ultra* is both: tick *Let this computer be controlled too* on the host.
+1. **Install** *Remote Ultra* on the computer you want to control (the host) and on the one you will use (the client). On Windows, tick *Let this computer be controlled too* on the host.
 2. **Allow the warning**, for these files only:
    - Windows: *More info*, then *Run anyway*.
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.

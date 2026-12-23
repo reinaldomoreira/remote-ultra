@@ -31,7 +31,9 @@ runs:
           echo "CCACHE_KEY=ccache-$NAME-$version-"
           for language in C CXX OBJC OBJCXX; do echo "CMAKE_${language}_COMPILER_LAUNCHER=ccache"; done
         } >> "$GITHUB_ENV"
-    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    # What a release signs comes from its sources alone
+    - if: env.NO_COMPILER_CACHE != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ env.CCACHE_DIR }}
         key: ${{ env.CCACHE_KEY }}${{ github.run_id }}-${{ github.run_attempt }}

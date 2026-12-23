@@ -10,7 +10,9 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
+  # Everything, host and client together: a PR may build only one of them. It also fills main's caches, the only ones a new
+  # PR can read: a merge by GITHUB_TOKEN starts no run
+  schedule:
     - cron: '17 5 * * *'
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
@@ -26,6 +28,9 @@ permissions:
   contents: read
   pull-requests: read # dorny/paths-filter lists the PR's files
 
+env:
+  NO_COMPILER_CACHE: ${{ inputs.release || false }} # read by ccache-restore
+
 jobs:
   changes:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
@@ -34,14 +39,14 @@ jobs:
       sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
       moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
       android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
-      stream: ${{ inputs.release || steps.filter.outputs.stream }}
-      microphone: ${{ inputs.release || steps.filter.outputs.microphone }}
-      stream-android: ${{ inputs.release || steps.filter.outputs.stream-android }}
+      stream: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream }}
+      microphone: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.microphone }}
+      stream-android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream-android }}
       nat-lab: ${{ steps.filter.outputs.nat-lab }}
       packaging: ${{ steps.filter.outputs.packaging }}
       packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the secret scan walks every commit of the PR
       - name: Scan the PR's commits for secrets
@@ -67,7 +72,7 @@ jobs:
         id: filter
         with:
           filters: .github/path-filters.yaml
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.filter.outputs.tooling == 'true'
         with:
           node-version: 22
@@ -88,7 +93,7 @@ jobs:
         shell: msys2 {0}
         working-directory: sunshine
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
       - &release-version
@@ -113,13 +118,13 @@ jobs:
           name: sunshine-windows
           compiler: gcc
           shell: msys2 {0}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 'lts/*'
       - name: Node path
         shell: pwsh
         run: echo "NODEJS_PATH=$(Split-Path -Parent (Get-Command node).Source)" >> $env:GITHUB_ENV
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: python
         with:
           python-version: '3.14'
@@ -147,7 +152,7 @@ jobs:
         run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
       - name: Package for the stream test and the common installer
         run: cmake --install build --strip --prefix build/host
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-windows
           path: sunshine/build/host
@@ -173,7 +178,7 @@ jobs:
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
           & $signtool verify /pa /c "$dir\MttVDD.cat" "$dir\MttVDD.inf" "$dir\MttVDD.dll"
           if ($LASTEXITCODE) { throw 'The catalog does not cover the driver' }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-sunshine-windows
           path: sunshine/build/cpack_artifacts/Sunshine.msi
@@ -208,7 +213,7 @@ jobs:
       run:
         working-directory: sunshine
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
       - *release-version
@@ -219,7 +224,7 @@ jobs:
         with:
           name: sunshine-macos
           compiler: clang
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -259,7 +264,7 @@ jobs:
       - name: Check the installer's signature
         timeout-minutes: 5
         run: ../tooling/check-dmg.sh build/cpack_artifacts/Sunshine.dmg Sunshine
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-sunshine-macos
           path: sunshine/build/cpack_artifacts/Sunshine.dmg
@@ -270,7 +275,7 @@ jobs:
         run: |
           cmake --install build --prefix "$PWD/dist"
           tar -cf host.tar -C dist Sunshine.app
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-macos
           path: sunshine/host.tar
@@ -285,7 +290,7 @@ jobs:
       run:
         working-directory: sunshine
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
       - *release-version
@@ -306,7 +311,7 @@ jobs:
         if: ${{ !cancelled() }}
       - name: Package the installer
         run: ./scripts/linux_build.sh --step=package
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-sunshine-linux
           path: sunshine/build/cpack_artifacts/*.deb
@@ -327,7 +332,9 @@ jobs:
           sudo apt-get install -y pulseaudio
           # Its own empty configuration: no hardware, and no fallback to another server.
           pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
-          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*'
+          set -o pipefail
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinuxTest.*' | tee microphone.log
+          grep -q 'tests\? from MicrophoneLinuxTest' microphone.log # GoogleTest passes when no test matches
       - name: Test virtual monitors and the clipboard in a KDE session
         timeout-minutes: 15
         run: |
@@ -354,7 +361,7 @@ jobs:
       run:
         working-directory: moonlight-qt
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
       - name: Download dependencies (Windows)
@@ -404,7 +411,7 @@ jobs:
         run: |
           set "PATH=%QT_PATH%;%PATH%"
           tests\remote_ultra\run.bat
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Windows'
         with:
           name: client-windows
@@ -439,13 +446,13 @@ jobs:
         run: bash tests/remote_ultra/run.sh
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-moonlight-${{ matrix.os }}
           path: moonlight-qt/build/${{ matrix.os == 'windows' && 'installer-release/*.exe' || 'installer-Release/*.dmg' }}
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'macOS'
         with:
           name: client-macos
@@ -461,7 +468,7 @@ jobs:
       run:
         working-directory: moonlight-qt
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
       - name: Install dependencies
@@ -564,7 +571,7 @@ jobs:
           # The part of the AppImage that starts it; without this, linuxdeploy downloads the latest one
           export LDAI_RUNTIME_FILE="$RUNNER_TEMP/bin/runtime-x86_64"
           PATH="$RUNNER_TEMP/bin:$PATH" bash scripts/build-appimage.sh
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-moonlight-linux
           path: moonlight-qt/build/installer-release/Moonlight-*.AppImage
@@ -584,11 +591,11 @@ jobs:
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: installer-*-linux
           path: built
@@ -599,7 +606,7 @@ jobs:
           ${{ inputs.release || false }} || version+="~${GITHUB_SHA::7}" # sorts before the release
           packaging/linux/build-deb.sh built/*.deb built/*.AppImage 0.0.1 older
           packaging/linux/build-deb.sh built/*.deb built/*.AppImage "$version" package
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-linux
           path: package/*.deb
@@ -631,14 +638,15 @@ jobs:
       run:
         working-directory: moonlight-android
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Fetch the fork's submodules
         run: git submodule update --init --recursive --depth 1 .
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
           cache: gradle
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }} # 570 MB for each PR would push main's caches out of the 10 GB
           cache-dependency-path: |
             moonlight-android/**/*.gradle
             moonlight-android/gradle/wrapper/gradle-wrapper.properties
@@ -652,27 +660,27 @@ jobs:
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
           assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.release
         with:
           name: installer-android-unsigned
           path: moonlight-android/app/build/outputs/apk/nonRoot/release/*.apk
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-android
           path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-test-app
           path: moonlight-android/app/build/outputs/apk/androidTest/nonRoot/debug/*.apk
           retention-days: 7
           if-no-files-found: error
       - name: Reports
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: android-reports
@@ -693,16 +701,16 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.sunshine-windows.result == 'success'
         with:
           name: host-windows
           path: built/host-windows
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.moonlight.result == 'success'
         with:
           name: client-windows
@@ -758,14 +766,14 @@ jobs:
           $dirs = @{ HostDir = 'built/host-windows'; ClientDir = 'built/client-windows' }
           packaging/windows/build.ps1 @dirs -Out older.msi -Version 0.0.1
           packaging/windows/build.ps1 @dirs -Out "installer/$((Get-Content packaging/brand.json | ConvertFrom-Json).slug).msi"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.BOTH_BUILT == 'true'
         with:
           name: installer-windows
           path: installer/*.msi
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.BOTH_BUILT == 'true'
         with:
           name: installer-sunshine-windows
@@ -805,16 +813,16 @@ jobs:
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.sunshine-macos.result == 'success'
         with:
           name: host-macos
           path: built
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.moonlight.result == 'success'
         with:
           name: client-macos
@@ -878,7 +886,7 @@ jobs:
         if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted'
         timeout-minutes: 10
         run: packaging/macos/test-host-toggle.sh app.dmg
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
         with:
           name: installer-macos
@@ -901,16 +909,16 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.sunshine-linux.result == 'success'
         with:
           name: installer-sunshine-linux
           path: built
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.moonlight-linux.result == 'success'
         with:
           name: installer-moonlight-linux
@@ -1008,19 +1016,19 @@ jobs:
       matrix:
         api: [30, 35]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: installer-sunshine-linux
           path: host
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: installer-android
           path: app
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-test-app
           path: test-app
@@ -1064,7 +1072,7 @@ jobs:
           phone moonlight.apk
           adb uninstall com.limelight
           phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: phone-${{ matrix.api }}

@@ -4,8 +4,16 @@ shared: &shared
   - '.github/workflows/ci.yaml'
   - '.github/actions/**'
   - '.github/path-filters.yaml'
+files: &files # file transfer, which only both builds together can prove
+  - 'sunshine/src/remote_ultra/files*'
+  - 'moonlight-qt/app/remote_ultra/file*'
+  - 'tooling/e2e-files.mjs'
+  - 'tooling/e2e-sessions.mjs'
+  - 'tooling/drop-hidden.ps1'
+  - 'tooling/motion.ps1'
 sunshine:
   - *shared
+  - *files
   - 'packaging/brand.json'
   - 'packaging/macos/**'
   - 'packaging/linux/icon.svg'
@@ -14,6 +22,7 @@ sunshine:
   - &version 'moonlight-qt/app/version.txt'
 moonlight:
   - *shared
+  - *files
   - 'packaging/brand.json'
   - 'packaging/*update*'
   - 'packaging/macos/**'
@@ -26,6 +35,7 @@ android:
   - *version
 stream: # the unattended stream between host and client
   - *shared
+  - *files
   - 'packaging/brand.json'
   - 'packaging/macos/**'
   - 'packaging/linux/icon.svg'
@@ -34,12 +44,9 @@ stream: # the unattended stream between host and client
   - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/e2e-microphone.mjs'
-  - 'tooling/e2e-sessions.mjs'
-  - 'tooling/e2e-files.mjs'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
-  - 'tooling/drop-hidden.ps1'
 microphone: # the client's microphone on the host, which only both Linux builds together can prove
   - 'sunshine/src/stream.cpp'
   - 'sunshine/src/remote_ultra/**/microphone*'

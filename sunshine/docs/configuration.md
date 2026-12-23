@@ -842,6 +842,7 @@ settings below have no effect.}
             Whether to allow keyboard input from the client.
             When enabled, Sunshine creates the virtual keyboard when the first stream starts
             and releases it when the last stream disconnects.
+            When disabled, clients also can't use the clipboard, exchange files or send their microphone.
         </td>
     </tr>
     <tr>
