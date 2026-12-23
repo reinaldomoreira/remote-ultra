@@ -988,16 +988,27 @@ jobs:
         env:
           CLIENT: ${{ needs.moonlight.result == 'success' && 'built/client-windows/Moonlight.exe' || 'stock-client/Moonlight.exe --stock-client' }}
         run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $CLIENT
+      # The update test leaves it installed from a file of another name, over which Windows doesn't install this one.
+      # A step of its own: if the machine is lost here, as it was before while installing, its name is all that is left.
+      - name: Install both again
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          . sunshine/tests/remote_ultra/stock.ps1
+          foreach ($entry in Get-Entries) {
+            $code = (Start-Process msiexec -Wait -PassThru -ArgumentList "/x $($entry.PSChildName) /qn /norestart").ExitCode
+            if ($code -notin 0, 3010) { throw "msiexec /x exited with $code" }
+          }
+          Invoke-Msi /i (Get-Item installer/*.msi) 'ADDLOCAL=Client,Host'
       # Last: this session loses the screen.
       - name: Sign-in screen, UAC prompt and lock screen
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
         shell: pwsh
         timeout-minutes: 10
         run: |
-          $ours = "$env:ProgramFiles\$((Get-Content packaging/brand.json | ConvertFrom-Json).name)"
-          $setup = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$(Get-Item installer/*.msi)`" /qn /norestart /l*v secure-desktop-msi.log ADDLOCAL=Client,Host"
-          if ($setup.ExitCode -notin 0, 3010) { Get-Content secure-desktop-msi.log -Tail 60; throw "msiexec exited with $($setup.ExitCode)" }
-          node tooling/e2e-secure-desktop.mjs --host "$ours\sunshine.exe" --client "$ours\client\Moonlight.exe" --pictures secure-desktop
+          . sunshine/tests/remote_ultra/stock.ps1
+          node tooling/e2e-secure-desktop.mjs --host "$ourDir\sunshine.exe" --client "$ourDir\client\Moonlight.exe" --pictures secure-desktop
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
