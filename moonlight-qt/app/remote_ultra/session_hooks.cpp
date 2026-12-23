@@ -53,7 +53,7 @@ void Session::startHooks()
     m_MicrophoneCutOff = qEnvironmentVariableIsSet(MICROPHONE_VARIABLE);
     qunsetenv(MICROPHONE_VARIABLE); // not for the processes that this one starts
     if (!m_Computer->remoteUltraPlatform.isEmpty()) {
-        NvHTTP http(m_Computer);
+        NvHTTP http(m_Computer.data());
         m_Microphone = std::make_unique<Microphone>(new MicrophoneWorker(
             http.m_BaseUrlHttps, NvHTTP::getSslConfig(http.serverCert()), http.serverCert(),
             QByteArray(m_StreamConfig.remoteInputAesKey, sizeof(m_StreamConfig.remoteInputAesKey)),
