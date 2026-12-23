@@ -1,4 +1,5 @@
 #include "computermodel.h"
+#include "remote_ultra/internet.h"
 
 #include <QRunnable>
 #include <QThreadPool>
@@ -102,6 +103,8 @@ QVariant ComputerModel::data(const QModelIndex& index, int role) const
     }
     case UuidRole:
         return computer->uuid;
+    case RefusalReasonRole:
+        return computer->state == NvComputer::CS_ONLINE ? computer->refusalReason : QString();
     default:
         return QVariant();
     }
@@ -132,6 +135,7 @@ QHash<int, QByteArray> ComputerModel::roleNames() const
     names[DetailsRole] = "details";
     names[ConnectionRole] = "connection";
     names[UuidRole] = "uuid";
+    names[RefusalReasonRole] = "refusalReason";
 
     return names;
 }
@@ -221,7 +225,7 @@ class DeferredTestConnectionTask : public QObject, public QRunnable
 public:
     void run()
     {
-        unsigned int portTestResult = LiTestClientConnectivity("qt.conntest.moonlight-stream.org", 443, ML_PORT_FLAG_ALL);
+        unsigned int portTestResult = Internet::testClientConnectivity("qt.conntest.moonlight-stream.org", 443, ML_PORT_FLAG_ALL);
         if (portTestResult == ML_TEST_RESULT_INCONCLUSIVE) {
             emit connectionTestCompleted(-1, QString());
         }

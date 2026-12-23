@@ -30,8 +30,11 @@
 #include "network.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/access.h"
 #include "remote_ultra/adaptive_bitrate.h"
-#include "remote_ultra/clipboard.h"
+#include "remote_ultra/connection_log.h"
+#include "remote_ultra/microphone.h"
+#include "remote_ultra/stream_access.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "sync.h"
@@ -578,6 +581,9 @@ namespace stream {
     std::string client_cert;  ///< PEM certificate for the paired client owning the stream.
     bool is_monitor {};  ///< Whether the session shows a monitor and outlives the app.
     std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive, or its real one in the client's app list.
+    std::shared_ptr<const remote_ultra::access::handle_t> permission;  ///< What the client may do, updated while it streams.
+    remote_ultra::access::level_e access_level {};  ///< Access last applied; used only by the control thread once started.
+    std::shared_ptr<void> visit;  ///< Records the end of the stream when destroyed.
     std::string input_session_id;  ///< Stable client identity used to retain input devices across resume.
 
     safe::mail_raw_t::event_t<bool> shutdown_event;  ///< Event raised when the stream should shut down.
@@ -586,7 +592,7 @@ namespace stream {
     std::atomic_bool must_reopen;  ///< Whether the client must be told to connect again.
 
     std::atomic<session::state_e> state;  ///< Current lifecycle state observed by stream workers.
-    std::shared_ptr<void> clipboard;  ///< Clipboard access; last, so that it ends before the state it reads is destroyed.
+    std::shared_ptr<void> access;  ///< Access to the clipboard; last, so that it ends before the state it reads is destroyed.
   };
 
   /**
@@ -1300,6 +1306,39 @@ namespace stream {
   }
 
   /**
+   * @brief Apply the access its client has now to a running session.
+   *
+   * @param session Session to update.
+   * @param now Current moment.
+   */
+  void apply_access(session_t *session, const remote_ultra::access::instant_t &now = remote_ultra::access::now()) {
+    const auto level = session->permission->level(now);
+    const auto previous = std::exchange(session->access_level, level);
+    if (level == remote_ultra::access::level_e::none) {
+      BOOST_LOG(info) << "Ending the stream of a client that has no access any more"sv;
+      session::end(*session);
+      input::release(session->input);
+      input::terminate_gamepads(session->client_cert);
+    } else if (level < previous) {
+      input::release(session->input);
+    }
+  }
+
+  /**
+   * @brief Send input to the host, if the client may.
+   *
+   * @param session Session the input came from.
+   * @param packet Decrypted input packet.
+   */
+  void pass_input(session_t *session, std::vector<std::uint8_t> &&packet) {
+    NV_INPUT_HEADER header {};
+    std::memcpy(&header, packet.data(), std::min(sizeof(header), packet.size()));
+    if (remote_ultra::access::allows(session->access_level, util::endian::little(header.magic))) {
+      input::passthrough(session->input, std::move(packet), session->mail);
+    }
+  }
+
+  /**
    * @brief Run the broadcast control-channel worker thread.
    *
    * @param server RTSP server instance handling the request.
@@ -1381,7 +1420,7 @@ namespace stream {
         std::copy(payload.end() - 16, payload.end(), std::begin(iv));
       }
 
-      input::passthrough(session->input, std::move(plaintext), session->mail);
+      pass_input(session, std::move(plaintext));
     });
 
     server->map(packetTypes[IDX_ENCRYPTED], [server](session_t *session, const std::string_view &payload) {
@@ -1444,7 +1483,7 @@ namespace stream {
       // IDX_INPUT_DATA callback will attempt to decrypt unencrypted data, therefore we need pass it directly
       if (type == packetTypes[IDX_INPUT_DATA]) {
         plaintext.erase(std::begin(plaintext), std::begin(plaintext) + 4);
-        input::passthrough(session->input, std::move(plaintext), session->mail);
+        pass_input(session, std::move(plaintext));
       } else {
         server->call(type, session, next_payload, true);
       }
@@ -1482,6 +1521,7 @@ namespace stream {
             BOOST_LOG(info) << address << ": Ping Timeout"sv;
             session::stop(*session);
           }
+          apply_access(session);
 
           if (session->state.load(std::memory_order_acquire) == session::state_e::STOPPING) {
             pos = server->_sessions->erase(pos);
@@ -1628,6 +1668,11 @@ namespace stream {
           return;
         }
 
+        if (buf_elem == 1 && remote_ultra::microphone::is_packet({buf[buf_elem].data(), bytes})) {
+          remote_ultra::microphone::receive({buf[buf_elem].data(), bytes});
+          return;
+        }
+
         if (bytes == 4) {
           // For legacy PING packets, find the matching session by address.
           auto it = peer_to_session.find(peer.address());
@@ -1686,9 +1731,15 @@ namespace stream {
       ctx.message_queue_queue->raise(static_cast<socket_e>(channel), id, queues[channel]);
     }
 
+    // Microphone sound must not pass for a ping, not even one of a session with a matching ID.
+    const auto microphone_packet = "RUM1" + token;
+    const auto microphone_pings = std::make_shared<message_queue_t::element_type>(4);
+    ctx.message_queue_queue->raise(socket_e::audio, av_session_id_t {microphone_packet.substr(0, sizeof(SS_PING::payload))}, microphone_pings);
+
     // Queued packets exercise both initial receives and callback rearming before the next handler runs.
     for (int packet_index = 0; packet_index < 2; ++packet_index) {
       video_sender.send_to(asio::buffer(packet), ctx.video_sock.local_endpoint());
+      audio_sender.send_to(asio::buffer(microphone_packet), ctx.audio_sock.local_endpoint());
       audio_sender.send_to(asio::buffer(packet), ctx.audio_sock.local_endpoint());
     }
 
@@ -1712,7 +1763,7 @@ namespace stream {
     }};
     recvThread(ctx);
     observer.join();
-    return matched;
+    return matched && !microphone_pings->peek();
   }
 
   /**
@@ -2679,7 +2730,7 @@ namespace stream {
       }
 
       const auto addr = boost::asio::ip::make_address(addr_string);
-      session.input = input::alloc(session.mail, session.input_session_id, session.is_monitor ? session.config.monitor.output_name : std::string {});
+      session.input = input::alloc(session.mail, session.input_session_id, session.is_monitor ? session.config.monitor.output_name : std::string {}, session.access_level == remote_ultra::access::level_e::full || !any_running());
       session.control.expected_peer_address = addr_string;
       BOOST_LOG(debug) << "Expecting incoming session connections from "sv << addr_string;
 
@@ -2701,6 +2752,7 @@ namespace stream {
       session.videoThread = std::jthread {videoThread, &session};
 
       session.state.store(state_e::RUNNING, std::memory_order_relaxed);
+      session.visit = remote_ultra::connection_log::visit(session.client_cert, addr_string);
 
       if (!session.is_monitor) {
         ++running_app_sessions;
@@ -2730,6 +2782,8 @@ namespace stream {
       session->client_cert = launch_session.client_cert;
       session->is_monitor = launch_session.is_monitor;
       session->display_lease = launch_session.display_lease;
+      session->permission = remote_ultra::access::handle(launch_session.client_cert);
+      session->access_level = session->permission->level();
       session->input_session_id = launch_session.client_cert.empty() ? launch_session.unique_id : launch_session.client_cert;
 
       session->config = config;
@@ -2800,7 +2854,7 @@ namespace stream {
       auto is_running = [session = session.get()]() {
         return state(*session) == state_e::RUNNING;
       };
-      session->clipboard = remote_ultra::clipboard::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
+      session->access = remote_ultra::stream_access::track(std::move(is_running), launch_session.gcm_key, launch_session.client_cert);
 
       return session;
     }
@@ -2823,6 +2877,8 @@ namespace stream {
     session->mail = std::make_shared<safe::mail_raw_t>();
     session->shutdown_event = session->mail->event<bool>(mail::shutdown);
     session->client_cert = cert;
+    session->permission = remote_ultra::access::handle(cert);
+    session->access_level = session->permission->level();
     session->is_monitor = true;
     session->input = input::alloc(session->mail, cert, "monitor");
     session->videoThread = std::jthread {[]() {
@@ -2832,6 +2888,18 @@ namespace stream {
     session->controlEnd.raise(true);
     session->state = session::state_e::RUNNING;
     return session;
+  }
+
+  void test_apply_access(session_t &session) {
+    apply_access(&session);
+  }
+
+  void test_pass_input(session_t &session, std::vector<std::uint8_t> packet) {
+    pass_input(&session, std::move(packet));
+  }
+
+  std::shared_ptr<input::input_t> test_input(const session_t &session) {
+    return session.input;
   }
 #endif
 }  // namespace stream
