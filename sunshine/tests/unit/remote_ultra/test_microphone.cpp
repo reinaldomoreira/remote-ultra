@@ -20,6 +20,7 @@
 // local includes
 #include <src/config.h>
 #include <src/network.h>
+#include <src/remote_ultra/access.h>
 #include <src/remote_ultra/microphone.h>
 #include <src/remote_ultra/stream_access.h>
 #include <src/rtsp.h>
@@ -296,6 +297,7 @@ namespace {
   struct MicrophoneTest: BaseTest {
     void SetUp() override {
       BaseTest::SetUp();
+      set_access(remote_ultra::access::level_e::full);
       const auto credentials = crypto::gen_creds("Microphone test", 2048);
       const auto prefix = "microphone-" + uuid_util::uuid_t::generate().string();
       certificate_file = fs::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-cert.pem");
@@ -344,6 +346,7 @@ namespace {
       std::error_code ec;
       fs::remove(certificate_file, ec);
       fs::remove(private_key_file, ec);
+      remote_ultra::access::sync({});
       BaseTest::TearDown();
     }
 
@@ -391,6 +394,14 @@ namespace {
       }
       EXPECT_TRUE(answer->done);
       return *answer;
+    }
+
+    /**
+     * @brief Pair the clients "a" and "b".
+     * @param level Access of "a"; "b" has full access.
+     */
+    static void set_access(remote_ultra::access::level_e level) {
+      remote_ultra::access::sync({{"a", "", "", true, {level}}, {"b", "", "", true, {}}});
     }
 
     /**
@@ -473,6 +484,55 @@ TEST_F(MicrophoneTest, EndedStreamIsForbidden) {
   auto stream = start_stream(first, "a");
   stream.reset();
   EXPECT_EQ(ask("POST", first).status, "403");
+}
+
+TEST_F(MicrophoneTest, LimitedGuestIsForbiddenAndNeverOpensTheDevice) {
+  using remote_ultra::access::level_e;
+  const auto stream = start_stream(first, "a");
+  for (const auto level : {level_e::view, level_e::gamepad}) {
+    set_access(level);
+    EXPECT_EQ(ask("POST", first).status, "403") << remote_ultra::access::to_string(level);
+    EXPECT_EQ(ask("DELETE", first).status, "403") << remote_ultra::access::to_string(level);
+  }
+  const auto other = start_stream(second, "b");
+  EXPECT_EQ(ask("POST", second).status, "204");
+  const std::scoped_lock lock {speaker.mutex};
+  EXPECT_EQ(speaker.asked, 1);
+}
+
+TEST_F(MicrophoneTest, LoweredAccessTurnsTheMicrophoneOff) {
+  const auto stream = start_stream(first, "a");
+  EXPECT_EQ(ask("POST", first).status, "204");
+  set_access(remote_ultra::access::level_e::gamepad);
+  EXPECT_TRUE(eventually([this]() {
+    return speaker.closed == 1;
+  }));
+  EXPECT_EQ(ask("POST", first).status, "403");
+
+  set_access(remote_ultra::access::level_e::full);
+  EXPECT_EQ(ask("POST", first).status, "204") << "it stays off until asked for again";
+  const std::scoped_lock lock {speaker.mutex};
+  EXPECT_EQ(speaker.asked, 2);
+}
+
+TEST_F(MicrophoneTest, BrokenDeviceIsNotOpenedAgainForLoweredAccess) {
+  const auto stream = start_stream(first, "a");
+  const auto other = start_stream(second, "b");
+  EXPECT_EQ(ask("POST", first).status, "204");
+  set_access(remote_ultra::access::level_e::view);
+  {
+    const std::scoped_lock lock {speaker.mutex};
+    speaker.broken = true;
+  }
+  for (std::uint64_t sequence = 1; sequence <= 3; ++sequence) {
+    receive(seal(first, sequence, "\xf8\xff\xfe"));  // 20 ms of silence
+  }
+  EXPECT_TRUE(eventually([this]() {
+    return speaker.closed == 1;
+  }));
+  EXPECT_EQ(ask("POST", second).status, "204");
+  const std::scoped_lock lock {speaker.mutex};
+  EXPECT_EQ(speaker.asked, 2) << "once for each client";
 }
 
 TEST_F(MicrophoneTest, HostThatRefusesTypingOnlyLetsTheMicrophoneBeTurnedOff) {

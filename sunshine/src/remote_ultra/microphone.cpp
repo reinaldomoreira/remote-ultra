@@ -5,6 +5,7 @@
 // standard includes
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -47,8 +48,10 @@ namespace remote_ultra::microphone {
     constexpr std::size_t MAX_BUFFERED_PACKETS = 6;
     constexpr std::uint64_t MAX_GAP = 5;  // a longer one is a jump, not a loss to fill
 
+    constexpr auto ACCESS_CHECK_INTERVAL = 1s;
+
     constexpr auto BUSY = "Another microphone is already in use on this computer."sv;
-    constexpr auto NO_STREAM = "The microphone needs a running stream."sv;
+    constexpr auto NO_STREAM = "The microphone needs a running stream with full access to this computer."sv;
     constexpr auto NO_INPUT = "This computer doesn't let clients type, so it doesn't accept their microphone either."sv;
 
     /**
@@ -145,7 +148,7 @@ namespace remote_ultra::microphone {
       auto &state = microphone::state();
       if (state.owner != stream) {
         // A client that reconnects takes over from its old stream.
-        if (state.owner && state.owner->cert != stream->cert && state.owner->is_running()) {
+        if (state.owner && state.owner->cert != stream->cert && stream_access::may_use(*state.owner)) {
           return reply(response, status_e::client_error_conflict, BUSY);
         }
         set_owner(stream, status_e::client_error_conflict, BUSY);
@@ -174,6 +177,18 @@ namespace remote_ultra::microphone {
           set_owner(nullptr, status_e::server_error_not_implemented, text);
         }
       };
+
+      // Access can be lowered at any time, and a broken device leads back here.
+      const auto ended = [&line, turn]() {
+        const std::scoped_lock lock {stream_access::mutex()};
+        if (line.turn == turn && !stream_access::may_use(*state().owner)) {
+          set_owner(nullptr, status_e::client_error_forbidden, NO_STREAM);
+        }
+        return line.turn != turn;
+      };
+      if (ended()) {
+        return;
+      }
 
       const auto device = open();
       if (!device) {
@@ -207,12 +222,19 @@ namespace remote_ultra::microphone {
       std::vector<float> samples(MAX_FRAME_SAMPLES);
       int length = FRAME_SAMPLES;
       bool wait = true;
+      auto check_at = std::chrono::steady_clock::now();
       while (true) {
+        if (const auto now = std::chrono::steady_clock::now(); now >= check_at) {
+          if (ended()) {
+            break;
+          }
+          check_at = now + ACCESS_CHECK_INTERVAL;
+        }
         std::deque<std::string> packets;
         {
           std::unique_lock lock {line.mutex};
           if (wait) {
-            line.changed.wait(lock, stop, [&line, turn]() {
+            line.changed.wait_until(lock, stop, check_at, [&line, turn]() {
               return line.turn != turn || !line.packets.empty();
             });
           }
