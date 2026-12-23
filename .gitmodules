@@ -1,4 +1,4 @@
-# The forks under sunshine/ and moonlight-qt/ are subtrees, so git ignores their own
+# The forks under sunshine/, moonlight-qt/ and moonlight-android/ are subtrees, so git ignores their own
 # .gitmodules. Their submodules are redeclared here with the prefixed path; keep the two
 # in step when an upstream sync adds, moves or removes one (tooling/upstream.mjs checks it).
 [submodule "sunshine/packaging/linux/flatpak/deps/flatpak-builder-tools"]
@@ -22,3 +22,6 @@
 [submodule "moonlight-qt/app/SDL_GameControllerDB"]
 	path = moonlight-qt/app/SDL_GameControllerDB
 	url = https://github.com/gabomdq/SDL_GameControllerDB.git
+[submodule "moonlight-android/app/src/main/jni/moonlight-core/moonlight-common-c"]
+	path = moonlight-android/app/src/main/jni/moonlight-core/moonlight-common-c
+	url = https://github.com/moonlight-stream/moonlight-common-c.git
