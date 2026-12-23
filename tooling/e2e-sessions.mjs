@@ -1,8 +1,8 @@
 // Several real streams on one machine, unattended, on top of e2e-stream.mjs and with its rules and limits:
 //   node tooling/e2e-sessions.mjs monitors|reconnect|join|virtual [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>] [--stock-client]
 // monitors: two monitors of this machine at once, each in its own client, then the desktop beside one. Needs two monitors.
-// reconnect: a stream must survive a 15 s outage, and must stay closed once the host ends it. On Linux in software, and a
-//   firewall rule for 127.0.0.2 makes the outage, as root: sending then fails at once on the client's own computer.
+// reconnect: a stream must survive a 15 s outage, and must stay closed once the host ends it. On Linux in software, with
+//   xdotool, and a firewall rule for 127.0.0.2 makes the outage, as root: sending then fails at once on the client's own computer.
 // join: a view-only guest who joins while the screen is still must get its picture, and the first client must not notice.
 //   Encodes and decodes in software. Needs a screen where nothing moves, the clients' windows included, and that isn't a
 //   plain color: on Linux a headless Sway for the host and another X server for the clients, as CI does it.
@@ -235,16 +235,23 @@ async function reconnectTest(rig, { codec }) {
   const survivor = await open('outage', 'Desktop');
   const start = Date.now();
   if (LINUX) {
-    const firewall = (action) => execFileSync('sudo', ['iptables', '-w', action, 'OUTPUT', '-d', LISTEN, '-j', 'DROP']);
+    const firewall = (action) => execFileSync('sudo', ['-n', 'iptables', '-w', action, 'OUTPUT', '-d', LISTEN, '-j', 'DROP']);
     await sleep(OUTAGE.after * 1000);
+    // When input can't be sent, the client's network code reports the same as when the host disconnects
+    const mouse = spawn('sh', ['-c', 'while xdotool mousemove 600 300 mousemove 620 320; do sleep 0.01; done'], { stdio: 'inherit' });
+    await sleep(1000);
     firewall('-I');
-    await sleep(OUTAGE.seconds * 1000).finally(() => firewall('-D'));
+    await sleep(OUTAGE.seconds * 1000).finally(() => {
+      firewall('-D');
+      mouse.kill();
+    });
   }
   await until('the stream comes back', OUTAGE.after + OUTAGE.seconds + 60, () => {
     // On Linux the client that reopens the stream is not this one's child
     if (!LINUX && gone(survivor.launcher)) throw new Error('the client gave up');
     return started() === 2; // only the host tells: the log of a client that reopens a stream is lost here
   });
+  if (LINUX) console.log('ended with:', /Connection lost: (-?\d+)/.exec(output('outage'))?.[1]);
   const backAfter = (Date.now() - start) / 1000 - OUTAGE.after - OUTAGE.seconds;
   const startFps = await framesPerSecond(5); // includes the wait for the first frame
   const fps = await framesPerSecond(5);

@@ -59,6 +59,7 @@ namespace Reconnect
     bool endedByHost(int errorCode, quint32 silentMs, bool canSend);
 
     // Whether packets to the host leave this computer, which a local firewall may prevent. Sends one, which the host ignores.
+    // Not exact: a rule may be gone by now, or spare a stream that was already running.
     bool canSend(const QHostAddress& host, quint16 port);
 
     // current: the attempt this process is, if any.
