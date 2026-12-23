@@ -258,13 +258,12 @@ try {
     Test-Failure 'A folder in which the user must not write' $false
     icacls $downloads /remove:d $name | Out-Null
 
-    "create vdisk file=`"$work\small.vhd`" maximum=16", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick', "assign mount=`"$downloads`"" |
+    "create vdisk file=`"$work\small.vhd`" maximum=16", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick', 'assign letter=R', "assign mount=`"$downloads`"" |
         Set-Content "$work\attach.txt"
     diskpart /s "$work\attach.txt" | Write-Host
-    icacls "$downloads\\" /grant "${name}:(OI)(CI)F" | Write-Host # of the disk, not of the folder that shows it
-    icacls "$downloads\\" | Write-Host
+    icacls R:\ /grant "${name}:(OI)(CI)F" | Out-Null
     Test-Failure 'A full disk'
-    "select vdisk file=`"$work\small.vhd`"", 'select partition 1', "remove mount=`"$downloads`"", 'detach vdisk' | Set-Content "$work\detach.txt"
+    "select vdisk file=`"$work\small.vhd`"", 'select partition 1', "remove mount=`"$downloads`"", 'remove letter=R', 'detach vdisk' | Set-Content "$work\detach.txt"
     diskpart /s "$work\detach.txt" | Write-Host
 
     Write-Host 'Somebody uses this computer from another one'
@@ -347,7 +346,7 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
         ForEach-Object { "$($_.Current.ProcessId) $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" } | Write-Host
     foreach ($log in @("$work\prompt.log", $requests) + @(Get-ChildItem "$work\client-*.log" | Select-Object -Last 2 | ForEach-Object FullName)) {
         Write-Host "== $log"
-        Get-Content $log -Tail 60 -ErrorAction SilentlyContinue
+        Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch ' - (FFmpeg|SDL)' } | Select-Object -Last 60
     }
     Show-Logs
     throw
