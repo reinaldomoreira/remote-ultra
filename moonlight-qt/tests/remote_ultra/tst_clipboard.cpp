@@ -3,6 +3,7 @@
 #include "remote_ultra/clipboardwindow.h"
 
 #include <QBuffer>
+#include <QColorSpace>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTcpServer>
@@ -310,6 +311,44 @@ private slots:
         const auto item = ClipboardData::decode("image/png", *body);
         QVERIFY(item);
         QCOMPARE(item->image.convertToFormat(QImage::Format_RGB32), image);
+    }
+
+    void decodeKeepsOnlyThePixels()
+    {
+        // A tag that Qt does not know, in a table with room for one more
+        QByteArray profile = QColorSpace(QColorSpace::AdobeRgb).iccProfile();
+        const quint32 tags = qFromBigEndian<quint32>(profile.constData() + 128);
+        const int end = 132 + int(tags) * 12;
+        for (quint32 i = 0; i < tags; i++) {
+            char* offset = profile.data() + 132 + i * 12 + 4;
+            qToBigEndian<quint32>(qFromBigEndian<quint32>(offset) + 12, offset);
+        }
+        QByteArray entry("evil");
+        entry.resize(12);
+        qToBigEndian<quint32>(quint32(profile.size()) + 12, entry.data() + 4);
+        qToBigEndian<quint32>(16, entry.data() + 8);
+        profile.insert(end, entry);
+        profile.append("evil bytes here!");
+        qToBigEndian<quint32>(tags + 1, profile.data() + 128);
+        qToBigEndian<quint32>(quint32(profile.size()), profile.data());
+
+        QImage image(2, 1, QImage::Format_ARGB32);
+        image.fill(QColor(10, 200, 30, 128));
+        image.setText("Comment", "from the host");
+        image.setColorSpace(QColorSpace::fromIccProfile(profile));
+        QVERIFY(image.colorSpace().iccProfile().contains("evil bytes here!"));
+        QByteArray body;
+        QBuffer buffer(&body);
+        QVERIFY(image.save(&buffer, "PNG"));
+        QVERIFY(QImage::fromData(body, "PNG").colorSpace().iccProfile().contains("evil bytes here!"));
+
+        const auto item = ClipboardData::decode("image/png", body);
+        QVERIFY(item);
+        const QImage pasted = QImage::fromData(ClipboardData::encode(*item).value_or(QByteArray()), "PNG");
+        QCOMPARE(pasted.size(), QSize(2, 1));
+        QCOMPARE(pasted.pixelColor(0, 0).alpha(), 128);
+        QVERIFY(!pasted.colorSpace().iccProfile().contains("evil"));
+        QVERIFY(pasted.textKeys().isEmpty());
     }
 
     void decodeRefusesBadBodies_data()
@@ -645,6 +684,23 @@ private slots:
         desktop.copy("mine");
         second.window.focused(true);
         QCOMPARE(second.sent, QStringList("mine"));
+    }
+
+    void contentCopiedAgainAfterSomethingUnsharedIsSent()
+    {
+        Desktop desktop;
+        desktop.identifiesContent = true;
+        Window window(desktop);
+        desktop.copy("mine");
+        window.window.focused(true);
+
+        window.receive(1, "host");
+        desktop.copy("password");
+        desktop.mime->setData(WINDOWS_FORMAT("Clipboard Viewer Ignore"), "");
+        window.window.focused(true);
+        desktop.copy("mine");
+        window.window.focused(true);
+        QCOMPARE(window.sent, QStringList({ "mine", "mine" }));
     }
 
     void contentWithoutAnIdentityIsNeverRecorded()

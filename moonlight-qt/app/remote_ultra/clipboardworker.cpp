@@ -1,6 +1,7 @@
 #include "clipboardworker.h"
 
 #include <QBuffer>
+#include <QColorSpace>
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QNetworkProxy>
@@ -147,6 +148,18 @@ std::optional<ClipboardItem> ClipboardData::decode(const QByteArray& contentType
     }
 
     if (contentType != PNG_TYPE || !isPngWithinLimit(body) || !item.image.loadFromData(body, "PNG")) {
+        return std::nullopt;
+    }
+
+    // Only the pixels: Qt would hand the color profile over as it came, to be parsed by the app that pastes
+    QImage image = item.image.convertToFormat(item.image.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    if (image.colorSpace().isValid()) {
+        image.convertToColorSpace(QColorSpace::SRgb);
+    }
+#endif
+    item.image = QImage(image.constBits(), image.width(), image.height(), image.bytesPerLine(), image.format()).copy();
+    if (item.image.isNull()) {
         return std::nullopt;
     }
     return item;

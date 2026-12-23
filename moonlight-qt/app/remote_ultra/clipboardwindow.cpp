@@ -64,7 +64,7 @@ void ClipboardWindow::focused(bool canSend)
             return;
         }
         m_Clipboard.write(*m_Pending->item);
-        m_Sent.set({}); // the same content copied again later is meant for the host
+        m_Sent.set({}); // as below
         m_Pending.reset();
         m_SeenChange = m_Clipboard.changeCount();
         return;
@@ -78,6 +78,7 @@ void ClipboardWindow::focused(bool canSend)
         m_SeenChange = change;
         return;
     }
+    m_Sent.set({}); // something else was copied: if the recorded content comes back, it is meant for the host
 
     // Read again if the count moved meanwhile. On Windows it also grows when an app renders its content on demand,
     // for this very read, and the record must hold the final one.
