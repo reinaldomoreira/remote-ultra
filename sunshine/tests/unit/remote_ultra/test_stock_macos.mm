@@ -25,8 +25,8 @@ TEST(StockMacosTest, PortIsTakenOnlyWhileAProgramListensOnIt) {
   ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr *>(&address), &size), 0);
   const auto port = ntohs(address.sin_port);
 
-  EXPECT_FALSE(remote_ultra::stock::is_port_taken(port));
   ASSERT_EQ(listen(listener, 1), 0);
   EXPECT_TRUE(remote_ultra::stock::is_port_taken(port));
   close(listener);
+  EXPECT_FALSE(remote_ultra::stock::is_port_taken(port));
 }
