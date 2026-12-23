@@ -39,11 +39,13 @@ take 'installer-moonlight-linux/*.AppImage' "$slug-$version-client-linux-x86_64.
 echo 'Windows and macOS: NOT signed, no certificate was chosen yet.'
 if [ -n "${UPDATE_KEY:-}" ]; then
   "$here/sign-update.sh" "$out/$slug-$version-windows-x64.msi"
-  echo 'Update feed for Windows: signed.'
+  "$here/sign-update.sh" "$out/$slug-$version-macos.dmg"
+  echo 'Update feeds for Windows and macOS: signed.'
 else
-  echo 'Update feed for Windows: NOT made, the secret UPDATE_KEY is missing. Installed clients will not learn of this version.'
+  echo 'Update feeds for Windows and macOS: NOT made, the secret UPDATE_KEY is missing. Installed clients will not learn of this version.'
 fi
 apk='installer-android-unsigned/*.apk'
+aab='installer-android-bundle/*.aab'
 if [ -n "${ANDROID_KEYSTORE:-}" ]; then
   apk=$(one "$apk")
   base64 -d <<< "$ANDROID_KEYSTORE" > "$private/keystore"
@@ -51,9 +53,17 @@ if [ -n "${ANDROID_KEYSTORE:-}" ]; then
   "$apksigner" sign --ks "$private/keystore" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --v4-signing-enabled false \
     --out "$out/$slug-$version-android.apk" "$apk"
   "$apksigner" verify "$out/$slug-$version-android.apk"
+  # apksigner can't sign a bundle, and jarsigner wants the name of the key
+  aab=$(one "$aab")
+  keys=$(keytool -list -keystore "$private/keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD)
+  key=$(sed -n 's/, .*PrivateKeyEntry.*//p' <<< "$keys")
+  signed=$out/$slug-$version-google-play.aab
+  jarsigner -keystore "$private/keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD -signedjar "$signed" "$aab" "$key" > /dev/null
+  grep -q '^jar verified' <<< "$(jarsigner -verify "$signed")" # it ends with success for an unsigned one too
   echo 'Android: signed.'
 else
   take "$apk" "$slug-$version-android-unsigned.apk"
+  take "$aab" "$slug-$version-google-play-unsigned.aab"
   echo 'Android: NOT signed, the secret ANDROID_KEYSTORE is missing. Phones refuse to install an unsigned app.'
 fi
 if [ -n "${APT_GPG_KEY:-}" ]; then

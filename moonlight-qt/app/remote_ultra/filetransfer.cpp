@@ -2,6 +2,7 @@
 #include "clipboardsdl3.h"
 
 #include "backend/nvcomputer.h"
+#include "utils.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -89,6 +90,13 @@ void FileTransfer::send(const QStringList& paths)
 
 void FileTransfer::sendCopied()
 {
+#if !defined(Q_OS_WIN32) && !defined(Q_OS_MACOS)
+    if (!Sdl3Clipboard::isSupported()) {
+        setText(WMUtils::isRunningDesktopEnvironment() ? "Can't read copied files here: drop them on the window"
+                                                       : "Can't read copied files here", status().busy);
+        return;
+    }
+#endif
     QStringList paths;
     for (const QUrl& url : copiedUrls()) {
         if (url.isLocalFile()) {

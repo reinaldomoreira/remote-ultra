@@ -60,6 +60,7 @@
 #include "process.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/first_run.h"
+#include "remote_ultra/linux/clipboard_portal.h"
 #include "remote_ultra/reachability.h"
 #include "rtsp.h"
 #include "sunshine/update_defaults.h"
@@ -2289,6 +2290,7 @@ namespace confighttp {
       BOOST_LOG(error) << "Failed to delete XDG Portal restore token: "sv << ec.message();
       status = false;
     }
+    status = remote_ultra::clipboard::portal::forget(portal_token_path_provider()().parent_path()) && status;
 #endif
 
     nlohmann::json output_tree;
@@ -2556,7 +2558,7 @@ namespace confighttp {
 #ifdef _WIN32
       config::select_all_gamepad_drivers_if_licensed(result.license.licensed());
 #endif
-#if (defined(_WIN32) || defined(__APPLE__)) && defined(SUNSHINE_TRAY) && SUNSHINE_TRAY >= 1
+#if defined(__APPLE__) && defined(SUNSHINE_TRAY) && SUNSHINE_TRAY >= 1
       system_tray::update_tray_virtualhid_license(result.license, false);
 #endif
 #ifdef _WIN32

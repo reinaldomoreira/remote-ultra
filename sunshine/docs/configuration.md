@@ -608,42 +608,36 @@ settings below have no effect.}
     <tr>
         <td>Description</td>
         <td colspan="2">
-            Controls which virtual gamepad backend Sunshine may use on Windows and macOS. On Windows, the Web UI and
-            startup notification request a choice while this option is not set. If Sunshine detects an active Virtual
-            HID Broker license on Windows, it automatically sets this option to `all` when it is missing.
-            @warning{ViGEmBus has limited gamepad features, supports only Xbox 360 and DualShock 4 emulation, and has
-            reached end of life. Selecting `vigembus` also suppresses Virtual HID Broker startup notifications.}
-            @note{`all` and `vigembus` apply only to Windows. On macOS, an unset value uses Virtual HID Broker.}
+            The virtual gamepad driver of Windows and macOS hosts. On Windows it is ViGEmBus, which you install yourself:
+            settings that name another driver use it too, and the log says so.
+            @warning{ViGEmBus supports only Xbox 360 and DualShock 4 emulation and gets no more updates.}
+            @note{On macOS, an unset value uses Virtual HID Broker.}
         </td>
     </tr>
     <tr>
         <td>Default</td>
         <td colspan="2">@code{}
-            not set
+            vigembus on Windows, not set on macOS
             @endcode</td>
     </tr>
     <tr>
         <td>Example</td>
         <td colspan="2">@code{}
-            gamepad_driver = all
+            gamepad_driver = none
             @endcode</td>
     </tr>
     <tr>
-        <td rowspan="4">Choices</td>
-        <td>all</td>
-        <td>Windows only: prefer Virtual HID Broker when it is available and licensed, with ViGEmBus as a limited fallback.</td>
-    </tr>
-    <tr>
+        <td rowspan="3">Choices</td>
         <td>virtualhid</td>
-        <td>Use Virtual HID Broker for gamepads. An active paid license is required; Windows ViGEmBus fallback is disabled.</td>
+        <td>macOS only: use Virtual HID Broker for gamepads. An active paid license is required.</td>
     </tr>
     <tr>
         <td>vigembus</td>
-        <td>Windows only: use ViGEmBus for gamepads and hide Virtual HID Broker status and licensing details.</td>
+        <td>Windows only: use ViGEmBus for gamepads.</td>
     </tr>
     <tr>
         <td>none</td>
-        <td>Disable virtual gamepads on Windows and macOS without changing keyboard or mouse input. Suppress broker and driver choice notices.</td>
+        <td>Disable virtual gamepads on Windows and macOS without changing keyboard or mouse input. Suppress the notices about them.</td>
     </tr>
 </table>
 
@@ -658,7 +652,8 @@ settings below have no effect.}
             across brands and connection types. When a model cannot be matched, Sunshine uses the
             reported controller family. For an unknown family, Sunshine can select a PlayStation-style
             controller from motion or touchpad support. The default is an Xbox-style controller.
-            @note{When gamepad_driver is `vigembus` on Windows, only auto, x360, and ds4 are available.}
+            @note{On Windows, only auto, x360, and ds4 are available, and auto ignores the model: PlayStation controllers,
+            and unknown ones or a Switch Pro with motion sensors or a touchpad, become a DualShock 4. All others become an Xbox 360 controller.}
         </td>
     </tr>
     <tr>
@@ -1045,7 +1040,7 @@ settings below have no effect.}
         <td colspan="2">
             Let clients send files to the Downloads folder of the user signed in to this computer, and fetch the files
             copied here, while they stream. Received files never replace others; files stay on the disk until you delete
-            them, and one whose transfer stopped is removed after 7 days, when the next transfer starts.
+            them, and one whose transfer stopped is removed after 7 days, when the next file arrives.
             <br>
             Not available when the `keyboard` option is disabled.
         </td>
@@ -2436,7 +2431,7 @@ settings below have no effect.}
             Delay alone, without lost packets, lowers it to half at most, because the cause may be traffic that a lower
             bitrate doesn't help against.
             @note{NVENC (native), VideoToolbox, QuickSync and x264 change their bitrate while running. The other encoders
-            are replaced, so they change it less often and in larger steps.}
+            are replaced, so they change it in larger steps.}
         </td>
     </tr>
     <tr>

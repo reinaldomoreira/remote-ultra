@@ -60,6 +60,3 @@ powershell -ExecutionPolicy Bypass -File tooling/motion.ps1 "$(cat /proc/$$/winp
 timeout 30 wsl --exec sh -c 'until [ -S /tmp/.X11-unix/X9 ]; do sleep 0.2; done'
 wsl --exec openbox > /dev/null 2>&1 &
 node tooling/e2e-cross-os.mjs --wsl client --host "$host/sunshine.exe" --client /opt/squashfs-root/AppRun
-# For what the job does next: the speed test without Linux beside it, and the installer's test, which expects no rule
-wsl --shutdown
-"$host/scripts/delete-firewall-rule.bat"

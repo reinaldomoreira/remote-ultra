@@ -18,8 +18,15 @@ namespace HostToggle
     // Whether the host inside this app runs, however it was started
     bool isRunning();
 
+    // The same for any host of ours, also one from an app since replaced
+    bool isAnyRunning();
+
     // Starts it now and at every login. Also when it is on already but was quit, or still runs from an app since replaced
     bool turnOn();
+
+    // After an update: starts the host inside this app in place of the old one that still runs, unless the user started that
+    // one by hand. False if it should have and couldn't
+    bool replaceOld();
 
     // Stops it now and for good
     bool turnOff();

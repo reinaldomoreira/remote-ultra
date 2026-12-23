@@ -3,6 +3,7 @@
 // `wev` prints that input; sway must take real input devices and have the Brazilian layout, for the ABNT2 keys.
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { underNotifications } from './e2e-android-gestures.mjs';
 import { until } from './e2e-stream.mjs';
 
 // What wev printed: the names of the keys pressed, in order, and those that are still down.
@@ -161,9 +162,7 @@ export async function checkKeyboard({ shell, dump, tap, find, openMenu, isHandle
     };
     const released = (what) => until(what, 10, () => received(log).down === 0).then(() => true, () => false);
     await lock();
-    shell('cmd statusbar expand-notifications');
-    check('a locked modifier is up when the focus is lost', await released('Shift comes up'));
-    shell('cmd statusbar collapse');
+    check('a locked modifier is up when the focus is lost', await underNotifications(shell, () => released('Shift comes up')));
     await sleep(2000);
     await show();
     await lock();

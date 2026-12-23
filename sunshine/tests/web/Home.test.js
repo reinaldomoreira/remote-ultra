@@ -98,8 +98,8 @@ describe('development broker home notice', () => {
     wrapper.unmount()
   })
 
-  it.each(['windows', 'macos'])('shows the development card on %s', async platform => {
-    const wrapper = await mountHome(platform)
+  it('shows the development card on macOS', async () => {
+    const wrapper = await mountHome('macos')
 
     expect(fetch).toHaveBeenCalledWith('./api/virtual-input/status')
     expect(wrapper.get('.alert.my-4').text()).toContain('index.virtualhid_development_title')
@@ -140,10 +140,12 @@ describe('development broker home notice', () => {
     wrapper.unmount()
   })
 
-  it.each([undefined, 'enabled', 'yes', '1'])('shows the Windows license warning with controller set to %s', async controller => {
+  it.each([undefined, 'enabled', 'yes', '1'])('asks for ViGEmBus, and nothing else, on Windows with controller set to %s', async controller => {
     const wrapper = await mountHome('windows', { controller, licensed: false })
 
-    expect(wrapper.get('.alert.my-4').text()).toContain('index.virtualhid_license_invalid_desc')
+    expect(wrapper.get('.alert.my-4').text()).toContain('index.vigembus_missing_desc')
+    expect(wrapper.text()).not.toContain('virtualhid')
+    expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/license')
     wrapper.unmount()
   })
 

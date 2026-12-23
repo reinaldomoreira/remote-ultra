@@ -20,10 +20,10 @@ an earlier test build, first. That deletes Moonlight's paired computers and pref
    - Windows: *More info*, then *Run anyway*.
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
      Then click *Open Anyway* at the bottom of *System Settings > Privacy & Security* and confirm with your password.
-     It asks once per installed version.
-3. **macOS host only:** allow it (*Sunshine*, or *Remote Ultra Host* in the [single app](#one-app-on-macos)) under *Screen
-   Recording* and *Accessibility* in *Privacy & Security*, then restart it. macOS may ask again after each update;
-   if the host is listed there but doesn't work, remove it from the list and allow it again.
+     It asks once per version you install by hand, not for one that the app installs itself.
+3. **macOS host only:** allow *Sunshine* under *Screen Recording* and *Accessibility* in *Privacy & Security*, then restart
+   it. In the [single app](#one-app-on-macos), it is *Remote Ultra* under *Screen Recording* and *Remote Ultra Host* under
+   *Accessibility*. After each update macOS wants it again, at the Mac itself: remove both entries and allow them again.
 4. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
    *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
    `https://127.0.0.1:47990/pin` instead.
@@ -42,11 +42,15 @@ Macs the app only connects to other computers, and *This computer* is hidden.
 - **Let this Mac be controlled:** choose *This computer* and confirm. The host starts at once and after every login, until you
   turn it off in the same place. It is off until you do this. If you turned it off under *Login Items* in *System
   Settings*, only you can allow it again there.
-- **After an update,** the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
+- **Updates:** when releases have them, the app offers a newer version, installs it and restarts, and with it the host you turned on.
+  It waits while somebody streams from this Mac (on the host's usual port and address) or another window of the app is open. It can't update itself from the `.dmg`,
+  straight from *Downloads*, or if another user of the Mac installed it: it then only tells you.
+  If macOS doesn't let it replace itself, allow *Remote Ultra* under *App Management* in *Privacy & Security* (not tried on a real Mac yet).
+- **After replacing the app by hand,** or an update while the host uses another port or address than the usual one, the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
 - **With Sunshine:** it uses the same settings and paired devices, `~/.config/sunshine`. Only one of the two can run: while
   Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then choose *This computer* again.
 - **To remove it,** turn the host off before you delete the app, or it keeps running until you log out. Then remove *Remote
-  Ultra Host* from *Screen Recording* and *Accessibility*. The settings and paired devices stay in `~/.config/sunshine`.
+  Ultra* from *Screen Recording* and *Remote Ultra Host* from *Accessibility*. The settings and paired devices stay in `~/.config/sunshine`.
 
 ## Several monitors
 
@@ -63,14 +67,27 @@ A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that
 Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
 *Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
-During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, exchange files or quit. Use the arrow keys, Enter and Esc.
+On KDE Plasma, first set *Advanced > Force a Specific Capture Method* to *KWin Screencast* in the host's settings: without it,
+virtual monitors, privacy mode and hosts without a monitor don't work. Refresh rates other than 60 Hz need Plasma 6.7.
+
+During a stream, Ctrl+Alt+Shift+O opens a menu to switch monitor, change the quality, turn the microphone on,
+exchange files or quit. Use the arrow keys, Enter and Esc.
 
 On Linux without a desktop environment, only one monitor opens at a time, and the menu can't switch it or change the quality.
 
+## Gamepads on a Windows host
+
+Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest), a free driver; the host doesn't bring it. It creates
+Xbox 360 and DualShock 4 gamepads, whatever gamepad you hold, and gets no more updates. Keyboard and mouse work without it.
+
 ## Clipboard, keyboard and privacy
 
-- **Clipboard:** text and images you copy on either side reach the other. On by default in the client's settings; up to 16 MB
-  each; files have [their own way](#files). A Linux host needs X11 or a Wayland session such as KDE Plasma or Sway, not GNOME ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+- **Clipboard:** text and images you copy on either side reach the other. With windows of two hosts open, what you copied on
+  one host does not reach the other host. On by default in the client's settings; up to 16 MB
+  each; files have [their own way](#files). Some Linux desktops can't share it ([limits](ROADMAP.md#phase-3-work-and-sharing)).
+  A host with GNOME on Wayland asks once, on its own screen, when a client first wants the clipboard: turn on
+  *Allow Remote Interaction*, which enables *Share*, and press that. With portal capture it is part of the capture's
+  question. A refusal is remembered; *Reset XDG Portal Capture*, under *Troubleshooting* in the host's web page, makes it ask again.
   On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
   A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
 - **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
@@ -106,7 +123,7 @@ On Linux without a desktop environment, only one monitor opens at a time, and th
 
 They arrive in the Downloads folder of the other side, marked as coming from another computer on Windows and macOS. A file
 never replaces another: it becomes `name (1)`. Progress and the result show over the stream, and the menu can cancel; what
-the host received by then stays in a hidden file for up to 7 days. After a lost connection the transfer goes on by itself;
+the host received by then stays in a hidden file, which the next file that arrives there after 7 days removes. After a lost connection the transfer goes on by itself;
 if you closed the stream, send or save the same file again within 7 days and it continues where it stopped. Closing the
 stream can take a while if the file being sent is on a network drive that stopped answering.
 
@@ -218,6 +235,9 @@ It is a debug build, for tests only: a computer allowed to debug the phone can c
 when you are done, and its logs name your computers and their addresses, so do not publish them.
 
 ## More
+
+The texts we added are in English and Brazilian Portuguese; in other languages they appear in English, as the menu and
+messages over the desktop client's stream and the host's tray menu and *Pair a Device* window always do.
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
 Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).

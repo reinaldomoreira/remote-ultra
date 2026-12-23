@@ -138,7 +138,7 @@ async function crossTest(rig, { wsl: where }) {
     for (const path of [upload, offer, arrivedUp, arrivedDown]) rmSync(path, { force: true });
   }
 
-  const outage = await open('outage', 'Desktop');
+  await open('outage', 'Desktop');
   await sleep(5000);
   const before = streams();
   // What Linux sends goes to a computer that isn't there: a firewall would tell the client at once, which no network does
@@ -147,16 +147,13 @@ async function crossTest(rig, { wsl: where }) {
     sleep ${OUTAGE_SECONDS}
     ip neigh del ${linux.windowsAddress} dev eth0
     iptables -D INPUT -i eth0 -j DROP`);
-  await until('the stream comes back', 60, () => {
-    if (gone(outage.launcher)) throw new Error('the client gave up');
-    return streams() > before;
-  });
+  await until('the stream comes back', 60, () => streams() > before);
   await sleep(5000);
   const fps = await framesPerSecond(5);
   console.log('after the outage:', { fps });
   if (!(fps >= 10)) problems.push(`the reopened stream has ${fps} frames per second`);
   await api('POST', 'apps/close', {});
-  await until('the client ends', 40, () => gone(outage.launcher));
+  await sleep(3000); // a client that reopened its stream is no longer our child
 
   if (where === 'host') {
     // Now this PC is the router of the host, from where the internet comes
@@ -182,7 +179,7 @@ async function main() {
     encoder: 'software',
     // Clipboard and files need the keyboard's permission; the clipboard of a Windows host is read by the tray's application
     hostSettings: { keyboard: 'enabled', system_tray: 'enabled' },
-    clientEnv: { REMOTE_ULTRA_TEST_VISIBLE: '1' }, // the clipboard is shared only by a window with the keyboard
+    showClient: true, // the clipboard is shared only by a window with the keyboard
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {
       const problems = await crossTest(rig, opt);

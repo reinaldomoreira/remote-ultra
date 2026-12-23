@@ -21,6 +21,9 @@ file(GLOB _remote_ultra_sources CONFIGURE_DEPENDS ${_remote_ultra_globs})
 list(APPEND SUNSHINE_TARGET_FILES ${_remote_ultra_sources})
 
 include(${CMAKE_MODULE_PATH}/remote_ultra/identity.cmake)
+if(WIN32)
+    include(${CMAKE_MODULE_PATH}/remote_ultra/open_libvirtualhid.cmake)
+endif()
 
 # Qt comes with the tray, so code that uses it goes under `#if SUNSHINE_TRAY`.
 # AUTOMOC is off: no Q_OBJECT, connect to lambdas instead.
