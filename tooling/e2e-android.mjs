@@ -64,9 +64,9 @@ async function main() {
   });
   adb('install', '-r', opt.apk);
   shell('logcat -G 16M; settings put secure immersive_mode_confirmations confirmed'); // no hint over the picture
-  // Software HEVC and AV1 are too slow here; warnings would cover the picture
+  // What a CI machine can encode, decode and draw at once; warnings would cover the picture
   shell(`d=/data/data/${PACKAGE}; mkdir -p $d/shared_prefs
-    echo '<map><string name="video_format">neverh265</string><boolean name="checkbox_disable_warnings" value="true"/></map>' > $d/shared_prefs/${PACKAGE}_preferences.xml
+    echo '<map><string name="video_format">neverh265</string><string name="list_resolution">640x360</string><string name="list_fps">30</string><boolean name="checkbox_disable_warnings" value="true"/></map>' > $d/shared_prefs/${PACKAGE}_preferences.xml
     chown -R $(stat -c %u:%g $d) $d/shared_prefs; restorecon -R $d`);
 
   // The screen, once something on it matches; `uiautomator` fails while the screen changes

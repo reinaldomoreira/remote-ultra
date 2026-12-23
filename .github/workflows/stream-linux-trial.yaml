@@ -13,6 +13,10 @@ jobs:
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
     steps:
       - uses: actions/checkout@v7
       - name: Programs
@@ -33,19 +37,20 @@ jobs:
           printf '%s\n' "$ANDROID_HOME/cmdline-tools/latest/bin" "$ANDROID_HOME/emulator" "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sudo chmod 666 /dev/kvm
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir "$ANDROID_AVD_HOME"
-          image='system-images;android-35;google_apis;x86_64'
+          image='system-images;android-${{ matrix.api }};default;x86_64'
           sdkmanager --install emulator platform-tools "$image" < /dev/null | tail -n 5
-          echo no | avdmanager create avd --name phone --package "$image" --device pixel_6
+          echo no | avdmanager create avd --name phone --package "$image"
+          printf '%s\n' hw.lcd.width=720 hw.lcd.height=1280 hw.lcd.density=240 hw.keyboard=yes >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
           timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
-          adb shell getprop ro.build.fingerprint
+          adb shell getprop ro.build.fingerprint; nproc; uptime
       - name: Stream
         env:
           VULKAN_IS_SLOW: '1'
         run: |
           gh release download v12.2 --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
           echo 'a871f6190365386ef3ac5722a016d4da015ee1555631ec257f6e5dc3f4a45fe0 *moonlight.apk' | sha256sum -c
-          xvfb-run -a -s '-screen 0 1280x720x24' bash -c "xsetroot -solid '#2060c0'; node tooling/e2e-android.mjs \
+          xvfb-run -a -s '-screen 0 1280x720x24 -noreset' bash -c "xsetroot -solid '#2060c0'; node tooling/e2e-android.mjs \
             --host /usr/bin/sunshine --client squashfs-root/AppRun --apk moonlight.apk --color 2060c0"
       - name: Phone
         if: failure()
@@ -53,7 +58,7 @@ jobs:
           tail -n 20 emulator.log
           adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
           adb shell dumpsys activity activities | grep -m3 ResumedActivity || true
-          adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime CCodec MediaCodec | cut -c1-200 | tail -n 250 || true
+          adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime CCodec MediaCodec | cut -c1-200 | grep -v 'Waiting for IDR\|poll for\|Dequeue\|LRU' | tail -n 150 || true
       - name: Logs
         if: failure()
         run: |
