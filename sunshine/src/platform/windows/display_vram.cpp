@@ -28,6 +28,7 @@ extern "C" {
 #include "src/logging.h"
 #include "src/nvenc/nvenc_config.h"
 #include "src/nvenc/nvenc_dynamic_factory.h"
+#include "src/remote_ultra/share_handle_lock.h"
 #include "src/video.h"
 #include "utf_utils.h"
 
@@ -2003,7 +2004,9 @@ namespace platf::dxgi {
     }
 
     // Create a handle for the encoder device to use to open this texture
+    std::unique_lock share_handle_lock {remote_ultra::share_handle_mutex};
     status = resource->CreateSharedHandle(nullptr, DXGI_SHARED_RESOURCE_READ, nullptr, &img->encoder_texture_handle);
+    share_handle_lock.unlock();
     if (FAILED(status)) {
       BOOST_LOG(error) << "Failed to create shared texture handle [0x"sv << util::hex(status).to_string_view() << ']';
       return -1;

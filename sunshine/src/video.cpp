@@ -36,6 +36,7 @@ extern "C" {
 #include "nvenc/nvenc_encoder.h"
 #include "platform/common.h"
 #include "remote_ultra/adaptive_bitrate.h"
+#include "remote_ultra/share_handle_lock.h"
 #include "stream.h"
 #include "sync.h"
 #include "video.h"
@@ -2700,6 +2701,11 @@ namespace video {
 
       // Allow the encoding device a final opportunity to set/unset or override any options
       encode_device->init_codec_options(ctx.get(), &options);
+
+      std::unique_lock share_handle_lock {remote_ultra::share_handle_mutex, std::defer_lock};
+      if (encoder.name == "amdvce"sv || encoder.name == "mediafoundation"sv) {
+        share_handle_lock.lock();
+      }
 
       if (auto status = avcodec_open2(ctx.get(), codec, &options)) {
         std::array<char, AV_ERROR_MAX_STRING_SIZE> err_str {0};
