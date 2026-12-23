@@ -41,3 +41,16 @@ if(SUNSHINE_ENABLE_TRAY)
         endif()
     endif()
 endif()
+
+# The version carries the commit: defined for every file, it would make the compiler cache miss on each new one.
+list(FILTER SUNSHINE_DEFINITIONS EXCLUDE REGEX "^PROJECT_VERSION(_COMMIT)?=")
+set(_remote_ultra_version_dirs "${CMAKE_SOURCE_DIR}")
+if(BUILD_TESTS)
+    list(APPEND _remote_ultra_version_dirs "${CMAKE_SOURCE_DIR}/tests")
+endif()
+# Deferred: the tests directory is added after this file runs.
+cmake_language(DEFER CALL set_source_files_properties
+        "${CMAKE_SOURCE_DIR}/src/main.cpp" "${CMAKE_SOURCE_DIR}/src/confighttp.cpp"
+        DIRECTORY ${_remote_ultra_version_dirs}
+        PROPERTIES COMPILE_DEFINITIONS
+        "PROJECT_VERSION=\"${PROJECT_VERSION}\";PROJECT_VERSION_COMMIT=\"${GITHUB_COMMIT}\"")
