@@ -21,6 +21,7 @@ extern "C" {
 #include "src/globals.h"
 #include "src/input.h"
 #include "src/platform/common.h"
+#include "src/remote_ultra/virtual_display.h"
 #include "src/video.h"
 
 // A real capture and encoder; stdin says what the client does.
@@ -65,6 +66,8 @@ TEST(TemporaryRotation, Stream) {
   };
   int width = 0;
   int height = 0;
+  const auto monitors = remote_ultra::virtual_display::make_backend();
+  std::unique_ptr<remote_ultra::virtual_display::monitor_t> added;
   dprintf(3, "ready\n");
 
   for (std::string line; std::getline(std::cin, line);) {
@@ -86,6 +89,15 @@ TEST(TemporaryRotation, Stream) {
       stream = std::thread {[mail, config]() {
         video::capture(mail, config, nullptr);
       }};
+    } else if (command == "add") {
+      auto monitor = monitors->create({.id = 7, .width = 1920, .height = 1080, .refresh_mhz = 60000});
+      if (monitor) {
+        added = std::move(*monitor);
+      } else {
+        dprintf(3, "could not add: %s\n", monitor.error().c_str());
+      }
+    } else if (command == "remove") {
+      added.reset();
     } else if (command == "stop") {
       stop();
     } else if (command == "record") { // from the next key frame on
