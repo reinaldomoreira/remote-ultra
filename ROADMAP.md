@@ -8,7 +8,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 0: Reliable base
 
-- **0.1** Validate real streams between two machines, across Windows, macOS and Linux, and from the stock Moonlight apps on Android and iOS. Include the lock screen, UAC prompts, and access before login and after a reboot. *[Partial: Windows and macOS stream to themselves, also with stock Sunshine and Moonlight, macOS only in CI and in software; two machines, Linux and phones not tried]*
+- **0.1** Validate real streams between two machines, across Windows, macOS and Linux, and from the stock Moonlight apps on Android and iOS. Include the lock screen, UAC prompts, and access before login and after a reboot. *[Partial: Windows, macOS and Linux stream to themselves, also with stock Sunshine and Moonlight, macOS and Linux only in CI and in software; stock Moonlight on an emulated Android phone streams from our Linux host; two machines, real phones and iOS not tried]*
 - **0.2** Repeatable latency measurement; set the target from the first results. *[Partial: with host and client on one Windows PC (RX 7900 XTX), 1080p60, 1440p at 60, 120 and 144 fps, and 4K (scaled up from 1440p) at 60 and 120 fps all reached the requested rate without network loss; two machines not measured, no target]*
 - **0.3** Unsigned installers from CI; Linux build and tests in CI. *[Built]*
 - **0.4** Encryption on the local network: off by default upstream. Measure its cost and turn it on by default if the cost is low. *[Partial: still off by default. At 150 Mbps on one busy Windows PC (host and client together) it added 0.35 ms per frame (95% bounds 0.11 to 0.59), against a limit of 0.2: inconclusive, to repeat on an idle one]*
@@ -19,7 +19,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **1.1** Host: each session picks its monitor. *[Tested: two monitors at once, on Windows]*
 - **1.2** Client: one window per remote monitor, opened with one click, positions remembered. *[Built: two windows at once tested on Windows, not the clicks and positions]*
 - **1.3** Mouse and keyboard move between windows; audio plays once. *[Built]*
-- **1.4** Monitors have clear names (name, position, resolution) and appear in the app list, so stock phone apps can choose one. *[Built: the list tested on Windows, not on phones]*
+- **1.4** Monitors have clear names (name, position, resolution) and appear in the app list, so stock phone apps can choose one. *[Built: the list tested on Windows, and with stock Moonlight on an emulated Android phone against a Linux host]*
 - **1.5** Minimal in-session menu: monitor, quality, quit. *[Built]*
 
 ## Phase 1B: Easy start
@@ -63,7 +63,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 6: Own mobile app
 
-- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Open]*
+- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon, without new features; design approved]*
 - **6.2** The same for iOS. *[Open]*
 
 Until then the stock apps work with PIN pairing and an address or VPN, without the account.

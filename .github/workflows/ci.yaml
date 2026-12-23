@@ -1,12 +1,13 @@
 name: CI
 
-# PR checks, path-scoped: a PR builds only the fork it touches. `.github/workflows/merge.yaml` verifies that
+# PR checks, path-scoped: a PR builds only the fork it touches, and the Linux host for a change to the phone test. `.github/workflows/merge.yaml` verifies that
 # the `CI` workflow run succeeded on the PR head before merging.
 # Runners: the repository variables LINUX_RUNNER, WINDOWS_RUNNER and MACOS_RUNNER name self-hosted runner labels;
 # without them a job falls back to a GitHub-hosted runner (billed minutes on a private repository).
-# The workflows inside sunshine/ and moonlight-qt/ are upstream's and never run from a subdirectory; the build
+# The workflows inside sunshine/, moonlight-qt/ and moonlight-android/ are upstream's and never run from a subdirectory; the build
 # steps below mirror them (sunshine/.github/workflows/ci-windows.yml, ci-macos.yml and ci-linux.yml,
-# moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml). Re-check them after an upstream sync.
+# moonlight-qt/.github/workflows/build-win-mac.yml and build-appimage.yml,
+# moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
   schedule: # fills main's compiler cache, the only one a new PR can read: a merge by GITHUB_TOKEN starts no run
@@ -28,7 +29,9 @@ jobs:
     outputs:
       sunshine: ${{ github.event_name == 'schedule' || steps.filter.outputs.sunshine }}
       moonlight: ${{ github.event_name == 'schedule' || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'schedule' || steps.filter.outputs.android }}
       stream: ${{ steps.filter.outputs.stream }}
+      stream-android: ${{ steps.filter.outputs.stream-android }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -243,7 +246,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -522,6 +525,51 @@ jobs:
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: moonlight-android
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the fork's submodules
+        run: git submodule update --init --recursive --depth 1 .
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+          cache-dependency-path: |
+            moonlight-android/**/*.gradle
+            moonlight-android/gradle/wrapper/gradle-wrapper.properties
+      - name: Accept the Android SDK licences
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+      # The release build is unsigned, the signing key is the owner's; it is built to see that shrinking works.
+      - name: Build, lint and test
+        # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
+        run: >-
+          ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
+          assembleNonRootDebug assembleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-android
+          path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - name: Reports
+        uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-reports
+          path: moonlight-android/app/build/reports
+          retention-days: 7
+          if-no-files-found: ignore
+
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
@@ -662,6 +710,137 @@ jobs:
         if: failure()
         run: |
           for log in "$TMPDIR"/remote-ultra-e2e-*/{*.out,Moonlight-*.log}; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
+
+  # The same on Linux, from the installers, on an X server without a screen.
+  stream-linux:
+    needs: [changes, sunshine-linux, moonlight-linux]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        if: needs.sunshine-linux.result == 'success'
+        with:
+          name: installer-sunshine-linux
+          path: built
+      - uses: actions/download-artifact@v8
+        if: needs.moonlight-linux.result == 'success'
+        with:
+          name: installer-moonlight-linux
+          path: built
+      - name: Unpack the programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUNSHINE: v2026.914.233613
+          SUNSHINE_SHA256: c38e9c705f650f8705f61702717e99bec34044c5028fcb8f23a08fe041292c21
+          MOONLIGHT: 6.2.0
+          MOONLIGHT_SHA256: 787b0dcbd42ae90620e76fb8d77d7c441ba6473a91c2d7fc3a0fc2466f992437
+        run: |
+          mkdir stock
+          gh release download "$SUNSHINE" --repo LizardByte/Sunshine --pattern 'sunshine_*+ubuntu24.04_amd64.deb' --output stock/host.deb
+          gh release download "v$MOONLIGHT" --repo moonlight-stream/moonlight-qt --pattern "Moonlight-$MOONLIGHT-x86_64.AppImage" --output stock/client.AppImage
+          printf '%s *%s\n' "$SUNSHINE_SHA256" stock/host.deb "$MOONLIGHT_SHA256" stock/client.AppImage | sha256sum -c
+          for image in stock/*.AppImage built/*.AppImage; do
+            [ -f "$image" ] || continue
+            chmod +x "$image"
+            (cd "$(dirname "$image")" && "./$(basename "$image")" --appimage-extract > /dev/null)
+          done
+          sudo apt-get update
+      - name: Stream
+        env:
+          BUILT_HOST: ${{ needs.sunshine-linux.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight-linux.result == 'success' }}
+        run: |
+          stream() {
+            echo "== $1 -> $2"
+            # Both hosts install to the same place, so the one to test replaces the other
+            sudo apt-get install -y --allow-downgrades ./"$1"/*.deb > /dev/null
+            xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
+              --host /usr/bin/sunshine --client "$2/squashfs-root/AppRun" "${@:3}"
+          }
+          if $BUILT_HOST; then stream built stock --stock-client; fi
+          if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Logs
+        if: failure()
+        run: |
+          for log in /tmp/remote-ultra-e2e-*/*.out; do
+            [ -f "$log" ] || continue
+            echo "== $log"
+            grep -v ': Verbose:' "$log" | tail -n 100 || true
+          done
+
+  stream-android: # stock Moonlight and our app on an emulated phone against our host, which offers its monitors as apps
+    needs: [changes, sunshine-linux, android]
+    if: needs.changes.outputs.stream-android == 'true'
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-sunshine-linux
+          path: host
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-android
+          path: app
+      - name: Install the programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOONLIGHT: v12.2
+          MOONLIGHT_SHA256: a871f6190365386ef3ac5722a016d4da015ee1555631ec257f6e5dc3f4a45fe0
+        run: |
+          gh release download "$MOONLIGHT" --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
+          echo "$MOONLIGHT_SHA256 *moonlight.apk" | sha256sum -c
+          sudo apt-get update
+          sudo apt-get install -y ./host/*.deb sway swaybg
+      - uses: ./.github/actions/android-emulator
+        with:
+          api: ${{ matrix.api }}
+      - name: Stream
+        run: |
+          # Two monitors, each of its own color. Twice the stream's 30 Hz would make the host send only what changes
+          cat > sway.conf <<'EOF'
+          output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
+          output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
+          EOF
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          phone() {
+            echo "== $1"
+            node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
+              --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
+          }
+          phone moonlight.apk
+          adb uninstall com.limelight
+          phone app/*.apk --package io.github.reinaldomoreira.remoteultra.debug
+      - name: Logs
+        if: failure()
+        run: |
+          tail -n 40 sway.log "$RUNNER_TEMP/emulator.log" || true
+          adb exec-out uiautomator dump /dev/tty | grep -o 'text="[^"]\+"' || true
+          adb logcat -d -s com.limelight.LimeLog moonlight-common-c AndroidRuntime MediaCodec | tail -n 100 || true
+          for log in /tmp/remote-ultra-e2e-*/*.out; do
             [ -f "$log" ] || continue
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true

@@ -12,6 +12,9 @@ moonlight:
   - *shared
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
+android:
+  - *shared
+  - 'moonlight-android/**'
 stream: # the unattended stream between host and client
   - *shared
   - 'sunshine/**'
@@ -20,6 +23,12 @@ stream: # the unattended stream between host and client
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
+stream-android: # the unattended stream to a phone
+  - *shared
+  - 'sunshine/**'
+  - 'moonlight-android/**'
+  - 'tooling/e2e-android.mjs'
+  - 'tooling/e2e-stream.mjs'
 tooling:
   - 'tooling/**'
   - '.githooks/**'
