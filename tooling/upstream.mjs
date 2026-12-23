@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 export const FORKS = {
   sunshine: { url: 'https://github.com/SunshineStream/Sunshine.git', branch: 'master' },
   'moonlight-qt': { url: 'https://github.com/moonlight-stream/moonlight-qt.git', branch: 'master' },
+  'moonlight-android': { url: 'https://github.com/moonlight-stream/moonlight-android.git', branch: 'master' },
 };
 
 // "path -> url" of a .gitmodules text, each path prefixed.

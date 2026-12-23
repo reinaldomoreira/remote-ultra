@@ -4,15 +4,21 @@ shared: &shared
   - '.github/workflows/ci.yaml'
   - '.github/actions/**'
   - '.github/path-filters.yaml'
-sunshine: # TEMPORARY: without *shared, restore in the last commit
+sunshine:
+  - *shared
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
 moonlight:
   - *shared
   - 'tooling/check-dmg.sh'
   - 'moonlight-qt/**'
-stream: # TEMPORARY: without *shared and moonlight-qt, restore in the last commit
+android:
+  - *shared
+  - 'moonlight-android/**'
+stream: # the unattended stream between host and client
+  - *shared
   - 'sunshine/**'
+  - 'moonlight-qt/**'
   - 'tooling/e2e-stream.mjs'
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
@@ -20,6 +26,7 @@ stream: # TEMPORARY: without *shared and moonlight-qt, restore in the last commi
 stream-android: # the unattended stream to a phone
   - *shared
   - 'sunshine/**'
+  - 'moonlight-android/**'
   - 'tooling/e2e-android.mjs'
   - 'tooling/e2e-stream.mjs'
 tooling:
