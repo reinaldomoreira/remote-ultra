@@ -89,7 +89,8 @@ static bool stop(NSBundle* host, SMAppService* service)
     }
 
     NSError* error = nil;
-    if (HostToggle::state() != HostToggle::State::Off && ![service unregisterAndReturnError:&error]) {
+    const bool registered = HostToggle::state() != HostToggle::State::Off;
+    if (registered && ![service unregisterAndReturnError:&error]) {
         NSLog(@"Unable to unregister the host: %@", error);
     }
 
@@ -99,7 +100,7 @@ static bool stop(NSBundle* host, SMAppService* service)
             return true;
         }
         // One that the user opened, or that started itself again
-        if (waited == STOP_ASK_AFTER_MS) {
+        if (waited == (registered ? STOP_ASK_AFTER_MS : 0)) {
             for (const pid_t pid : hosts) {
                 kill(pid, SIGTERM);
             }

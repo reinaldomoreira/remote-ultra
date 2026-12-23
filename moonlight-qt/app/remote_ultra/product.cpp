@@ -113,7 +113,7 @@ bool Product::hostInstalled() const
 #ifdef Q_OS_DARWIN
 void Product::openHost()
 {
-    // The user can also open the host without us, and must be able to stop it here
+    // The user can also open the host without us, and must be able to stop it here. One from before an update does not count.
     if (HostToggle::isRunning()) {
         emit hostIsOn();
         return;
@@ -139,7 +139,8 @@ void Product::turnHostOn()
     if (m_OpeningHost) {
         return;
     }
-    if (HostToggle::turnOn()) {
+    // One that the user opened by hand is left alone: registering it for every login needs a yes
+    if (HostToggle::isRunning() || HostToggle::turnOn()) {
         m_OpeningHost = true;
         openPage(QDeadlineTimer(PAGE_TIMEOUT_MS));
     }

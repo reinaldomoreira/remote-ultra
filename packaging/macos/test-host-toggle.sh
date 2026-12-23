@@ -67,7 +67,7 @@ wait_for() { # <seconds> <command...>
   done
 }
 no_page() { ! page; }
-job() { launchctl print "gui/$(id -u)/$host_id" 2> /dev/null | awk -F ' = ' -v key="$1" '{ gsub(/^[ \t]+/, "", $1) } $1 == key { print $2; exit }'; }
+job() { launchctl print "gui/$(id -u)/$host_id" 2> /dev/null | awk -F ' = ' -v key="$1" '{ gsub(/^[ \t]+/, "", $1) } $1 == key && !seen++ { print $2 }'; }
 is() { [ "$(job "$1")" = "$2" ]; }
 stopped() { ! pgrep -f "$host" > /dev/null && ! launchctl print "gui/$(id -u)/$host_id" > /dev/null 2>&1; }
 
