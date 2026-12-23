@@ -1,0 +1,60 @@
+<script setup>
+import { computed, ref, watch } from 'vue'
+import { accessLevels, durations } from './access.js'
+
+/** Access chosen for the device that is pairing, or null until the owner says whose it is. */
+const model = defineModel({ type: Object, default: null })
+
+const who = ref('')
+const access = ref('view')
+const expiresIn = ref(durations[0].seconds)
+
+const choice = computed(() => {
+  if (who.value === 'own') {
+    return { access: 'full', expires_in: 0 }
+  }
+  return who.value === 'guest' ? { access: access.value, expires_in: expiresIn.value } : null
+})
+
+watch(choice, value => {
+  model.value = value
+})
+
+// The page clears the choice once it was used or another request is selected
+watch(model, value => {
+  if (value === null) {
+    who.value = ''
+    access.value = 'view'
+    expiresIn.value = durations[0].seconds
+  }
+})
+</script>
+
+<template>
+  <fieldset class="mb-4">
+    <legend class="fs-6">{{ $t('remote_ultra.access_who') }}</legend>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" id="access-own" value="own" v-model="who" required>
+      <label class="form-check-label" for="access-own">{{ $t('remote_ultra.access_own') }}</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" id="access-guest" value="guest" v-model="who" required>
+      <label class="form-check-label" for="access-guest">{{ $t('remote_ultra.access_guest') }}</label>
+    </div>
+    <div v-if="who === 'guest'" class="mt-2">
+      <label for="access-level" class="form-label">{{ $t('remote_ultra.access_level') }}</label>
+      <select id="access-level" class="form-select" v-model="access">
+        <option v-for="level in accessLevels" :key="level" :value="level">{{ $t(`remote_ultra.access_${level}`) }}</option>
+      </select>
+      <label for="access-duration" class="form-label mt-2">{{ $t('remote_ultra.access_duration') }}</label>
+      <select id="access-duration" class="form-select" v-model="expiresIn">
+        <option v-for="duration in durations" :key="duration.name" :value="duration.seconds">
+          {{ $t(`remote_ultra.access_${duration.name}`) }}
+        </option>
+      </select>
+      <div v-if="access !== 'view'" class="alert alert-warning mt-2 mb-0" id="access-warning">
+        {{ $t(`remote_ultra.access_${access}_warning`) }}
+      </div>
+    </div>
+  </fieldset>
+</template>

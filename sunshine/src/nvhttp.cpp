@@ -36,6 +36,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "remote_ultra/clipboard.h"
+#include "remote_ultra/connection_log.h"
 #include "remote_ultra/keys.h"
 #include "remote_ultra/microphone.h"
 #include "remote_ultra/monitors.h"
@@ -226,6 +227,7 @@ namespace nvhttp {
     std::string uuid;  ///< Persistent Moonlight client UUID associated with the certificate.
     std::string cert;  ///< Certificate PEM string or path.
     bool enabled = true;  ///< Whether this persisted client entry may connect.
+    remote_ultra::access::grant_t grant = {};  ///< What the client may do, and until when.
   };
 
   /**
@@ -306,8 +308,10 @@ namespace nvhttp {
 
   /**
    * @brief Persist the current state to its backing store.
+   *
+   * @return True when it was written.
    */
-  void save_state() {
+  bool save_state() {
     pt::ptree root;
 
     if (fs::exists(config::nvhttp.file_state)) {
@@ -315,7 +319,7 @@ namespace nvhttp {
         pt::read_json(config::nvhttp.file_state, root);
       } catch (std::exception &e) {
         BOOST_LOG(error) << "Couldn't read "sv << config::nvhttp.file_state << ": "sv << e.what();
-        return;
+        return false;
       }
     }
 
@@ -331,7 +335,16 @@ namespace nvhttp {
       named_cert_node.put("name"s, named_cert.name);
       named_cert_node.put("cert"s, named_cert.cert);
       named_cert_node.put("uuid"s, named_cert.uuid);
-      named_cert_node.put("enabled"s, named_cert.enabled);
+      const auto &grant = named_cert.grant;
+      const bool limited = grant.level != remote_ultra::access::level_e::full || grant.expires_at != 0;
+      // Upstream, which would give full control to a limited client, sees it as disabled.
+      named_cert_node.put("enabled"s, named_cert.enabled && !limited);
+      if (limited) {
+        named_cert_node.put("remote_ultra.enabled"s, named_cert.enabled);
+        named_cert_node.put("remote_ultra.access"s, std::string {remote_ultra::access::to_string(grant.level)});
+        named_cert_node.put("remote_ultra.granted_at"s, grant.granted_at);
+        named_cert_node.put("remote_ultra.expires_at"s, grant.expires_at);
+      }
       named_cert_nodes.push_back(std::make_pair(""s, named_cert_node));
     }
     root.add_child("root.named_devices"s, named_cert_nodes);
@@ -340,8 +353,9 @@ namespace nvhttp {
       pt::write_json(config::nvhttp.file_state, root);
     } catch (std::exception &e) {
       BOOST_LOG(error) << "Couldn't write "sv << config::nvhttp.file_state << ": "sv << e.what();
-      return;
+      return false;
     }
+    return true;
   }
 
   /**
@@ -356,11 +370,41 @@ namespace nvhttp {
   }
 
   /**
-   * @brief Rebuild the GameStream trust stores from enabled paired-client records.
+   * @brief Describe a paired client for the access checks.
+   *
+   * @param client Paired-client record.
+   * @return The same client.
+   */
+  remote_ultra::access::device_t to_device(const named_cert_t &client) {
+    return {client.cert, client.uuid, client.name, client.enabled, client.grant};
+  }
+
+  /**
+   * @brief Add what the operator did to the connection record.
+   *
+   * @param event What happened.
+   * @param client The client it was done to.
+   * @param address Address the client paired from, if known.
+   */
+  void record_access(const remote_ultra::connection_log::event_e event, const named_cert_t &client, const std::string &address = {}) {
+    if (config::sunshine.flags[config::flag::FRESH_STATE]) {
+      return;
+    }
+    const auto now = remote_ultra::access::now().utc;
+    const auto &grant = client.grant;
+    remote_ultra::connection_log::add(config::nvhttp.file_state, {now, event, client.name, client.uuid, address, grant.level, grant.expires_at == 0 ? 0 : grant.expires_at - now});
+  }
+
+  /**
+   * @brief Rebuild the GameStream trust stores from enabled paired-client records, and update the running streams.
    *
    * @note The caller must hold `client_auth_mutex()`.
    */
   void rebuild_client_cert_chain() {
+    std::vector<remote_ultra::access::device_t> devices;
+    std::ranges::transform(client_root.named_devices, std::back_inserter(devices), to_device);
+    remote_ultra::access::sync(devices);
+
     cert_chain.clear();
     for (const auto &named_cert : client_root.named_devices) {
       if (!named_cert.enabled) {
@@ -381,7 +425,7 @@ namespace nvhttp {
    * @brief Check whether a certificate exactly matches an enabled paired-client record.
    *
    * @param certificate Parsed client certificate to compare by canonical X.509 identity.
-   * @return `true` only when exactly one matching paired-client record is enabled.
+   * @return `true` only when exactly one matching paired-client record is enabled and its access has not ended.
    * @note The caller must hold `client_auth_mutex()`.
    */
   bool is_client_enabled(const X509 *certificate) {
@@ -391,7 +435,7 @@ namespace nvhttp {
         continue;
       }
 
-      if (matched || !named_cert.enabled) {
+      if (matched || remote_ultra::access::handle(named_cert.cert)->level() == remote_ultra::access::level_e::none) {
         return false;
       }
       matched = true;
@@ -468,6 +512,13 @@ namespace nvhttp {
         named_cert.cert = el.get_child("cert").get_value<std::string>();
         named_cert.uuid = el.get_child("uuid").get_value<std::string>();
         named_cert.enabled = el.get<bool>("enabled", true);
+        if (const auto access = el.get_child_optional("remote_ultra")) {
+          named_cert.enabled = access->get<bool>("enabled", false);
+          named_cert.grant.level = remote_ultra::access::parse_level(access->get("access", ""s)).value_or(remote_ultra::access::level_e::view);
+          named_cert.grant.granted_at = access->get<std::int64_t>("granted_at", 0);
+          // Unreadable means already over, not endless
+          named_cert.grant.expires_at = access->get<std::int64_t>("expires_at", 1);
+        }
         client.named_devices.emplace_back(named_cert);
       }
     }
@@ -491,9 +542,11 @@ namespace nvhttp {
    *
    * @param name Human-readable name to assign.
    * @param cert Certificate data or object used by the operation.
+   * @param grant Access to give. Without one, a known certificate keeps its access and a new one gets full control.
+   * @param address Address it paired from.
    * @return Persistent UUID for the added client, or an empty string when the certificate is invalid.
    */
-  std::string add_authorized_client(const std::string &name, std::string &&cert) {
+  std::string add_authorized_client(const std::string &name, std::string &&cert, const std::optional<remote_ultra::access::grant_t> &grant = {}, const std::string &address = {}) {
     auto certificate = crypto::x509(cert);
     if (!certificate) {
       return {};
@@ -506,10 +559,16 @@ namespace nvhttp {
     const auto uuid = named_cert.uuid;
 
     std::lock_guard lock {client_auth_mutex()};
-    std::erase_if(client_root.named_devices, [&certificate](const named_cert_t &existing_client) {
+    std::erase_if(client_root.named_devices, [&certificate, &named_cert](const named_cert_t &existing_client) {
       auto existing_certificate = crypto::x509(existing_client.cert);
-      return existing_certificate && X509_cmp(existing_certificate.get(), certificate.get()) == 0;
+      const bool same = existing_certificate && X509_cmp(existing_certificate.get(), certificate.get()) == 0;
+      if (same) {
+        named_cert.grant = existing_client.grant;
+      }
+      return same;
     });
+    named_cert.grant = grant.value_or(named_cert.grant);
+    record_access(remote_ultra::connection_log::event_e::approved, named_cert, address);
     client_root.named_devices.emplace_back(std::move(named_cert));
     rebuild_client_cert_chain();
 
@@ -957,7 +1016,7 @@ namespace nvhttp {
     bool paired = false;
     if (same_hash && verify) {
       // The client is now successfully paired and will be authorized to connect
-      paired = !add_authorized_client(client.name, std::move(client.cert)).empty();
+      paired = !add_authorized_client(client.name, std::move(client.cert), client.grant, sess.async_insert_pin.address).empty();
     }
 
     tree.put("root.paired", paired ? 1 : 0);
@@ -1208,7 +1267,7 @@ namespace nvhttp {
     }
   }
 
-  bool pin(const std::string_view pairing_id, const std::string &pin, std::string name) {
+  bool pin(const std::string_view pairing_id, const std::string &pin, std::string name, std::optional<remote_ultra::access::grant_t> grant) {
     if (!is_valid_pairing_id(pairing_id) || !is_valid_pairing_pin(pin) || !is_valid_pairing_name(name)) {
       return false;
     }
@@ -1231,6 +1290,7 @@ namespace nvhttp {
       getservercert(sess, tree, pin);
       if (!sess.failed) {
         sess.client.name = std::move(name);
+        sess.client.grant = std::move(grant);
       }
 
       if (!write_pairing_response(sess, tree) || sess.failed) {
@@ -1394,10 +1454,33 @@ namespace nvhttp {
       named_cert_node["name"] = named_cert.name;
       named_cert_node["uuid"] = named_cert.uuid;
       named_cert_node["enabled"] = named_cert.enabled;
+      named_cert_node["access"] = remote_ultra::access::to_string(named_cert.grant.level);
+      named_cert_node["expires_at"] = named_cert.grant.expires_at;
+      named_cert_node["expired"] = remote_ultra::access::handle(named_cert.cert)->expired();
       named_cert_nodes.push_back(named_cert_node);
     }
 
     return named_cert_nodes;
+  }
+
+  /**
+   * @brief Get the access of the client whose request is being handled.
+   *
+   * @return Its level.
+   */
+  remote_ultra::access::level_e client_access() {
+    return remote_ultra::access::handle(last_verified_client_cert)->level();
+  }
+
+  /**
+   * @brief Check whether an app is hidden from the client whose request is being handled.
+   *
+   * @param app App to check.
+   * @param running_app Id of the running app.
+   * @return True for an app that a client with limited access may neither start nor join.
+   */
+  bool is_hidden(const proc::ctx_t &app, const std::string &running_app) {
+    return client_access() != remote_ultra::access::level_e::full && app.id != running_app && !remote_ultra::access::starts_nothing(app);
   }
 
   /**
@@ -1424,7 +1507,11 @@ namespace nvhttp {
 
     apps.put("<xmlattr>.status_code", 200);
 
+    const auto running_app = std::to_string(proc::proc.running());
     for (auto &proc : proc::proc.get_apps()) {
+      if (is_hidden(proc, running_app)) {
+        continue;
+      }
       pt::ptree app;
 
       app.put("IsHdrSupported"s, video::active_hevc_mode >= 3 ? 1 : 0);
@@ -1435,17 +1522,19 @@ namespace nvhttp {
     }
 
     remote_ultra::monitors::append_to(apps, remote_ultra::monitors::list(last_verified_client_cert), video::active_hevc_mode >= 3);
-    remote_ultra::virtual_display::append_entry(apps);
+    if (client_access() == remote_ultra::access::level_e::full) {
+      remote_ultra::virtual_display::append_entry(apps);
+    }
   }
 
   /**
    * @brief Check whether a new session may apply the display settings.
    *
    * @param session Session about to start.
-   * @return False beside other app sessions, or when the settings could turn off a virtual monitor in use.
+   * @return False beside other app sessions, without full access, or when the settings could turn off a virtual monitor in use.
    */
   bool may_configure_display(const rtsp_stream::launch_session_t &session) {
-    return !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed() && !remote_ultra::virtual_display::leased();
+    return remote_ultra::access::handle(session.client_cert)->level() == remote_ultra::access::level_e::full && !session.is_monitor && !session.display_lease && rtsp_stream::app_session_count() == 0 && !stream::session::virtual_monitor_streamed() && !remote_ultra::virtual_display::leased();
   }
 
   /**
@@ -1502,11 +1591,22 @@ namespace nvhttp {
       return;
     }
 
+    const auto access = client_access();
+    if (!is_monitor && !remote_ultra::access::may_launch(access, proc::proc.get_apps(), (int) appid)) {
+      tree.put("root.gamesession", 0);
+      tree.put("root.<xmlattr>.status_code", 403);
+      tree.put("root.<xmlattr>.status_message", "The owner of this computer gave you limited access, which cannot start games or apps. You can join what is running, or open the desktop or a monitor.");
+
+      return;
+    }
+
     const bool no_active_sessions {rtsp_stream::session_count() == 0};
-    if (no_active_sessions) {
+    const bool full_access = access == remote_ultra::access::level_e::full;
+    if (no_active_sessions && full_access) {
       host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
     }
-    auto launch_session = make_launch_session(host_audio, args);
+    // Only full access may mute the speakers of the host
+    auto launch_session = make_launch_session(host_audio || !full_access, args);
     launch_session->output_name = monitor.value_or("");
     if (monitor) {
       launch_session->display_lease = remote_ultra::monitors::hold(launch_session->client_cert, *monitor);
@@ -1633,10 +1733,11 @@ namespace nvhttp {
     // so we should use it if it's present in the args and there are
     // no active sessions we could be interfering with.
     const bool no_active_sessions {rtsp_stream::session_count() == 0};
-    if (no_active_sessions && args.find("localAudioPlayMode"s) != std::end(args)) {
+    const bool full_access = client_access() == remote_ultra::access::level_e::full;
+    if (no_active_sessions && full_access && args.find("localAudioPlayMode"s) != std::end(args)) {
       host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
     }
-    const auto launch_session = make_launch_session(host_audio, args);
+    const auto launch_session = make_launch_session(host_audio || !full_access, args);
     const auto monitor = remote_ultra::monitors::find(launch_session->appid);
     launch_session->output_name = monitor.value_or("");
     if (monitor) {
@@ -1720,19 +1821,23 @@ namespace nvhttp {
     tree.put("root.cancel", 1);
     tree.put("root.<xmlattr>.status_code", 200);
 
-    if (proc::proc.running() > 0) {
+    const auto access = client_access();
+    const bool full_access = access == remote_ultra::access::level_e::full;
+    if (full_access && proc::proc.running() > 0) {
       rtsp_stream::terminate_sessions();
     } else {
       // Only monitor sessions run without an app, and other clients may have theirs open.
       rtsp_stream::terminate_sessions_by_cert(last_verified_client_cert);
     }
 
-    if (proc::proc.running() > 0) {
+    // A guest may close what they could have opened, once nobody uses it.
+    const auto running_app = proc::proc.running();
+    if (running_app > 0 && (full_access || (rtsp_stream::session_count() == 0 && !rtsp_stream::launch_pending() && remote_ultra::access::may_launch(access, proc::proc.get_apps(), running_app)))) {
       proc::proc.terminate();
     }
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
-    if (rtsp_stream::session_count() == 0) {
+    if (rtsp_stream::session_count() == 0 && (full_access || proc::proc.running() == 0)) {
       display_device::revert_configuration();
     }
   }
@@ -1752,7 +1857,14 @@ namespace nvhttp {
     });
 
     auto args = request->parse_query_string();
-    const auto app_image = proc::proc.get_app_image((int) util::from_view(get_arg(args, "appid")));
+    const auto app_id = (int) util::from_view(get_arg(args, "appid"));
+    if (std::ranges::any_of(proc::proc.get_apps(), [id = std::to_string(app_id), running_app = std::to_string(proc::proc.running())](const proc::ctx_t &app) {
+          return app.id == id && is_hidden(app, running_app);
+        })) {
+      response->write(SimpleWeb::StatusCode::client_error_not_found);
+      return;
+    }
+    const auto app_image = proc::proc.get_app_image(app_id);
 
     std::error_code ec;
     const auto status = fs::status(app_image, ec);
@@ -1798,6 +1910,33 @@ namespace nvhttp {
   std::pair<bool, std::string> get_client_status(const std::string_view cert_pem);
 
   /**
+   * @brief Get the certificate a client presented.
+   *
+   * @param ssl TLS connection.
+   * @return Certificate, or null.
+   */
+  crypto::x509_t peer_certificate(SSL *ssl) {
+    return crypto::x509_t {
+#if OPENSSL_VERSION_MAJOR >= 3
+      SSL_get1_peer_certificate(ssl)
+#else
+      SSL_get_peer_certificate(ssl)
+#endif
+    };
+  }
+
+  /**
+   * @brief Check whether a refused client is a paired one whose temporary access ended.
+   *
+   * @param ssl TLS connection.
+   * @return True when it is.
+   */
+  bool has_expired_access(SSL *ssl) {
+    auto certificate = peer_certificate(ssl);
+    return certificate && remote_ultra::access::handle(crypto::pem(certificate))->expired();
+  }
+
+  /**
    * @brief Serve only paired and enabled clients.
    *
    * @param https_server Server to protect.
@@ -1805,13 +1944,7 @@ namespace nvhttp {
   void require_paired_client(https_server_t &https_server) {
     // Verify certificates after establishing connection
     https_server.verify = [](SSL *ssl) {
-      crypto::x509_t x509 {
-#if OPENSSL_VERSION_MAJOR >= 3
-        SSL_get1_peer_certificate(ssl)
-#else
-        SSL_get_peer_certificate(ssl)
-#endif
-      };
+      auto x509 = peer_certificate(ssl);
       if (!x509) {
         BOOST_LOG(info) << "unknown -- denied"sv;
         return 0;
@@ -1862,7 +1995,7 @@ namespace nvhttp {
 
       tree.put("root.<xmlattr>.status_code"s, 401);
       tree.put("root.<xmlattr>.query"s, req->path);
-      tree.put("root.<xmlattr>.status_message"s, "The client is not authorized. Certificate verification failed."s);
+      tree.put("root.<xmlattr>.status_message"s, has_expired_access(SimpleWeb::Server<SunshineHTTPS>::tls(*req)) ? "Your access to this computer has ended. Ask its owner to renew it."s : "The client is not authorized. Certificate verification failed."s);
     };
   }
 
@@ -1953,11 +2086,14 @@ namespace nvhttp {
     tcp.join();
   }
 
-  void erase_all_clients() {
+  bool erase_all_clients() {
     std::lock_guard lock {client_auth_mutex()};
+    for (const auto &named_cert : client_root.named_devices) {
+      record_access(remote_ultra::connection_log::event_e::removed, named_cert);
+    }
     client_root = {};
-    cert_chain.clear();
-    save_state();
+    rebuild_client_cert_chain();
+    return save_state();
   }
 
   bool unpair_client(const std::string_view uuid) {
@@ -1965,6 +2101,7 @@ namespace nvhttp {
     bool removed = false;
     for (auto it = client_root.named_devices.begin(); it != client_root.named_devices.end();) {
       if ((*it).uuid == uuid) {
+        record_access(remote_ultra::connection_log::event_e::removed, *it);
         it = client_root.named_devices.erase(it);
         removed = true;
       } else {
@@ -1973,8 +2110,7 @@ namespace nvhttp {
     }
 
     rebuild_client_cert_chain();
-    save_state();
-    return removed;
+    return save_state() && removed;
   }
 
   bool set_client_enabled(const std::string_view uuid, bool enabled) {
@@ -1983,11 +2119,35 @@ namespace nvhttp {
       if (named_cert.uuid == uuid) {
         named_cert.enabled = enabled;
         rebuild_client_cert_chain();
-        save_state();
-        return true;
+        return save_state();
       }
     }
     return false;
+  }
+
+  bool set_client_access(const std::string_view uuid, const std::optional<remote_ultra::access::level_e> level, const std::optional<std::int64_t> expires_in) {
+    std::lock_guard lock {client_auth_mutex()};
+    const auto client = std::ranges::find(client_root.named_devices, uuid, &named_cert_t::uuid);
+    if (client == client_root.named_devices.end()) {
+      return false;
+    }
+    const auto new_level = level.value_or(client->grant.level);
+    if (expires_in) {
+      client->grant = remote_ultra::access::make_grant(new_level, *expires_in);
+    }
+    client->grant.level = new_level;
+    rebuild_client_cert_chain();
+    record_access(remote_ultra::connection_log::event_e::changed, *client);
+    return save_state();
+  }
+
+  std::optional<remote_ultra::access::device_t> find_client(const std::string_view cert) {
+    std::lock_guard lock {client_auth_mutex()};
+    const auto client = std::ranges::find(client_root.named_devices, cert, &named_cert_t::cert);
+    if (client == client_root.named_devices.end()) {
+      return std::nullopt;
+    }
+    return to_device(*client);
   }
 
   /**
@@ -2045,6 +2205,12 @@ namespace nvhttp {
 
       auto server = std::make_unique<test_https_server_t>(certificate_file, private_key_file);
       server->resource["^/appasset$"]["GET"] = appasset;
+      server->resource["^/applist$"]["GET"] = applist;
+      server->resource["^/cancel$"]["GET"] = cancel;
+      server->resource["^/launch$"]["GET"] = [](auto response, auto request) {
+        bool host_audio = false;
+        launch(host_audio, response, request);
+      };
       if (paired_clients_only) {
         require_paired_client(*server);
       }
@@ -2066,7 +2232,7 @@ namespace nvhttp {
     void reset_client_state() {
       std::lock_guard lock {client_auth_mutex()};
       client_root = {};
-      cert_chain.clear();
+      rebuild_client_cert_chain();
     }
 
     std::string add_client(const std::string &name, std::string cert, bool enabled) {

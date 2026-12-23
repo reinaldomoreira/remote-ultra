@@ -123,10 +123,10 @@ namespace remote_ultra::clipboard {
      * @brief Check whether a stream may use the clipboard. The state must be locked.
      *
      * @param stream Stream to check.
-     * @return True while it is running, on a host that lets clients type: reading and pasting are no less than that.
+     * @return True while it may use the features beside it, on a host that lets clients type: reading and pasting are no less than that.
      */
     bool has_access(const stream_t &stream) {
-      return config::input.keyboard && stream.is_running();
+      return config::input.keyboard && stream_access::may_use(stream);
     }
 
     /**

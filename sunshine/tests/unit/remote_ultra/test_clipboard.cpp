@@ -19,6 +19,7 @@
 
 // local includes
 #include <src/config.h>
+#include <src/remote_ultra/access.h>
 #include <src/remote_ultra/clipboard.h>
 #include <src/remote_ultra/stream_access.h>
 #include <src/utility.h>
@@ -74,6 +75,7 @@ namespace {
   struct ClipboardTest: BaseTest {
     void SetUp() override {
       BaseTest::SetUp();
+      remote_ultra::access::sync({{"a", "", "", true, {}}, {"b", "", "", true, {}}});
       const auto credentials = crypto::gen_creds("Clipboard test", 2048);
       const auto prefix = "clipboard-" + uuid_util::uuid_t::generate().string();
       certificate_file = fs::path {SUNSHINE_TEST_BIN_DIR} / (prefix + "-cert.pem");
@@ -118,6 +120,7 @@ namespace {
       std::error_code ec;
       fs::remove(certificate_file, ec);
       fs::remove(private_key_file, ec);
+      remote_ultra::access::sync({});
       BaseTest::TearDown();
     }
 
@@ -249,6 +252,17 @@ TEST_F(ClipboardTest, StreamThatIsNotRunningIsForbidden) {
   stream->running = false;
   EXPECT_EQ(ask("POST", stream->token, "", text).status, "403");
   EXPECT_TRUE(written.empty());
+}
+
+TEST_F(ClipboardTest, HeldPollOfAClientWithLimitedAccessIsForbidden) {
+  const auto guest = start_stream(1, "a");
+  const auto owner = start_stream(2, "b");
+  const auto poll = hold(*guest);
+  remote_ultra::access::sync({{"a", "", "", true, {remote_ultra::access::level_e::gamepad}}, {"b", "", "", true, {}}});
+  on_change(text);
+  finish(poll);
+  EXPECT_EQ(poll->status, "403");
+  EXPECT_TRUE(poll->body.empty());
 }
 
 TEST_F(ClipboardTest, EndedStreamIsForbidden) {
