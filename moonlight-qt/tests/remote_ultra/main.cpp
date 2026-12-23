@@ -13,6 +13,10 @@
 
 #include <openssl/evp.h>
 
+#ifdef Q_OS_DARWIN
+#include <mach-o/dyld.h>
+#endif
+
 #include <memory>
 
 #include <stdio.h>
@@ -66,14 +70,25 @@ static int printAttempt()
     return 0;
 }
 
-// The process that TestTlsSettings starts
+// The process that TestTlsSettings starts. It says what it found, so that a failure explains itself
 static int useTls(const char* mode)
 {
     if (!strcmp(mode, "builtin")) {
         TlsSettings::useBuiltin();
     }
+    const bool cipherWorks = EVP_CIPHER_fetch(nullptr, "AES-128-GCM", nullptr) != nullptr;
     // Without a working OpenSSL, Qt takes the TLS of the system
-    return EVP_CIPHER_fetch(nullptr, "AES-128-GCM", nullptr) && QSslSocket::activeBackend() == "openssl" ? 0 : 1;
+    const QString backend = QSslSocket::activeBackend();
+    printf("Cipher: %s, Qt's TLS: %s\n", cipherWorks ? "works" : "fails", qPrintable(backend));
+#ifdef Q_OS_DARWIN
+    for (uint32_t i = 0; i < _dyld_image_count(); ++i) {
+        const char* path = _dyld_get_image_name(i);
+        if (strstr(path, "libssl") || strstr(path, "libcrypto")) {
+            puts(path);
+        }
+    }
+#endif
+    return !cipherWorks ? 1 : backend != "openssl" ? 2 : 0;
 }
 
 // The other app of TestClipboardSdl3: --copy or --copy-secret holds the text on the clipboard until it is killed,
