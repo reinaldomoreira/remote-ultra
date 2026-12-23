@@ -207,6 +207,25 @@ TEST_F(MonitorInputTest, KeepsThePreparedMouseForTheFirstPosition) {
   end_stream(session);
 }
 
+#ifdef __linux__
+TEST_F(MonitorInputTest, KeepsTheMouseWhenAMonitorIsAdded) {
+  auto mail = std::make_shared<safe::mail_raw_t>();
+  auto session = input::alloc(mail, "client");
+  auto port = monitor_port(0);
+  mail->event<input::touch_port_t>(mail::touch_port)->raise(port);
+  input::testing::send_absolute_mouse_packet(session, 100, 50, 1920, 1080);
+  ASSERT_NE(context_->mouse, nullptr);
+  const auto in_use = context_->mouse->device_id();
+
+  port.env_width += 1920;
+  port.env_logical_width += 1920;
+  mail->event<input::touch_port_t>(mail::touch_port)->raise(port);
+  input::testing::send_absolute_mouse_packet(session, 100, 50, 1920, 1080);
+  EXPECT_EQ(context_->mouse->device_id(), in_use);
+  end_stream(session);
+}
+#endif
+
 TEST_F(MonitorInputTest, KeepsTheMouseInUseWhenAnotherMonitorStarts) {
   auto left = input::alloc(std::make_shared<safe::mail_raw_t>(), "client", "left");
   input::prepare_mouse(monitor_port(0));

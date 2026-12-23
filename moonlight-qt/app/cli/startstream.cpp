@@ -2,6 +2,7 @@
 #include "backend/computermanager.h"
 #include "backend/computerseeker.h"
 #include "remote_ultra/launcher.h"
+#include "remote_ultra/networkreport.h"
 #include "remote_ultra/reconnect.h"
 #include "streaming/session.h"
 
@@ -197,6 +198,7 @@ public:
         case Event::Timedout:
             if (m_State == StateSeekComputer) {
                 m_State = StateFailure;
+                NetworkReport::addUnreachable(::Launcher::isContinuedStream());
                 emit q->failed(QObject::tr("Failed to connect to %1").arg(m_ComputerName));
             }
             if (m_State == StateSeekApp) {

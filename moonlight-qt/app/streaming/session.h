@@ -17,6 +17,7 @@
 #include "remote_ultra/hostlock.h"
 #include "remote_ultra/menu.h"
 #include "remote_ultra/microphone.h"
+#include "remote_ultra/networkreport.h"
 #include "remote_ultra/reconnect.h"
 
 #include <atomic>
@@ -200,6 +201,7 @@ private:
     void pushQuitEvent();
     void launchFinished();
     int launchTimeLimit() const;
+    void attemptFailed(const QString& stage, int error);
     bool retryLaunch();
     bool connectionLost(int errorCode, Uint32 lostTicks);
     bool checkConnection();
@@ -343,6 +345,8 @@ private:
     QStringList m_RelaunchArguments; // not empty: reopen the stream when this one ends
     QString m_ReconnectAttempt; // for the process that they start, empty if the user asked for it
 
+    NetworkReport::Attempt m_Attempt;
+    Uint32 m_AttemptTicks = 0; // 0: it never began
     std::atomic<Uint32> m_FirstFrameTicks { 0 }; // 0: none yet
     std::atomic<Uint32> m_LastFrameTicks { 0 };
     std::atomic<Uint32> m_LastAudioTicks { 0 };

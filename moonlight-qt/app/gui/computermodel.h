@@ -1,6 +1,7 @@
 #pragma once
 
 #include "backend/computermanager.h"
+#include "remote_ultra/networkreport.h"
 #include "streaming/session.h"
 
 #include <QAbstractListModel>
@@ -44,6 +45,8 @@ public:
     Q_INVOKABLE void pairComputer(int computerIndex, QString pin);
 
     Q_INVOKABLE void testConnectionForComputer(int computerIndex);
+
+    Q_INVOKABLE QString copyNetworkReport() { return NetworkReport::copy(); }
 
     Q_INVOKABLE void wakeComputer(int computerIndex);
 
