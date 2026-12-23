@@ -1164,7 +1164,7 @@ namespace portal {
       pipewire.set_negotiate_maxframerate(negotiate_maxframerate.load());
 
       // Return values for pipewire init
-      out_pipewire_fd = dbus.pipewire_fd;
+      out_pipewire_fd = std::exchange(dbus.pipewire_fd, -1);  // PipeWire closes it
       out_pipewire_node = stream.pipewire_node;
       out_pipewire_object_serial = stream.pipewire_object_serial;
       // Set/update basic stream parameters on display_t
