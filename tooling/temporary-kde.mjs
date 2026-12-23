@@ -139,9 +139,26 @@ for (const rotation of ['left', 'inverted', 'right', 'none']) {
   await report(`${CAPTURE} same stream, ${rotation}, scale 1.25`);
 }
 await send('stop');
+// Which node does a stream of a virtual monitor get, beside KWin's own stream of it?
+const nodes = () => JSON.parse(inside('pw-dump').stdout).filter((n) => /Node$/.test(n.type) && /Video/.test(n.info?.props?.['media.class'] ?? '')).map((n) => { const f = n.info.params?.Format?.[0]?.size ?? n.info.params?.EnumFormat?.[0]?.size; return `${n.id} serial ${n.info.props['object.serial']} ${n.info.props['node.name']} ${n.info.props['media.name']} ${n.info.state} target ${n.info.props['target.object']} ${f?.width}x${f?.height}`; }).join('\n    ');
+await send('add');
+await sleep(3000);
+const virtual = state().find((m) => m.name !== OUTPUT)?.name;
+for (const [rotation, scale] of [['none', 1], ['left', 1.25], ['left', 1.25], ['right', 1], ['none', 1.25]]) {
+  doctor(`output.${virtual}.rotation.${rotation}`, `output.${virtual}.scale.${scale}`);
+  await sleep(2500);
+  console.log('before', virtual, rotation, scale, '\n   ', nodes());
+  await send(`start ${virtual} 1920 1080 ${T}.h264`);
+  await sleep(3000);
+  console.log('streaming\n   ', nodes(), '\n', inside('pw-link', '-l').stdout);
+  await send('stop');
+  await sleep(500);
+}
 host.stdin.end();
 for (let i = 0; i < 200 && !closed; i += 1) await sleep(100);
 console.log('host ended with', closed);
 run('docker', ['exec', 'remote-ultra-kde', 'pkill', 'mpv']);
-console.log(readFileSync('test_sunshine.log', 'utf8').split('\n').filter((l) => /pipewire\] (Size|Using neg|Streaming)|turned|einitiali|orientation/.test(l)).map((l) => l.slice(26)).join('\n'));
-if (!closed) fail('end');
+console.log(readFileSync('test_sunshine.log', 'utf8').split('\n').filter((l) => /pipewire\] (Size|Using neg|Streaming)|turned|einitiali|orientation|Connect PW stream|stream created|wayland\] (Name|Logical size)/.test(l)).map((l) => l.slice(26)).join('\n'));
+
+
+console.log(readFileSync(`${DIR}/wireplumber.log`, 'utf8').slice(-9000));

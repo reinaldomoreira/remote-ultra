@@ -48,7 +48,7 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1
-export QT_LOGGING_RULES='kwin_scripting.debug=true' # a script of the test tells the log where the pointer is
+export QT_LOGGING_RULES='js.debug=true;kwin_scripting.debug=true' QT_FORCE_STDERR_LOGGING=1 # a script of the test tells the log where the pointer is
 wait_for() {
   for _ in $(seq 100); do
     "$@" > /dev/null 2>&1 && return
@@ -64,7 +64,7 @@ kwin_renders() {
 dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork
 pipewire > /tmp/pipewire.log 2>&1 &
 wait_for test -S "$XDG_RUNTIME_DIR/pipewire-0"
-wireplumber > /tmp/wireplumber.log 2>&1 &
+WIREPLUMBER_DEBUG=s-linking:4,I wireplumber > "$XDG_RUNTIME_DIR/wireplumber.log" 2>&1 &
 # By its driver: the machine may have another card, as GitHub's do
 connector=$(echo /sys/devices/*/vkms/drm/card*/card*-Virtual-*)
 ln -s "$connector" "$XDG_RUNTIME_DIR/connector"
