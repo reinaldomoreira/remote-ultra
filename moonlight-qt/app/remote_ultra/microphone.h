@@ -84,7 +84,7 @@ private:
     void release();
     void closeSource();
     void send(const QByteArray& sound);
-    QNetworkReply* post();
+    QNetworkReply* post(int timeoutMs);
     QNetworkReply* request(const QByteArray& verb, int timeoutMs);
 
     QUrl m_Url;

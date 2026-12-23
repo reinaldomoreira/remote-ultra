@@ -22,7 +22,7 @@ namespace
     {
         QByteArrayList requests; // verb and path
         QByteArrayList answers;  // to the next POSTs; a DELETE gets 204
-        bool held = false;
+        QTcpSocket* held = nullptr;
         QUdpSocket audio;
 
         FakeHost()
@@ -41,7 +41,7 @@ namespace
                         answer(socket, "204 No Content\r\n\r\n");
                     }
                     else if (answers.isEmpty()) {
-                        held = true;
+                        held = socket;
                     }
                     else {
                         answer(socket, answers.takeFirst());
@@ -267,10 +267,10 @@ private slots:
         QVERIFY(!window.deliver);
     }
 
-    void otherAnswersWhileItIsOnChangeNothing()
+    void turnedOffDuringACheckTellsTheHostAfterIt()
     {
         FakeHost host;
-        host.answers << host.accept() << FakeHost::refuse("503 Service Unavailable", "Busy.");
+        host.answers << host.accept() << FakeHost::refuse("503 Service Unavailable", "Busy."); // which changes nothing
         Window window(host);
         window.worker->m_CheckMs = 1;
 
@@ -279,8 +279,11 @@ private slots:
 
         QCOMPARE(window.state(), State::On);
         window.worker->setWanted(false);
-        QTRY_COMPARE(host.requests.size(), 4);
         QCOMPARE(window.state(), State::Off);
+        QVERIFY(!window.deliver);
+        QCOMPARE(host.requests.size(), 3);
+        FakeHost::answer(host.held, host.accept());
+        QTRY_COMPARE(host.requests.size(), 4);
         QCOMPARE(host.requests.last(), QByteArray("DELETE /remote-ultra/microphone"));
     }
 

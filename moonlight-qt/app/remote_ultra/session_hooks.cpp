@@ -472,7 +472,8 @@ void Session::updateMicrophone()
 
 void Session::stopMicrophone()
 {
-    if (m_Microphone && m_Microphone->state() != MicrophoneData::State::Off) {
+    // A host that restarted may have refused it before the loss of the stream was noticed
+    if (m_Microphone && (m_Microphone->state() != MicrophoneData::State::Off || (m_NoVideo && m_MicrophoneShown))) {
         m_MicrophoneCutOff = true;
     }
     m_Microphone.reset();

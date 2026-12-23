@@ -55,7 +55,17 @@ function record(source, seconds) {
   return samples.subarray(RATE / 2); // without the start of the recording
 }
 
-const exists = () => execFileSync('pactl', ['list', 'short', 'sources'], { encoding: 'utf8' }).split(/\s/).includes(SOURCE);
+const pactl = (...args) => execFileSync('pactl', args, { encoding: 'utf8' }).trim();
+const rows = (what) => pactl('list', 'short', what).split('\n').map((line) => line.split('\t'));
+
+const exists = () => rows('sources').some(([, name]) => name === SOURCE);
+
+// Whether any program records the default input
+function isRecorded() {
+  const name = pactl('get-default-source');
+  const [index] = rows('sources').find((source) => source[1] === name);
+  return rows('source-outputs').some(([, source]) => source === index);
+}
 
 // The menu item above the last one, as a user would choose it
 async function toggle() {
@@ -69,7 +79,7 @@ async function toggle() {
 
 async function useMicrophone() {
   await sleep(2000); // a stream settles
-  if (exists()) throw new Error('the microphone was on before anyone turned it on');
+  if (exists() || isRecorded()) throw new Error('the microphone was on before anyone turned it on');
 
   for (const turn of ['first', 'second']) {
     await toggle();
@@ -79,11 +89,12 @@ async function useMicrophone() {
     const problems = toneProblems(report);
     if (problems.length) throw new Error(problems.join('; '));
 
+    if (!isRecorded()) throw new Error('the tone does not come from the default input');
     const { amplitude } = toneReport(record('@DEFAULT_MONITOR@', 2));
     if (amplitude > 0.001) throw new Error(`the host streams the microphone back: amplitude ${amplitude}`);
 
     await toggle();
-    await until('the microphone goes away', 10, () => !exists());
+    await until('the client stops recording and the microphone goes away', 10, () => !isRecorded() && !exists());
     console.log('microphone: off');
   }
 }

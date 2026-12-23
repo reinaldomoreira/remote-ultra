@@ -23,6 +23,7 @@
 #define TAG_BYTES 16
 
 #define ASK_TIMEOUT_MS 30000 // the host may have to install its virtual microphone first
+#define CHECK_TIMEOUT_MS 5000
 #define RELEASE_TIMEOUT_MS 5000
 
 #define MAX_ERROR_BYTES 4096
@@ -206,11 +207,14 @@ void MicrophoneWorker::setWanted(bool wanted)
     const bool wasOn = m_On;
     closeSource();
     emit changed(State::Off, QString());
-    if (m_Post) {
-        m_Post->abort(); // if it was still turning on, answered() tells the host
+    if (wasOn && m_Post) {
+        m_Busy = true; // check() tells the host: a request that arrived after the DELETE would turn it on again
     }
-    if (wasOn) {
+    else if (wasOn) {
         release();
+    }
+    else if (m_Post) {
+        m_Post->abort(); // whoever sent it tells the host
     }
 }
 
@@ -222,7 +226,7 @@ void MicrophoneWorker::ask()
     }
 
     m_Busy = true;
-    QNetworkReply* reply = post();
+    QNetworkReply* reply = post(ASK_TIMEOUT_MS);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() { answered(reply); });
 }
 
@@ -290,10 +294,11 @@ QString MicrophoneWorker::begin(QNetworkReply* reply)
 // broke, or that no longer lets this client speak, has no other way to say so.
 void MicrophoneWorker::check()
 {
-    QNetworkReply* reply = post();
+    QNetworkReply* reply = post(CHECK_TIMEOUT_MS);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         if (!m_On) {
+            release();
             return;
         }
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -377,10 +382,11 @@ void MicrophoneWorker::send(const QByteArray& sound)
     }
 }
 
-QNetworkReply* MicrophoneWorker::post()
+QNetworkReply* MicrophoneWorker::post(int timeoutMs)
 {
-    QNetworkReply* reply = request("POST", ASK_TIMEOUT_MS);
+    QNetworkReply* reply = request("POST", timeoutMs);
     m_Post = reply;
+    connect(reply, &QNetworkReply::finished, this, [this]() { m_Post.clear(); });
     connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received) {
         if (received > MAX_ERROR_BYTES) {
             reply->abort();
