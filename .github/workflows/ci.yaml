@@ -386,6 +386,15 @@ jobs:
       - name: Test (macOS)
         if: runner.os == 'macOS'
         run: bash tests/remote_ultra/run.sh
+      - name: The preferences of the real client (TEMPORARY)
+        if: runner.os == 'macOS'
+        run: |
+          umask 022
+          build/build-Release/app/Moonlight.app/Contents/MacOS/Moonlight list 127.0.0.1 > "$RUNNER_TEMP/client.txt" 2>&1 & client=$!
+          sleep 30
+          kill $client || true
+          grep -i credential "$RUNNER_TEMP/client.txt" || true
+          stat -f '%Sp %N' ~ ~/Library ~/Library/Preferences ~/Library/Preferences/com.moonlight-stream.Moonlight*
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() && runner.os == 'macOS' }}
       - uses: actions/upload-artifact@v7
@@ -531,6 +540,23 @@ jobs:
           if xvfb-run -a bash tests/remote_ultra/run.sh > "$RUNNER_TEMP/without.txt" 2>&1; then echo "passed without the change"; exit 1; fi
           grep -aE 'FAIL|Actual|Expected|Totals|error:' "$RUNNER_TEMP/without.txt"
           git checkout HEAD -- app
+          sed -i 's/if (!file.setPermissions(file.permissions() & owner))/if (false \&\& owner)/' app/remote_ultra/settingsfile.cpp
+          git diff --exit-code -- app && exit 1
+          if xvfb-run -a bash tests/remote_ultra/run.sh > "$RUNNER_TEMP/without.txt" 2>&1; then echo "passed without the permissions"; exit 1; fi
+          grep -aE 'FAIL|Totals|error:' "$RUNNER_TEMP/without.txt"
+          git checkout HEAD -- app
+      - name: The settings file of the real client (TEMPORARY)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          umask 022
+          export HOME="$RUNNER_TEMP/home" XDG_CONFIG_HOME="$RUNNER_TEMP/home/.config"
+          mkdir -p "$HOME"
+          for start in new old; do
+            timeout 30 xvfb-run -a build/installer-release/Moonlight-*.AppImage list 127.0.0.1 2>&1 | grep -iE 'credential|settings file' || true
+            find "$XDG_CONFIG_HOME" -name '*.conf' -printf "$start: %m %f\n"
+            find "$XDG_CONFIG_HOME" -name '*.conf' -exec grep -c '^key=' {} \; -exec chmod 644 {} \;
+          done
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
