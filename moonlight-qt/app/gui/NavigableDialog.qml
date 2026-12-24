@@ -3,6 +3,7 @@ import QtQuick.Controls 2.5
 
 Dialog {
     modal: true
+    focus: true // the default since Qt 6.4; without it Qt never gives the focus back to this one
     anchors.centerIn: Overlay.overlay
 
     onClosed: {
