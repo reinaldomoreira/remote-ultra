@@ -18,8 +18,6 @@ import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
 
-import org.xmlpull.v1.XmlPullParserException;
-
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.cert.CertificateEncodingException;
@@ -31,19 +29,27 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
 
 /** The account of this app, and what connects it to the list of computers. */
 public final class AccountHosts {
+    static final long LIST_STACK = 8 << 20; // as the main thread's: a list may have 1024 levels
+    private static final long PROBE_MS = 10_000;
+    private static final int MAX_INFO = 1 << 16;
+
     private static Account account; // main thread
     private static volatile Account.Loop loop; // null until there is an account
     private static volatile ComputerManagerService service;
 
     private static final class MainLoop implements Account.Loop {
         private final Handler handler = new Handler(Looper.getMainLooper());
-        private final ExecutorService worker = threads(1);
+        private final ExecutorService worker = threads(1, LIST_STACK);
 
         @Override
         public void post(Runnable task, long delayMs) {
@@ -58,9 +64,10 @@ public final class AccountHosts {
 
     private AccountHosts() {}
 
-    private static ExecutorService threads(int count) {
+    /** stackBytes: 0 for the usual size. */
+    static ExecutorService threads(int count, long stackBytes) {
         return Executors.newFixedThreadPool(count, work -> {
-            Thread thread = new Thread(work, "Account");
+            Thread thread = new Thread(null, work, "Account", stackBytes);
             thread.setDaemon(true);
             return thread;
         });
@@ -73,12 +80,13 @@ public final class AccountHosts {
             LimelightCryptoProvider identity = PlatformBinding.getCryptoProvider(context);
             HttpUrl address = MailboxClient.address(BuildConfig.MAILBOX);
             Account.Loop main = new MainLoop();
-            ExecutorService contacts = threads(8); // an account may name hundreds of addresses
+            // Apart, so that computers that answer slowly don't hold up what is known of the others
+            ExecutorService entries = threads(1, 0), probes = threads(8, 0);
             account = new Account(new Account.Config(
                     address == null ? null : new MailboxClient(address, () -> Internet.allowed(context), main),
                     () -> encoded(identity.getClientCertificate()), nameOf(context), () -> isPortuguese(context), () -> Internet.allowed(context),
-                    (certificate, name, addresses, pinned) -> contacts.execute(() -> {
-                        Boolean result = add(certificate, name, addresses, identity, contacts);
+                    (certificate, name, addresses, pinned) -> entries.execute(() -> {
+                        Boolean result = add(certificate, name, addresses, identity, probes);
                         main.post(() -> pinned.accept(result), 0);
                     }),
                     new AccountFile(context.getNoBackupFilesDir()),
@@ -132,14 +140,14 @@ public final class AccountHosts {
     /** found: it answered there with its certificate. given: what the computer said of itself. True if this changed the computer. */
     static boolean use(ComputerDetails computer, AddressTuple found, List<AddressTuple> given) {
         if (computer.state == ComputerDetails.State.ONLINE || found.equals(computer.localAddress) || found.equals(computer.manualAddress) ||
-                found.equals(computer.remoteAddress) || found.equals(computer.ipv6Address)) {
+                found.equals(computer.remoteAddress) || found.equals(computer.ipv6Address) || found.equals(computer.accountAddress)) {
             return false;
         }
         if (computer.manualAddress == null || given.contains(computer.manualAddress)) {
             computer.manualAddress = found;
         }
-        else { // the person typed that one
-            computer.remoteAddress = found;
+        else { // the person typed that one, and the others are for the networks that they are named after
+            computer.accountAddress = found;
         }
         return true;
     }
@@ -155,7 +163,7 @@ public final class AccountHosts {
     }
 
     /** As Account.Hosts says. */
-    private static Boolean add(byte[] der, String name, List<AccountFormat.Address> addresses, LimelightCryptoProvider identity, ExecutorService contacts) {
+    private static Boolean add(byte[] der, String name, List<AccountFormat.Address> addresses, LimelightCryptoProvider identity, ExecutorService probes) {
         ComputerManagerService running = service;
         if (running == null) {
             return null;
@@ -189,21 +197,43 @@ public final class AccountHosts {
         // More addresses than a computer has places for: the first that answers with this certificate becomes its address
         AtomicBoolean found = new AtomicBoolean();
         for (AddressTuple address : given) {
-            contacts.execute(() -> {
+            probes.execute(() -> {
                 if (found.get() || known.state == ComputerDetails.State.ONLINE) {
                     return;
                 }
-                try {
-                    new NvHTTP(address, 0, null, certificate, identity).getServerInfo(false);
-                } catch (IOException | XmlPullParserException e) {
-                    return;
-                }
-                if (found.compareAndSet(false, true)) {
+                if (answers(address, certificate, identity, PROBE_MS) && found.compareAndSet(false, true)) {
                     running.changeComputer(host, false, computer -> use(computer, address, given));
                 }
             });
         }
         return true;
+    }
+
+    /** Whether the computer with this certificate is there. Within limitMs in all, however slowly it answers. */
+    static boolean answers(AddressTuple address, X509Certificate certificate, LimelightCryptoProvider identity, long limitMs) {
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMs);
+        try {
+            NvHTTP http = new NvHTTP(address, 0, null, certificate, identity);
+            OkHttpClient client = http.getPinnedClient().newBuilder().followRedirects(false).followSslRedirects(false).build();
+            HttpUrl.Builder url = new HttpUrl.Builder().host(address.address).addPathSegment("serverinfo");
+            try (Response info = get(client, url.scheme("http").port(address.port).build(), end)) {
+                if (!info.isSuccessful()) {
+                    return false;
+                }
+                url.port(http.getHttpsPort(info.peekBody(MAX_INFO).string()));
+            }
+            try (Response proof = get(client, url.scheme("https").build(), end)) {
+                return proof.code() == 200 || proof.code() == 401; // that it refuses this phone is for the next poll to tell
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static Response get(OkHttpClient client, HttpUrl url, long end) throws IOException {
+        long leftMs = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime());
+        return client.newBuilder().callTimeout(Math.max(leftMs, 1), TimeUnit.MILLISECONDS).build()
+                .newCall(new Request.Builder().url(url).build()).execute();
     }
 
     private static byte[] encoded(X509Certificate certificate) {

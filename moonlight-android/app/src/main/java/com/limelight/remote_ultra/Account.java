@@ -105,7 +105,7 @@ final class Account {
 
         void finished(String code);
 
-        /** Another device removed this one: the account is gone from here. */
+        /** Another device removed this one: the account is gone from here. notices() has it until the person has read it. */
         void removed();
     }
 
@@ -124,7 +124,10 @@ final class Account {
      */
     record Question(String key, String name, String kind, boolean added, String replaces, Boolean stays) {}
 
-    /** "added": another device added this one. "used_code": after this one was added, another device used the same code. */
+    /**
+     * "added": another device added this one. "used_code": after this one was added, another device used the same code.
+     * "removed": another device removed this phone, whose account is gone from here. It has no name.
+     */
     record Notice(String what, String name, String kind) {}
 
     /** For paper. words: empty if those that the person typed are still right. */
@@ -237,7 +240,7 @@ final class Account {
     private String outcome;
     private Sheet sheet;
     private Runnable pending; // the change that waits for confirmWords()
-    private final List<byte[]> typed = new ArrayList<>(); // the words of what runs now, until finish()
+    final List<byte[]> secrets = new ArrayList<>(); // the words and the account key of what runs now, until finish()
 
     private final Map<String, String> codes = new HashMap<>(); // the last answer of each host
     private final Map<String, Long> sent = new HashMap<>(); // the version sent to each host since the last refresh
@@ -473,11 +476,11 @@ final class Account {
                 finish("no_memory");
                 return;
             }
+            held(key);
             Json list = Json.of("version", 1, "devices", new ArrayList<>(), "removed", new ArrayList<>(), "links", new ArrayList<>(),
                     "recovery_check", AccountFormat.recoveryCheck(AccountFormat.recoveryKey(next.seed)));
             addDevice(list, selfAs(next.device), next.seed);
             String error = commit(next, list, key, null);
-            AccountCrypto.erase(key);
             if (error.isEmpty()) {
                 sheet = new Sheet(text(words), AccountFormat.recoveryCode(next.seed));
             }
@@ -608,15 +611,15 @@ final class Account {
             return;
         }
         next.device = AccountCrypto.random(32);
-        byte[] recovery = AccountFormat.recoveryKey(next.seed);
+        byte[] recovery = held(AccountFormat.recoveryKey(next.seed));
         inBackground(() -> keyOrNull(words, next.seed), AccountCrypto::erase, key -> {
             if (key == null) {
                 finish("no_memory");
                 return;
             }
+            held(key);
             askRecovery(AccountFormat.topicOf(AccountFormat.recoveryKeys(recovery).listen()), recovery, key, next.device, first -> {
                 if (!first.code().equals("recovered")) {
-                    AccountCrypto.erase(key);
                     finish(first.code());
                     return;
                 }
@@ -631,7 +634,6 @@ final class Account {
                         }
                         if (--left[0] == 0) {
                             finish(joinRecovered(next, key));
-                            AccountCrypto.erase(key);
                         }
                     });
                 }
@@ -896,9 +898,10 @@ final class Account {
         return held(AccountFormat.drawWords(config.portuguese.getAsBoolean()));
     }
 
-    private byte[] held(byte[] words) {
-        typed.add(words);
-        return words;
+    /** Until what runs now ends, however it does. */
+    private byte[] held(byte[] secret) {
+        secrets.add(secret);
+        return secret;
     }
 
     private Json list() {
@@ -946,10 +949,10 @@ final class Account {
     private void finish(String code) {
         busy = false;
         outcome = code;
-        for (byte[] words : typed) {
-            AccountCrypto.erase(words);
+        for (byte[] secret : secrets) {
+            AccountCrypto.erase(secret);
         }
-        typed.clear();
+        secrets.clear();
         if (listener != null) {
             listener.finished(code);
         }
@@ -995,6 +998,10 @@ final class Account {
             }
             Json from = Json.parse(saved);
             AccountCrypto.erase(saved);
+            if (!from.containsKey("list") && from.containsKey("notices")) {
+                state.notices = from.objects("notices"); // of an account that is gone
+                return;
+            }
             State loaded = new State();
             loaded.device = raw(from.text("device"));
             loaded.seed = from.text("seed").isEmpty() ? null : raw(from.text("seed"));
@@ -1027,11 +1034,16 @@ final class Account {
     private boolean save(State state) {
         Json confirmed = new Json();
         confirmed.putAll(state.confirmed);
-        byte[] bytes = Json.of("device", hex(state.device), "seed", state.seed == null ? "" : hex(state.seed), "list", AccountFormat.base64(state.list),
+        byte[] bytes = state.list == null ? Json.of("notices", state.notices).write() : Json.of("device", hex(state.device), "seed", state.seed == null ? "" : hex(state.seed), "list", AccountFormat.base64(state.list),
                 "signature", hex(state.signature), "confirmed", confirmed, "leaving", state.leaving, "merged", state.merged,
                 "sheet_unsaved", state.sheetUnsaved, "notices", state.notices).write();
         try {
-            config.store.write(bytes);
+            if (state.list == null && state.notices.isEmpty()) {
+                config.store.erase();
+            }
+            else {
+                config.store.write(bytes);
+            }
             return true;
         } catch (IOException e) {
             LimeLog.warning("Unable to save the account");
@@ -1055,14 +1067,19 @@ final class Account {
     /** code: how what is still running ends. */
     private void erase(String code) {
         generation++;
-        try {
-            config.store.erase();
-        } catch (IOException e) {
-            LimeLog.warning("Unable to erase the account");
-        }
         AccountCrypto.erase(state.device);
         AccountCrypto.erase(state.seed);
         state = new State();
+        if (code.equals("removed")) {
+            state.notices.add(Json.of("what", code)); // there may be no screen to tell it now
+        }
+        if (!save(state)) {
+            try {
+                config.store.erase(); // a full disk must not keep the keys
+            } catch (IOException e) {
+                LimeLog.warning("Unable to erase the account");
+            }
+        }
         damaged = false;
         pending = null;
         sheet = null;
@@ -1626,6 +1643,9 @@ final class Account {
             }
             next.list = made.list();
             next.signature = made.signature();
+            if (state.list == null) {
+                next.notices.addAll(state.notices); // that the last account is gone, if nobody has read it yet
+            }
         } catch (Refusal refusal) {
             return refusal.code;
         }
@@ -1910,6 +1930,7 @@ final class Account {
         next.signature = typing.list.signature();
         Json list = readList(next.list);
         next.seed = seedOf(deviceOf(list, hex(AccountFormat.publicOf(next.device))), next.device, list.text("recovery_check"));
+        next.notices.addAll(state.notices);
         if (!save(next)) {
             endTyping("not_saved");
             return;

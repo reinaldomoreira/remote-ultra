@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.TreeSet;
 import java.util.function.Consumer;
@@ -762,9 +763,10 @@ public class AccountTest {
         assertEquals("member", phone.account.state());
     }
 
+    private static final Notice REMOVED = new Notice("removed", "", "");
+
     /** No host of ours sends a list to a device that isn't in it, but one may. */
-    @Test
-    public void account_isErasedWhenThisDeviceWasRemoved() {
+    private Client removedPhone(boolean diskIsFull) {
         Client laptop = create("laptop");
         FakeMailbox.Host host = addHost(laptop, "desk");
         Client phone = addClient(laptop, "phone");
@@ -774,12 +776,57 @@ public class AccountTest {
             answer.put("list_version", 99);
             return answer;
         };
-
+        phone.store.fails = diskIsFull;
         phone.refresh();
-
         assertEquals(1, phone.removed);
         assertEquals("none", phone.account.state());
+        return phone;
+    }
+
+    @Test
+    public void account_isErasedWhenThisDeviceWasRemoved() {
+        assertEquals(Set.of("notices"), removedPhone(false).saved().keySet()); // no key is left
+    }
+
+    @Test
+    public void removal_isToldUntilThePersonHasReadIt() {
+        Client phone = removedPhone(false).again();
+        assertEquals("none", phone.account.state());
+        assertEquals(List.of(REMOVED), phone.account.notices());
+
+        phone.account.noticed(REMOVED);
+
+        assertTrue(phone.account.notices().isEmpty());
         assertNull(phone.store.bytes);
+        assertEquals("none", phone.again().account.state());
+    }
+
+    @Test
+    public void removalThatNobodyRead_isStillToldInANewAccount() {
+        Client phone = removedPhone(false).again();
+
+        phone.runs(Account::create);
+
+        assertEquals(List.of(REMOVED), phone.again().account.notices());
+        assertEquals("member", phone.again().account.state());
+    }
+
+    @Test
+    public void removalWithAFullDisk_stillErasesTheKeys() {
+        Client phone = removedPhone(true);
+
+        assertNull(phone.store.bytes);
+        assertEquals(List.of(REMOVED), phone.account.notices());
+    }
+
+    @Test
+    public void accountThatThePersonLeft_leavesNoNotice() {
+        Client client = create("laptop");
+
+        client.account.leave();
+
+        assertNull(client.store.bytes);
+        assertTrue(client.account.notices().isEmpty());
     }
 
     @Test
@@ -1249,6 +1296,27 @@ public class AccountTest {
 
         assertEquals("attic desk laptop phone tablet", namesIn(phone.list()));
         assertAgree(phone, desk, attic);
+    }
+
+    @Test
+    public void accountThatIsLeftDuringARecovery_leavesNoKeyInMemory() {
+        Client laptop = create("laptop");
+        addHost(laptop, "desk");
+        Client phone = new Client("phone");
+        List<byte[]> secrets = new ArrayList<>();
+        mailbox.onAnswer = answer -> {
+            secrets.addAll(phone.account.secrets);
+            assertTrue(secrets.stream().anyMatch(secret -> Arrays.equals(secret, accountKeyOf(laptop))));
+            phone.account.leave();
+            return answer;
+        };
+
+        assertEquals("no_account", phone.run(account -> account.recover(laptop.code, laptop.words)));
+
+        assertTrue(phone.account.secrets.isEmpty());
+        for (byte[] secret : secrets) {
+            assertArrayEquals(new byte[secret.length], secret);
+        }
     }
 
     // The log
