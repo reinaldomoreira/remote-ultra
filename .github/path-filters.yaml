@@ -135,6 +135,7 @@ account: # the optional account, which only host, client and mailbox together ca
   - 'moonlight-qt/app/backend/computermanager.*'
   - 'moonlight-qt/app/backend/nvhttp.*' # which certificates it trusts
   - 'moonlight-qt/app/remote_ultra/account*'
+  - 'moonlight-qt/app/remote_ultra/invite*'
   - 'moonlight-qt/app/remote_ultra/mailboxclient.*'
   - 'moonlight-qt/tests/account_client/**'
   - 'mailbox/*.mjs'
