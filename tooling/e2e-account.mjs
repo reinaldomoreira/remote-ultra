@@ -5,12 +5,14 @@
 // address besides 127.0.0.1, which a client never tries for a computer of its account.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { X509Certificate, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { startMailbox } from '../mailbox/node.mjs';
+import { inviteAnswer, inviteCommit, inviteKeys, readInvite, sealShared } from './account-format.mjs';
 import { count, sentFrames } from './e2e-sessions.mjs';
 import { hostProblems, hostReport, problems, recordProblems, settingsFile, stream, until, videoStats } from './e2e-stream.mjs';
 
@@ -134,6 +136,69 @@ function streamTools({ dir, api, gone, hostLog }) {
 const NOT_PAIRED = 'has not been paired';
 const NOT_FOUND = 'Failed to connect to'; // nobody whom the client trusts answers at the address
 
+// A friend with an invitation link, played by the reference of the format
+function newFriend(link, certificate) {
+  const bytes = readInvite(link);
+  const { topic, request } = inviteKeys(bytes);
+  const id = randomBytes(16).toString('hex');
+  const nonce = randomBytes(32);
+  const ask = Buffer.from(JSON.stringify({ type: 'ask', id, commit: inviteCommit(nonce), name: 'Friend', certificate }));
+  const session = { bytes, ask, nonce };
+  const send = async (text) => {
+    const envelope = sealShared({ kind: 4, key: request, nonce: randomBytes(12), text });
+    const response = await fetch(`${process.env.REMOTE_ULTRA_MAILBOX}/v1/${topic}`, { method: 'POST', body: envelope, signal: AbortSignal.timeout(30_000) });
+    return response.ok ? inviteAnswer(session, Buffer.from(await response.arrayBuffer())) : { code: response.status };
+  };
+  return { id, ask: () => send(ask), open: () => send(JSON.stringify({ type: 'open', id, nonce: nonce.toString('hex') })) };
+}
+
+// Before there is an account: a link works without one
+async function inviteTest({ api, dir }) {
+  const [key, cert] = ['friend-key.pem', 'friend-cert.pem'].map((name) => join(dir, name));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '3650', '-subj', '/CN=friend'], { stdio: 'pipe' });
+  const certificate = new X509Certificate(readFileSync(cert)).raw.toString('base64');
+  const own = new X509Certificate(readFileSync(join(dir, 'cert.pem'))).raw.toString('base64');
+  const clients = async () => (await api('GET', 'clients/list')).named_certs;
+  const before = await clients();
+  assert.equal((await api('GET', 'invite')).link, undefined, 'a link that nobody made');
+
+  await api('POST', 'invite', {});
+  const { link } = await until('the host waits for friends', 60, async () => {
+    const status = await api('GET', 'invite');
+    return status.connected && status;
+  });
+  const arrives = async () => {
+    const friend = newFriend(link, certificate);
+    assert.equal((await friend.ask()).code, 'waiting');
+    const { code, check } = await friend.open();
+    assert.equal(code, 'waiting');
+    const { pairings } = await api('GET', 'pin');
+    assert(pairings.some(({ id, invitation }) => id === friend.id && invitation), 'the request on the settings page');
+    return { ...friend, check };
+  };
+  const decide = ({ id }, pin) => api('POST', 'pin', { pairing_id: id, pin, name: 'Ana', access: 'view', expires_in: 7200 });
+
+  const mistyped = await arrives();
+  assert.equal((await decide(mistyped, mistyped.check === '0000' ? '0001' : '0000')).status, false);
+  assert.equal((await mistyped.open()).code, 'refused');
+  assert.equal((await clients()).length, before.length, 'the clients after a wrong number');
+
+  const friend = await arrives();
+  assert.equal((await decide(friend, friend.check)).status, true);
+  const approved = await friend.open();
+  assert.deepEqual([approved.code, approved.certificate], ['approved', own]);
+  assert(approved.addresses.length, 'the addresses of the host');
+  const added = (await clients()).find(({ uuid }) => !before.some((client) => client.uuid === uuid));
+  assert.deepEqual([added.name, added.access, added.expires_at > 0], ['Ana', 'view', true]);
+
+  await api('POST', 'clients/unpair', { uuid: added.uuid });
+  assert.equal((await arrives()).check.length, 4, 'a removed friend asks again');
+  await api('DELETE', 'invite', {});
+  assert.equal((await clients()).length, before.length, 'the clients after the link');
+  assert.equal((await api('GET', 'invite')).link, undefined);
+  console.log('invitation: a friend asked through a link, and only the right number approved');
+}
+
 async function accountTest(rig, program, clients) {
   const { api, dir, address, startClient, crashHost } = rig;
   const streams = streamTools(rig);
@@ -190,6 +255,7 @@ async function accountTest(rig, program, clients) {
   };
 
   assert.equal(await paired(), 1, 'the client paired by PIN');
+  await inviteTest(rig);
   const one = await client('one');
   await one.run('create');
   const { words, code: firstSheet } = one.sheet;

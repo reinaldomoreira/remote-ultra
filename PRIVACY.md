@@ -45,9 +45,20 @@ Its server is not published, so the programs hide the account and contact nobody
 - **Without it:** the client's *Contact servers on the internet* turns it off too; on the host, leave the account. Computers you
   already have in the list keep working.
 
+### Invitation links (not available yet)
+
+They use the same server, so the host hides them until it is published. Once it is, no account is needed:
+
+- **When the host contacts it:** only while a link you made is live, which is 24 hours at most, and for 2 minutes after you
+  cancel it if you had just approved someone, so that their app gets the answer.
+- **What it sees:** internet addresses, times, the size of the messages, and an address made for that link alone.
+- **What it can't see:** the messages, the names, the number, the link or its key.
+- **The link itself** holds that key, so whoever gets the link can ask for access. The page it opens is on GitHub, which sees the
+  visit, but not the part after `#`. Asking gives nothing: you approve, with the number that your friend tells you.
+
 ### Host
 
-The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for the account. The other contacts are made by the
+The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for the account and invitation links. The other contacts are made by the
 browser that shows its settings page. They have no switch, because each needs a click. Servers also get what a browser
 always sends, such as its version and the address of the settings page.
 
@@ -98,6 +109,8 @@ Android's cloud backup gets neither the list of your computers nor the key that 
   box art, and for each computer the time of the last copy it sent there. An image copied on the host is kept in memory, and
   passes through a file that is deleted at once when an app pastes it. When you set up a new phone from the old one, Android
   12 and newer can copy the list, but not the key. Logs go to Android's own log.
+- **Host, invitation links:** a link and the requests that came through it stay in memory, and end with the program. Who you
+  approve is kept like any other device.
 - **Host, only with an account:** its keys there and the account's list of devices with their names.
 - **Host:** its settings and key, a hash of the settings page's password, the devices you approved with the name you gave
   each, its log, and a record of who connected.

@@ -160,6 +160,25 @@ still need one of the ways above.
 
 [What its server sees](../PRIVACY.md#the-optional-account-not-available-yet).
 
+## Invitation links (not available yet)
+
+To let a friend in without reading a PIN from their screen first. Like the account, they are hidden until its server is
+published, but they need no account. A link opens no path through a router: a friend on another network still needs *Allow
+connections from the internet* on, and a router that opens the ports, or one of the ways above.
+
+1. On the host's settings page, under *PIN*, choose *Make a link* and send it to your friend. There is one link at a time. It
+   ends after 24 hours, when you cancel it, or when the host program restarts.
+2. Your friend opens it in the app, which shows a number of four digits. Let them tell it to you in a call, where you know
+   the voice: the name beside a request is only what the other side wrote.
+3. The request appears where PIN requests do, as *Invitation link*. Choose what the friend may do and until when, and type the
+   number within 5 minutes. A wrong number ends the request, and your friend has to ask again.
+
+- Up to four requests wait at a time. They take no place from devices that pair with a PIN.
+- **Cancelling the link** removes nobody whom you approved. Remove them in *Troubleshooting*, like any other device.
+- **Your friend's app says approved, but nothing arrived here:** they are at another computer, and should close it.
+
+[What the server sees](../PRIVACY.md#invitation-links-not-available-yet).
+
 ## Gestures on a phone
 
 In our own Android app (in development, [test build](../README.md#installers)). *Use the touchscreen as a trackpad* in its
