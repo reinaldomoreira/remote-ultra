@@ -405,9 +405,69 @@ private slots:
     {
         Friend app;
         app.ask();
+        app.answer(Friend::waiting());
         QCOMPARE(app.waits.first().ms, 330000);
         app.waits.first().then();
         QCOMPARE(app.invite->state(), "gave_up");
+    }
+
+    void givesUpBeforeTheNumber_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QString>("state");
+        QTest::newRow("no connection") << 0 << "no_mailbox";
+        QTest::newRow("mailbox out of order") << 503 << "offline";
+        QTest::newRow("computer does not answer") << 504 << "offline";
+    }
+
+    void givesUpBeforeTheNumber()
+    {
+        QFETCH(int, status);
+        QFETCH(QString, state);
+        Friend app;
+        app.ask();
+        app.posts.last().done(status, {});
+        app.waits[0].then();
+        QCOMPARE(app.invite->state(), state);
+    }
+
+    void silenceIsShownUntilTheFirstAnswer()
+    {
+        Friend app;
+        app.ask();
+        QCOMPARE(app.waits[1].ms, 20000);
+        app.posts.last().done(0, {});
+        QVERIFY(!app.invite->silent());
+        app.waits[1].then();
+        QVERIFY(app.invite->silent());
+        QCOMPARE(app.invite->state(), "asking");
+        app.waits.last().then();
+        app.posts.last().done(504, {});
+        QVERIFY(!app.invite->silent());
+        app.waits.last().then();
+        app.posts.last().done(0, {});
+        QVERIFY(!app.invite->silent());
+    }
+
+    void silenceStartsOverWithTheNextRequest()
+    {
+        Friend app;
+        app.ask();
+        app.posts.last().done(504, {});
+        app.waits[0].then();
+        app.waits.clear();
+        app.ask();
+        app.waits[1].then();
+        QVERIFY(app.invite->silent());
+    }
+
+    void mailboxThatAnsweredIsNotSilent()
+    {
+        Friend app;
+        app.ask();
+        app.answer(Friend::waiting());
+        app.waits[1].then();
+        QVERIFY(!app.invite->silent());
     }
 
     void lateAnswerChangesNothing()
@@ -491,6 +551,27 @@ private slots:
         other["salt"] = hex(QByteArray(32, 's'));
         Friend app;
         app.approve(other);
+        QCOMPARE(app.invite->state(), "ended");
+        QVERIFY(app.added.isEmpty());
+    }
+
+    void certificateOfAnAuthorityEndsTheRequest()
+    {
+        // CN=host, issued by CN=other
+        const QByteArray issued =
+            "MIIBUTCB+KADAgECAgEBMAoGCCqGSM49BAMCMBAxDjAMBgNVBAMMBW90aGVyMCAXDTI2MTIyNDEzNDY1N1oYDzIxMjYxMTMwMTM0NjU3WjAPMQ"
+            "0wCwYDVQQDDARob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEAvU8u+65+q07P4Z6CUA4dkJO4frH9kQFJwfneC+0OTHQlXSX1UEelPD"
+            "kDviI+I6R1Do3zp7h+Fd6eHBcs15r6NCMEAwHQYDVR0OBBYEFJrCgKlWUsGsyS2gul2Nl2FfrQU1MB8GA1UdIwQYMBaAFJvUGOHWd7xVJalnD+"
+            "Kaf2ABF2RbMAoGCCqGSM49BAMCA0gAMEUCIQDUc8Bzcf+Ke+UVnYqcRbNdyHHUv2K7o9ZeAlzfNIU2rgIgDmIvhICI7ECsCm1qarf8mj6zJABP"
+            "F3shJwOFQkiepRs=";
+        QJsonObject waiting = Friend::waiting();
+        waiting["host"] = inviteHost(Friend::salt(), QByteArray::fromBase64(issued));
+        QJsonObject approved = Friend::approved();
+        approved["certificate"] = QString::fromLatin1(issued);
+        Friend app;
+        app.ask();
+        app.answer(waiting);
+        app.answer(approved);
         QCOMPARE(app.invite->state(), "ended");
         QVERIFY(app.added.isEmpty());
     }
