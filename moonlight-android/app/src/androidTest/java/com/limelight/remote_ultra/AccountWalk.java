@@ -395,6 +395,10 @@ public final class AccountWalk extends Instrumentation {
         });
         String notice = text(R.string.remote_ultra_account_notice_device, "tablet") + "\n\n" + text(R.string.remote_ultra_account_notice_not_you);
         node(notice);
+        await("the focus on the text, and not on the button", () -> {
+            AccessibilityNodeInfo focused = getUiAutomation().findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            return focused != null && notice.contentEquals(String.valueOf(focused.getText()));
+        });
         shoot("notice");
         runOnMainSync(shown::finish);
         await("the list of computers", () -> shown instanceof PcView);

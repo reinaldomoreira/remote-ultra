@@ -127,7 +127,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         // It may come at any moment: a key that was meant for something else must not answer it
         View first = message.question() ? dialog.getButton(AlertDialog.BUTTON_NEGATIVE) : dialog.findViewById(android.R.id.message);
         first.setFocusable(true);
-        first.requestFocus();
+        first.post(first::requestFocus); // before it has a size it can't get it
     }
 
     private void close(AccountPage.Message message, boolean yes) {
