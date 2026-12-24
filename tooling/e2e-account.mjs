@@ -194,7 +194,7 @@ async function inviteTest({ api, dir }) {
 
   await api('POST', 'clients/unpair', { uuid: added.uuid });
   assert.equal((await arrives()).check.length, 4, 'a removed friend asks again');
-  await api('DELETE', 'invite', {});
+  await api('DELETE', 'invite'); // Node sends a body of DELETE without its length, and the host would read it as the next request
   assert.equal((await clients()).length, before.length, 'the clients after the link');
   assert.equal((await api('GET', 'invite')).link, undefined);
   console.log('invitation: a friend asked through a link, and only the right number approved');
