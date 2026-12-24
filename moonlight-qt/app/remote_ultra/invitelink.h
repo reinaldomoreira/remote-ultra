@@ -6,8 +6,6 @@
 #include <QThread>
 #include <QTimer>
 
-#include <optional>
-
 // Brings the code of an invitation link into the main window, which `code` shows to QML: at the start, and at codeChanged.
 // The code has the right letters and length, nothing more is checked, and any website can send one: ask the user first.
 // Keep a copy and call clear() when showing it, as the next link replaces it.
@@ -36,7 +34,8 @@ public:
 
     // Call it once, before anything reads the list of computers. mainWindow: this process opens the app, not a stream.
     // False if another process has the main window and was given the code, or doesn't answer: end this one.
-    bool start(bool mainWindow, int timeoutMs = 5000);
+    // It waits longer than a process that closes may take to end, 30 s for its tasks in main.cpp, so that the link opens after it.
+    bool start(bool mainWindow, int timeoutMs = 40000);
 
     bool available() const;
     QString code() const;

@@ -5,5 +5,4 @@ Exec=@slug@ invite %u
 Icon=@id@
 Terminal=false
 NoDisplay=true
-StartupWMClass=com.moonlight_stream.Moonlight
 MimeType=x-scheme-handler/@scheme@;
