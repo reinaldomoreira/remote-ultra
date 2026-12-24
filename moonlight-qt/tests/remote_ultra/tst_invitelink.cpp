@@ -48,14 +48,14 @@ private slots:
         QTest::newRow("scheme without the path") << "remote-ultra:" + CODE << "";
         QTest::newRow("scheme with slashes") << "remote-ultra://invite/" + CODE << "";
         QTest::newRow("other scheme") << "remote:invite/" + CODE << "";
-        QTest::newRow("other page") << "https://example.com/app/invite/#" + CODE << "";
-        QTest::newRow("page with a wildcard's match") << "https://exampleXorg/app/invite/#" + CODE << "";
+        QTest::newRow("space around") << " \t" + CODE + "\r\n" << CODE;
+        QTest::newRow("space in the address") << "https://example.org/a b/invite/#" + CODE << "";
+        QTest::newRow("other path") << "https://example.org/other/#" + CODE << "";
         QTest::newRow("not encrypted") << "http://example.org/app/invite/#" + CODE << "";
         QTest::newRow("query") << PAGE "?" + CODE << "";
         QTest::newRow("short") << CODE.chopped(1) << "";
         QTest::newRow("long") << CODE + 'a' << "";
-        QTest::newRow("line feed") << CODE + '\n' << "";
-        QTest::newRow("space") << ' ' + CODE << "";
+        QTest::newRow("two lines") << CODE + '\n' + CODE << "";
         QTest::newRow("quote") << "remote-ultra:invite/\"" + CODE.chopped(1) << "";
         QTest::newRow("escaped") << "remote-ultra:invite/%61" + CODE.chopped(1) << "";
         QTest::newRow("other alphabet") << QString(44, QChar(0x0660)) << "";
@@ -65,12 +65,19 @@ private slots:
     {
         QFETCH(QString, text);
         QFETCH(QString, code);
-        QCOMPARE(InviteOpener::parse(text, PAGE), code);
+        QCOMPARE(InviteOpener::parse(text), code);
     }
 
     void withoutAPageNothingIsAccepted()
     {
-        QCOMPARE(InviteOpener::parse(CODE, QString()), QString());
+        char program[] = "app", action[] = "invite";
+        QByteArray argument = CODE.toLatin1();
+        char* argv[] { program, action, argument.data(), nullptr };
+        int argc = 3;
+        QString code;
+        QVERIFY(!InviteOpener::takeArguments(argc, argv, QString(), code));
+        QCOMPARE(argc, 1);
+
         InviteOpener opener { QString() };
         QVERIFY(!opener.available());
         QVERIFY(opener.start(true));

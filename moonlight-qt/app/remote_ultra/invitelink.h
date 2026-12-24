@@ -25,8 +25,8 @@ public:
     // Takes `invite <link or code>` out of the arguments, before anything else reads them. False: refused, end the program
     static bool takeArguments(int& argc, char** argv, const QString& page, QString& code);
 
-    // The code of a link to the page, of a remote-ultra: link, or of itself. Empty for anything else
-    static QString parse(const QString& text, const QString& page);
+    // The code in one of the texts of docs/account-format.md, section 10. Empty for anything else
+    Q_INVOKABLE static QString parse(const QString& text);
 
     // code: from takeArguments()
     explicit InviteOpener(const QString& page, const QString& code = QString(), QObject* parent = nullptr);
@@ -41,8 +41,6 @@ public:
     bool available() const;
     QString code() const;
 
-    // For a link that the user pastes
-    Q_INVOKABLE QString parse(const QString& text) const;
     Q_INVOKABLE void clear();
 
 signals:

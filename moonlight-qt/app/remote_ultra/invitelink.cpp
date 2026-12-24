@@ -56,13 +56,10 @@ QString InviteOpener::page(const QString& ours, const QString& forTests)
     return loopback.match(forTests).hasMatch() ? forTests : address.match(ours).hasMatch() ? ours : QString();
 }
 
-QString InviteOpener::parse(const QString& text, const QString& page)
+QString InviteOpener::parse(const QString& text)
 {
-    if (page.isEmpty()) {
-        return {};
-    }
-    const QRegularExpression link("\\A(?:" + QRegularExpression::escape(page + '#') + "|" +
-                                  QRegularExpression::escape(Brand::value("scheme") + ":invite/") + ")?" CODE "\\z");
+    static const QRegularExpression link("\\A[ \\t\\r\\n]*(?:https://[^#\\s]+/invite/#|" +
+                                         QRegularExpression::escape(Brand::value("scheme")) + ":invite/)?" CODE "[ \\t\\r\\n]*\\z");
     return link.match(text).captured(1);
 }
 
@@ -71,7 +68,7 @@ bool InviteOpener::takeArguments(int& argc, char** argv, const QString& page, QS
     if (argc < 2 || strcmp(argv[1], "invite") != 0) {
         return true;
     }
-    code = argc == 3 ? parse(QString::fromLocal8Bit(argv[2]), page) : QString();
+    code = argc == 3 && !page.isEmpty() ? parse(QString::fromLocal8Bit(argv[2])) : QString();
     argc = 1;
     argv[1] = nullptr;
     if (code.isEmpty()) {
@@ -279,11 +276,6 @@ bool InviteOpener::available() const
 QString InviteOpener::code() const
 {
     return m_Code;
-}
-
-QString InviteOpener::parse(const QString& text) const
-{
-    return parse(text, m_Page);
 }
 
 void InviteOpener::clear()
