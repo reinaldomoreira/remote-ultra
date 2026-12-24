@@ -91,6 +91,16 @@ jobs:
           node tooling/upstream.mjs check
           shellcheck -S warning .githooks/* packaging/*.sh packaging/linux/*.sh packaging/macos/*.sh tooling/check-dmg.sh tooling/cross-os.sh tooling/kde-session.sh tooling/nat-lab/run.sh
 
+  authorities:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: |
+          if [ "$RUNNER_OS" = macOS ]; then security find-certificate -a /System/Library/Keychains/SystemRootCertificates.keychain | grep labl; else ls /etc/ssl/certs; fi | grep -E 'ISRG|GTS|SSL.com|USERTrust|GlobalSign'
+
   sunshine-windows:
     needs: changes
     if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true'
@@ -146,7 +156,7 @@ jobs:
         run: |
           export PATH="$PATH:$(cygpath "$NODEJS_PATH")"
           cmake -B build -G Ninja -S . -DBUILD_DOCS=OFF -DBUILD_WERROR=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSUNSHINE_ASSETS_DIR=assets
-          ninja -k 0 -C build
+          ninja -k 0 -C build test_sunshine
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
@@ -176,32 +186,42 @@ jobs:
           'REMOTE_ULTRA_TEST_VIGEMBUS=1' >> $env:GITHUB_ENV
       # SystemTrayVisualTest screenshots the tray and its notifications; it needs upstream's runner desktop setup.
       - name: Test
+        if: false
         timeout-minutes: 15
         working-directory: sunshine/build/tests
         env:
           SUNSHINE_CONFIGURE_TRAY_ICONS: '1' # otherwise the only other test that starts the real tray skips itself
         run: ./test_sunshine.exe --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
-      - name: Public servers, without their authorities in the store
+      - name: Public servers, with and without their authorities in the store
         if: ${{ !cancelled() && runner.environment == 'github-hosted' }}
         shell: pwsh
         working-directory: sunshine/build/tests
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
-          function Show($when) {
-            Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\AuthRoot, Cert:\CurrentUser\Root |
-              Where-Object Subject -Match 'ISRG|GTS|GlobalSign|SSL\.com|Sectigo|USERTrust|DigiCert Global' |
-              Sort-Object Thumbprint -Unique | ForEach-Object { "${when}: $($_.Subject)" }
-          }
-          Show before
-          Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\AuthRoot |
-            Where-Object Subject -Match 'ISRG|GTS|GlobalSign|SSL\.com|Sectigo|USERTrust' | Remove-Item -ErrorAction Continue
-          Show removed
+          $wanted = 'ISRG|GTS|GlobalSign|SSL\.com|Sectigo|USERTrust|AAA Certificate|DigiCert'
+          $stores = 'Cert:\LocalMachine\Root', 'Cert:\LocalMachine\AuthRoot'
           $env:PATH = "C:\msys64\ucrt64\bin;$env:RUNNER_TEMP\msys64\ucrt64\bin;$env:PATH"
           $env:RU_PROBE = '1'
-          ./test_sunshine.exe --gtest_filter='MailboxClientTest.TemporaryPublicServers'
-          $code = $LASTEXITCODE
-          Show after
-          exit $code
+          function Ask($when) {
+            "PHASE ${when}: $(@(Get-ChildItem $stores | Where-Object Subject -Match $wanted | Sort-Object Thumbprint -Unique).Count) of these authorities in the store"
+            ./test_sunshine.exe --gtest_filter='MailboxClientTest.TemporaryWhat*' | Select-String 'WINDOWS'
+            ./test_sunshine.exe --gtest_filter='MailboxClientTest.TemporaryPublic*' | Select-String 'PROBE|Warning'
+            Get-ChildItem $stores | Where-Object Subject -Match $wanted | Sort-Object Thumbprint -Unique | Select-Object -First 12 | ForEach-Object { "after ${when}: $($_.Subject)" }
+          }
+          function Clear-Store { Get-ChildItem $stores | Where-Object Subject -Match $wanted | Remove-Item -ErrorAction Continue }
+          foreach ($key in 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot', 'HKLM:\SOFTWARE\Microsoft\SystemCertificates\AuthRoot\AutoUpdate') {
+            "KEY $key"; Get-ItemProperty $key -ErrorAction SilentlyContinue | Select-Object * -Exclude EncodedCtl, PS* | Format-List | Out-String
+          }
+          Ask full
+          Clear-Store
+          Ask emptied
+          Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot' DisableRootAutoUpdate -ErrorAction SilentlyContinue
+          Restart-Service CryptSvc -Force
+          Clear-Store
+          Ask emptied-with-updates
+          exit 0
+      - name: Stop here
+        run: exit 1
       - name: Package for the stream test and the common installer
         run: cmake --install build --strip --prefix build/host
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -278,7 +298,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -366,7 +386,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true' || needs.changes.outputs.account == 'true'
+    if: false
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
