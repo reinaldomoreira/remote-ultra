@@ -167,10 +167,11 @@ async function inviteTest({ api, dir }) {
     const status = await api('GET', 'invite');
     return status.connected && status;
   });
-  const arrives = async () => {
+  const arrives = async (tries = 3) => {
     const friend = newFriend(link, certificate);
     assert.equal((await friend.ask()).code, 'waiting');
     const { code, check } = await friend.open();
+    if (code === 'refused' && tries > 1) return arrives(tries - 1); // one time in 10,000, this link already gave the number
     assert.equal(code, 'waiting');
     const { pairings } = await api('GET', 'pin');
     assert(pairings.some(({ id, invitation }) => id === friend.id && invitation), 'the request on the settings page');

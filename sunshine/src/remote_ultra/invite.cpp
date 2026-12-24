@@ -147,9 +147,13 @@ namespace remote_ultra::invite {
   }
 
   invite_t::~invite_t() {
-    const std::scoped_lock lock {mutex};
-    listener.reset();
-    link.reset();
+    {
+      const std::scoped_lock lock {mutex};
+      listener.reset();
+      link.reset();
+    }
+    // Ends the thread of the mailbox, which may still be about to notify, before any member goes
+    host.listen = nullptr;
   }
 
   void invite_t::settle() {
@@ -222,7 +226,7 @@ namespace remote_ultra::invite {
     });
     for (const auto &[id, request] : open) {
       const auto paired = nvhttp::find_client(to_pem(request->certificate));
-      pending.push_back({.id = id, .name = request->name, .address = {}, .invitation = true, .paired_as = paired ? paired->name : std::string {}});
+      pending.push_back({.id = id, .name = request->name, .address = {}, .invitation = true, .paired_as = paired ? std::optional {paired->name} : std::nullopt});
     }
   }
 

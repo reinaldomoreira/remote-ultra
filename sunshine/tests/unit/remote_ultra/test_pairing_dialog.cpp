@@ -520,6 +520,8 @@ TEST_F(PairingDialogTest, WhoComesThroughALinkIsAlwaysAGuest) {
     auto *const paired_as = window.dialog->findChild<QLabel *>("paired_as");
     EXPECT_TRUE(paired_as->isVisible());
     EXPECT_TRUE(paired_as->text().contains("Laptop of Ana"));
+    auto *const help = window.dialog->findChild<QLabel *>("help");
+    EXPECT_TRUE(help->text().contains("best in a call"));
     window.pin->setText("1234");
     EXPECT_TRUE(window.pair->isEnabled());
 
@@ -527,6 +529,7 @@ TEST_F(PairingDialogTest, WhoComesThroughALinkIsAlwaysAGuest) {
     EXPECT_EQ(window.who->currentIndex(), 0);
     EXPECT_TRUE(window.who->isEnabled());
     EXPECT_FALSE(paired_as->isVisible());
+    EXPECT_TRUE(help->text().contains("check the address"));
   });
 }
 

@@ -13,7 +13,7 @@ const translate = key => key.split('.').reduce((node, part) => node?.[part], en)
 const link = `https://example.com/invite/#A${'b'.repeat(43)}`
 const none = { status: true, available: true }
 const live = { ...none, link, expires_in: 23 * 3600 + 5 * 60 + 59, connected: true }
-const invited = (id, more = {}) => ({ id, name: 'Phone of Ana', address: '', invitation: true, paired_as: '', ...more })
+const invited = (id, more = {}) => ({ id, name: 'Phone of Ana', address: '', invitation: true, paired_as: null, ...more })
 
 let invite
 let network
@@ -184,6 +184,12 @@ describe('A request through a link on the pairing page', () => {
     pairings = [invited('a', { paired_as: 'Laptop of Ana' })]
     await show(Pin)
     expect(wrapper.get('#invite-paired-as').text()).toContain('Laptop of Ana')
+  })
+
+  it('announces a paired device that has no name', async () => {
+    pairings = [invited('a', { paired_as: '' })]
+    await show(Pin)
+    expect(wrapper.get('#invite-paired-as').text()).toContain(en.pin.unknown_device)
   })
 
   it('says after a wrong number what to tell the friend', async () => {

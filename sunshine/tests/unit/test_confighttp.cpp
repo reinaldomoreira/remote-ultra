@@ -1785,7 +1785,7 @@ TEST_F(ConfigHttpTest, InvitationNeedsAnExplicitChoice) {
   }
   const auto pairings = nlohmann::json::parse(client->request("GET", "/pairing-test", "", headers)->content.string()).at("pairings");
   ASSERT_EQ(pairings.size(), 1);
-  EXPECT_EQ(pairings[0], nlohmann::json({{"id", guest.id}, {"name", "Friend"}, {"address", ""}, {"invitation", true}, {"paired_as", ""}})) << "never the number, which the owner has to hear";
+  EXPECT_EQ(pairings[0], nlohmann::json({{"id", guest.id}, {"name", "Friend"}, {"address", ""}, {"invitation", true}, {"paired_as", nullptr}})) << "never the number, which the owner has to hear";
 }
 
 // Only authenticated users may view display names, including behind a reverse proxy.

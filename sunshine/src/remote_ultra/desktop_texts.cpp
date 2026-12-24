@@ -78,6 +78,8 @@ namespace remote_ultra::desktop_texts {
       {"Not paired. The PIN was wrong or the device stopped answering. Start pairing again on the device.",
        "Não foi emparelhado. O PIN estava errado ou o dispositivo parou de responder. Inicie o emparelhamento de novo no dispositivo."},
       {"Invitation link", "Link de convite"},
+      {"Your friend must tell you the number that their app shows, best in a call: type it as the PIN.\nAnyone who has the link can send a request under any name.",
+       "O seu amigo precisa dizer a você o número que o aplicativo dele mostra, de preferência em uma ligação: digite-o como PIN.\nQualquer pessoa que tenha o link pode enviar um pedido com qualquer nome."},
       {"This device is already paired as \"%1\". Approving replaces its name, its access and the end.",
        "Este dispositivo já está emparelhado como \"%1\". Aprovar substitui o nome, o acesso e o término dele."},
       {"Not approved, and the request ended. If your friend's app says that it was approved, it is at another computer, and your friend should close it.",

@@ -192,7 +192,7 @@ namespace remote_ultra::invite {
     std::mutex mutex;  ///< Protects the other members.
     std::optional<link_t> link;  ///< The link, also for a short time after its end.
     std::shared_ptr<const std::atomic<bool>> listener;  ///< Keeps the host listening.
-    host_t host;  ///< The host. Last, so that the thread of the mailbox ends before the rest goes.
+    host_t host;  ///< The host. Its `listen` keeps the thread of the mailbox, so the destructor ends that first.
   };
 
   /**

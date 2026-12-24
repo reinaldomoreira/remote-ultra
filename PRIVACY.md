@@ -49,8 +49,8 @@ Its server is not published, so the programs hide the account and contact nobody
 
 They use the same server, so the host hides them until it is published. Once it is, no account is needed:
 
-- **When the host contacts it:** only while a link you made is live, which is 24 hours at most, and for 2 minutes after you
-  cancel it if you had just approved someone, so that their app gets the answer.
+- **When the host contacts it:** only while a link you made is live, which is 24 hours at most, and for up to 2 minutes
+  after it ends if you had just approved someone, so that their app gets the answer.
 - **What it sees:** internet addresses, times, the size of the messages, and an address made for that link alone.
 - **What it can't see:** the messages, the names, the number, the link or its key.
 - **The link itself** holds that key, so whoever gets the link can ask for access. The page it opens is on GitHub, which sees the

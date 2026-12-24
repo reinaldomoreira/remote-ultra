@@ -186,7 +186,7 @@ namespace nvhttp {
     std::string name;  ///< Untrusted device name reported by the pairing client.
     std::string address;  ///< Network address from which the request originated.
     bool invitation = false;  ///< Whether it came through an invitation link, so without an address.
-    std::string paired_as = {};  ///< Name of the paired device that has the same certificate, known only for an invitation.
+    std::optional<std::string> paired_as = {};  ///< Name of the paired device that has the same certificate, which may be empty. Known only for an invitation.
   };
 
   /**
