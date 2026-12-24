@@ -307,10 +307,14 @@ jobs:
         working-directory: sunshine/build/tests
         run: ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*'
       - name: Package the installer
-        # hdiutil sometimes fails with "Resource busy": retry once, as upstream does
+        # hdiutil sometimes fails with "Resource busy". A failed try can leave its image open, which the next one trips over
         run: |
-          cpack -G DragNDrop --config build/CPackConfig.cmake ||
-            cpack -G DragNDrop --config build/CPackConfig.cmake --verbose
+          for try in 1 2 3; do
+            cpack -G DragNDrop --config build/CPackConfig.cmake --verbose && exit
+            hdiutil detach /Volumes/Sunshine -force || true
+            sleep 10
+          done
+          exit 1
       - name: Check the installer's signature
         timeout-minutes: 5
         run: ../tooling/check-dmg.sh build/cpack_artifacts/Sunshine.dmg Sunshine
