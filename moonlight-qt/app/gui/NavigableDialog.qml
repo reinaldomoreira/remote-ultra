@@ -8,7 +8,10 @@ Dialog {
     onClosed: {
         // We must force focus back to the last item. If we don't,
         // gamepad and keyboard navigation will break after a
-        // dialog appears.
-        stackView.forceActiveFocus()
+        // dialog appears. If another dialog is still open,
+        // Qt has already given it the focus.
+        if (!Array.from(stackView.Overlay.overlay.children).some(popup => popup.activeFocus)) {
+            stackView.forceActiveFocus()
+        }
     }
 }

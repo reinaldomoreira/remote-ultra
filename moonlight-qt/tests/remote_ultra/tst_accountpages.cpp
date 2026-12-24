@@ -622,6 +622,17 @@ private slots:
         QTRY_COMPARE(app.window->activeFocusItem(), app.item("saveButton"));
     }
 
+    void dialogUnderAMessageGetsTheKeysBack()
+    {
+        App app;
+        app.eval("addPcDialog.open()");
+        QTRY_VERIFY(app.eval("addPcDialog.opened").toBool());
+        app.finish("offline");
+        QTRY_VERIFY(App::evalIn(app.sheet(), "messageDialog.opened").toBool());
+        app.closeMessage();
+        QTRY_COMPARE(app.window->activeFocusItem(), app.eval("editText").value<QQuickItem*>());
+    }
+
     void misusedCodeIsToldOnAnyPage()
     {
         App app;
