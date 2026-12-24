@@ -894,7 +894,7 @@ jobs:
           adb shell 'cmd uimode night no; wm size 1280x800; wm density 160'
           walk tablet-pt-light -e language pt-BR
           adb pull "/data/data/$id.debug/files/pictures" pictures || true
-          adb logcat -d -b crash | tail -n 100
+          adb logcat -d -b crash | tail -n 400
           adb logcat -d -s AndroidRuntime ActivityManager:E com.limelight.LimeLog | tail -n 60
           exit $failed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
