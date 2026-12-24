@@ -15,7 +15,7 @@ on:
   schedule:
     - cron: '17 5 * * *'
   push: # TEMPORARY
-    branches: [wt/account-android-screens]
+    branches: [wt/account-android-screens-2]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -39,7 +39,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       sunshine: 'false'
-      moonlight: 'false'
+      moonlight: 'true'
       android: 'true'
       stream: 'false'
       microphone: 'false'
@@ -402,7 +402,7 @@ jobs:
         run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
 
   moonlight:
-    needs: changes
+    needs: [changes, account-screens]
     if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.virtual-macos == 'true' || needs.changes.outputs.client-windows == 'true'
     strategy:
       fail-fast: false
@@ -848,7 +848,7 @@ jobs:
           if-no-files-found: ignore
 
   account-screens: # TEMPORARY
-    needs: android
+    needs: [android, moonlight-linux]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
