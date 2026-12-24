@@ -10,10 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        link: ['100000 150', 'Infinity 500']
+        link: ['100000 150 3', 'Infinity 1200 2']
     name: measure (${{ matrix.link }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       VULKAN_IS_SLOW: '1'
     steps:
@@ -61,12 +61,20 @@ jobs:
           xterm -geometry 40x40+1290+0 -e "while sleep 0.02; do date +%N; done" &
           trayer &
           sleep 2
-          for mtu in 65536 1500; do
-            sudo ip link set lo mtu $mtu
-            for side in nagle nodelay; do
-              echo "== $side, mtu $mtu, $1 kbps"
+          export ANY_MTU=1
+          for round in $(seq $3); do
+            for setup in '65536 nagle' '1500 nagle' '1500 nodelay'; do
+              read -r mtu side <<< "$setup"
+              sudo ip link set lo mtu $mtu
+              echo "== mtu $mtu, $side, $1 kbps, round $round"
               node tooling/e2e-files.mjs --host /usr/bin/sunshine --client "$PWD/$side.sh" --kbps "$1" --megabytes "$2" || true
+              [ "$1" = Infinity ] || continue
+              echo "== direct, mtu $mtu, $side, round $round"
+              DIRECT=1 node tooling/e2e-files.mjs --host /usr/bin/sunshine --client "$PWD/$side.sh" --megabytes "$2" || true
             done
           done
+          sudo ip link set lo mtu 65536
+          echo '== the guard'
+          env -u ANY_MTU node tooling/e2e-files.mjs --host /usr/bin/sunshine --client "$PWD/nagle.sh" || true
           END2
           xvfb-run -a -s '-screen 0 1600x720x24' bash measure.sh ${{ matrix.link }}
