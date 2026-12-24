@@ -319,6 +319,63 @@ public class AccountPageTest {
     }
 
     @Test
+    public void newCodeReplacedByAnotherDevice_isTakenAway() {
+        create();
+        addHost("desk");
+        FakeMailbox.Host attic = addHost("attic");
+        addPhone();
+        press("remove " + attic.key());
+        type("removeWords", words);
+        press("removeNow");
+        laptop.refresh();
+        assertTrue(page.hasSheet());
+        phone.refresh();
+        phone.account.changeWords(words);
+        mailbox.loop.settle();
+        phone.account.confirmWords(true);
+        mailbox.loop.settle();
+
+        laptop.refresh();
+
+        assertFalse(page.hasSheet());
+        assertEquals(text(R.string.remote_ultra_account_sheet_outdated), message());
+    }
+
+    @Test
+    public void newWordsThatWait_stayOnTheScreen() {
+        create();
+        addHost("desk");
+        press("words");
+        type("oldWords", words);
+        press("wordsNow");
+
+        laptop.refresh();
+
+        assertTrue(page.waits());
+        assertEquals("", message());
+    }
+
+    @Test
+    public void oldWords_areToBeKeptUntilTheNewOnesAreValid() {
+        create();
+        press("words");
+        type("oldWords", words);
+        press("wordsNow");
+        press("wordsNext");
+        press("codeNext");
+        assertTrue(shows(R.string.remote_ultra_account_keep_old_words));
+        typeAsked(laptop.account.sheet().words());
+
+        item("check").action().run(); // and the account is at work
+
+        assertTrue(page.busy());
+        assertTrue(shows(R.string.remote_ultra_account_keep_old_words));
+        mailbox.loop.settle();
+        assertTrue(shows(R.string.remote_ultra_account_devices));
+        assertFalse(shows(R.string.remote_ultra_account_keep_old_words));
+    }
+
+    @Test
     public void savedSheet_saysWhereItIs() {
         press("create");
         press("wordsNext");

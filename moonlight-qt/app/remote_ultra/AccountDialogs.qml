@@ -154,8 +154,8 @@ Item {
         target: account
 
         function onChanged() {
-            // The computers answered after the start: another device has replaced this code, and has the newer sheet
-            if (sheetDialog.visible && sheetDialog.again && account.unsavedCode !== sheetDialog.code) {
+            // The computers answered: another device has replaced this code, and has the newer sheet
+            if (sheetDialog.current && !sheetDialog.waiting && account.unsavedCode !== sheetDialog.code) {
                 const saved = sheetDialog.path
                 sheetDialog.close()
                 say(qsTr("Another device has made a newer recovery code than the one shown here. Keep the newer sheet, and destroy this one once Account in the settings shows all your computers as up to date.") + (saved ? "\n\n" + saved : ""))
@@ -273,6 +273,7 @@ Item {
         property string words
         property string code
         property bool again: false // after a restart
+        property bool current: false // it is visible until it has faded out, and onChanged() may come before that
         property string path // of the saved file
         property url file
         property bool notSaved: false
@@ -287,6 +288,7 @@ Item {
             words = newWords
             code = newCode
             again = afterRestart
+            current = true
             path = ""
             notSaved = false
             const first = Math.floor(Math.random() * 4)
@@ -353,7 +355,7 @@ Item {
         title: step === "words" ? qsTr("Your five words") : step === "code" ? qsTr("Your recovery code") : qsTr("Check your paper")
 
         onOpened: focusStep()
-        onAboutToHide: again = false // it is visible until it has faded out, and onChanged() may come before that
+        onAboutToHide: current = false
         onClosed: {
             words = ""
             code = ""

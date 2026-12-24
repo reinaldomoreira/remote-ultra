@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.print.PrintManager;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.InputType;
@@ -80,6 +81,7 @@ public final class AccountActivity extends Activity {
         }
         page = screens.page;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        AccountScreens.keepUncovered(getWindow());
         UiHelper.setLocale(this);
         setTitle(R.string.remote_ultra_account_title);
         setContentView(R.layout.remote_ultra_account);
@@ -412,13 +414,26 @@ public final class AccountActivity extends Activity {
             return;
         }
         Uri file = data.getData();
+        boolean emptied = false; // until then it may be an older file of the person, still whole
         try (OutputStream to = getContentResolver().openOutputStream(file, "wt")) {
+            emptied = to != null;
             to.write(sheetText().getBytes(StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException e) { // whatever the program behind that folder throws
+            if (emptied) {
+                delete(file);
+            }
             page.sheetSaved(null);
             return;
         }
         page.sheetSaved(nameOf(file));
+    }
+
+    private void delete(Uri file) {
+        try {
+            DocumentsContract.deleteDocument(getContentResolver(), file);
+        } catch (IOException | RuntimeException e) {
+            // not every folder can, and the page says that nothing was saved
+        }
     }
 
     private String nameOf(Uri file) {
