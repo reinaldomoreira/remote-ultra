@@ -223,7 +223,8 @@ or Windows stops with an error that does not say why.
 The installer also asks whether the client may [contact servers on the internet](PRIVACY.md#desktop-client); silent: `CONTACT_INTERNET=0`,
 or with the same version already installed `ADDLOCAL=Offline` for no and `REMOVE=Offline` for yes. `ADDLOCAL=ALL` also means no.
 
-Besides the program it adds a firewall rule, the opening of invitation links (once `packaging/brand.json` has their page) and, with the host, a service, another firewall rule and the virtual display
+Besides the program it adds a firewall rule, the opening of invitation links (only once `packaging/brand.json` has
+their page) and, with the host, a service, another firewall rule and the virtual display
 driver. If Steam is installed, the host also sets up Steam's drivers for streaming sound. Microsoft's Visual C++ files are only
 in the client's folder, and GameInput is not installed; the client's own `.exe` does install both in Windows, where they stay.
 An uninstall leaves settings, pairings, logs, received files, Steam's sound drivers, a stock Sunshine turned off, the trust in the
