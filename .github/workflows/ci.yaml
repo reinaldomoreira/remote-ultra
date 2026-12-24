@@ -879,8 +879,12 @@ jobs:
           walk() {
             echo "== $1"
             name=$1; shift
-            timeout 600 adb shell am instrument -w -e pictures "$name" "$@" "$id.debug.test/com.limelight.remote_ultra.AccountWalk" | tee walk.txt
-            grep -q 'INSTRUMENTATION_CODE: -1' walk.txt || failed=1
+            timeout 240 adb shell am instrument -w -e pictures "$name" "$@" "$id.debug.test/com.limelight.remote_ultra.AccountWalk" | tee walk.txt
+            grep -q 'INSTRUMENTATION_CODE: -1' walk.txt || {
+              failed=1
+              adb shell "kill -3 \$(pidof $id.debug)"; sleep 3
+              adb shell 'cat /data/anr/trace*' | grep -A 25 '^"main"\|^"Instr' | head -n 80
+            }
           }
           adb shell 'wm size 720x1280; wm density 320; cmd uimode night no'
           walk phone-en-light -e language en
