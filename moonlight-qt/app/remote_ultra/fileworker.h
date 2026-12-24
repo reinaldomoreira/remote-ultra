@@ -46,7 +46,7 @@ class FilePacing
 {
 public:
     // Before a file starts, while the network is as quiet as it gets.
-    void prepare(quint32 rttMs);
+    void prepare(quint32 rttMs, bool upload = false);
 
     // How long to wait before the next chunk. rttMs: 0 if unknown, here and above.
     // burstMs: how long the chunk kept the network busy, 0 if unknown or too short to tell.
@@ -59,12 +59,14 @@ public:
     qint64 bitsPerSecond() const { return m_Rate; }
 
 private:
-    static constexpr qint64 FIRST_CHUNK_BYTES = 64 * 1024; // at most, of a file
+    static constexpr qint64 FIRST_CHUNK_BYTES = 64 * 1024; // at most, of a download
 
     void follow(quint32 rttMs); // the shortest round trip
+    qint64 chunkMs() const; // how much of the speed goes in one chunk
 
     qint64 m_Rate = 20 * 1000 * 1000;
     quint32 m_BaselineMs = 0;
+    int m_SlowestSettles = 0; // in a row, that changed nothing at the minimum speed
     qint64 m_SettleMs = 0; // left until the round trip shows the last slowdown
     qint64 m_PauseMs = 0; // the last one
     qint64 m_MaxChunk = FIRST_CHUNK_BYTES; // what the stream can wait for, as far as is known

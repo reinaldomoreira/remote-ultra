@@ -180,6 +180,44 @@ namespace
     };
 }
 
+struct SimulatedLink
+{
+    double mbps; // that the file reached
+    double rttMs; // on average, as the pacing saw it
+};
+
+// A link that only the file and the stream's measurement use, without a clock: one chunk after another, and an average of
+// the round trip like ENet's, from a packet every 97 ms, not 100, so that it doesn't keep step with the chunks.
+static SimulatedLink transfer(int mbps, const std::function<int(qint64 ms)>& rttAt, int seconds, bool upload)
+{
+    FilePacing pacing;
+    int average = rttAt(0);
+    pacing.prepare(average, upload);
+
+    qint64 sent = 0, now = 0, nextPacket = 0, rttSum = 0, chunks = 0;
+    while (now < seconds * 1000) {
+        const qint64 chunk = pacing.chunkBytes();
+        const qint64 burst = chunk * 8 / (mbps * 1000);
+        const qint64 arrives = now + rttAt(now) / 2; // at the slowest part of the link
+        const qint64 answered = now + rttAt(now) + burst + 5;
+        const auto measure = [&](qint64 until) {
+            for (; nextPacket <= until; nextPacket += 97) {
+                const bool waits = nextPacket >= arrives && nextPacket < arrives + burst;
+                const int rtt = rttAt(nextPacket) + int(waits ? arrives + burst - nextPacket : 0);
+                average += rtt >= average ? (rtt - average + 7) / 8 : -((average - rtt + 7) / 8);
+            }
+        };
+        measure(answered);
+        const int pause = pacing.pauseMs(chunk, answered - now, quint32(average), upload ? 0 : burst);
+        sent += chunk;
+        now = answered + pause;
+        measure(now);
+        rttSum += average;
+        chunks++;
+    }
+    return { sent * 8 / 1000.0 / now, double(rttSum) / chunks };
+}
+
 class TestFiles : public QObject
 {
     Q_OBJECT
@@ -317,10 +355,42 @@ private slots:
     {
         FilePacing pacing;
         pacing.prepare(10);
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 6; i++) {
             pacing.pauseMs(0, 1000, 50);
         }
         QCOMPARE(pacing.bitsPerSecond(), qint64(2000000));
+    }
+
+    void pacingRecoversWhenTheRoundTripStaysLonger()
+    {
+        // From 20 to 50 ms after 10 seconds
+        const SimulatedLink link = transfer(100, [](qint64 ms) { return ms < 10000 ? 20 : 50; }, 60, false);
+        QVERIFY2(link.mbps > 15, qPrintable(QString::number(link.mbps)));
+    }
+
+    void pacingNeverTakesItsOwnQueueForTheNetwork()
+    {
+        // So slow that the minimum speed fills most of it
+        const SimulatedLink link = transfer(3, [](qint64) { return 2; }, 60, true);
+        QVERIFY2(link.rttMs < 11, qPrintable(QString::number(link.rttMs)));
+    }
+
+    // atLeast: what the first version of the pacing, with chunks of 50 ms and up to 256 KB, reached on the same link
+    void uploadsStartFastOverALongRoundTrip_data()
+    {
+        QTest::addColumn<int>("rtt");
+        QTest::addColumn<double>("atLeast");
+        QTest::newRow("50 ms") << 50 << 27.2;
+        QTest::newRow("100 ms") << 100 << 15.9;
+        QTest::newRow("200 ms") << 200 << 8.4;
+    }
+
+    void uploadsStartFastOverALongRoundTrip()
+    {
+        QFETCH(int, rtt);
+        QFETCH(double, atLeast);
+        const SimulatedLink link = transfer(100, [rtt](qint64) { return rtt; }, 5, true);
+        QVERIFY2(link.mbps >= atLeast, qPrintable(QString::number(link.mbps)));
     }
 
     void pacingSlowsDownOnceUntilTheRoundTripShowsIt()

@@ -42,6 +42,7 @@
 #define MAX_BITS_PER_SECOND (1000 * 1000 * 1000)
 #define MAX_RTT_GROWTH_MS 5
 #define CHUNK_MS 25 // of the speed, in one chunk
+#define SLOWEST_SETTLES 3 // at the minimum speed, until a longer round trip is taken for the network's own
 #define SETTLE_MS 1000 // the round trip is an average, which takes about this long to follow a change
 #define STREAM_WAIT_MS 2 // that chunks may add to a packet of the stream, on average: well below MAX_RTT_GROWTH_MS
 
@@ -148,10 +149,11 @@ QString FileRules::displayName(const QString& name)
     return text.size() <= 32 ? text : text.left(18) + "..." + text.right(11);
 }
 
-void FilePacing::prepare(quint32 rttMs)
+void FilePacing::prepare(quint32 rttMs, bool upload)
 {
     follow(rttMs);
-    m_MaxChunk = qMin(m_MaxChunk, FIRST_CHUNK_BYTES); // uploads and small files let it grow without a measurement
+    // Small files let it grow without a measurement. An upload never has one, so nothing would tell when to stop growing it.
+    m_MaxChunk = upload ? FileRules::CHUNK_BYTES : qMin(m_MaxChunk, FIRST_CHUNK_BYTES);
 }
 
 void FilePacing::follow(quint32 rttMs)
@@ -169,6 +171,11 @@ int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 bu
     if (rttMs > m_BaselineMs + MAX_RTT_GROWTH_MS) {
         // Only once until the round trip can show the effect, or one growth would take the speed down to the minimum
         if (m_SettleMs <= 0) {
+            // What remains when the file hardly sends anything is not its doing: another route, or a worse Wi-Fi
+            if (m_Rate == MIN_BITS_PER_SECOND && ++m_SlowestSettles == SLOWEST_SETTLES) {
+                m_BaselineMs = rttMs;
+                m_SlowestSettles = 0;
+            }
             if (bytes >= FileRules::MIN_CHUNK_BYTES) {
                 m_Rate = qMin(m_Rate, bytes * 8 * 1000 / qMax<qint64>(1, elapsedMs)); // what it reached, not what was allowed
             }
@@ -177,7 +184,9 @@ int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 bu
         }
     }
     else if (rttMs != 0) {
-        m_Rate = qMin<qint64>(MAX_BITS_PER_SECOND, m_Rate + m_Rate / 10);
+        // A long round trip has fewer chunks to grow with
+        m_Rate = qMin<qint64>(MAX_BITS_PER_SECOND, m_Rate + m_Rate / 10 * chunkMs() / CHUNK_MS);
+        m_SlowestSettles = 0;
     }
     m_PauseMs = qMax<qint64>(0, bytes * 8 * 1000 / m_Rate - elapsedMs);
 
@@ -190,10 +199,15 @@ int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 bu
     return int(m_PauseMs);
 }
 
+// Each chunk waits for the answer to the one before, so a long round trip needs larger ones for the same speed
+qint64 FilePacing::chunkMs() const
+{
+    return qMax<qint64>(CHUNK_MS, m_BaselineMs);
+}
+
 qint64 FilePacing::chunkBytes() const
 {
-    // Each chunk waits for the answer to the one before, so a long round trip needs larger ones for the same speed
-    return qMin(m_MaxChunk, m_Rate / 8 * qMax<qint64>(CHUNK_MS, m_BaselineMs) / 1000);
+    return qMin(m_MaxChunk, m_Rate / 8 * chunkMs() / 1000);
 }
 
 static bool isId(const QByteArray& id)
@@ -473,7 +487,7 @@ void FileWorker::next()
     }
     if (!m_Jobs.isEmpty()) {
         m_Running = true;
-        m_Pacing.prepare(m_RttMs());
+        m_Pacing.prepare(m_RttMs(), m_Jobs.first().upload);
         m_Jobs.first().upload ? openUpload() : openDownload();
         return;
     }
