@@ -14,8 +14,6 @@ on:
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
     - cron: '17 5 * * *'
-  push: # TEMPORARY
-    branches: [wt/focus-and-warning]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -38,21 +36,21 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: 'true'
-      moonlight: 'true'
-      android: 'false'
-      stream: 'false'
-      microphone: 'false'
-      client-windows: 'false'
-      virtual-macos: 'false'
-      keyboard: 'false'
-      kde: 'false'
-      account: 'false'
-      cross-os: 'false'
-      stream-android: 'false'
-      nat-lab: 'false'
-      packaging: 'false'
-      packaging-windows: 'false'
+      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
+      stream: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream }}
+      microphone: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.microphone }}
+      client-windows: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.client-windows }}
+      virtual-macos: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.virtual-macos }}
+      keyboard: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.keyboard }}
+      kde: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.kde }}
+      account: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.account }}
+      cross-os: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.cross-os }}
+      stream-android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream-android }}
+      nat-lab: ${{ steps.filter.outputs.nat-lab }}
+      packaging: ${{ steps.filter.outputs.packaging }}
+      packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1397,7 +1395,7 @@ jobs:
   stream-cross-os: # our host on Linux and our client on Windows, then the other way round
     needs: [changes, sunshine-windows, moonlight, sunshine-linux, moonlight-linux]
     # The builds of a fork the PR doesn't touch are skipped, and then this is too
-    if: false # TEMPORARY
+    if: ${{ !cancelled() && needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' && needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success' }}
     runs-on: windows-2025 # not WINDOWS_RUNNER: it changes the machine
     timeout-minutes: 20
     defaults:
