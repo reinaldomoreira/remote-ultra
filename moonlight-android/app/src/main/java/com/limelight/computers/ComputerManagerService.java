@@ -809,45 +809,37 @@ public class ComputerManagerService extends Service {
         return true;
     }
 
-    // remote_ultra: changes the entry of this computer while no poll does. change: true if it did. Null if there is no entry
+    // remote_ultra: changes the entry of this computer. change: true if it did. Null if there is no entry. It doesn't take the
+    // networkLock, which a computer that answers slowly can hold: a poll keeps these fields, and if it saves an older entry at
+    // the same moment, its next answer saves this one
     public ComputerDetails changeComputer(ComputerDetails computer, boolean add, Predicate<ComputerDetails> change) {
         if (!getLocalDatabaseReference()) {
             return null;
         }
 
         try {
-            ComputerDetails changed = null;
-            while (changed == null) {
-                PollingTuple known;
-                synchronized (pollingTuples) {
-                    known = findTupleByServerIdLocked(computer.serverId);
-                    for (PollingTuple tuple : pollingTuples) {
-                        // Paired before computers had a server ID, and not migrated yet
-                        if (known == null && computer.serverCert.equals(tuple.computer.serverCert)) {
-                            known = tuple;
-                        }
-                    }
-                    if (known == null) {
-                        if (!add) {
-                            return null;
-                        }
-                        dbManager.updateComputer(computer);
-                        changed = addTuple(computer);
-                        break;
+            ComputerDetails changed;
+            synchronized (pollingTuples) {
+                PollingTuple known = findTupleByServerIdLocked(computer.serverId);
+                for (PollingTuple tuple : pollingTuples) {
+                    // Paired before computers had a server ID, and not migrated yet
+                    if (known == null && computer.serverCert.equals(tuple.computer.serverCert)) {
+                        known = tuple;
                     }
                 }
-
-                // The order of the locks everywhere: networkLock -> pollingTuples
-                synchronized (known.networkLock) {
-                    synchronized (pollingTuples) {
-                        if (pollingTuples.contains(known)) {
-                            changed = known.computer;
-                            if (!change.test(changed)) {
-                                return changed;
-                            }
-                            dbManager.updateComputer(changed);
-                        }
+                if (known == null) {
+                    if (!add) {
+                        return null;
                     }
+                    dbManager.updateComputer(computer);
+                    changed = addTuple(computer);
+                }
+                else {
+                    changed = known.computer;
+                    if (!change.test(changed)) {
+                        return changed;
+                    }
+                    dbManager.updateComputer(changed);
                 }
             }
 
@@ -1080,15 +1072,16 @@ public class ComputerManagerService extends Service {
         ParallelPollTuple manualInfo = new ParallelPollTuple(details.manualAddress, details);
         ParallelPollTuple remoteInfo = new ParallelPollTuple(details.remoteAddress, details);
         ParallelPollTuple ipv6Info = new ParallelPollTuple(details.ipv6Address, details);
+        ParallelPollTuple accountInfo = new ParallelPollTuple(details.accountAddress, details);
 
         // For CA-trusted hosts, try manualAddress (the verified DNS hostname) ahead
         // of IP literals so startup polling hits it first.
         ParallelPollTuple[] orderedTuples;
         if (details.isCaTrustedIdentity()) {
-            orderedTuples = new ParallelPollTuple[] { manualInfo, localInfo, remoteInfo, ipv6Info };
+            orderedTuples = new ParallelPollTuple[] { manualInfo, localInfo, remoteInfo, ipv6Info, accountInfo };
         }
         else {
-            orderedTuples = new ParallelPollTuple[] { localInfo, manualInfo, remoteInfo, ipv6Info };
+            orderedTuples = new ParallelPollTuple[] { localInfo, manualInfo, remoteInfo, ipv6Info, accountInfo };
         }
 
         // These must be started in order of precedence for the deduplication algorithm

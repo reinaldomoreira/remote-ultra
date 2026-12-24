@@ -222,7 +222,9 @@ final class AccountFormat {
 
     /** Takes 128 MiB and up to seconds. words: normalized. */
     static byte[] accountKey(byte[] words, byte[] seed) {
-        byte[] key = AccountCrypto.scrypt(words, AccountCrypto.join(AccountCrypto.label("account"), seed));
+        byte[] salt = AccountCrypto.join(AccountCrypto.label("account"), seed);
+        byte[] key = AccountCrypto.scrypt(words, salt);
+        AccountCrypto.erase(salt);
         if (key == null) {
             throw new Refusal("no_memory");
         }
@@ -328,7 +330,7 @@ final class AccountFormat {
         byte[] sender = publicOf(from);
         byte[] head = AccountCrypto.join(new byte[] {1}, sender);
         byte[] key = agree(from, to, "envelope", sender, to);
-        return AccountCrypto.join(head, nonce, AccountCrypto.encrypt(key, nonce, AccountCrypto.join(head, to), text));
+        return AccountCrypto.join(head, nonce, sealOnce(key, nonce, AccountCrypto.join(head, to), text));
     }
 
     static Opened openDevice(byte[] mine, byte[] envelope) {
@@ -336,8 +338,25 @@ final class AccountFormat {
         byte[] sender = Arrays.copyOfRange(envelope, 1, 33);
         byte[] receiver = publicOf(mine);
         byte[] key = agree(mine, sender, "envelope", sender, receiver);
-        return new Opened(hex(sender), orUnreadable(AccountCrypto.decrypt(key, Arrays.copyOfRange(envelope, 33, 45),
-                AccountCrypto.join(Arrays.copyOf(envelope, 33), receiver), Arrays.copyOfRange(envelope, 45, envelope.length))));
+        return new Opened(hex(sender), openOnce(key, Arrays.copyOfRange(envelope, 33, 45),
+                AccountCrypto.join(Arrays.copyOf(envelope, 33), receiver), Arrays.copyOfRange(envelope, 45, envelope.length)));
+    }
+
+    /** With a key that nothing else uses. */
+    private static byte[] sealOnce(byte[] key, byte[] nonce, byte[] extra, byte[] text) {
+        try {
+            return AccountCrypto.encrypt(key, nonce, extra, text);
+        } finally {
+            AccountCrypto.erase(key);
+        }
+    }
+
+    private static byte[] openOnce(byte[] key, byte[] nonce, byte[] extra, byte[] sealed) {
+        try {
+            return orUnreadable(AccountCrypto.decrypt(key, nonce, extra, sealed));
+        } finally {
+            AccountCrypto.erase(key);
+        }
     }
 
     static byte[] sealShared(byte kind, byte[] key, byte[] text) {
@@ -370,14 +389,13 @@ final class AccountFormat {
         // The key is used once, so the nonce is constant
         byte[] sender = publicOf(ephemeral);
         byte[] key = agree(ephemeral, to, name, sender, to);
-        return AccountCrypto.join(sender, AccountCrypto.encrypt(key, new byte[AccountCrypto.NONCE], new byte[0], secret));
+        return AccountCrypto.join(sender, sealOnce(key, new byte[AccountCrypto.NONCE], new byte[0], secret));
     }
 
     static byte[] openSecret(String name, byte[] mine, byte[] sealed) {
         byte[] sender = Arrays.copyOf(sealed, 32);
         byte[] key = agree(mine, sender, name, sender, publicOf(mine));
-        return orUnreadable(AccountCrypto.decrypt(key, new byte[AccountCrypto.NONCE], new byte[0],
-                Arrays.copyOfRange(sealed, 32, Math.max(sealed.length, 32))));
+        return openOnce(key, new byte[AccountCrypto.NONCE], new byte[0], Arrays.copyOfRange(sealed, 32, Math.max(sealed.length, 32)));
     }
 
     // Fields
@@ -699,8 +717,17 @@ final class AccountFormat {
         } catch (Refusal refusal) {
             return null;
         }
-        byte[] made = accountKey(words, seed);
-        return hex(signerOf(made)).equals(signer) ? made : null;
+        byte[] made;
+        try {
+            made = accountKey(words, seed);
+        } finally {
+            AccountCrypto.erase(seed);
+        }
+        if (!hex(signerOf(made)).equals(signer)) {
+            AccountCrypto.erase(made);
+            return null;
+        }
+        return made;
     }
 
     static MergeAsks mergeAsks(Json mine, Json theirs) {
@@ -928,8 +955,15 @@ final class AccountFormat {
 
     /** The recovery key that the entry of a device holds. */
     static byte[] recoveryOf(Json entry, byte[] device) {
-        return entry.text("kind").equals("host") ? openSecret("host-recovery", device, raw(entry.text("recovery")))
-                                                 : recoveryKey(openSecret("seed", device, raw(entry.text("seed"))));
+        if (entry.text("kind").equals("host")) {
+            return openSecret("host-recovery", device, raw(entry.text("recovery")));
+        }
+        byte[] seed = openSecret("seed", device, raw(entry.text("seed")));
+        try {
+            return recoveryKey(seed);
+        } finally {
+            AccountCrypto.erase(seed);
+        }
     }
 
     // Recovery
