@@ -322,8 +322,9 @@ static int place(pid_t program, CGPoint origin, CGSize size) {
   }
   AXUIElementRef window = (__bridge AXUIElementRef) own[0];
   id position = CFBridgingRelease(AXValueCreate(kAXValueTypeCGPoint, &origin)), extent = CFBridgingRelease(AXValueCreate(kAXValueTypeCGSize, &size));
-  error = AXUIElementSetAttributeValue(window, kAXPositionAttribute, (__bridge CFTypeRef) position);
-  if (!error) error = AXUIElementSetAttributeValue(window, kAXSizeAttribute, (__bridge CFTypeRef) extent);
+  // In this order: right after a move from a small screen to a larger one, macOS changes only the height
+  error = AXUIElementSetAttributeValue(window, kAXSizeAttribute, (__bridge CFTypeRef) extent);
+  if (!error) error = AXUIElementSetAttributeValue(window, kAXPositionAttribute, (__bridge CFTypeRef) position);
   if (error) {
     return fail([NSString stringWithFormat:@"moving the window failed: %d", error]);
   }

@@ -17,10 +17,10 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 ## Phase 1: Multiple monitors
 
 - **1.1** Host: each session picks its monitor. *[Tested: two monitors at once, on Windows]*
-- **1.2** Client: one window per remote monitor, opened with one click, positions remembered. *[Tested at 30 fps on Linux with clicks in the app; positions also on Windows with a scaled screen. On macOS the same as on Linux, on one Mac in CI, in software, with a virtual second monitor. Under a Wayland compositor the windows run through XWayland, untested]*
-- **1.3** Mouse and keyboard move between windows; audio plays once. *[Tested at 30 fps on Linux; and on Windows, without a look at the picture or the frame rate, the keys only as far as the host receives them, and the sound as far as what each window plays, not through a sound card. On macOS at 30 fps on one Mac in CI, where it shows what the host clicks and types but not that an app there reacts]*
+- **1.2** Client: one window per remote monitor, opened with one click, positions remembered. *[Tested on Linux with clicks in the app; positions also on Windows with a scaled screen. On macOS the same as on Linux, on one Mac in CI, in software, with a virtual second monitor. The frame rate was not measured. Under a Wayland compositor the windows run through XWayland, untested]*
+- **1.3** Mouse and keyboard move between windows; audio plays once. *[Tested on Linux, without measuring the frame rate; and on Windows, without a look at the picture or the frame rate, the keys only as far as the host receives them, and the sound as far as what each window plays, not through a sound card. On macOS on one Mac in CI, in software, without measuring the frame rate: it shows where the host moves the pointer, that it then clicks once on that monitor and what it types, not where on the monitor the click lands or that an app there reacts]*
 - **1.4** Monitors have clear names (name, position, resolution) and appear in the app list, so stock phone apps can choose one. *[Built: the list tested on Windows, and with stock Moonlight on an emulated Android phone against a Linux host]*
-- **1.5** Minimal in-session menu: monitor, quality, quit. *[Tested at 30 fps on Linux and macOS; and on Windows, without a look at the picture or the frame rate]*
+- **1.5** Minimal in-session menu: monitor, quality, quit. *[Tested on Linux, and on macOS on one Mac in CI, in software, both without measuring the frame rate; and on Windows, without a look at the picture or the frame rate]*
 
 ## Phase 1B: Easy start
 

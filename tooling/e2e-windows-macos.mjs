@@ -246,7 +246,8 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
     ask('place', pid, ...targets[monitor]);
     await sleep(1000);
     const left = place(windowOf(pid));
-    if (!inside(left, screens[2 - monitor])) throw new Error(`could not move the window: ${JSON.stringify(left)}`);
+    const [x, y, width, height] = targets[monitor];
+    if (!isDeepStrictEqual(left, { x, y, width, height })) throw new Error(`could not move the window: ${JSON.stringify(left)}`);
     await quit(pid);
     pid = await reopen(monitor);
     const back = place(windowOf(pid));
