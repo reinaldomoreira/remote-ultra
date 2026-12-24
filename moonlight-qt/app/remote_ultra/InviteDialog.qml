@@ -45,7 +45,8 @@ NavigableDialog {
         case "ready":
             return qsTr("This invitation is for the computer of whoever sent it to you: you will see their computer, not one of yours. Go on only if you know who sent it.")
         case "asking":
-            return !number ? qsTr("Asking the computer...") : qsTr("Tell this number to the computer's owner, who has to type it there:")
+            return !number ? qsTr("Asking the computer...") + (invite.silent ? "\n\n" + qsTr("No answer from the server yet. Check your internet.") : "") :
+                             qsTr("Tell this number to the computer's owner, who has to type it there:")
         case "connecting":
             return qsTr("\"%1\" let you in. Looking for it...").arg(invite.name)
         case "connected":
@@ -63,6 +64,8 @@ NavigableDialog {
             return qsTr("This invitation needs a newer version of the app. Update the app and open the link again.")
         case "internet_off":
             return qsTr("Invitations need the internet. In the settings, turn on \"Contact servers on the internet\" and open the link again.")
+        case "no_mailbox":
+            return qsTr("The server of the invitations did not answer. Check the internet connection of this device and try again.")
         case "offline":
             return qsTr("The computer did not answer. It is off, or the invitation is over: one lasts 24 hours at most. Ask its owner.")
         case "refused":
@@ -111,16 +114,6 @@ NavigableDialog {
                 Qt.callLater(focusText)
             }
         }
-    }
-
-    component DialogButton: Button {
-        flat: true
-        Keys.onReturnPressed: (event) => { if (!event.isAutoRepeat) clicked() }
-        Keys.onEnterPressed: (event) => { if (!event.isAutoRepeat) clicked() }
-        Keys.onRightPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
-        Keys.onLeftPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocusReason)
-        Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
-        Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocusReason)
     }
 
     component Paragraph: Label {
@@ -185,7 +178,7 @@ NavigableDialog {
             }
             DialogButton {
                 objectName: "inviteAsk"
-                visible: ["ready", "offline", "refused", "busy", "gave_up", "ended"].includes(step)
+                visible: ["ready", "no_mailbox", "offline", "refused", "busy", "gave_up", "ended"].includes(step)
                 text: step === "ready" ? qsTr("Ask") : qsTr("Ask again")
                 onClicked: invite.ask()
             }

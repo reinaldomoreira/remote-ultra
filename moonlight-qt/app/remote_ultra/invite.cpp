@@ -10,6 +10,7 @@
 using namespace AccountFormat;
 
 #define INTERVAL_SECONDS 5
+#define SILENT_SECONDS 20
 #define GIVE_UP_SECONDS 330 // the host itself waits 300 s
 
 template<typename Function> auto Invite::guarded(Function function)
@@ -71,10 +72,17 @@ void Invite::ask()
         return;
     }
     m_Generation++;
+    m_Answered = false;
     m_Session = { m_Session.code, {}, randomBytes(32), {}, false };
     m_Session.ask = write({ { "type", "ask" }, { "id", hex(randomBytes(16)) }, { "commit", inviteCommit(m_Session.nonce) }, { "name", m_Config.name },
                             { "certificate", QString::fromLatin1(m_Config.certificate.toBase64()) } });
-    m_Config.wait(GIVE_UP_SECONDS * 1000, guarded([this]() { end("gave_up"); }));
+    m_Config.wait(GIVE_UP_SECONDS * 1000, guarded([this]() {
+        end(!m_Number.isEmpty() ? "gave_up" : m_Answered ? "offline" : "no_mailbox");
+    }));
+    m_Config.wait(SILENT_SECONDS * 1000, guarded([this]() {
+        m_Silent = !m_Answered;
+        emit changed();
+    }));
     setState("asking");
     send(true);
 }
@@ -99,6 +107,11 @@ void Invite::send(bool first)
         : write({ { "type", "open" }, { "id", parse(m_Session.ask)["id"] }, { "nonce", hex(m_Session.nonce) } });
     const InviteKeys keys = inviteKeys(m_Session.code);
     m_Config.post(keys.topic, sealShared(INVITE, keys.request, text), guarded([this, first](int status, const QByteArray& body) {
+        if (status != 0 && !m_Answered) {
+            m_Answered = true;
+            m_Silent = false;
+            emit changed();
+        }
         if (status == 404 && first) {
             end("offline"); // the link is over, or the computer is off
             return;
@@ -177,5 +190,6 @@ void Invite::setState(const QString& state)
 {
     m_State = state;
     m_Number.clear();
+    m_Silent = false;
     emit changed();
 }

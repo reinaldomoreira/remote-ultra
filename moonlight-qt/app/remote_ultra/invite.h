@@ -19,11 +19,13 @@ class Invite : public QObject
     Q_PROPERTY(bool available READ available CONSTANT)
     // "none", "ready": there is an invitation, "asking", "connecting": approved and in the list, and its addresses are tried,
     // "connected", "unreachable": none answered (reason), "no_address": it sent none to try, so it is not in the list (reason).
-    // Or why there is no access: "bad_code", "unknown_version", "internet_off", "offline", "refused", "busy", "gave_up",
+    // Or why there is no access: "bad_code", "unknown_version", "internet_off", "no_mailbox", "offline", "refused", "busy", "gave_up",
     // "ended": an answer that is not to be trusted, "other_certificate": the list has this computer with another one, which stays
     Q_PROPERTY(QString state READ state NOTIFY changed)
     // With "asking": the four digits for the owner, empty until the computer has answered
     Q_PROPERTY(QString number READ number NOTIFY changed)
+    // With "asking": nothing has answered for a while, not even the mailbox
+    Q_PROPERTY(bool silent READ silent NOTIFY changed)
     // Once approved: what the computer calls itself, and why it may be out of reach
     Q_PROPERTY(QString name READ name NOTIFY changed)
     Q_PROPERTY(QString reason READ reason NOTIFY changed)
@@ -51,6 +53,7 @@ public:
     bool available() const;
     QString state() const { return m_State; }
     QString number() const { return m_Number; }
+    bool silent() const { return m_Silent; }
     QString name() const { return m_Name; }
     QString reason() const { return m_Reason; }
 
@@ -75,6 +78,8 @@ private:
     Config m_Config;
     MailboxClient m_Mailbox;
     AccountFormat::InviteAsked m_Session; // without a code there is nothing to ask
+    bool m_Answered = false; // the mailbox, to this request
+    bool m_Silent = false;
     int m_Generation = 0; // answers to a request that is over are dropped
     QString m_State = "none";
     QString m_Number;

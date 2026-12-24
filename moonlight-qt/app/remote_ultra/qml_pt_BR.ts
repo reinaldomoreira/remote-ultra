@@ -1479,6 +1479,14 @@ Segure Start para desativar</translation>
 <context>
     <name>InviteDialog</name>
     <message>
+        <source>The server of the invitations did not answer. Check the internet connection of this device and try again.</source>
+        <translation>O servidor dos convites não respondeu. Verifique a conexão com a internet deste dispositivo e tente novamente.</translation>
+    </message>
+    <message>
+        <source>No answer from the server yet. Check your internet.</source>
+        <translation>O servidor ainda não respondeu. Verifique sua internet.</translation>
+    </message>
+    <message>
         <source>Enter the IP address of your host PC, or paste an invitation link:</source>
         <translation>Digite o endereço IP do PC host ou cole um link de convite:</translation>
     </message>

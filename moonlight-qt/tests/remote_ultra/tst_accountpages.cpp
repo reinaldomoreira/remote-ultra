@@ -363,6 +363,8 @@ class TestAccountPages : public QObject
             { "invite-unreachable", [](App& app) { invited(app, "unreachable"); } },
             { "invite-no-address", [](App& app) { invited(app, "no_address"); } },
             { "invite-other-certificate", [](App& app) { invited(app, "other_certificate"); } },
+            { "invite-silent", [](App& app) { invited(app, "asking"); s_StandIns["Invite"]->setProperty("silent", true); } },
+            { "invite-no-mailbox", [](App& app) { invited(app, "no_mailbox"); } },
             { "invite-refused", [](App& app) { invited(app, "refused"); } },
             { "notice", [](App& app) { app.account->setProperty("notices", QVariantList { notice("used_code", "DESKTOP-OFFICE", "host") }); QTRY_VERIFY(!app.notice().isEmpty()); } },
         };
@@ -398,10 +400,10 @@ private slots:
         qmlRegisterType<FakeComputers>("ComputerModel", 1, 0, "ComputerModel");
         standIn("ComputerManager", "signal computerAddCompleted(var success, var blocked); signal quitAppCompleted(var error); function startPolling() {} function stopPollingAsync() {} property string added; "
                                    "function addNewHostManually(address) { added = address }");
-        standIn("Invite", "property bool available: true; property string state: 'none'; property string number; property string name; property string reason; property var calls: []; "
-                          "signal changed(); function take(text) { if (!text.startsWith('remote-ultra:')) return false; calls.push('take ' + text); state = 'ready'; return true } "
+        standIn("Invite", "property bool available: true; property string state: 'none'; property string number; property bool silent: false; property string name; property string reason; property var calls: []; "
+                          "function take(text) { if (!text.startsWith('remote-ultra:')) return false; calls.push('take ' + text); state = 'ready'; return true } "
                           "function ask() { calls.push('ask'); state = 'asking' } function leave() { calls.push('leave'); state = 'none'; number = '' }");
-        standIn("InviteOpener", "property bool available: true; property string code; function clear() { code = '' }");
+        standIn("InviteOpener", "property string code; function clear() { code = '' }");
         standIn("AutoUpdateChecker", "signal updateAvailable(string version, string url)");
         standIn("SdlGamepadKeyNavigation", "property bool uiNavMode: false; function enable() {} function notifyWindowFocus(focus) {} function getConnectedGamepads() { return 0 } "
                                            "function setUiNavMode(on) { uiNavMode = on }");

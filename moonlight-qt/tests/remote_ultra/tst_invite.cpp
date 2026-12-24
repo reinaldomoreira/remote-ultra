@@ -405,9 +405,69 @@ private slots:
     {
         Friend app;
         app.ask();
+        app.answer(Friend::waiting());
         QCOMPARE(app.waits.first().ms, 330000);
         app.waits.first().then();
         QCOMPARE(app.invite->state(), "gave_up");
+    }
+
+    void givesUpBeforeTheNumber_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QString>("state");
+        QTest::newRow("no connection") << 0 << "no_mailbox";
+        QTest::newRow("mailbox out of order") << 503 << "offline";
+        QTest::newRow("computer does not answer") << 504 << "offline";
+    }
+
+    void givesUpBeforeTheNumber()
+    {
+        QFETCH(int, status);
+        QFETCH(QString, state);
+        Friend app;
+        app.ask();
+        app.posts.last().done(status, {});
+        app.waits[0].then();
+        QCOMPARE(app.invite->state(), state);
+    }
+
+    void silenceIsShownUntilTheFirstAnswer()
+    {
+        Friend app;
+        app.ask();
+        QCOMPARE(app.waits[1].ms, 20000);
+        app.posts.last().done(0, {});
+        QVERIFY(!app.invite->silent());
+        app.waits[1].then();
+        QVERIFY(app.invite->silent());
+        QCOMPARE(app.invite->state(), "asking");
+        app.waits.last().then();
+        app.posts.last().done(504, {});
+        QVERIFY(!app.invite->silent());
+        app.waits.last().then();
+        app.posts.last().done(0, {});
+        QVERIFY(!app.invite->silent());
+    }
+
+    void silenceStartsOverWithTheNextRequest()
+    {
+        Friend app;
+        app.ask();
+        app.posts.last().done(504, {});
+        app.waits[0].then();
+        app.waits.clear();
+        app.ask();
+        app.waits[1].then();
+        QVERIFY(app.invite->silent());
+    }
+
+    void mailboxThatAnsweredIsNotSilent()
+    {
+        Friend app;
+        app.ask();
+        app.answer(Friend::waiting());
+        app.waits[1].then();
+        QVERIFY(!app.invite->silent());
     }
 
     void lateAnswerChangesNothing()

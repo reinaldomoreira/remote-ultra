@@ -21,6 +21,7 @@
         <file>AccountLine.qml</file>
         <file>AccountPage.qml</file>
         <file>AccountSettings.qml</file>
+        <file>DialogButton.qml</file>
         <file>InviteDialog.qml</file>
         <file>ThisComputerButton.qml</file>
         <file>UpdateDialog.qml</file>
