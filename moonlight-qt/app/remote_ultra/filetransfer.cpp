@@ -1,5 +1,6 @@
 #include "filetransfer.h"
 #include "clipboardsdl3.h"
+#include "streamtext.h"
 
 #include "backend/nvcomputer.h"
 #include "utils.h"
@@ -84,7 +85,7 @@ void FileTransfer::send(const QStringList& paths)
         QMetaObject::invokeMethod(m_Worker, [worker = m_Worker, paths]() { worker->send(paths); }, Qt::QueuedConnection);
     }
     else {
-        setText("This host can't receive files", false);
+        setText(StreamText::tr("This host can't receive files"), false);
     }
 }
 
@@ -92,8 +93,8 @@ void FileTransfer::sendCopied()
 {
 #if !defined(Q_OS_WIN32) && !defined(Q_OS_MACOS)
     if (!Sdl3Clipboard::isSupported()) {
-        setText(WMUtils::isRunningDesktopEnvironment() ? "Can't read copied files here: drop them on the window"
-                                                       : "Can't read copied files here", status().busy);
+        setText(WMUtils::isRunningDesktopEnvironment() ? StreamText::tr("Can't read copied files here: drop them on the window")
+                                                       : StreamText::tr("Can't read copied files here"), status().busy);
         return;
     }
 #endif
@@ -104,7 +105,7 @@ void FileTransfer::sendCopied()
         }
     }
     if (paths.isEmpty()) {
-        setText("No files are copied on this computer", status().busy);
+        setText(StreamText::tr("No files are copied on this computer"), status().busy);
         return;
     }
     send(paths);

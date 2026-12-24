@@ -10,8 +10,7 @@
 #include "SDL_compat.h"
 
 // The menu over the stream (Ctrl+Alt+Shift+O). It only keeps state: the session feeds it events, draws
-// text() on the overlay and carries out the chosen action. Its text is not translated: the overlay's font
-// has no letters beyond ASCII.
+// text() on the overlay and carries out the chosen action.
 class StreamMenu
 {
 public:

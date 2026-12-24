@@ -42,7 +42,7 @@ namespace MicrophoneData
     // A datagram for the host. A sequence number must never be used twice with the same key.
     QByteArray packet(const QByteArray& key, const QByteArray& id, quint64 sequence, const QByteArray& payload);
 
-    // Text of the host in one line of ASCII, all that the font of the overlay has: letters lose their accents,
+    // Text of the host in one line of ASCII, which the overlay's font always has: letters lose their accents,
     // and what is left beyond ASCII, control and bidirectional characters included, is dropped.
     QString forOverlay(const QString& text, int maxLength);
 
