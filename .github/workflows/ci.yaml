@@ -1420,6 +1420,7 @@ jobs:
           pattern: '{host-windows,client-windows,installer-sunshine-linux,installer-moonlight-linux}'
           path: built
       - name: Stream
+        timeout-minutes: 15 # less than the job's, which would end without any log
         run: tooling/cross-os.sh built/host-windows built/client-windows built/installer-sunshine-linux/*.deb built/installer-moonlight-linux/*.AppImage
       - name: Logs
         if: failure()
