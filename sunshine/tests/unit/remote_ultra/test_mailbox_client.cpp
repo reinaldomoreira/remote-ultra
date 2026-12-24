@@ -20,7 +20,6 @@
 #include <iostream>
 
 // lib includes
-#include <boost/asio/connect.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ssl/stream.hpp>
 #include <boost/beast/core/buffers_to_string.hpp>
@@ -369,51 +368,11 @@ namespace {
     EXPECT_EQ(wait(result).status, 0);
   }
 
-#ifdef _WIN32
-  TEST_F(MailboxClientTest, TemporaryWhatWindowsSays) {
-    if (!std::getenv("RU_PROBE")) {
-      GTEST_SKIP();
-    }
-    for (const auto *const host : {"www.cloudflare.com", "letsencrypt.org", "www.ssl.com", "untrusted-root.badssl.com"}) {
-      asio::io_context context;
-      asio::ssl::context tls {asio::ssl::context::tls_client};
-      asio::ssl::stream<socket_t> stream {context, tls};
-      asio::connect(stream.next_layer(), asio::ip::tcp::resolver {context}.resolve(host, "443"));
-      SSL_set_tlsext_host_name(stream.native_handle(), host);
-      stream.handshake(asio::ssl::stream_base::client);
-      auto *const chain = SSL_get_peer_cert_chain(stream.native_handle());
-      for (int i = 0; i < sk_X509_num(chain); ++i) {
-        const auto der = format::to_der(sk_X509_value(chain, i));
-        const auto *const certificate = CertCreateCertificateContext(X509_ASN_ENCODING, reinterpret_cast<const BYTE *>(der.data()), static_cast<DWORD>(der.size()));
-        char subject[256] {};
-        char issuer[256] {};
-        CertGetNameStringA(certificate, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, subject, sizeof(subject));
-        CertGetNameStringA(certificate, CERT_NAME_SIMPLE_DISPLAY_TYPE, CERT_NAME_ISSUER_FLAG, nullptr, issuer, sizeof(issuer));
-        for (const DWORD flags : {0x2000UL, 0UL}) {
-          for (const bool usage : {true, false}) {
-            char server[] = szOID_PKIX_KP_SERVER_AUTH;
-            char *usages[] {server};
-            CERT_CHAIN_PARA wanted {};
-            wanted.cbSize = sizeof(wanted);
-            if (usage) {
-              wanted.RequestedUsage.Usage = {1, usages};
-            }
-            PCCERT_CHAIN_CONTEXT found = nullptr;
-            const auto begin = std::chrono::steady_clock::now();
-            const bool ok = CertGetCertificateChain(nullptr, certificate, nullptr, nullptr, &wanted, flags, nullptr, &found);
-            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin).count();
-            std::cout << "WINDOWS " << host << " " << i << " [" << subject << "] by [" << issuer << "] flags " << std::hex << flags << " usage " << usage << " ok " << ok << " error " << (found ? found->TrustStatus.dwErrorStatus : 0) << std::dec << " elements " << (found ? found->rgpChain[0]->cElement : 0) << " ms " << ms << std::endl;
-          }
-        }
-      }
-    }
-  }
-#endif
-
   TEST_F(MailboxClientTest, TemporaryPublicServers) {
     if (!std::getenv("RU_PROBE")) {
       GTEST_SKIP();
     }
+    std::ofstream report {"probe.txt"};  // the output of a test that passes is not shown
     const auto ask = [](const std::string &host) {
       client_t client {{true, host, "443"}};
       auto result = exchange_once(client);
@@ -427,12 +386,12 @@ namespace {
         ++tries;
         status = ask(host);
       }
-      std::cout << "PROBE " << host << " status " << status << " tries " << tries << std::endl;
+      report << "PROBE " << host << " status " << status << " tries " << tries << std::endl;
       EXPECT_NE(status, 0U) << host;
     }
     for (const auto *const host : {"untrusted-root.badssl.com", "self-signed.badssl.com", "wrong.host.badssl.com", "expired.badssl.com"}) {
       const auto status = ask(host);
-      std::cout << "PROBE " << host << " status " << status << std::endl;
+      report << "PROBE " << host << " status " << status << std::endl;
       EXPECT_EQ(status, 0U) << host;
     }
   }
