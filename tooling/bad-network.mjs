@@ -53,6 +53,14 @@ export function link(conditions, seed) {
 }
 
 // Delivers in order what a link lets through; `send` returns how many ms the packet takes, Infinity when it is lost. Timers can be a system tick late (16 ms on Windows).
+const timed = [];
+export function timing() {
+  const all = timed.splice(0).filter(({ bytes }) => bytes > 16384);
+  const q = (key) => { const v = all.map((one) => one[key]).filter(Number.isFinite).sort((a, b) => a - b); return [0.1, 0.5, 0.9].map((p) => v[Math.floor(p * (v.length - 1))]?.toFixed(1)).join('/'); };
+  console.log(`TIMING ${all.length} requests:`, ...['bytes', 'arriving', 'longestGap', 'link', 'host', 'next'].map((key) => `${key} ${q(key)},`));
+  for (const one of all.slice(100, 104)) console.log('TIMING request', JSON.stringify(one));
+}
+
 function pipe(way) {
   const waiting = [];
   let timer;
@@ -93,12 +101,30 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
     // Without noDelay a small piece can wait 40 ms on Linux for the receiver to confirm the one before
     const server = createServer({ allowHalfOpen: true, noDelay: true }, (client) => {
       const host = connect({ host: HOST, port, allowHalfOpen: true, noDelay: true });
+      let one;
       const join = (from, to, way) => {
         sockets.add(from);
         from.on('data', (data) => {
+          const now = performance.now();
+          if (port === tcp[0] && from === client) {
+            if (!one || one.answered) {
+              if (one) one.next = now - one.answered;
+              one = { start: now, last: now, bytes: 0, longestGap: 0, pieces: [] };
+              timed.push(one);
+            }
+            one.longestGap = Math.max(one.longestGap, now - one.last);
+            one.last = now;
+            one.bytes += data.length;
+            one.arriving = now - one.start;
+            one.pieces.push([Math.round(one.arriving * 10) / 10, data.length]);
+          } else if (one && !one.answered) {
+            one.answered = now;
+            one.link = one.delivered - one.last;
+            one.host = now - one.delivered;
+          }
           for (let i = 0; i < data.length; i += PIECE) {
             const piece = data.subarray(i, i + PIECE);
-            way.send(piece.length, () => to.destroyed || to.write(piece), { reliable: true });
+            way.send(piece.length, () => { if (one && from === client) one.delivered = performance.now(); return to.destroyed || to.write(piece); }, { reliable: true });
           }
         });
         from.on('end', () => way.send(0, () => to.end(), { reliable: true }));

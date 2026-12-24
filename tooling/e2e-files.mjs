@@ -18,6 +18,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { count, lostFrames, requestedApps, sentFrames } from './e2e-sessions.mjs';
+import { timing } from './bad-network.mjs';
 import { CLIENT, HOST, settingsFile, stream, until, videoStats } from './e2e-stream.mjs';
 
 const OUTAGE_SECONDS = 15;
@@ -220,7 +221,9 @@ async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
   // Waits for a large file on its way, measures the stream, interrupts it, and waits for the rest
   const large = async (name, original, before) => {
     await until(`${name} is on its way`, 60, () => arrived() > 4 << 20);
+    timing();
     const during = await sample();
+    timing();
     const kept = arrived();
     check(kept, `${name} arrived before the measurement ended: use more --megabytes`);
     const sessions = started();
