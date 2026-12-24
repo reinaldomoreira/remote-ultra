@@ -66,7 +66,7 @@ private:
 
     qint64 m_Rate = 20 * 1000 * 1000;
     quint32 m_BaselineMs = 0;
-    int m_SlowestSettles = 0; // in a row, that changed nothing at the minimum speed
+    int m_SlowestSettles = 0; // that changed nothing at the minimum speed, since the round trip was last normal
     qint64 m_SettleMs = 0; // left until the round trip shows the last slowdown
     qint64 m_PauseMs = 0; // the last one
     qint64 m_MaxChunk = FIRST_CHUNK_BYTES; // what the stream can wait for, as far as is known
