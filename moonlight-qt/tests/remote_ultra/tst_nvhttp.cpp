@@ -4,6 +4,7 @@
 #include "backend/nvhttp.h"
 #include "remote_ultra/clipboardworker.h"
 #include "remote_ultra/fileworker.h"
+#include "remote_ultra/menu.h"
 #include "remote_ultra/microphone.h"
 
 #include <QBuffer>
@@ -416,6 +417,33 @@ private slots:
         QCOMPARE(int(host.activeHttpsPort), overHttps.contains("401") && pinned ? int(https.serverPort()) : ("5000" + id).toInt());
         host.setRemoteAddress(QHostAddress("198.51.100.9"));
         QCOMPARE(int(host.remoteAddress.port()), ("4000" + id).toInt());
+    }
+
+    void showsTheAccessOfTheLatestAnswer_data()
+    {
+        QTest::addColumn<QByteArray>("field");
+        QTest::addColumn<QString>("notice");
+        QTest::newRow("view") << QByteArray("<RemoteUltraAccess>view</RemoteUltraAccess>")
+                              << "View only: your mouse, keyboard and controllers do nothing here.";
+        QTest::newRow("gamepad") << QByteArray("<RemoteUltraAccess>gamepad</RemoteUltraAccess>")
+                                 << "Controllers only: your mouse and keyboard do nothing here.";
+        QTest::newRow("full access or a stock host") << QByteArray() << QString();
+        QTest::newRow("unknown") << QByteArray("<RemoteUltraAccess>other</RemoteUltraAccess>") << QString();
+    }
+
+    void showsTheAccessOfTheLatestAnswer()
+    {
+        QFETCH(QByteArray, field);
+        const KeyPair keys = newKeyPair();
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), 1), 1, certificate(keys, 1), true);
+        const auto answer = [&http](const QByteArray& access) {
+            return NvComputer(http, serverInfo("host", "1").replace("</root>", access + "</root>"));
+        };
+
+        NvComputer host = answer("<RemoteUltraAccess>before</RemoteUltraAccess>");
+        host.update(answer(field));
+
+        QTEST(StreamMenu::accessNotice(host.remoteUltraAccess), "notice");
     }
 
     void tellsWhyThePairedHostRefuses_data()

@@ -1207,6 +1207,14 @@
         <translation>Rede lenta: qualidade reduzida</translation>
     </message>
     <message>
+        <source>View only: your mouse, keyboard and controllers do nothing here.</source>
+        <translation>Somente ver: seu mouse, teclado e controles não têm efeito aqui.</translation>
+    </message>
+    <message>
+        <source>Controllers only: your mouse and keyboard do nothing here.</source>
+        <translation>Somente controle de jogo: seu mouse e teclado não têm efeito aqui.</translation>
+    </message>
+    <message>
         <source>Slow connection to PC
 Reduce your bitrate</source>
         <translation>Conexão lenta com o PC

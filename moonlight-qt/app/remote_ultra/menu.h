@@ -48,6 +48,8 @@ public:
     QString text() const;
     // text with lines of at most this many characters; the rest of a longer one goes to the next, indented as the items are
     static QString wrapped(const QString& text, int columns);
+    // What to tell a person with this access (NvComputer::remoteUltraAccess) at the start. Empty: nothing.
+    static QString accessNotice(const QString& access);
 
     // Command line (without the program) that reopens the stream after a choice. current: the arguments of
     // this process, which has no `stream` command when it was started from the GUI.

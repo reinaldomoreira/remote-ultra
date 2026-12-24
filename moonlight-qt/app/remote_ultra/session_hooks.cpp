@@ -31,6 +31,8 @@
 
 #define LOWERED_NOTICE_MS 10000
 
+#define ACCESS_NOTICE_MS 10000
+
 // Tells a process that continues a stream that the microphone was on
 #define MICROPHONE_VARIABLE "REMOTE_ULTRA_MICROPHONE_CUT_OFF"
 
@@ -601,6 +603,23 @@ bool Session::checkConnection()
     if (!m_ClipboardNotice.isEmpty() && now - m_ClipboardNoticeTicks >= FILES_NOTICE_MS) {
         showClipboardNotice(QString());
     }
+    if (!m_AccessChecked && lastFrame != 0) {
+        m_AccessChecked = true;
+        // Whoever continues a stream was told when it began. Read only now: the app polls the host until its window hides.
+        if (!Launcher::isContinuedStream()) {
+            QReadLocker lock(&m_Computer->lock);
+            m_AccessNotice = StreamMenu::accessNotice(m_Computer->remoteUltraAccess);
+        }
+        if (!m_AccessNotice.isEmpty() && !m_MenuOpen) {
+            refreshStatusOverlay();
+        }
+    }
+    else if (!m_AccessNotice.isEmpty() && now - m_FirstFrameTicks >= ACCESS_NOTICE_MS) {
+        m_AccessNotice.clear();
+        if (!m_MenuOpen) {
+            refreshStatusOverlay();
+        }
+    }
     if (noVideo != m_NoVideo || loweredNotice != m_LoweredNotice || poorNotice != m_PoorNotice) {
         m_NoVideo = noVideo;
         m_PoorNotice = poorNotice;
@@ -718,6 +737,9 @@ void Session::refreshStatusOverlay()
     }
     else if (m_PoorNotice) {
         lines << (m_StreamConfig.bitrate > 5000 ? StreamText::tr("Slow connection to PC\nReduce your bitrate") : StreamText::tr("Poor connection to PC"));
+    }
+    if (!m_AccessNotice.isEmpty()) {
+        lines << m_AccessNotice;
     }
     if (!m_MicrophoneText.isEmpty()) {
         lines << m_MicrophoneText;

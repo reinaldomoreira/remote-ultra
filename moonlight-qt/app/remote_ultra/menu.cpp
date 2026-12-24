@@ -180,6 +180,17 @@ QString StreamMenu::wrapped(const QString& text, int columns)
     return lines.join('\n');
 }
 
+QString StreamMenu::accessNotice(const QString& access)
+{
+    if (access == "view") {
+        return StreamText::tr("View only: your mouse, keyboard and controllers do nothing here.");
+    }
+    if (access == "gamepad") {
+        return StreamText::tr("Controllers only: your mouse and keyboard do nothing here.");
+    }
+    return QString();
+}
+
 QStringList StreamMenu::relaunchArguments(const QStringList& current, const QString& hostUuid,
                                           const QString& app, int bitrateKbps,
                                           const QStringList& newOptions)
