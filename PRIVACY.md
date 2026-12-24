@@ -35,7 +35,8 @@ Its server is not published, so the programs hide the account and contact nobody
   users. It asks for no name, e-mail or password.
 - **When the desktop client contacts it:** only on a device that is in an account, or while you add or recover one: when you
   open the list of your computers, connect to one, or change the account, and when one of them stops answering.
-- **When the host contacts it:** while its computer is in an account, it stays connected, so that your devices find it.
+- **When the host contacts it:** while its computer is in an account, it stays connected, so that your devices find it. Windows
+  may then fetch from Microsoft the certificate authority of our server, as it does for any program, if it doesn't have it yet.
 - **What it sees:** internet addresses, times, the size of the messages, the public key of the device that sends, and which
   of its mailboxes send to and answer each other. So it can tell which devices belong together.
 - **What it can't see:** the messages, the names of your devices, your words, or picture, sound, input and files, which never

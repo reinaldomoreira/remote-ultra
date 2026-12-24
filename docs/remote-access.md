@@ -147,7 +147,9 @@ still need one of the ways above.
   has the new list. *Hide* only takes the notice away: the client still tries to tell it each time you open the list of
   computers.
 - **Leave at the computer,** in the same place: the devices that the account added there lose access and their streams end;
-  those paired with a PIN stay. Your other devices still list the computer until you remove it there.
+  those paired with a PIN stay. The ones that you limited or switched off stay in the list, switched off, and get your choice
+  back if the computer joins again. If you remove one from the list, it would come back with full access; the page warns you.
+  Your other devices still list the computer until you remove it there.
 - **All devices lost:** *I lost my devices* on a new one asks for the recovery code and the five words, and one of your
   computers has to be on.
 - **After the app closed too early:** it shows the recovery code again at the next start, until you say that you have it. It
