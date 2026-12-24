@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push:
-    branches: [wt/files-pacing-2]
   # Host and client together: a PR may build only one of them. It also fills main's caches, the only ones a new PR can
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
@@ -28,7 +26,6 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read
   pull-requests: read # dorny/paths-filter lists the PR's files
 
 env:
@@ -39,21 +36,21 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: false
-      moonlight: true
-      android: false
-      stream: false
-      microphone: false
-      client-windows: false
-      virtual-macos: false
-      keyboard: false
-      kde: false
-      account: false
-      cross-os: false
-      stream-android: false
-      nat-lab: false
-      packaging: false
-      packaging-windows: false
+      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
+      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
+      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
+      stream: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream }}
+      microphone: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.microphone }}
+      client-windows: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.client-windows }}
+      virtual-macos: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.virtual-macos }}
+      keyboard: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.keyboard }}
+      kde: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.kde }}
+      account: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.account }}
+      cross-os: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.cross-os }}
+      stream-android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream-android }}
+      nat-lab: ${{ steps.filter.outputs.nat-lab }}
+      packaging: ${{ steps.filter.outputs.packaging }}
+      packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -215,7 +212,7 @@ jobs:
           name: installer-sunshine-windows
           path: sunshine/build/cpack_artifacts/Sunshine.msi
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Test the copy of stock's settings
         shell: powershell
         timeout-minutes: 5
@@ -322,7 +319,7 @@ jobs:
           name: installer-sunshine-macos
           path: sunshine/build/cpack_artifacts/Sunshine.dmg
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       # tar keeps the links and permissions an artifact drops
       - name: Package for the stream test
         run: |
@@ -369,7 +366,7 @@ jobs:
           name: installer-sunshine-linux
           path: sunshine/build/cpack_artifacts/*.deb
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Test
         timeout-minutes: 15
         working-directory: sunshine/build/tests
@@ -478,6 +475,15 @@ jobs:
           path: moonlight-qt/build/deploy-x64-release
           retention-days: 7
       # One installer carries both architectures; upstream's bundle needs the two of them.
+      - name: Build the installer (Windows x64 and ARM64)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin
+        run: |
+          set "PATH=%QT_PATH%;%PATH%"
+          call scripts\build-arch.bat Release arm64 || exit /b 1
+          scripts\generate-bundle.bat Release
       - uses: ./.github/actions/ccache-restore
         if: runner.os == 'macOS'
         with:
@@ -502,7 +508,7 @@ jobs:
           name: installer-moonlight-${{ matrix.os }}
           path: moonlight-qt/build/${{ matrix.os == 'windows' && 'installer-release/*.exe' || 'installer-Release/*.dmg' }}
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'macOS'
         with:
@@ -523,7 +529,7 @@ jobs:
           name: update-client
           path: ${{ runner.temp }}/update-client
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
 
   moonlight-linux:
     needs: changes
@@ -642,7 +648,7 @@ jobs:
           name: installer-moonlight-linux
           path: moonlight-qt/build/installer-release/Moonlight-*.AppImage
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Test
         timeout-minutes: 15
         env:
@@ -659,7 +665,7 @@ jobs:
           name: account-client-linux
           path: moonlight-qt/build/account-client/account-client
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
@@ -689,7 +695,7 @@ jobs:
           name: installer-linux
           path: package/*.deb
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Install, upgrade and remove
         timeout-minutes: 15
         env:
@@ -747,7 +753,7 @@ jobs:
             package/*
             !package/older
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Install, upgrade, stream and remove
         timeout-minutes: 20
         env:
@@ -808,26 +814,26 @@ jobs:
           name: installer-android-unsigned
           path: moonlight-android/app/build/outputs/apk/nonRoot/release/*.apk
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.release
         with:
           name: installer-android-bundle # for Google Play
           path: moonlight-android/app/build/outputs/bundle/nonRootRelease/*.aab
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-android
           path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-test-app
           path: moonlight-android/app/build/outputs/apk/androidTest/nonRoot/debug/*.apk
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - name: Reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -934,7 +940,7 @@ jobs:
           name: installer-windows
           path: installer/*.msi
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.BOTH_BUILT == 'true'
         with:
@@ -1128,7 +1134,7 @@ jobs:
           name: installer-macos
           path: app.dmg
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
       # Installs drivers and changes the default input, so after everything that others compare or publish.
       - *allow-system-audio
       - name: Stream with the microphone
@@ -1514,78 +1520,3 @@ jobs:
             echo "== $log"
             grep -v ': Verbose:' "$log" | tail -n 100 || true
           done
-
-  files-speed:
-    needs: [moonlight, moonlight-linux]
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: linux, link: '100000 300 8 0' }
-          - { os: linux, link: '100000 150 8 50' }
-    name: files-speed (${{ matrix.os }}, ${{ matrix.link }})
-    runs-on: ${{ matrix.os == 'windows' && 'windows-2025' || matrix.os == 'macos' && 'macos-15' || 'ubuntu-24.04' }}
-    timeout-minutes: 110
-    env:
-      VULKAN_IS_SLOW: '1'
-      HOST: ${{ matrix.os == 'windows' && 'host/sunshine.exe' || matrix.os == 'macos' && 'host/Sunshine.app/Contents/MacOS/Sunshine' || '/usr/bin/sunshine' }}
-      CLIENT: ${{ matrix.os == 'windows' && 'Moonlight.exe' || matrix.os == 'macos' && 'Moonlight.app/Contents/MacOS/Moonlight' || 'squashfs-root/AppRun' }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ matrix.os == 'linux' && 'installer-sunshine-linux' || format('host-{0}', matrix.os) }}
-          path: host
-          run-id: 51429214136
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ matrix.os == 'linux' && 'installer-moonlight-linux' || format('client-{0}', matrix.os) }}
-          path: before
-          run-id: 51468991310
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ matrix.os == 'linux' && 'installer-moonlight-linux' || format('client-{0}', matrix.os) }}
-          path: after
-      - name: Unpack
-        run: |
-          for app in host/*.tar before/*.tar after/*.tar; do [ ! -f "$app" ] || tar -xf "$app" -C "$(dirname "$app")"; done
-          for image in before/*.AppImage after/*.AppImage; do
-            [ -f "$image" ] || continue
-            chmod +x "$image"
-            (cd "$(dirname "$image")" && "./$(basename "$image")" --appimage-extract > /dev/null)
-          done
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo apt-get update
-            sudo apt-get install -y ./host/*.deb xclip xterm trayer > /dev/null
-          fi
-          if [ "$RUNNER_OS" = macOS ]; then sudo ifconfig lo0 alias 127.0.0.2; fi
-      - name: Measure
-        run: |
-          read -r kbps megabytes seconds delay <<< '${{ matrix.link }}'
-          sed -i.bak -e "s/^const SAMPLE_SECONDS = 8;/const SAMPLE_SECONDS = $seconds;/" -e "s/--kbps \${opt.kbps}/& --delay $delay/" tooling/e2e-files.mjs
-          grep -n -- --delay tooling/e2e-files.mjs
-          cat > measure.sh <<'END'
-          if [ "$RUNNER_OS" = Linux ]; then
-            xterm -geometry 40x40+1290+0 -e "while sleep 0.02; do date +%N; done" &
-            trayer &
-            sleep 2
-          fi
-          failed=0
-          for round in 1 2; do
-            for side in before after; do
-              echo "== $side, round $round, $1 kbps"
-              node tooling/e2e-files.mjs --host "$HOST" --client "$side/$CLIENT" --kbps "$1" --megabytes "$2" || { [ $side = before ] || failed=1; }
-            done
-          done
-          exit $failed
-          END
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s '-screen 0 1600x720x24' bash measure.sh "$kbps" "$megabytes"; else bash measure.sh "$kbps" "$megabytes"; fi
