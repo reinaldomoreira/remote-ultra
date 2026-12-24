@@ -118,8 +118,9 @@ private slots:
                               { CommonPointer, press, start + 500, down }, { CommonPointer, release, start + 501, up } }
             << QList<int> { 0, 1, 2, 3 };
         QTest::newRow("released by SDL when the pointer leaves")
-            << QList<Click> { { Mouse, press, start, down }, { CommonPointer, LeaveNotify, start, up } }
-            << QList<int> { 0, 1 };
+            << QList<Click> { { Mouse, press, start, down }, { CommonPointer, press, start, down },
+                              { CommonPointer, LeaveNotify, start, up } }
+            << QList<int> { 0, 2 };
         QTest::newRow("X11's clock starts again")
             << QList<Click> { { Mouse, press, 0xFFFFFFFF, down }, { Mouse, release, 5, up },
                               { CommonPointer, press, 0xFFFFFFFF, down }, { CommonPointer, release, 5, up },
