@@ -4,13 +4,17 @@
 //   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
 //   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to. It
 //   fails when the link is slower than the bitrate and the host never lowered it, so keep something moving on the screen.
+//   --wsl host|client runs that program in the default WSL distribution, and so between two systems over WSL's network:
+//   give it as a path in Linux. The other one runs on this Windows, whose firewall must let both
+//   programs be reached, as their installers arrange. With the host in Linux, Linux must have no default route: this PC
+//   would be its router, and a host doesn't pair with one.
 // macOS needs --host and --client: the programs inside the .app folders. So does Linux: the installed host, and AppRun of
 // the unpacked AppImage; run it under xvfb-run there, or the client's window shows.
 // Safe on a machine in use: own ports and settings, input off, and the client runs muted, on Windows
 // on a hidden desktop (on macOS its window shows). It does use the GPU and CPU at high priority. It never looks at the picture, only at what both sides report.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -19,6 +23,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { LISTEN, options as networkOptions, startProxy } from './bad-network.mjs';
+import { inLinux, kill, linuxPath, linuxSide } from './wsl.mjs';
 
 // The numbers of the "Global video stats" block Moonlight logs when a stream ends, or null without one.
 export function videoStats(log) {
@@ -140,6 +145,11 @@ async function freePort() {
   }
 }
 
+export function serviceCommand(command, service) {
+  const done = spawnSync('powershell', ['-NoProfile', '-Command', command, service], { encoding: 'utf8', timeout: 60_000 });
+  if (done.status !== 0) throw new Error(`${command} ${service}: ${done.error ?? done.stderr}`);
+}
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export const HOST = join(root, 'sunshine/build/sunshine.exe');
@@ -159,6 +169,7 @@ async function main() {
       'stock-host': { type: 'boolean', default: false },
       'stock-client': { type: 'boolean', default: false },
       'pair-with': { type: 'string' },
+      wsl: { type: 'string' },
     },
   });
   const { hostLog, ...report } = await stream({
@@ -168,32 +179,63 @@ async function main() {
   console.log('PASS');
 }
 
+// How a program ended. Windows shows and records no crash of a program that Node started, only a code like 0xc0000005.
+export const exitReason = (code, signal) => signal ?? (code > 255 ? `code 0x${code.toString(16)}` : `code ${code}`);
+
 // Runs one stream and returns what both sides report, plus the host's log. Throws when the stream is not acceptable.
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
+// `wsl`: 'host' or 'client', the one that runs in Linux while the other runs on this Windows.
+// `showClient`: on Windows too the client's window is on the desktop, where it gets the focus and real input.
+// `service`: the name of the Windows service that runs the host, which then replaces its settings.
 // With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith,
+  stockHost = false, stockClient = false, pairWith, port, service, showClient = false, wsl,
 }) {
-  const hostExe = resolve(hostPath);
-  const clientExe = clientPath && resolve(clientPath);
-  const port = await freePort();
+  if (service && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('only a throwaway machine may lose the settings of its installed host');
+  if (![undefined, 'host', 'client'].includes(wsl)) throw new Error(`--wsl: expected host or client, got ${wsl}`);
+  if (wsl && (network !== undefined || pairWith || service)) throw new Error('--wsl does not go with --network, --pair-with or a service');
+  const linux = wsl && linuxSide();
+  const hostInLinux = wsl === 'host';
+  const clientInLinux = wsl === 'client';
+  const hostAddress = hostInLinux ? linux.address : linux?.windowsAddress ?? '127.0.0.1';
+  const clientPlatform = clientInLinux ? 'linux' : process.platform;
+  const hostExe = hostInLinux ? hostPath : resolve(hostPath);
+  const clientExe = clientInLinux ? clientPath : clientPath && resolve(clientPath);
+  port ??= await freePort();
   const badNetwork = network !== undefined;
   if (badNetwork) bitrateKbps ??= 10_000; // the client's own default for this resolution, needed to judge the host
   const conditions = badNetwork && networkOptions(['--port', String(port), ...network.split(/\s+/).filter(Boolean)]);
-  const address = `${badNetwork ? LISTEN : '127.0.0.1'}:${port}`;
+  const address = `${badNetwork ? LISTEN : hostAddress}:${port}`;
   const password = randomBytes(12).toString('hex');
-  const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
+  const made = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
+  const dir = wsl ? realpathSync.native(made) : made; // Linux doesn't know the short name of a folder
+  const forHost = (file) => (hostInLinux ? linuxPath(join(dir, file)) : join(dir, file));
   const children = [];
 
+  let host;
+  let hostFailed;
+  const hostStopped = new Promise((_, fail) => { hostFailed = fail; }); // never with a service: it has no process to watch
+  hostStopped.catch(() => {}); // seen by whatever waits for it
+  let hostKilled = false;
   const start = (name, exe, args, options) => {
+    // What ran beside a host that stopped may go on, and nobody would stop a client it starts now
+    if (host && gone(host)) throw new Error('the host is gone');
     const log = openSync(join(dir, `${name}.out`), 'a');
     const child = spawn(exe, args, { ...options, stdio: ['ignore', log, log] });
     closeSync(log);
     child.on('error', (error) => { child.failure = error; });
     children.push(child);
+    return child;
+  };
+  // `pattern`: how the command lines of the program and of its successors begin
+  const startInLinux = (name, pattern, exe, args, options) => {
+    // A stream that reconnects goes on in a new process, which writes to the same output: it closes with this child
+    const untilTheLast = ['-c', '"$@"; while pgrep -f "^$0" > /dev/null; do sleep 0.2; done', pattern, exe, ...args];
+    const child = start(name, ...inLinux('sh', untilTheLast, options));
+    child.kill = (signal) => kill(pattern, signal);
     return child;
   };
   const gone = (child) => child.failure || child.exitCode !== null || child.signalCode !== null;
@@ -203,9 +245,15 @@ export async function stream({
     child.kill();
     await until('the program quits', 12, () => gone(child)).catch(() => child.kill('SIGKILL'));
   };
+  // For a test of what a dead host leaves behind: any other end of the host fails the run
+  const killHost = (signal = 'SIGKILL') => {
+    hostKilled = true;
+    host.kill(signal);
+    return host;
+  };
   const api = (method, path, body) => new Promise((done, fail) => {
     const req = request({
-      host: '127.0.0.1', port: port + 1, method, path: `/api/${path}`, timeout: 30_000, // the host answers a refused PIN only after 10 s
+      host: hostAddress, port: port + 1, method, path: `/api/${path}`, timeout: 30_000, // the host answers a refused PIN only after 10 s
       auth: `e2e:${password}`, rejectUnauthorized: false, // the host signs its own certificate
       headers: { 'Content-Type': 'application/json' },
     }, (res) => {
@@ -224,25 +272,24 @@ export async function stream({
     .filter((file) => /^(.+-\d+\.log|stream\.out)$/.test(file))
     .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
 
-  const hostLog = () => readFileSync(join(dir, 'host.out'), 'utf8');
+  const hostLog = () => readFileSync(join(dir, service ? 'sunshine.log' : 'host.out'), 'utf8');
   const report = () => hostReport(hostLog());
 
   let passed = false;
-  let host;
   let proxy;
   try {
     if (badNetwork) proxy = await startProxy(conditions);
     writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
-    const conf = join(dir, 'sunshine.conf');
+    const conf = service ? join(dirname(hostExe), 'config/sunshine.conf') : join(dir, 'sunshine.conf');
     writeFileSync(conf, Object.entries({
       port,
-      file_apps: join(dir, 'apps.json'),
-      file_state: join(dir, 'state.json'),
-      credentials_file: join(dir, 'state.json'),
-      pkey: join(dir, 'key.pem'),
-      cert: join(dir, 'cert.pem'),
-      log_path: join(dir, 'sunshine.log'),
-      bind_address: '127.0.0.1',
+      file_apps: forHost('apps.json'),
+      file_state: forHost('state.json'),
+      credentials_file: forHost('state.json'),
+      pkey: forHost('key.pem'),
+      cert: forHost('cert.pem'),
+      log_path: forHost('sunshine.log'),
+      bind_address: hostAddress,
       system_tray: 'disabled',
       install_steam_audio_drivers: 'disabled',
       keyboard: 'disabled',
@@ -254,39 +301,69 @@ export async function stream({
       ...hostSettings,
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
     const brand = JSON.parse(readFileSync(join(root, 'packaging/brand.json'), 'utf8'));
-    const pairingSettings = settingsFile(stockClient || pairWith ? null : brand, process.platform); // of the client that pairs
+    const pairingSettings = settingsFile(stockClient || pairWith ? null : brand, clientPlatform); // of the client that pairs
 
     // Sunshine finds its assets relative to the working directory
-    const inBuild = { cwd: dirname(hostExe) };
-    const creds = spawnSync(hostExe, [conf, '--creds', 'e2e', password], { ...inBuild, timeout: 60_000 });
+    const inBuild = { cwd: hostInLinux ? dir : dirname(hostExe) };
+    const setLogin = [hostExe, [hostInLinux ? forHost('sunshine.conf') : conf, '--creds', 'e2e', password], inBuild];
+    const [exe, args, options] = hostInLinux ? inLinux(...setLogin) : setLogin;
+    const creds = spawnSync(exe, args, { ...options, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
-    host = start('host', hostExe, [conf], inBuild);
-    await until('the host answers', 60, async () => {
-      if (gone(host)) throw new Error('the host stopped at startup');
-      return api('GET', 'clients/list').catch(() => null);
-    });
-    console.log('host: running');
+    const waiting = new AbortController();
+    const startHost = () => {
+      host = hostInLinux
+        ? startInLinux('host', hostExe, hostExe, [forHost('sunshine.conf')], inBuild)
+        : start('host', hostExe, [conf], inBuild);
+      hostKilled = false;
+      host.once('error', hostFailed);
+      host.once('exit', (code, signal) => {
+        waiting.abort(); // it also stops at the end of every run
+        if (!hostKilled) hostFailed(new Error(`the host stopped with ${exitReason(code, signal)}`));
+      });
+    };
+    const hostAnswers = async () => {
+      await until('the host answers', 60, async () => {
+        if (host && gone(host)) throw new Error('the host stopped at startup');
+        return api('GET', 'clients/list').catch(() => null);
+      });
+      console.log('host: running');
+    };
+    if (service) serviceCommand('Restart-Service', service);
+    else startHost();
+    await hostAnswers();
+    // Kills the host as a crash would, and starts it again. Its service does that by itself.
+    const crashHost = async () => {
+      if (service) {
+        serviceCommand('Stop-Process -Force -Name', 'sunshine');
+      } else {
+        killHost();
+        await until('the host is gone', 12, () => gone(host));
+        host = undefined;
+        startHost();
+      }
+      await hostAnswers();
+    };
 
     if (!clientPath) {
-      const result = await run({ address, api, hostLog });
+      const result = await Promise.race([hostStopped, run({ address, api, hostLog })]);
       passed = true;
       return result;
     }
 
-    const startIn = (home, name, args, exe = clientExe) => {
-      const hidden = {
-        cwd: home,
-        env: { ...process.env, SDL_AUDIODRIVER: 'dummy', ...clientEnv },
-      };
+    const startIn = (home, name, args, exe = clientExe, env = {}) => {
+      const settings = { SDL_AUDIODRIVER: 'dummy', ...clientEnv, ...env };
+      if (clientInLinux) return startInLinux(name, dirname(exe), exe, args, { cwd: home, env: settings });
+      const hidden = { cwd: home, env: { ...process.env, ...settings } };
       // Only Windows has hidden desktops: elsewhere the client's window shows
-      return process.platform === 'win32'
+      return process.platform === 'win32' && !showClient
         ? start(name, 'powershell', [
           '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(root, 'tooling/hidden-desktop.ps1'), exe, ...args,
         ], hidden)
         : start(name, exe, args, hidden);
     };
-    // Pairs a client that keeps its identity and settings in the folder `home`; `access` goes into the answer to its PIN
-    const pairClient = async (name, home, access = {}) => {
+    // Pairs a client that keeps its identity and settings in the folder `home`; `access` goes into the answer to its PIN,
+    // `env` into its environment when it streams
+    const pairClient = async (name, home, access = {}, env = {}) => {
       const settings = join(home, pairingSettings);
       mkdirSync(dirname(settings), { recursive: true });
       writeFileSync(join(home, 'portable.dat'), '');
@@ -296,7 +373,7 @@ export async function stream({
         // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
         // attempt: a client that already knows the host may miss it (see below).
         writeFileSync(settings, '[General]\nrichpresence=false\nmdns=false\n');
-        pairing = startIn(home, `pair-${name}`, ['pair', address, '--pin', pin], resolve(pairWith ?? clientPath));
+        pairing = startIn(home, `pair-${name}`, ['pair', address, '--pin', pin], pairWith ? resolve(pairWith) : clientExe);
         const pending = await until('the client asks to pair', 60, async () => {
           if (gone(pairing)) throw new Error('the client stopped before pairing');
           return (await api('GET', 'pin')).pairings[0];
@@ -326,12 +403,12 @@ export async function stream({
         // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
         writeFileSync(settings, readFileSync(settings, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
       }
-      return (...args) => startIn(home, ...args);
+      return (streamName, args) => startIn(home, streamName, args, clientExe, env);
     };
     const startClient = await pairClient('e2e', dir);
 
     if (run) {
-      const result = await run({ dir, address, api, startClient, pairClient, hostLog, gone, proxy });
+      const result = await Promise.race([hostStopped, run({ dir, address, api, killHost, crashHost, startClient, startIn, pairClient, hostLog, hostPid: host?.pid, gone, proxy, linux })]);
       passed = true;
       return result;
     }
@@ -353,10 +430,10 @@ export async function stream({
       if (gone(streaming)) throw new Error('the client stopped before the first frame');
       return /Received first video packet/.test(clientLogs());
     });
-    await Promise.all([
-      sleep(Number(seconds) * 1000),
+    await Promise.race([hostStopped, Promise.all([
+      sleep(Number(seconds) * 1000, undefined, { signal: waiting.signal }),
       onStreaming?.({ hostPid: host.pid, launcherPid: streaming.pid }),
-    ]);
+    ])]);
     const before = report();
     await sleep(1000);
     const after = report();
@@ -398,18 +475,30 @@ export async function stream({
     }
     passed = true;
     return { ...after, ...stats, hostLog: hostLog() };
+  } catch (error) {
+    // A host that dies shows first as a refused connection, a client that stops or a timeout
+    if (host) await Promise.race([hostStopped, sleep(1000)]);
+    throw error;
   } finally {
     // The client first, so the host ends the session and undoes what it changed for it
     for (const child of children) if (child !== host) await stop(child);
     if (host && !gone(host)) {
       await api('POST', 'apps/close', {}).catch(() => {});
       await sleep(2000);
-      await stop(host);
+    }
+    const crashed = passed && host && gone(host) && !hostKilled; // closing the app closes the encoders, which can crash it too
+    if (crashed) passed = false;
+    if (host) await stop(host);
+    try {
+      if (service) serviceCommand('Stop-Service', service);
+    } catch (error) {
+      console.error(error.message); // not thrown: it would hide why the test failed
     }
     proxy?.close();
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     else console.error(`logs kept in ${dir}`);
+    if (crashed) await hostStopped;
   }
 }
 

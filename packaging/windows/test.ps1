@@ -8,17 +8,6 @@ $ErrorActionPreference = 'Stop'
 
 $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\$($brand.name).lnk"
 $stockSettings = 'HKCU:\Software\Moonlight Game Streaming Project\Moonlight'
-function Get-Entries {
-    @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -EQ $brand.name)
-}
-function Assert-Version([string]$Msi) {
-    $installer = New-Object -ComObject WindowsInstaller.Installer
-    $version = $installer.OpenDatabase((Convert-Path $Msi), 0).OpenView("SELECT Value FROM Property WHERE Property='ProductVersion'")
-    $version.Execute()
-    $version = $version.Fetch().StringData(1)
-    $entries = Get-Entries
-    Assert ($entries.Count -eq 1 -and $entries[0].DisplayVersion -eq $version) "one entry in Apps, version $version"
-}
 function Get-Rule { Get-NetFirewallRule -DisplayName $brand.name -ErrorAction SilentlyContinue }
 $machineSettings = "HKLM:\Software\$($brand.name)\$($brand.name)"
 function Get-Contact { (Get-ItemProperty $machineSettings -ErrorAction SilentlyContinue).contactinternet }

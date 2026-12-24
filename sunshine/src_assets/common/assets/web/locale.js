@@ -4,6 +4,7 @@ import {createParser, defaultOnError} from "@intlify/message-compiler";
 // Import only the fallback language files
 import en from './public/assets/locale/en.json'
 import { name, rebrand } from './remote_ultra/brand.js'
+import { withOwnTexts } from './remote_ultra/own_texts.js'
 
 const localePaths = new Map([
     ['bg', './assets/locale/bg.json'],
@@ -86,7 +87,7 @@ export async function loadLocaleMessages(
             const translation = await loadTranslation(localePaths.get(locale));
             messages = Object.fromEntries([
                 ['en', en],
-                [locale, filterLocaleMessages(translation, locale)],
+                [locale, withOwnTexts(filterLocaleMessages(translation, locale), locale)],
             ]);
         }
     } catch (e) {

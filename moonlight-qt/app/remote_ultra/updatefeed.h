@@ -21,6 +21,13 @@ struct Update
 // What packaging/sign-update.sh writes
 namespace UpdateFeed
 {
+    // Each system has a feed of its own. Linux gets its updates from apt
+#ifdef Q_OS_DARWIN
+    inline constexpr char SYSTEM[] = "macos";
+#else
+    inline constexpr char SYSTEM[] = "windows-x64";
+#endif
+
     // The update, if the feed is signed with one of the keys (Ed25519, raw), meant for this product and system, and
     // newer than currentVersion. An old feed that is sent again therefore offers nothing.
     std::optional<Update> read(const QByteArray& feed, const QByteArray& signature, const QList<QByteArray>& keys,

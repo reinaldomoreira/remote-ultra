@@ -457,12 +457,23 @@ public class NvHTTP {
         return getXmlString(new StringReader(str), tagname, throwIfMissing);
     }
     
-    private static void verifyResponseStatus(XmlPullParser xpp) throws HostHttpResponseException {
+    // remote_ultra: whoever asks takes an IOException for a failed request, and would crash on a number that isn't one
+    private static long parseNumber(String text, long min, long max) throws IOException {
+        try {
+            long number = Long.parseLong(text);
+            if (number >= min && number <= max) {
+                return number;
+            }
+        } catch (NumberFormatException ignored) {}
+        throw new IOException("Unreadable number in host response: "+text);
+    }
+
+    private static void verifyResponseStatus(XmlPullParser xpp) throws IOException {
         // We use Long.parseLong() because in rare cases GFE can send back a status code of
         // 0xFFFFFFFF, which will cause Integer.parseInt() to throw a NumberFormatException due
         // to exceeding Integer.MAX_VALUE. We'll get the desired error code of -1 by just casting
         // the resulting long into an int.
-        int statusCode = (int)Long.parseLong(xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_code"));
+        int statusCode = (int)parseNumber(xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_code"), Long.MIN_VALUE, Long.MAX_VALUE);
         if (statusCode != 200) {
             String statusMsg = xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_message");
             if (statusCode == -1 && "Invalid".equals(statusMsg)) {
@@ -740,7 +751,7 @@ public class NvHTTP {
         // MaxLumaPixelsH264 wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "MaxLumaPixelsH264", false);
         if (str != null) {
-            return Long.parseLong(str);
+            return parseNumber(str, Long.MIN_VALUE, Long.MAX_VALUE);
         } else {
             return 0;
         }
@@ -750,7 +761,7 @@ public class NvHTTP {
         // MaxLumaPixelsHEVC wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "MaxLumaPixelsHEVC", false);
         if (str != null) {
-            return Long.parseLong(str);
+            return parseNumber(str, Long.MIN_VALUE, Long.MAX_VALUE);
         } else {
             return 0;
         }
@@ -768,7 +779,7 @@ public class NvHTTP {
         // ServerCodecModeSupport wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "ServerCodecModeSupport", false);
         if (str != null) {
-            return Long.parseLong(str);
+            return parseNumber(str, Long.MIN_VALUE, Long.MAX_VALUE);
         } else {
             return 0;
         }
@@ -799,16 +810,17 @@ public class NvHTTP {
         // has the semantics that its name would indicate. To contain the effects of this change as much
         // as possible, we'll force the current game to zero if the server isn't in a streaming session.
         if (getXmlString(serverInfo, "state", true).endsWith("_SERVER_BUSY")) {
-            return Integer.parseInt(getXmlString(serverInfo, "currentgame", true));
+            return (int)parseNumber(getXmlString(serverInfo, "currentgame", true), Integer.MIN_VALUE, Integer.MAX_VALUE);
         }
         else {
             return 0;
         }
     }
 
-    public int getHttpsPort(String serverInfo) {
+    public int getHttpsPort(String serverInfo) throws IOException {
+        String port;
         try {
-            return Integer.parseInt(getXmlString(serverInfo, "HttpsPort", true));
+            port = getXmlString(serverInfo, "HttpsPort", true);
         } catch (XmlPullParserException e) {
             e.printStackTrace();
             return DEFAULT_HTTPS_PORT;
@@ -816,13 +828,15 @@ public class NvHTTP {
             e.printStackTrace();
             return DEFAULT_HTTPS_PORT;
         }
+        return (int)parseNumber(port, 1, 65535);
     }
 
-    public int getExternalPort(String serverInfo) {
+    public int getExternalPort(String serverInfo) throws IOException {
         // This is an extension which is not present in GFE. It is present for Sunshine to be able
         // to support dynamic HTTP WAN ports without requiring the user to manually enter the port.
+        String port;
         try {
-            return Integer.parseInt(getXmlString(serverInfo, "ExternalPort", true));
+            port = getXmlString(serverInfo, "ExternalPort", true);
         } catch (XmlPullParserException e) {
             // Expected on non-Sunshine servers
             return baseUrlHttp.port();
@@ -830,6 +844,7 @@ public class NvHTTP {
             e.printStackTrace();
             return baseUrlHttp.port();
         }
+        return (int)parseNumber(port, 1, 65535);
     }
 
     /**
@@ -900,6 +915,9 @@ public class NvHTTP {
                 }
                 break;
             case (XmlPullParser.TEXT):
+                if (appList.isEmpty()) {
+                    break; // remote_ultra: text before the first app
+                }
                 NvApp app = appList.getLast();
                 Monitors.readField(app, currentTag.peek(), xpp.getText());
                 if (currentTag.peek().equals("AppTitle")) {
@@ -966,15 +984,15 @@ public class NvHTTP {
     public int[] getServerAppVersionQuad(String serverInfo) throws XmlPullParserException, IOException {
         String serverVersion = getServerVersion(serverInfo);
         if (serverVersion == null) {
-            throw new IllegalArgumentException("Missing server version field");
+            throw new IOException("Missing server version field");
         }
         String[] serverVersionSplit = serverVersion.split("\\.");
         if (serverVersionSplit.length != 4) {
-            throw new IllegalArgumentException("Malformed server version field: "+serverVersion);
+            throw new IOException("Malformed server version field: "+serverVersion);
         }
         int[] ret = new int[serverVersionSplit.length];
         for (int i = 0; i < ret.length; i++) {
-            ret[i] = Integer.parseInt(serverVersionSplit[i]);
+            ret[i] = (int)parseNumber(serverVersionSplit[i], Integer.MIN_VALUE, Integer.MAX_VALUE);
         }
         return ret;
     }

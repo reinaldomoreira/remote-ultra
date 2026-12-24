@@ -15,7 +15,6 @@
 #include <memory>
 
 #define FEED_FORMAT 1
-#define FEED_SYSTEM "windows-x64"
 #define MAX_INSTALLER_SIZE (qint64(1) << 30)
 
 static bool isSignedWith(const QByteArray& key, const QByteArray& data, const QByteArray& signature)
@@ -40,13 +39,14 @@ std::optional<Update> UpdateFeed::read(const QByteArray& feed, const QByteArray&
 
     const QJsonObject values = QJsonDocument::fromJson(feed).object();
     if (values["format"].toInt() != FEED_FORMAT || values["product"].toString() != Brand::value("id") ||
-            values["system"].toString() != FEED_SYSTEM) {
+            values["system"].toString() != SYSTEM) {
         qWarning() << "The update feed is not for this program";
         return std::nullopt;
     }
 
     static const QRegularExpression version("\\A\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}\\z");
     static const QRegularExpression sha256("\\A[0-9a-f]{64}\\z");
+    static const QRegularExpression name("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,99}\\.(msi|dmg)\\z"); // the download gets it
     const Update update {
         values["version"].toString(),
         QUrl(values["url"].toString(), QUrl::StrictMode).adjusted(QUrl::NormalizePathSegments),
@@ -56,6 +56,7 @@ std::optional<Update> UpdateFeed::read(const QByteArray& feed, const QByteArray&
     // The home page is an https address, so this one is too
     if (!version.match(update.version).hasMatch() || !sha256.match(values["sha256"].toString()).hasMatch() ||
             !update.url.isValid() || !update.url.toString().startsWith(homepage + '/') ||
+            !name.match(update.url.fileName(QUrl::PrettyDecoded)).hasMatch() || // with %2F as it is, not as the end of a folder
             update.size <= 0 || update.size > MAX_INSTALLER_SIZE) {
         qWarning() << "The update feed is not valid";
         return std::nullopt;

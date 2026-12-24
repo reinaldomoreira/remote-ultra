@@ -37,13 +37,17 @@ namespace remote_ultra::desktop_layout {
 #ifdef SUNSHINE_BUILD_WAYLAND
   // standard includes
   #include <algorithm>
+  #include <atomic>
+  #include <chrono>
   #include <cstdint>
   #include <cstring>
+  #include <filesystem>
   #include <mutex>
   #include <thread>
   #include <utility>
 
   // lib includes
+  #include <lizardbyte/common/env.h>
   #include <wayland-client.h>
 
   // generated protocol headers
@@ -58,11 +62,7 @@ namespace remote_ultra::desktop_layout {
   namespace {
     std::mutex mutex;
     auto &current = *new layout_t;  ///< Guarded by `mutex`. Never destroyed.
-
-    void publish(layout_t layout) {
-      const std::scoped_lock lock {mutex};
-      current = std::move(layout);
-    }
+    std::atomic_uint revisions;
 
     /**
      * @brief The outputs of the session. Only the thread in watch() uses it.
@@ -78,6 +78,7 @@ namespace remote_ultra::desktop_layout {
       };
 
       void describe(output_t &output) const;
+      static void release(const output_t &output);
 
       zxdg_output_manager_v1 *manager = nullptr;
       std::map<std::uint32_t, output_t> outputs;  ///< Outputs by registry name.
@@ -132,6 +133,13 @@ namespace remote_ultra::desktop_layout {
       }
     }
 
+    void watcher_t::release(const output_t &output) {
+      if (output.xdg_output) {
+        zxdg_output_v1_destroy(output.xdg_output);
+      }
+      wl_output_destroy(output.output);
+    }
+
     const wl_registry_listener registry_listener {
       .global = [](void *data, wl_registry *registry, const std::uint32_t name, const char *interface, const std::uint32_t version) {
         auto *const self = static_cast<watcher_t *>(data);
@@ -150,19 +158,22 @@ namespace remote_ultra::desktop_layout {
       .global_remove = [](void *data, wl_registry *, const std::uint32_t name) {
         auto *const self = static_cast<watcher_t *>(data);
         if (const auto output = self->outputs.find(name); output != self->outputs.end()) {
-          if (output->second.xdg_output) {
-            zxdg_output_v1_destroy(output->second.xdg_output);
-          }
-          wl_output_destroy(output->second.output);
+          watcher_t::release(output->second);
           self->outputs.erase(output);
           self->changed = true;
         }
       },
     };
 
+    /**
+     * @brief Publish the layout until the compositor ends.
+     *
+     * @param display Connection to the compositor; closed on return.
+     */
     void watch(wl_display *display) {
       watcher_t watcher;
-      wl_registry_add_listener(wl_display_get_registry(display), &registry_listener, &watcher);
+      auto *const registry = wl_display_get_registry(display);
+      wl_registry_add_listener(registry, &registry_listener, &watcher);
       while (wl_display_dispatch(display) >= 0) {
         // A new output is announced before its place in the desktop: another `done` follows.
         const bool placed = std::ranges::all_of(watcher.outputs, [](const auto &entry) {
@@ -182,21 +193,66 @@ namespace remote_ultra::desktop_layout {
         publish(std::move(layout));
       }
       publish({});
+      for (const auto &[_, output] : watcher.outputs) {
+        watcher_t::release(output);
+      }
+      if (watcher.manager) {
+        zxdg_output_manager_v1_destroy(watcher.manager);
+      }
+      wl_registry_destroy(registry);
       wl_display_disconnect(display);
-      // shortcut: not reconnected, add it if a compositor turns out to restart under a running host
+    }
+
+    /**
+     * @brief Watch the session's compositor, and the one that takes its place after a crash or a restart.
+     *
+     * @param display Connection to the running compositor.
+     * @param socket Full path of its socket.
+     */
+    [[noreturn]] void watch_session(wl_display *display, const std::filesystem::path &socket) {
+      while (true) {
+        watch(display);
+        do {
+          std::this_thread::sleep_for(std::chrono::seconds {1});
+        } while (!(display = wl_display_connect(socket.c_str())));
+      }
     }
   }  // namespace
 
   void start() {
-    // Connected here because it reads the environment, which later parts of the start-up change
+    // The environment is read here because later parts of the start-up change it
     if (auto *const display = wl_display_connect(nullptr)) {
-      std::thread {watch, display}.detach();
+      std::string name = "wayland-0";  // what libwayland takes without the variable
+      static_cast<void>(lizardbyte::common::get_env("WAYLAND_DISPLAY", name));
+      const std::filesystem::path runtime_dir {lizardbyte::common::get_env("XDG_RUNTIME_DIR")};
+      std::thread {watch_session, display, runtime_dir / name}.detach();
     }
   }
 
   void follow(input::touch_port_t &port) {
     const std::scoped_lock lock {mutex};
     apply(port, current);
+  }
+
+  bool outdated(const platf::touch_port_t &monitor, const unsigned since) {
+    if (monitor.logical_width <= 0) {
+      return revision() != since;
+    }
+    const std::scoped_lock lock {mutex};
+    const auto now = current.monitors.find(monitor.output_name);
+    return now != current.monitors.end() && now->second.transform != monitor.transform;
+  }
+
+  void publish(layout_t layout) {
+    const std::scoped_lock lock {mutex};
+    current = std::move(layout);
+    if (!current.monitors.empty()) {
+      ++revisions;
+    }
+  }
+
+  unsigned revision() {
+    return revisions;
   }
 }  // namespace remote_ultra::desktop_layout
 
@@ -207,6 +263,14 @@ namespace remote_ultra::desktop_layout {
   }
 
   void follow(input::touch_port_t &) {
+  }
+
+  bool outdated(const platf::touch_port_t &, unsigned) {
+    return false;
+  }
+
+  unsigned revision() {
+    return 0;
   }
 }  // namespace remote_ultra::desktop_layout
 #endif

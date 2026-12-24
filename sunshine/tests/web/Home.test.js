@@ -72,7 +72,7 @@ it('never offers a release of upstream', async () => {
   wrapper.unmount()
 })
 
-describe('development broker home notice', () => {
+describe('home notices', () => {
   it('links to permission controls when macOS is missing required access', async () => {
     const wrapper = await mountHome('macos', { permissions: [
       { id: 'screen_recording', status: 'denied', required: true, verifiable: true },
@@ -98,35 +98,13 @@ describe('development broker home notice', () => {
     wrapper.unmount()
   })
 
-  it.each(['windows', 'macos'])('shows the development card on %s', async platform => {
-    const wrapper = await mountHome(platform)
-
-    expect(fetch).toHaveBeenCalledWith('./api/virtual-input/status')
-    expect(wrapper.get('.alert.my-4').text()).toContain('index.virtualhid_development_title')
-    expect(wrapper.get('.alert.my-4').text()).toContain('index.virtualhid_development_desc')
-    wrapper.unmount()
-  })
-
-  it('prioritizes a macOS license warning over the development card', async () => {
-    const wrapper = await mountHome('macos', { licensed: false })
-
-    expect(wrapper.get('.alert.my-4').text()).toContain('index.virtualhid_macos_license_title')
-    expect(wrapper.get('.alert.my-4').text()).not.toContain('index.virtualhid_development_title')
-    wrapper.unmount()
-  })
-
-  it('shows the macOS broker warning when the license service is unavailable', async () => {
-    const wrapper = await mountHome('macos', { licensed: false, serviceAvailable: false })
-
-    expect(wrapper.get('.alert.my-4').text()).toContain('index.virtualhid_broker_unavailable_title')
-    expect(wrapper.get('.alert.my-4').text()).not.toContain('index.virtualhid_development_title')
-    wrapper.unmount()
-  })
-
-  it('does not show a development card for a stable macOS broker', async () => {
-    const wrapper = await mountHome('macos', { developmentVersion: false })
+  it.each(['', 'all', 'virtualhid'])('says nothing about gamepads on macOS when the setting is "%s"', async gamepadDriver => {
+    const wrapper = await mountHome('macos', { gamepadDriver, licensed: false, serviceAvailable: false })
 
     expect(wrapper.find('.alert.my-4').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('virtualhid')
+    expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/status')
+    expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/license')
     wrapper.unmount()
   })
 
@@ -140,19 +118,12 @@ describe('development broker home notice', () => {
     wrapper.unmount()
   })
 
-  it.each([undefined, 'enabled', 'yes', '1'])('shows the Windows license warning with controller set to %s', async controller => {
+  it.each([undefined, 'enabled', 'yes', '1'])('asks for ViGEmBus, and nothing else, on Windows with controller set to %s', async controller => {
     const wrapper = await mountHome('windows', { controller, licensed: false })
 
-    expect(wrapper.get('.alert.my-4').text()).toContain('index.virtualhid_license_invalid_desc')
-    wrapper.unmount()
-  })
-
-  it('does not show a broker card when gamepads are disabled', async () => {
-    const wrapper = await mountHome('macos', { gamepadDriver: 'none' })
-
-    expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/status')
+    expect(wrapper.get('.alert.my-4').text()).toContain('index.vigembus_missing_desc')
+    expect(wrapper.text()).not.toContain('virtualhid')
     expect(fetch).not.toHaveBeenCalledWith('./api/virtual-input/license')
-    expect(wrapper.find('.alert.my-4').exists()).toBe(false)
     wrapper.unmount()
   })
 })

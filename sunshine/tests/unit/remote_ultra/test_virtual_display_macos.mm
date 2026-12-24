@@ -101,6 +101,10 @@ namespace {
     bool can_lock = true;
     int pauses_until_locked = -1;
     int pauses = 0;
+    bool can_cover = true;
+    bool covered = false;
+    bool exposed = false;  ///< A monitor was on with nothing over it, not even the lock screen.
+    int pauses_locked = 0;
   };
 
   class fake_desktop_t: public rvd::desktop_t {
@@ -129,7 +133,20 @@ namespace {
     }
 
     bool release(const std::uint32_t id) override {
+      state_.exposed |= !state_.covered && !system_.locked;
       return state_.captured.erase(id) == 1;
+    }
+
+    std::shared_ptr<void> cover(const std::set<std::uint32_t> &) override {
+      if (!state_.can_cover) {
+        return nullptr;
+      }
+      state_.covered = true;
+      return {&state_, [](desktop_state_t *state) {
+                state->covered = false;
+                // As on the slowest Mac measured: its lock screen came 1.6 s after the lock.
+                state->exposed |= state->captured.empty() && state->pauses_locked < 16;
+              }};
     }
 
     bool request_lock() override {
@@ -137,7 +154,9 @@ namespace {
     }
 
     void pause() override {
-      if (++state_.pauses == state_.pauses_until_locked) {
+      state_.pauses_locked += system_.locked;
+      // As macOS does: a session with a captured display never locks.
+      if (state_.captured.empty() && ++state_.pauses == state_.pauses_until_locked) {
         system_.locked = true;
       }
     }
@@ -368,6 +387,32 @@ TEST_F(MacVirtualMonitorTest, LockWaitsUntilTheSessionIsLocked) {
   desktop.pauses_until_locked = 3;
   EXPECT_TRUE(backend->lock_host());
   EXPECT_EQ(desktop.pauses, 3);
+}
+
+TEST_F(MacVirtualMonitorTest, DarkMacLocksWithoutShowingItsDesktop) {
+  desktop.displays = {1, 2};
+  ASSERT_TRUE(backend->set_physical_dark(true));
+  desktop.pauses_until_locked = 3;
+  EXPECT_TRUE(backend->lock_host());
+  EXPECT_FALSE(desktop.exposed);
+  EXPECT_FALSE(desktop.covered);
+}
+
+TEST_F(MacVirtualMonitorTest, DarkMacThatCannotLockStaysDark) {
+  desktop.displays = {1, 2};
+  ASSERT_TRUE(backend->set_physical_dark(true));
+  EXPECT_FALSE(backend->lock_host());
+  EXPECT_FALSE(desktop.exposed);
+  EXPECT_EQ(desktop.captured, (std::set<std::uint32_t> {1, 2}));
+}
+
+TEST_F(MacVirtualMonitorTest, DarkMacStaysDarkWhenItsScreensCannotBeCovered) {
+  desktop.displays = {1};
+  ASSERT_TRUE(backend->set_physical_dark(true));
+  desktop.can_cover = false;
+  EXPECT_FALSE(backend->lock_host());
+  EXPECT_FALSE(desktop.exposed);
+  EXPECT_EQ(desktop.captured, (std::set<std::uint32_t> {1}));
 }
 
 TEST_F(MacVirtualMonitorTest, LockFailsWhenTheSessionStaysUnlocked) {

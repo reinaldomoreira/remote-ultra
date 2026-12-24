@@ -20,6 +20,10 @@
 #include "src/thread_pool.h"
 #include "src/video.h"
 #include "access.h"
+#include "linux/virtual_display_kwin.h"
+#ifdef __APPLE__
+  #include "macos/host_hooks.h"
+#endif
 #include "virtual_display_manager.h"
 
 using namespace std::literals;
@@ -83,6 +87,9 @@ namespace remote_ultra::virtual_display {
           worker().pushDelayed(std::move(task), delay);
         },
         .settle_displays = display_device::finish_pending_revert,
+#ifdef SUNSHINE_BUILD_KWIN
+        .blocker = kwin::capture_blocker,
+#endif
       });
       return *instance;
     }
@@ -283,13 +290,11 @@ namespace remote_ultra::virtual_display {
     const bool asked = is_entry(session.appid);
     std::scoped_lock lock {mutex_};
     if (!backend()) {
-      if (settings.privacy_mode) {
-        return "Privacy mode is on, but this host can't create virtual monitors.";
+      if (!settings.privacy_mode && !asked) {
+        return std::nullopt;
       }
-      if (asked) {
-        return "This host can't create virtual monitors.";
-      }
-      return std::nullopt;
+      const auto blocker = env_.blocker();
+      return (settings.privacy_mode ? "Privacy mode is on, but this host can't create virtual monitors."s : "This host can't create virtual monitors."s) + (blocker.empty() ? "" : " ") + blocker;
     }
     if (!asked && !settings.privacy_mode && backend_->has_physical_display()) {
       return std::nullopt;
@@ -468,10 +473,17 @@ namespace remote_ultra::virtual_display {
   }
 
   void shutdown() {
-    if (worker().running()) {
-      worker().stop();
-      worker().join();
-    }
-    manager().shutdown();
+    const auto remove = []() {
+      if (worker().running()) {
+        worker().stop();
+        worker().join();
+      }
+      manager().shutdown();
+    };
+#ifdef __APPLE__
+    serve_events_during(remove);
+#else
+    remove();
+#endif
   }
 }  // namespace remote_ultra::virtual_display

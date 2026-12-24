@@ -1,7 +1,9 @@
 name: Merge
 
 # Merges a PR when the repository owner labels it `merge-queue` and the `CI` workflow passed on its head.
-# `pull_request_target` runs this file from main and checks nothing out, so a PR cannot change what judges it.
+# `pull_request_target` runs this file from main and checks nothing out, so a PR cannot change these rules.
+# The `CI` run they ask for does come from the PR, `ci.yaml` included: what protects main is the owner's label, so read the
+# diff of a PR that touches `.github/` before adding it.
 # Inert unless the repository variable MERGE_QUEUE_ENABLED is `true`.
 on:
   pull_request_target:

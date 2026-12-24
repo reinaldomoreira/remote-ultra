@@ -8,6 +8,7 @@ import ComputerManager 1.0
 import StreamingPreferences 1.0
 import SystemProperties 1.0
 import SdlGamepadKeyNavigation 1.0
+import Product 1.0
 
 CenteredGridView {
     property ComputerModel computerModel : createModel()
@@ -330,7 +331,7 @@ CenteredGridView {
 
         // Using Setup-Guide here instead of Troubleshooting because it's likely that users
         // will arrive here by forgetting to enable GameStream or not forwarding ports.
-        helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide"
+        helpUrl: Product.homepage + "#first-use"
     }
 
     NavigableMessageDialog {
@@ -341,7 +342,7 @@ CenteredGridView {
         property string pin : "0000"
         property bool pairingInProgress : false
         text:qsTr("Please enter %1 on your host PC. This dialog will close when pairing is completed.").arg(pin)+"\n\n"+
-             qsTr("If your host PC is running Sunshine, click its pairing notification or choose \"Pair a Device\" in its tray menu. If you see neither, enter the PIN in the Sunshine web UI.")
+             qsTr("If your host PC does not ask for the PIN, click its pairing notification or choose \"Pair a Device\" in the tray menu of its host program. If you see neither, enter the PIN in the web page of that program.")
         standardButtons: Dialog.Cancel
         onAboutToShow: {
             pairingInProgress = true

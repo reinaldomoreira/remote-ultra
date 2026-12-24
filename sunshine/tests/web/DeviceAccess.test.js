@@ -119,6 +119,35 @@ describe('access of a paired device', () => {
   })
 })
 
+describe('levels of a Mac host, which has no gamepads', () => {
+  const levels = select => select.findAll('option').map(option => option.element.value)
+
+  it('are view and full for a new guest', async () => {
+    const wrapper = await mountWith(Pin, url => url === './api/config' ? { platform: 'macos' } : { pairings: [{ id: 'a' }] })
+    await wrapper.get('#access-guest').setValue()
+    expect(levels(wrapper.get('#access-level'))).toEqual(['view', 'full'])
+    wrapper.unmount()
+  })
+
+  it('drop a choice made before the host told its system', async () => {
+    let answer
+    const system = new Promise(resolve => { answer = resolve })
+    const wrapper = await mountWith(Pin, url => url === './api/config' ? system : { pairings: [{ id: 'a' }] })
+    await wrapper.get('#access-guest').setValue()
+    await wrapper.get('#access-level').setValue('gamepad')
+    answer({ platform: 'macos' })
+    await flushPromises()
+    expect(wrapper.get('#access-level').element.value).toBe('view')
+    wrapper.unmount()
+  })
+
+  it.each([['view', ['view', 'full']], ['gamepad', ['view', 'gamepad', 'full']]])('include the one a device with "%s" has', async (access, expected) => {
+    const client = { uuid: 'u', name: 'Phone', access }
+    const wrapper = await mountWith(DeviceAccess, () => ({}), { client, platform: 'macos' })
+    expect(levels(wrapper.findAll('select')[0])).toEqual(expected)
+  })
+})
+
 describe('connection record', () => {
   it('shows the latest entry first', async () => {
     const entry = { time: 1, name: 'Phone', address: '192.0.2.1', level: 'view' }
@@ -129,5 +158,19 @@ describe('connection record', () => {
     expect(rows[0].text()).toContain('1:02:05')
     expect(rows[1].text()).toContain(en.remote_ultra.connections_connected)
     expect(wrapper.text()).not.toContain('missing:')
+  })
+
+  it('says when the access was already over', async () => {
+    const wrapper = await mountWith(ConnectionLog, () => ({
+      connections: [{ time: 1, name: 'Phone', address: '', level: 'full', event: 'changed', duration: -1 }],
+    }))
+    expect(wrapper.get('tbody tr').text()).toContain(en.remote_ultra.access_expired)
+  })
+
+  it('says when the device was switched off', async () => {
+    const wrapper = await mountWith(ConnectionLog, () => ({
+      connections: [{ time: 1, name: 'Phone', address: '', level: 'none', event: 'changed', duration: 0 }],
+    }))
+    expect(wrapper.get('tbody tr').text()).toContain(en.remote_ultra.access_none)
   })
 })

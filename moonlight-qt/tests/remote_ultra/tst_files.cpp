@@ -5,6 +5,7 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -58,6 +59,12 @@ namespace
             bytes += QByteArray::number(i) + ' ';
         }
         return bytes + "end";
+    }
+
+    // Once the test's reader is gone, a real virus scanner may still have the file for a moment
+    [[maybe_unused]] int pauseMs(const QFile& reader)
+    {
+        return reader.isOpen() ? 0 : 50;
     }
 
     // A client, and a host that keeps the file it receives and offers others
@@ -132,6 +139,19 @@ namespace
         static QByteArray id(const QString& name)
         {
             return QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex();
+        }
+
+        // Offers a file of one chunk, whose part another program opens before it is complete
+        void readPart(QFile& reader, const QString& name, const QByteArray& bytes)
+        {
+            offered = {{ name, bytes }};
+            reader.setFileName(partPath(name));
+            before = [&reader](const FakeHost::Request& request) {
+                if (request.line.contains("offer=o") && !reader.isOpen() && !reader.open(QIODevice::ReadOnly)) {
+                    qWarning() << "Unable to open the part:" << reader.errorString();
+                }
+                return QByteArray();
+            };
         }
 
         QString saved(const QString& name) const { return directory.filePath("in/" + name); }
@@ -558,6 +578,84 @@ private slots:
         t.worker->start();
         QTRY_VERIFY(t.ended());
         QVERIFY(read(QDir::toNativeSeparators(t.saved("a.txt")) + ":Zone.Identifier").contains("ZoneId=3"));
+    }
+
+    // Others rename a file that is open
+    void savedFileThatAnotherProgramReadsForAMomentGetsItsName()
+    {
+        Transfer t;
+        QFile reader;
+        t.readPart(reader, "a.txt", "theirs");
+        int waits = 0;
+        t.worker->m_NamePauseMs = [&]() {
+            if (++waits == 2) {
+                reader.close();
+            }
+            return pauseMs(reader);
+        };
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
+        QVERIFY(waits >= 2);
+        QCOMPARE(read(t.saved("a.txt")), QByteArray("theirs"));
+        QCOMPARE(t.files(), QStringList("a.txt"));
+    }
+
+    void nameTakenDuringTheWaitIsLeftToItsFile()
+    {
+        Transfer t;
+        QFile reader;
+        t.readPart(reader, "a.txt", "theirs");
+        t.worker->m_NamePauseMs = [&]() {
+            write(t.saved("a.txt"), "mine");
+            reader.close();
+            return pauseMs(reader);
+        };
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a (1).txt"));
+        QCOMPARE(read(t.saved("a.txt")), QByteArray("mine"));
+        QCOMPARE(read(t.saved("a (1).txt")), QByteArray("theirs"));
+    }
+
+    void savedFileThatAnotherProgramKeepsOpenCanGoOnLater()
+    {
+        Transfer t;
+        QFile reader;
+        t.readPart(reader, "a.txt", "theirs");
+        int waits = 0;
+        t.worker->m_NamePauseMs = [&]() {
+            waits++;
+            return pauseMs(reader);
+        };
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("a.txt:\ncan't write in Downloads"));
+        QCOMPARE(waits, 19);
+        QVERIFY(!QFile::exists(t.saved("a.txt")));
+
+        reader.close();
+        t.before = nullptr;
+        t.worker->save();
+        QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
+        QCOMPARE(read(t.saved("a.txt")), QByteArray("theirs"));
+        QVERIFY(!t.host.requests.last().line.contains("offer=")); // nothing was fetched again
+    }
+
+    void cancelledWhileItWaitsForItsNameLeavesNothing()
+    {
+        Transfer t;
+        QFile reader;
+        t.readPart(reader, "a.txt", "theirs");
+        t.worker->m_NamePauseMs = [&]() {
+            reader.close();
+            QMetaObject::invokeMethod(t.worker.get(), [&]() { t.worker->cancel(); }, Qt::QueuedConnection);
+            return 60000;
+        };
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("File transfer cancelled"));
+        QCOMPARE(t.files(), QStringList());
     }
 #else
     void savedFileNeverFollowsALink()

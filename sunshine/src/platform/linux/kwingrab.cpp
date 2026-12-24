@@ -37,6 +37,7 @@
 #include "graphics.h"
 #include "pipewire.cpp"
 #include "src/platform/common.h"
+#include "src/remote_ultra/linux/virtual_display_kwin.h"
 #include "src/video.h"
 
 using namespace std::literals;
@@ -725,6 +726,9 @@ namespace platf {
     auto display = std::make_shared<kwin::kwin_t>();
     if (display->init(hwdevice_type, display_name, config)) {
       return nullptr;
+    }
+    if (remote_ultra::virtual_display::kwin::is_ours(display_name) && display->output_name != display_name) {
+      return nullptr;  // The monitor went away, and another was opened in its place
     }
 
     return display;

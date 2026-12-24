@@ -81,6 +81,16 @@ bool ComputerSeeker::matchComputer(QSharedPointer<NvComputer> computer) const
     return false;
 }
 
+QString ComputerSeeker::computerName() const
+{
+    const auto computer = findMatchingComputer();
+    if (!computer) {
+        return m_ComputerName;
+    }
+    QReadLocker lock(&computer->lock);
+    return computer->name;
+}
+
 QSharedPointer<NvComputer> ComputerSeeker::findMatchingComputer() const
 {
     const auto computers = m_ComputerManager->getComputers();
