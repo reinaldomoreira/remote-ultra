@@ -990,7 +990,10 @@ Secret AccountFormat::readInvite(const QString& code)
     if (code.size() != 44 || !decoded || decoded.decoded.size() != 33) {
         refuse("bad_code");
     }
-    return decoded.decoded[0] == 1 ? Secret(decoded.decoded) : throw Refusal { "unknown_version" };
+    if (decoded.decoded[0] != 1) {
+        refuse("unknown_version");
+    }
+    return decoded.decoded;
 }
 
 InviteKeys AccountFormat::inviteKeys(const Secret& code)

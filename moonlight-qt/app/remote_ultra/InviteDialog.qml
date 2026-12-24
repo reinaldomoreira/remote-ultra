@@ -163,7 +163,8 @@ NavigableDialog {
             text: qsTr("Keep this window open until they let you in. The number is valid for 5 minutes.")
         }
         BusyIndicator {
-            visible: running && !numberLabel.visible
+            objectName: "inviteBusy"
+            visible: dialog.running && !numberLabel.visible
             Layout.alignment: Qt.AlignHCenter
         }
 
