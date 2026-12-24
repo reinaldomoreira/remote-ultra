@@ -109,6 +109,32 @@ public class MailboxClientTest {
     }
 
     @Test
+    public void timeToWait_isToldBeforeTheAnswer() throws Exception {
+        for (String header : new String[] {"7", "Thu, 24 Dec 2026 00:00:00 GMT", "-1"}) {
+            server.enqueue(new MockResponse.Builder().code(429).setHeader("Retry-After", header).build());
+        }
+        server.start();
+        MailboxClient client = new MailboxClient(server.url("/"), () -> true, loop);
+        BlockingQueue<Integer> told = new LinkedBlockingQueue<>();
+        for (int expected : new int[] {7, 0, 0}) {
+            client.post(TOPIC, new byte[1], new Account.Mailbox.Reply() {
+                private int wait;
+
+                @Override
+                public void retryAfter(int seconds) {
+                    wait = seconds;
+                }
+
+                @Override
+                public void take(int status, byte[] envelope) {
+                    told.add(wait);
+                }
+            });
+            assertEquals(expected, (int) told.take());
+        }
+    }
+
+    @Test
     public void redirect_isNotFollowed() throws Exception {
         assertEquals(307, post(true, new MockResponse.Builder().code(307).setHeader("Location", "/elsewhere").build()).status);
         assertEquals(1, server.getRequestCount());

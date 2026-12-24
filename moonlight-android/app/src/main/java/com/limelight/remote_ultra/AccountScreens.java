@@ -5,14 +5,17 @@ import android.app.AlertDialog;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.preference.Preference;
 import android.preference.PreferenceCategory;
 import android.preference.PreferenceScreen;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.RelativeLayout;
 
@@ -22,6 +25,8 @@ import com.limelight.ShortcutTrampoline;
 
 /** Where the account shows up in the app: its entry in the settings, a line in the empty list of computers, and what it has to say on any screen. */
 public final class AccountScreens implements Application.ActivityLifecycleCallbacks {
+    private static final int WIDEST_DP = 600;
+
     static AccountScreens instance; // main thread; null until there is an account
 
     final AccountPage page;
@@ -146,6 +151,33 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
     static void hideOtherApps(Window window) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             window.setHideOverlayWindows(true);
+        }
+    }
+
+    /** Keeps the content between the bars of the system, the camera and the keyboard, and not too wide to read. */
+    static void fit(Activity activity, View root) {
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            int side = Math.max(0, Math.round((activity.getResources().getConfiguration().screenWidthDp - WIDEST_DP) *
+                    activity.getResources().getDisplayMetrics().density) / 2);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets camera = insets.getInsets(WindowInsets.Type.displayCutout());
+                view.setPadding(Math.max(side, camera.left), 0, Math.max(side, camera.right),
+                        insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()).bottom);
+            }
+            else {
+                view.setPadding(side, 0, side, insets.getSystemWindowInsetBottom());
+            }
+            return insets;
+        });
+    }
+
+    /** covered: says why the window ignored this touch, which came through one of another app. */
+    static void explain(View covered, MotionEvent touch) {
+        if ((touch.getFlags() & MotionEvent.FLAG_WINDOW_IS_OBSCURED) != 0) {
+            covered.setVisibility(View.VISIBLE);
+        }
+        else if (touch.getActionMasked() == MotionEvent.ACTION_UP) { // not before, as it moves what is under the finger
+            covered.setVisibility(View.GONE);
         }
     }
 

@@ -160,6 +160,14 @@ still need one of the ways above.
 
 [What its server sees](../PRIVACY.md#the-optional-account-not-available-yet).
 
+## Invitation links on Android (not available yet)
+
+Hidden in the Android app until their page and the server of the account are published. Open the link, or paste it into *Add PC
+manually*, press *Ask* and tell the computer's owner the number that the app shows. You may switch to another app to send it,
+but closing the screen ends the request, and Android may pause it while the app is in the background. Once the owner lets you
+in, the computer is in your list. An invitation opens no path through a router: if the app says that the computer can't be
+reached, one of the ways above is still needed.
+
 ## Gestures on a phone
 
 In our own Android app (in development, [test build](../README.md#installers)). *Use the touchscreen as a trackpad* in its

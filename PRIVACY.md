@@ -68,6 +68,12 @@ the desktop client. *Settings > Advanced Settings > Contact servers on the inter
 Android's cloud backup gets neither the list of your computers nor the key that opens them, nor anything of an
 [account](#the-optional-account-not-available-yet).
 
+*Invitation links* are hidden in the app until their page and [the account's server](#the-optional-account-not-available-yet) are
+published. Then the app contacts that server for one only after you press *Ask*, until you are let in or refused, close the
+screen, or 5 and a half minutes pass. The server sees internet addresses, times and the size of the sealed messages. The owner
+of the computer gets the name of your phone, the certificate that identifies the app, and, once you connect, your internet
+address. The same switch turns this off.
+
 ### Not covered here
 
 - The Windows client's own `.exe` installer downloads Microsoft's Visual C++ runtime from Microsoft if it is missing. The
