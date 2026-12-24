@@ -41,14 +41,9 @@ public final class AccountHosts {
     private static volatile Account.Loop loop; // null until there is an account
     private static volatile ComputerManagerService service;
 
-    /** The main thread, and others for what takes long. */
     private static final class MainLoop implements Account.Loop {
         private final Handler handler = new Handler(Looper.getMainLooper());
-        private final ExecutorService workers = Executors.newCachedThreadPool(work -> {
-            Thread thread = new Thread(work, "Account");
-            thread.setDaemon(true);
-            return thread;
-        });
+        private final ExecutorService worker = threads(1);
 
         @Override
         public void post(Runnable task, long delayMs) {
@@ -57,11 +52,19 @@ public final class AccountHosts {
 
         @Override
         public void inBackground(Runnable work) {
-            workers.execute(work);
+            worker.execute(work);
         }
     }
 
     private AccountHosts() {}
+
+    private static ExecutorService threads(int count) {
+        return Executors.newFixedThreadPool(count, work -> {
+            Thread thread = new Thread(work, "Account");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
 
     /** On the main thread, like everything of the account. */
     static Account account(Context anyContext) {
@@ -70,10 +73,14 @@ public final class AccountHosts {
             LimelightCryptoProvider identity = PlatformBinding.getCryptoProvider(context);
             HttpUrl address = MailboxClient.address(BuildConfig.MAILBOX);
             Account.Loop main = new MainLoop();
+            ExecutorService contacts = threads(8); // an account may name hundreds of addresses
             account = new Account(new Account.Config(
                     address == null ? null : new MailboxClient(address, () -> Internet.allowed(context), main),
                     () -> encoded(identity.getClientCertificate()), nameOf(context), () -> isPortuguese(context), () -> Internet.allowed(context),
-                    (certificate, name, addresses) -> add(certificate, name, addresses, identity, main),
+                    (certificate, name, addresses, pinned) -> contacts.execute(() -> {
+                        Boolean result = add(certificate, name, addresses, identity, contacts);
+                        main.post(() -> pinned.accept(result), 0);
+                    }),
                     new AccountFile(context.getNoBackupFilesDir()),
                     () -> System.currentTimeMillis() / 1000, () -> SystemClock.elapsedRealtime() / 1000, main));
             loop = account.available() ? main : null;
@@ -148,7 +155,7 @@ public final class AccountHosts {
     }
 
     /** As Account.Hosts says. */
-    private static Boolean add(byte[] der, String name, List<AccountFormat.Address> addresses, LimelightCryptoProvider identity, Account.Loop main) {
+    private static Boolean add(byte[] der, String name, List<AccountFormat.Address> addresses, LimelightCryptoProvider identity, ExecutorService contacts) {
         ComputerManagerService running = service;
         if (running == null) {
             return null;
@@ -182,7 +189,7 @@ public final class AccountHosts {
         // More addresses than a computer has places for: the first that answers with this certificate becomes its address
         AtomicBoolean found = new AtomicBoolean();
         for (AddressTuple address : given) {
-            main.inBackground(() -> {
+            contacts.execute(() -> {
                 if (found.get() || known.state == ComputerDetails.State.ONLINE) {
                     return;
                 }
@@ -210,7 +217,7 @@ public final class AccountHosts {
     /** As the person named the phone, if Android tells. */
     private static String nameOf(Context context) {
         String name = Settings.Global.getString(context.getContentResolver(), "device_name");
-        return name == null || AccountFormat.fitName(name).isEmpty() ? Build.MODEL : name;
+        return name == null || AccountFormat.fitName(name).equals("?") ? Build.MODEL : name;
     }
 
     private static boolean isPortuguese(Context context) {

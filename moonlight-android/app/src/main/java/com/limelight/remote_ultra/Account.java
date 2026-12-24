@@ -53,7 +53,7 @@ final class Account {
     private static final int JOINING_SECONDS = 5; // between two rings to a host that just joined
     private static final int JOIN_MISSES = 3; // the other side may be connecting again
 
-    /** One thread on which everything of the account runs, and another one for what takes long. */
+    /** One thread on which everything of the account runs, and one other for scrypt, which takes 128 MiB each time. */
     interface Loop {
         void post(Runnable task, long delayMs);
 
@@ -75,10 +75,10 @@ final class Account {
 
     interface Hosts {
         /**
-         * Adds or updates a computer, in the background. False if another certificate is pinned for it, which stays; null if
-         * that is not known now.
+         * Adds or updates a computer. Always answers later, on the Loop: false if another certificate is pinned for it, which
+         * stays, and null if that is not known now.
          */
-        Boolean add(byte[] certificate, String name, List<Address> addresses);
+        void add(byte[] certificate, String name, List<Address> addresses, Consumer<Boolean> pinned);
     }
 
     /** One value, so that a crash can't leave half of a change. */
@@ -237,6 +237,7 @@ final class Account {
     private String outcome;
     private Sheet sheet;
     private Runnable pending; // the change that waits for confirmWords()
+    private final List<byte[]> typed = new ArrayList<>(); // the words of what runs now, until finish()
 
     private final Map<String, String> codes = new HashMap<>(); // the last answer of each host
     private final Map<String, Long> sent = new HashMap<>(); // the version sent to each host since the last refresh
@@ -467,7 +468,7 @@ final class Account {
         next.device = AccountCrypto.random(32);
         next.seed = AccountCrypto.random(16);
         next.sheetUnsaved = true;
-        inBackground(() -> keyOrNull(words, next.seed), key -> {
+        inBackground(() -> keyOrNull(words, next.seed), AccountCrypto::erase, key -> {
             if (key == null) {
                 finish("no_memory");
                 return;
@@ -588,10 +589,7 @@ final class Account {
 
     /** Ends showCode() or enterCode(), and forgets how the last one went. */
     void cancelJoin() {
-        if (typing != null) {
-            typing = null;
-            generation++;
-        }
+        endTyping();
         endListening();
         setJoin(new Join());
     }
@@ -604,14 +602,14 @@ final class Account {
         byte[] words;
         try {
             next.seed = AccountFormat.readRecoveryCode(code);
-            words = AccountFormat.normalizeWords(typed);
+            words = held(AccountFormat.normalizeWords(typed));
         } catch (Refusal refusal) {
             finish(refusal.code);
             return;
         }
         next.device = AccountCrypto.random(32);
         byte[] recovery = AccountFormat.recoveryKey(next.seed);
-        inBackground(() -> keyOrNull(words, next.seed), key -> {
+        inBackground(() -> keyOrNull(words, next.seed), AccountCrypto::erase, key -> {
             if (key == null) {
                 finish("no_memory");
                 return;
@@ -766,8 +764,8 @@ final class Account {
         }
         byte[] words, theirWords;
         try {
-            words = AccountFormat.normalizeWords(typed);
-            theirWords = typedTheirs.isEmpty() ? words : AccountFormat.normalizeWords(typedTheirs);
+            words = held(AccountFormat.normalizeWords(typed));
+            theirWords = typedTheirs.isEmpty() ? words : held(AccountFormat.normalizeWords(typedTheirs));
         } catch (Refusal refusal) {
             finish(refusal.code);
             return;
@@ -895,7 +893,12 @@ final class Account {
     }
 
     private byte[] newWords() {
-        return AccountFormat.drawWords(config.portuguese.getAsBoolean());
+        return held(AccountFormat.drawWords(config.portuguese.getAsBoolean()));
+    }
+
+    private byte[] held(byte[] words) {
+        typed.add(words);
+        return words;
     }
 
     private Json list() {
@@ -943,6 +946,10 @@ final class Account {
     private void finish(String code) {
         busy = false;
         outcome = code;
+        for (byte[] words : typed) {
+            AccountCrypto.erase(words);
+        }
+        typed.clear();
         if (listener != null) {
             listener.finished(code);
         }
@@ -964,11 +971,19 @@ final class Account {
         config.loop.post(() -> task.accept(null), delayMs);
     }
 
-    private <T> void inBackground(Supplier<T> work, Consumer<T> then) {
-        Consumer<T> task = guarded(then);
+    /** then gets the keys. If the account is another one by then, nobody does. */
+    private <T> void inBackground(Supplier<T> work, Consumer<T> erase, Consumer<T> then) {
+        int now = generation;
         config.loop.inBackground(() -> {
             T result = work.get();
-            config.loop.post(() -> task.accept(result), 0);
+            config.loop.post(() -> {
+                if (now == generation) {
+                    then.accept(result);
+                }
+                else {
+                    erase.accept(result);
+                }
+            }, 0);
         });
     }
 
@@ -1030,6 +1045,9 @@ final class Account {
         if (!save(next)) {
             return false;
         }
+        if (state.seed != next.seed) {
+            AccountCrypto.erase(state.seed);
+        }
         state = next;
         return true;
     }
@@ -1062,7 +1080,7 @@ final class Account {
         answered = null;
         join = new Join();
         endListening();
-        typing = null;
+        endTyping();
         joining.clear();
         if (busy) {
             finish(code);
@@ -1173,11 +1191,11 @@ final class Account {
             return;
         }
         byte[] der = AccountFormat.readBase64(certificate, AccountFormat.MAX_CERTIFICATE);
-        inBackground(() -> config.hosts.add(der, host.text("name"), addresses), pinned -> {
+        config.hosts.add(der, host.text("name"), addresses, guarded(pinned -> {
             if (pinned != null && (pinned ? otherCertificate.remove(key) : otherCertificate.add(key))) {
                 emitChanged();
             }
-        });
+        }));
     }
 
     /** Once for each version until the next refresh, whatever the host answers. */
@@ -1471,31 +1489,35 @@ final class Account {
         keys.nextWords = nextWords;
         keys.nextSeed = nextSeed;
         keys.before = state.list;
-        State state = this.state;
+        boolean sameSeed = nextSeed == state.seed;
+        byte[] seed = state.seed.clone(), device = state.device.clone(); // the state may change, and erases its own
         Map<String, Other> others = new TreeMap<>(this.others);
         String key = key();
         inBackground(() -> {
             try {
-                keys.mine = AccountFormat.accountKey(words, state.seed);
+                keys.mine = AccountFormat.accountKey(words, seed);
                 if (!hex(AccountFormat.signerOf(keys.mine)).equals(key)) {
                     keys.error = "wrong_words";
                     return keys;
                 }
                 for (Map.Entry<String, Other> other : others.entrySet()) {
                     Signed list = other.getValue().list;
-                    keys.theirs = AccountFormat.mergeKey(key, keys.mine, state.device, theirWords, list);
+                    keys.theirs = AccountFormat.mergeKey(key, keys.mine, device, theirWords, list);
                     if (keys.theirs != null) {
                         keys.host = other.getKey();
                         keys.theirList = list.list();
                         break;
                     }
                 }
-                keys.next = nextSeed == state.seed ? keys.mine : AccountFormat.accountKey(nextWords, nextSeed);
+                keys.next = sameSeed ? keys.mine : AccountFormat.accountKey(nextWords, nextSeed);
             } catch (Refusal refusal) {
                 keys.error = refusal.code;
+            } finally {
+                AccountCrypto.erase(seed);
+                AccountCrypto.erase(device);
             }
             return keys;
-        }, made -> {
+        }, Keys::erase, made -> {
             Other other = this.others.get(keys.host);
             if (other != null && Arrays.equals(other.list.list(), keys.theirList)) {
                 this.others.put(keys.host, new Other(other.list, true, other.name, other.related));
@@ -1515,7 +1537,7 @@ final class Account {
     private void edit(String typed, KeyChange keyChange, boolean gathered, Function<Json, String> change, Runnable done) {
         byte[] words;
         try {
-            words = AccountFormat.normalizeWords(typed);
+            words = held(AccountFormat.normalizeWords(typed));
         } catch (Refusal refusal) {
             finish(refusal.code);
             return;
@@ -1693,6 +1715,7 @@ final class Account {
             } catch (IOException e) {
                 // it is gone anyway
             }
+            showing.keys.erase();
             showing = null;
         }
     }
@@ -1860,9 +1883,18 @@ final class Account {
         }
     }
 
+    private void endTyping() {
+        if (typing != null) {
+            typing.keys.erase();
+            AccountCrypto.erase(typing.session.nonce);
+            AccountCrypto.erase(typing.session.device);
+            typing = null;
+            generation++;
+        }
+    }
+
     private void endTyping(String reason) {
-        typing = null;
-        generation++;
+        endTyping();
         Join failed = new Join("failed");
         failed.reason = reason;
         setJoin(failed);
@@ -1873,7 +1905,7 @@ final class Account {
             return;
         }
         State next = new State();
-        next.device = typing.session.device;
+        next.device = typing.session.device.clone();
         next.list = typing.list.list();
         next.signature = typing.list.signature();
         Json list = readList(next.list);
@@ -1882,8 +1914,7 @@ final class Account {
             endTyping("not_saved");
             return;
         }
-        typing = null;
-        generation++;
+        endTyping();
         state = next;
         setJoin(new Join("joined"));
         refresh();

@@ -56,7 +56,7 @@ public class AccountMailboxTest {
             file = new AccountFile(folder.newFolder(name));
             byte[] certificate = AccountFormat.readBase64(AccountTest.certificateOf(name), 2048);
             account = on(() -> new Account(new Account.Config(new MailboxClient(address, () -> true, loop), () -> certificate, name, () -> true, () -> true,
-                    (der, host, addresses) -> true, file, () -> System.currentTimeMillis() / 1000, () -> System.nanoTime() / 1_000_000_000, loop)));
+                    (der, host, addresses, pinned) -> loop.post(() -> pinned.accept(true), 0), file, () -> System.currentTimeMillis() / 1000, () -> System.nanoTime() / 1_000_000_000, loop)));
             on(() -> {
                 account.listen(this);
                 return null;
@@ -117,15 +117,18 @@ public class AccountMailboxTest {
 
         second.does(account -> account.enterCode(code), account -> account.join().state.equals("compare"));
         first.does(account -> {}, account -> account.join().state.equals("compare"));
-        assertEquals(first.get(account -> account.join().digits), second.get(account -> account.join().digits));
+        String digits = first.get(account -> account.join().digits), theirDigits = second.get(account -> account.join().digits);
+        assertEquals(digits, theirDigits);
         first.does(account -> account.approve(words), account -> account.join().state.equals("approved"));
         second.does(Account::confirmDigits, account -> account.join().state.equals("joined"));
 
-        assertEquals("member", second.get(Account::state));
+        String state = second.get(Account::state);
+        assertEquals("member", state);
         assertArrayEquals(AccountFormat.readSigned(Json.parse(first.file.read())).list(), AccountFormat.readSigned(Json.parse(second.file.read())).list());
         first.does(Account::cancelJoin, account -> account.join().state.isEmpty());
         Client third = new Client("tablet");
         third.does(account -> account.enterCode(code), account -> account.join().state.equals("failed"));
-        assertEquals("nobody", third.get(account -> account.join().reason));
+        String reason = third.get(account -> account.join().reason);
+        assertEquals("nobody", reason);
     }
 }

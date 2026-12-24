@@ -206,8 +206,10 @@ public class ComputerManagerService extends Service {
                     return false;
                 }
 
+                if (details.state != ComputerDetails.State.OFFLINE) {
+                    AccountHosts.unreachable(details);
+                }
                 details.state = ComputerDetails.State.OFFLINE;
-                AccountHosts.unreachable(details);
             }
         } catch (InterruptedException e) {
             releaseLocalDatabaseReference();

@@ -9,6 +9,7 @@ import static com.limelight.remote_ultra.AccountVectors.utf8;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -152,6 +153,15 @@ public class AccountFormatTest {
         for (String ip : new String[] {"127.1", "0x7f000001", "2130706433", "192.0.2.7.", "192.0.2", "::ffff:192.0.2.7", "::ffff:c000:207", "[2001:db8::7]",
                 "2001:db8::7::1", ":", "1:2", "192.0.2.7:1", "febf::1", "\u0661.2.3.4"}) {
             assertTrue(ip, AccountFormat.usableAddresses(Collections.singletonList(Json.of("ip", ip, "port", 1))).isEmpty());
+        }
+    }
+
+    /** Alone, as InetAddress would ask a DNS server for the others, which Android doesn't let the main thread do. */
+    @Test
+    public void onlyFourWholeNumbers_areAnIpv4Address() {
+        assertTrue(AccountFormat.isIpv4("192.0.2.7") && AccountFormat.isIpv4("0.0.0.0") && AccountFormat.isIpv4("255.249.199.99"));
+        for (String ip : new String[] {"192.0.2.7.", "192.0.2.", "192.0.2", "192.0.2.7.1", ".192.0.2.7", "192.0..7", "256.0.2.7", "192.0.02.7", "192.0.2.7\n", ""}) {
+            assertFalse(ip, AccountFormat.isIpv4(ip));
         }
     }
 

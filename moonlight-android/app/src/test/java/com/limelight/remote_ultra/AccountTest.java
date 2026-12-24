@@ -106,9 +106,9 @@ public class AccountTest {
             this.store = store;
             FakeMailbox.Loop loop = AccountTest.this.mailbox.loop;
             account = new Account(new Account.Config(mailbox, () -> AccountFormat.readBase64(certificateOf(name), 2048), name, () -> false, () -> internet,
-                    (certificate, host, addresses) -> {
+                    (certificate, host, addresses, pinned) -> {
                         added.add(new Added(AccountFormat.base64(certificate), host, addresses));
-                        return pins;
+                        loop.post(() -> pinned.accept(pins), 0);
                     }, store, () -> loop.nowMs / 1000, () -> loop.nowMs / 1000, loop));
             account.listen(this);
         }
@@ -477,6 +477,28 @@ public class AccountTest {
         assertEquals(hex(AccountFormat.signerOf(accountKeyOf(client))), keyOf(client.list()));
         assertTrue(AccountFormat.leadsTo(readList(client.list()).objects("links"), before, keyOf(client.list())));
         assertEquals("wrong_words", client.run(account -> account.changeWords(words)));
+    }
+
+    @Test
+    public void accountThatIsLeftWhileTheKeyIsMade_staysGone() {
+        Client client = create("laptop");
+        String words = client.words;
+
+        assertEquals("no_account", client.run(account -> {
+            account.changeWords(words);
+            account.leave();
+        }));
+        assertEquals("none", client.account.state());
+        assertNull(client.store.bytes);
+        assertNull(client.account.sheet());
+
+        assertEquals("no_account", client.run(account -> {
+            account.create();
+            account.leave();
+        }));
+        assertEquals("none", client.account.state());
+        assertNull(client.store.bytes);
+        client.runs(Account::create);
     }
 
     // Joining

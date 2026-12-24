@@ -70,7 +70,12 @@ final class AccountCrypto {
 
     /** HKDF-SHA256 with an empty salt and one block of output. */
     static byte[] derive(byte[] secret, String name, byte[]... context) {
-        return hmac(hmac(new byte[32], secret), join(label(name), join(context), new byte[] {1}));
+        byte[] extracted = hmac(new byte[32], secret);
+        try {
+            return hmac(extracted, join(label(name), join(context), new byte[] {1}));
+        } finally {
+            erase(extracted);
+        }
     }
 
     private static byte[] hmac(byte[] key, byte[] bytes) {

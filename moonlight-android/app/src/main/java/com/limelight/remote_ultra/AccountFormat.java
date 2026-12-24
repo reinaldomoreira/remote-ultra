@@ -64,7 +64,13 @@ final class AccountFormat {
 
     record Signed(byte[] list, byte[] signature) {}
 
-    record JoinKeys(byte[] listen, byte[] request, byte[] answer) {}
+    record JoinKeys(byte[] listen, byte[] request, byte[] answer) {
+        void erase() {
+            AccountCrypto.erase(listen);
+            AccountCrypto.erase(request);
+            AccountCrypto.erase(answer);
+        }
+    }
 
     record RecoveryKeys(byte[] listen, byte[] request) {}
 
@@ -122,8 +128,13 @@ final class AccountFormat {
         return orUnreadable(AccountCrypto.publicKey(true, accountKey));
     }
 
-    private static byte[] agree(byte[] mine, byte[] theirs) {
-        return orUnreadable(AccountCrypto.agree(mine, theirs));
+    private static byte[] agree(byte[] mine, byte[] theirs, String name, byte[] sender, byte[] receiver) {
+        byte[] shared = orUnreadable(AccountCrypto.agree(mine, theirs));
+        try {
+            return AccountCrypto.derive(shared, name, sender, receiver);
+        } finally {
+            AccountCrypto.erase(shared);
+        }
     }
 
     private static byte[] sign(byte[] key, String name, byte[]... parts) {
@@ -316,7 +327,7 @@ final class AccountFormat {
     static byte[] sealDevice(byte[] from, byte[] to, byte[] text, byte[] nonce) {
         byte[] sender = publicOf(from);
         byte[] head = AccountCrypto.join(new byte[] {1}, sender);
-        byte[] key = AccountCrypto.derive(agree(from, to), "envelope", sender, to);
+        byte[] key = agree(from, to, "envelope", sender, to);
         return AccountCrypto.join(head, nonce, AccountCrypto.encrypt(key, nonce, AccountCrypto.join(head, to), text));
     }
 
@@ -324,7 +335,7 @@ final class AccountFormat {
         checkSize(envelope, 1 + 32, (byte) 1);
         byte[] sender = Arrays.copyOfRange(envelope, 1, 33);
         byte[] receiver = publicOf(mine);
-        byte[] key = AccountCrypto.derive(agree(mine, sender), "envelope", sender, receiver);
+        byte[] key = agree(mine, sender, "envelope", sender, receiver);
         return new Opened(hex(sender), orUnreadable(AccountCrypto.decrypt(key, Arrays.copyOfRange(envelope, 33, 45),
                 AccountCrypto.join(Arrays.copyOf(envelope, 33), receiver), Arrays.copyOfRange(envelope, 45, envelope.length))));
     }
@@ -358,13 +369,13 @@ final class AccountFormat {
     static byte[] sealSecret(String name, byte[] secret, byte[] to, byte[] ephemeral) {
         // The key is used once, so the nonce is constant
         byte[] sender = publicOf(ephemeral);
-        byte[] key = AccountCrypto.derive(agree(ephemeral, to), name, sender, to);
+        byte[] key = agree(ephemeral, to, name, sender, to);
         return AccountCrypto.join(sender, AccountCrypto.encrypt(key, new byte[AccountCrypto.NONCE], new byte[0], secret));
     }
 
     static byte[] openSecret(String name, byte[] mine, byte[] sealed) {
         byte[] sender = Arrays.copyOf(sealed, 32);
-        byte[] key = AccountCrypto.derive(agree(mine, sender), name, sender, publicOf(mine));
+        byte[] key = agree(mine, sender, name, sender, publicOf(mine));
         return orUnreadable(AccountCrypto.decrypt(key, new byte[AccountCrypto.NONCE], new byte[0],
                 Arrays.copyOfRange(sealed, 32, Math.max(sealed.length, 32))));
     }
@@ -473,17 +484,26 @@ final class AccountFormat {
         return usable;
     }
 
+    /** In the one form that every program reads alike. */
+    static boolean isIpv4(String ip) {
+        String part = "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+        return ip.matches(part + "(\\." + part + "){3}");
+    }
+
     private static boolean isUsable(String ip) {
         boolean v6 = ip.contains(":");
         if (ip.isEmpty() || !allOf(ip, c -> v6 ? c == ':' || c == '.' || Character.digit(c, 16) >= 0 && c < 0x80 : c == '.' || (c >= '0' && c <= '9'))) {
             return false;
         }
+        if (!v6 && !isIpv4(ip)) {
+            return false; // before InetAddress, which asks a DNS server for a text that is no address
+        }
         byte[] bytes;
         try {
             // Checks it without asking a DNS server for a text that is no address, as InetAddress may
             String canonical = new HttpUrl.Builder().scheme("http").host(ip).build().host();
-            if (v6 ? !canonical.contains(":") : !canonical.equals(ip) || !ip.matches("((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.|$)){4}")) {
-                return false; // an IPv4 address inside of IPv6, or one in a form that only some programs read
+            if (v6 && !canonical.contains(":")) {
+                return false; // an IPv4 address inside of IPv6
             }
             bytes = InetAddress.getByName(canonical).getAddress();
         } catch (IllegalArgumentException | UnknownHostException e) {
