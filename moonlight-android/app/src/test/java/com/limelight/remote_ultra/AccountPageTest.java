@@ -564,7 +564,7 @@ public class AccountPageTest {
 
         assertTrue(shows(R.string.remote_ultra_account_conflict_on, "attic"));
         press("merge");
-        assertTrue(shows(R.string.remote_ultra_account_merge_words));
+        assertTrue(shows(R.string.remote_ultra_account_merge_answer));
         type("mergeWords", words);
         press("mergeNow");
         assertEquals(text(R.string.remote_ultra_account_undecided), message());
@@ -577,9 +577,48 @@ public class AccountPageTest {
         type("mergeWords", words);
         press("mergeNow");
 
+        press("codeNext");
         assertEquals("", message());
         assertFalse(laptop.account.conflict());
         assertEquals("", keyOf("desk"));
+    }
+
+    @Test
+    public void changedWordsOnTwoDevices_needBoth() {
+        create();
+        addHost("desk");
+        FakeMailbox.Host attic = addHost("attic");
+        addPhone();
+        attic.setOnline(false);
+        String before = words;
+        press("words");
+        type("oldWords", words);
+        press("wordsNow");
+        keepSheet();
+        mailbox.loop.settle();
+        attic.setOnline(true);
+        phone.account.changeWords(before);
+        mailbox.loop.settle();
+        String theirs = phone.account.sheet().words();
+        phone.account.confirmWords(true);
+        mailbox.loop.settle();
+        laptop.refresh();
+        press("merge");
+        assertTrue(shows(R.string.remote_ultra_account_merge_words)); // the list could be made up
+        type("mergeWords", words);
+        press("mergeNow");
+        assertEquals(text(R.string.remote_ultra_account_no_match, "attic"), message());
+        answer(true);
+
+        type("mergeWords", words);
+        type("theirWords", theirs);
+        press("mergeNow");
+        keepSheet();
+        mailbox.loop.settle();
+
+        assertEquals("", message());
+        assertFalse(laptop.account.conflict());
+        assertFalse(words.equals(theirs));
     }
 
     // What comes by itself
