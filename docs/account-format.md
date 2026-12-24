@@ -373,8 +373,8 @@ JSON object or has no valid `id` gets no answer and changes nothing. Unknown fie
 |---|---|
 | `ask`, G to H | `type`, `id`: hex 16, `commit`: hex 32, `name`, `certificate`: base64 |
 | `open`, G to H | `type`, `id`, `nonce`: hex 32 |
-| `waiting`, H to G | `reply_to`: the id, `code`, `nonce`: hex 32 |
-| `approved`, H to G | `reply_to`, `code`, `name`, `certificate`: base64, `addresses` and `network` as in `ring_ok` (section 4) |
+| `waiting`, H to G | `reply_to`: the id, `code`, `nonce`: hex 32, `host`: hex 32 |
+| `approved`, H to G | `reply_to`, `code`, `name`, `salt`: hex 32, `certificate`: base64, `addresses` and `network` as in `ring_ok` (section 4) |
 | `refused`, `busy`, H to G | `reply_to`, `code` |
 
 `name` and `certificate` are those of the sender, by the rules of section 3. A host whose certificate doesn't pass them, or has
@@ -384,19 +384,29 @@ as the response to G's request.
 **Steps**
 1. G draws `id` and `r`, 32 random bytes, and sends `ask` with `commit = H(L("invite-commit") ‖ r)`. A new press of *Ask* is a
    new `id` and `r`; G never asks anew by itself.
-2. H remembers the bytes of the `ask` under its id and answers `waiting` with 32 random bytes, always the same bytes for one
-   id. **G keeps the first one with its id. Any other `waiting` later ends the request.**
+2. H remembers the bytes of the `ask` under its id and draws `nonce` and `salt`, 32 random bytes each. It answers `waiting`
+   with `nonce` and `host = H(L("invite-host") ‖ salt ‖ certificate)`, the certificate in DER, always the same bytes for one
+   id. So H is bound to its certificate before the approval, but doesn't show it: public indexes tell which internet address
+   has which certificate. Nobody gets `salt` before `approved`. **G keeps the first `waiting` with its id. Any other one later ends the request.**
 3. G sends `open` with `nonce = r`, at once and then 5 s after each answer. H checks it against `commit`.
 4. **Both compute the number:** the first 4 bytes of `H(L("invite-check") ‖ H(ask text) ‖ H(waiting text) ‖ r)`, modulo 10,000,
    with zeros in front. G shows it. H shows the request now and not before, with the name as plain text, and **never the
-   number**, nor sends it to its web page or a log: the owner has to hear it from the friend.
-5. The owner picks a request and types four digits. If they are its number, H stores the friend's certificate as a paired
-   device with the chosen access, replacing the access of one that is paired already, and only then answers `open` with
-   `approved`. **Any other number, or *Reject*, ends that request**, and no other. So does a failure to store.
+   number**, nor sends it to its web page or a log: the owner has to hear it from the friend. If the certificate in the
+   `ask` is paired already, H also shows the name stored for that device, and says that approving replaces its name, access
+   and end.
+5. The owner picks a request, chooses access and end, and types four digits. Without an explicit access and end H refuses
+   the call before it looks at the number, and the request keeps waiting. If the digits are the request's number, H stores
+   the friend's certificate as a paired device, and only then answers `open` with `approved`. If it can't be stored, the
+   pairings stay as they were and the request ends without approval. **Any other number, or *Reject*, ends that request**,
+   and no other. **After a wrong number H tells the owner:** if the friend's app says that it was approved, it is at another
+   computer, and the friend must close it.
+
+**The invitation card at H always says:** "No request here, but your friend's app says approved? They are at another
+computer, and must close it." Who made a false link need not contact H at all, and then no notice would come up.
 
 **What H answers**
-- `ask` with a new id, the first that applies: `refused` if the link is over or a field is wrong; `busy` if 4 requests wait;
-  else `waiting`. Only the last is remembered.
+- `ask` with a new id, the first that applies: `refused` if the link is over or a field is wrong; `busy` if 4 requests of
+  the link wait, those by PIN not counted; else `waiting`. Only the last is remembered.
 - `ask` with a known id: `waiting` if the bytes are the same and it waits, else `refused`.
 - `open` of a known id, with the right `nonce`: `approved` for 120 s after the approval, `waiting` while it waits, else `refused`.
 - Everything else, unknown types too: `refused`. **None of these answers changes the request that has that id.**
@@ -415,24 +425,31 @@ at once. There is one link at a time. H contacts the mailbox for it only from it
   its own text for the first two. It may be asked again by hand. What doesn't open or has another `reply_to` is ignored.
 - 404 to the first `ask`: the link is over or the computer is off, and G stops. Every other failure, and a 404 later: it
   sends the same bytes again after 5 s, or after `Retry-After`. It stops by itself 330 s after the first `ask`.
-- `approved`, only after a `waiting`: G adds the computer as it does with a host of the account. It pins `certificate`, tries
-  the usable `addresses` (section 4), and takes only one that shows this certificate over HTTPS. A computer that it already
-  knows with another certificate is never changed. From there on it is a normal paired computer: H knows G's certificate
+- `approved`, only after a `waiting`: G adds the computer as it does with a host of the account. Before that it
+  checks that `certificate` is valid (section 3) and that with `salt` it gives the `host` of the `waiting` it kept, or the
+  request ends. It pins that certificate, tries the usable `addresses` (section 4), and takes only one that shows it over
+  HTTPS. A computer that it already knows with another certificate is never
+  changed. From there on it is a normal paired computer: H knows G's certificate
   from the `ask`, G proves over TLS that it has its key, and there is no other pairing. Without an address that answers it
-  says that the computer is approved but can't be reached, with the reason that `network` gives.
+  keeps the computer all the same and says that it is approved but can't be reached, with the reason that `network` gives.
+  With no usable address in the answer there is nothing to keep, and it says the same.
+- **No request to a host follows a redirect,** those that only look whether it is online included.
 
-**Why the number is made this way.** It covers the friend's certificate, so it fits that request only. Whoever has the link
-can open requests under any name, but can't see or change another's: they can't listen, and don't know its id. The
+**Why the number is made this way.** It covers both certificates, so it fits that request at that computer only. Whoever has
+the link can open requests under any name, but can't see or change another's: they can't listen, and don't know its id. The
 other way in would be to have the friend open a false link and pass on the number of a request of their own. For that both
 numbers must be equal, and neither side of it can be chosen: the thief's `r` is fixed before H's `nonce` is known, and the
-friend's `r` is shown only after the false host fixed its `nonce`. What is left is chance, 1 in 10,000 for each request, and there are 4 in five minutes: an
-unopened one counts, or numbers could be tried without the owner seeing it.
+friend's `r` is shown only after the false host fixed its `nonce`. What is left is chance, 1 in 10,000
+for each request, and there are 4 in five minutes: an unopened one counts, or numbers could be tried without the owner seeing it.
 
 **What this doesn't protect against**
 - Someone who can write in the friend's name: they tell the owner their own number.
-- A false link: the friend sees the computer of whoever made it. G says so before *Ask*.
+- A false link: the friend sees the computer of whoever made it, which can send `approved` without any number. G says so
+  before *Ask*. The number makes it visible, not impossible: but for chance it fits no request at the
+  owner's computer, or there is none to type it for, hence the notice after a wrong one
+  and the sentence on the card.
 - The mailbox together with someone who has the link: it could answer in place of H and show the friend another computer,
-  or read the messages. It still gets no access to H. The mailbox alone reads and changes nothing.
+  as a false link does, or read the messages. It still gets no access to H. The mailbox alone reads and changes nothing.
 - Flooding: whoever has the link can fill the 4 places. The owner cancels it and makes another.
 
 ## Word lists
