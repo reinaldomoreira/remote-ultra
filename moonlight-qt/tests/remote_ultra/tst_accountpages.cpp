@@ -609,6 +609,33 @@ private slots:
         QCOMPARE(app.message(), QString()); // once
     }
 
+    void newCodeThatAnotherDeviceReplacedIsTakenAway()
+    {
+        App app;
+        member(app);
+        app.account->setProperty("unsavedCode", CODE);
+        app.makeSheet("");
+        QMetaObject::invokeMethod(app.account, "changed");
+        QVERIFY(app.sheet()->property("visible").toBool());
+        app.account->setProperty("unsavedCode", "");
+        QMetaObject::invokeMethod(app.account, "changed");
+        QTRY_VERIFY(app.message().contains("a newer recovery code"));
+        QVERIFY(!app.sheet()->property("visible").toBool());
+        QVERIFY(!app.calls().contains("confirmSheet"));
+    }
+
+    void newWordsThatWaitStayOnTheScreen()
+    {
+        App app;
+        member(app);
+        app.account->setProperty("busy", true);
+        app.makeSheet(WORDS);
+        QMetaObject::invokeMethod(app.account, "changed");
+        app.settle();
+        QVERIFY(app.sheet()->property("opened").toBool());
+        QCOMPARE(app.message(), QString());
+    }
+
     void sheetGetsTheKeysBackFromAPageBehindIt()
     {
         App app;

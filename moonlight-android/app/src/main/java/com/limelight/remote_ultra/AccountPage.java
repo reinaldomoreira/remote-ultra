@@ -231,8 +231,8 @@ final class AccountPage implements Account.Listener {
     @Override
     public void changed() {
         look();
-        if (sheet != null && sheet.again && !seenState.equals("none") && !account.unsavedCode().equals(sheet.code)) {
-            // The computers answered after the start: another device has replaced this code, and has the newer sheet
+        if (sheet != null && !waits() && !seenState.equals("none") && !account.unsavedCode().equals(sheet.code)) {
+            // The computers answered: another device has replaced this code, and has the newer sheet
             String savedAs = sheet.savedAs();
             closeSheet();
             say(texts -> texts.get(R.string.remote_ultra_account_sheet_outdated) + (savedAs.isEmpty() ? "" : "\n\n" + savedAs));
@@ -439,6 +439,7 @@ final class AccountPage implements Account.Listener {
         closeSheet();
         account.confirmWords(true); // does nothing if none wait for it
         account.confirmSheet();
+        changed.run(); // while the new words are put in place the account tells nothing
     }
 
     private void cancelSheet() {
@@ -476,6 +477,9 @@ final class AccountPage implements Account.Listener {
             addSheet(items, save, print);
         }
         else {
+            if (!newWordsInUse) {
+                items.text(R.string.remote_ultra_account_old_words_valid);
+            }
             switch (step) {
                 case "add" -> add(items);
                 case "join" -> join(items);
@@ -849,6 +853,9 @@ final class AccountPage implements Account.Listener {
                 items.text(R.string.remote_ultra_account_type_two_words);
                 if (sheet.wrong > 0) {
                     items.text(R.string.remote_ultra_account_check_wrong);
+                }
+                if (waits()) {
+                    items.text(R.string.remote_ultra_account_old_words_valid);
                 }
                 for (int i = 0; i < 2; i++) {
                     items.list.add(new Item(Kind.FIELD, "word" + i, items.texts.get(R.string.remote_ultra_account_word, sheet.asked[i] + 1), null, true,

@@ -319,6 +319,68 @@ public class AccountPageTest {
     }
 
     @Test
+    public void newCodeReplacedByAnotherDevice_isTakenAway() {
+        create();
+        addHost("desk");
+        FakeMailbox.Host attic = addHost("attic");
+        addPhone();
+        press("remove " + attic.key());
+        type("removeWords", words);
+        press("removeNow");
+        laptop.refresh();
+        assertTrue(page.hasSheet());
+        phone.refresh();
+        phone.account.changeWords(words);
+        mailbox.loop.settle();
+        phone.account.confirmWords(true);
+        mailbox.loop.settle();
+
+        laptop.refresh();
+
+        assertFalse(page.hasSheet());
+        assertEquals(text(R.string.remote_ultra_account_sheet_outdated), message());
+    }
+
+    @Test
+    public void newWordsThatWait_stayOnTheScreen() {
+        create();
+        addHost("desk");
+        press("words");
+        type("oldWords", words);
+        press("wordsNow");
+
+        laptop.refresh();
+
+        assertTrue(page.waits());
+        assertEquals("", message());
+    }
+
+    @Test
+    public void oldWords_areToBeKeptUntilTheNewOnesAreValid() {
+        create();
+        List<Boolean> seen = new ArrayList<>(); // whether the text is there, each time that the screen changes
+        page = new AccountPage(laptop.account, () -> internet, () -> mailbox.loop.nowMs / 1000,
+                () -> seen.add(shows(R.string.remote_ultra_account_old_words_valid)));
+        page.opened(this);
+        press("words");
+        type("oldWords", words);
+        press("wordsNow");
+        press("wordsNext");
+        press("codeNext");
+        assertTrue(shows(R.string.remote_ultra_account_old_words_valid));
+        typeAsked(laptop.account.sheet().words());
+        seen.clear();
+
+        item("check").action().run(); // and the account is at work
+
+        assertTrue(page.busy());
+        assertEquals(List.of(true), seen);
+        mailbox.loop.settle();
+        assertTrue(shows(R.string.remote_ultra_account_devices));
+        assertFalse(shows(R.string.remote_ultra_account_old_words_valid));
+    }
+
+    @Test
     public void savedSheet_saysWhereItIs() {
         press("create");
         press("wordsNext");
