@@ -432,6 +432,8 @@ export function readInvite(input) {
 }
 export const inviteKeys = (bytes) => ({ topic: bytes.subarray(1, 17).toString('hex'), request: derive(bytes, 'invite-request'), answer: derive(bytes, 'invite-answer') });
 export const inviteCommit = (nonce) => sha256(label('invite-commit'), nonce).toString('hex');
+// What binds the host to its certificate before the approval without showing it
+export const inviteHost = (salt, certificate) => sha256(label('invite-host'), salt, certificate).toString('hex');
 export const inviteCheck = (ask, waiting, nonce) =>
   String(sha256(label('invite-check'), sha256(ask), sha256(waiting), nonce).readUInt32BE() % 1e4).padStart(4, '0');
 export const openInvite = (key, envelope) => (envelope.length > MAX.inviteEnvelope ? refuse('too_large') : openShared({ kind: 4, key }, envelope));
@@ -478,15 +480,15 @@ export function inviteAnswer(session, envelope) {
   const answer = parse(bytes);
   if (answer.reply_to !== parse(session.ask).id) refuse('wrong_answer');
   if (session.over) return { code: 'ended' };
-  if (answer.code === 'waiting' && isHex(answer.nonce, 32) && isCertificate(answer.certificate)) {
+  if (answer.code === 'waiting' && isHex(answer.nonce, 32) && isHex(answer.host, 32)) {
     session.waiting ??= bytes; // only the first: a second one could be made to give any number
     if (session.waiting.equals(bytes)) return { code: 'waiting', check: inviteCheck(session.ask, bytes, session.nonce) };
   }
   session.over = true;
   if (answer.code === 'refused' || answer.code === 'busy') return { code: answer.code };
-  if (answer.code === 'approved' && session.waiting && isName(answer.name)) {
-    // Only the certificate that the number covers: one in this answer could be another computer's
-    return { code: 'approved', name: answer.name, certificate: parse(session.waiting).certificate, addresses: usableAddresses(answer.addresses) };
+  if (answer.code === 'approved' && session.waiting && isName(answer.name) && isHex(answer.salt, 32) && isCertificate(answer.certificate)
+    && inviteHost(hex(answer.salt), Buffer.from(answer.certificate, 'base64')) === parse(session.waiting).host) {
+    return { code: 'approved', name: answer.name, certificate: answer.certificate, addresses: usableAddresses(answer.addresses) };
   }
   return { code: 'ended' };
 }

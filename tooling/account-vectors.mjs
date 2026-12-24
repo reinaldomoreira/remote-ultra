@@ -578,7 +578,9 @@ function invites() {
   const secret = (name) => fixed(`invite open ${name}`);
   const ask = (name, extra) => JSON.stringify({ type: 'ask', id: id(`invite ${name}`), commit: account.inviteCommit(secret(name)), name, certificate: CERTIFICATES[name], ...extra });
   const open = (name, extra) => JSON.stringify({ type: 'open', id: id(`invite ${name}`), nonce: secret(name).toString('hex'), ...extra });
-  const waiting = (name, extra) => JSON.stringify({ reply_to: id(`invite ${name}`), code: 'waiting', nonce: fixed(`invite waiting ${name}`).toString('hex'), certificate: CERTIFICATES.desk, ...extra });
+  const salt = (name) => fixed(`invite salt ${name}`);
+  const hostOf = (name, certificate = CERTIFICATES.desk) => account.inviteHost(salt(name), Buffer.from(certificate, 'base64'));
+  const waiting = (name, extra) => JSON.stringify({ reply_to: id(`invite ${name}`), code: 'waiting', nonce: fixed(`invite waiting ${name}`).toString('hex'), host: hostOf(name), ...extra });
   const number = (name, text = ask(name)) => account.inviteCheck(Buffer.from(text), Buffer.from(waiting(name)), secret(name));
   const names = Object.keys(CERTIFICATES);
 
@@ -602,12 +604,17 @@ function invites() {
 
   // Friend
   const reply = (codeName, extra) => JSON.stringify({ reply_to: id('invite tablet'), code: codeName, ...extra });
-  const approval = { name: 'desk', network: '1;v4=mapped;v6=none', addresses: [{ ip: '203.0.113.7', port: 47989 }, { ip: '2001:db8::7', port: 47989 }, { ip: '127.0.0.1', port: 47989 }] };
+  const approval = { name: 'desk', salt: salt('tablet').toString('hex'), certificate: CERTIFICATES.desk, network: '1;v4=mapped;v6=none', addresses: [{ ip: '203.0.113.7', port: 47989 }, { ip: '2001:db8::7', port: 47989 }, { ip: '127.0.0.1', port: 47989 }] };
   const usable = { name: 'desk', certificate: CERTIFICATES.desk, addresses: approval.addresses.slice(0, 2) };
   const hears = (name, message, expect, key = answer) => ({ name, envelope: seal4(key, message, `answer ${name}`), ...expect });
   const side = (name, steps) => ({ name, code, ask: ask('tablet'), nonce: secret('tablet').toString('hex'), steps });
   const first = hears('waiting', waiting('tablet'), { ...wait, check: number('tablet') });
   const ended = { expect: 'ended' };
+  // The certificate fits what waiting promised, but isn't valid
+  const invalid = (name, certificate) => {
+    const text = waiting('tablet', { host: hostOf('tablet', certificate) });
+    return side(name, [hears('waiting', text, { ...wait, check: account.inviteCheck(Buffer.from(ask('tablet')), Buffer.from(text), secret('tablet')) }), hears('approved', reply('approved', { ...approval, certificate }), ended)]);
+  };
   const approved = (name, extra, expect = ended) => side(name, [first, hears('approved', reply('approved', { ...approval, ...extra }), expect)]);
 
   const full = JSON.stringify({ filler: '' });
@@ -656,6 +663,7 @@ function invites() {
       { name: 'empty', envelope: '', ...unreadable },
     ].map((row) => ({ ...row, key: request.toString('hex') })),
     commit: { nonce: secret('tablet').toString('hex'), commit: account.inviteCommit(secret('tablet')) },
+    certificate: { salt: salt('tablet').toString('hex'), certificate: CERTIFICATES.desk, host: hostOf('tablet') },
     check: names.map((name) => ({ name, ask: ask(name), waiting: waiting(name), nonce: secret(name).toString('hex'), check: number(name) })),
     host: [
       run('approved', [asks('tablet'), got('ask again', 5, ask('tablet'), wait), opens('tablet', 6), got('open again', 11, open('tablet'), { ...wait, check: number('tablet') }),
@@ -702,20 +710,23 @@ function invites() {
       side('approved', [first, first, hears('approved', reply('approved', approval), { expect: 'approved', host: usable }), hears('approved again', reply('approved', approval), ended)]),
       approved('approved without addresses', { addresses: undefined }, { expect: 'approved', host: { ...usable, addresses: [] } }),
       approved('approved with an unknown field', { newer: 1 }, { expect: 'approved', host: usable }),
-      approved('approved with another certificate, which is ignored', { certificate: CERTIFICATES.attic }, { expect: 'approved', host: usable }),
-      approved('approved with a certificate that is none, which is ignored', { certificate: 'AAAA' }, { expect: 'approved', host: usable }),
+      approved('approved with another certificate than promised', { certificate: CERTIFICATES.attic }),
+      approved('approved with another salt', { salt: salt('phone').toString('hex') }),
+      approved('approved without a salt', { salt: undefined }),
+      approved('approved without a certificate', { certificate: undefined }),
+      invalid('approved with a certificate that is none', 'AAAA'),
+      invalid('approved with a certificate with a longer length field than needed', LONG_LENGTH),
+      invalid('approved with a certificate followed by other bytes', Buffer.concat([DER, Buffer.alloc(3)]).toString('base64')),
       approved('approved without a name', { name: undefined }),
       side('approved without waiting', [hears('approved', reply('approved', approval), ended), { ...first, expect: 'ended', check: undefined }]),
       side('refused', [first, hears('refused', reply('refused'), refused), { ...first, expect: 'ended', check: undefined }]),
       side('refused at once', [hears('refused', reply('refused'), refused)]),
       side('busy', [hears('busy', reply('busy'), { expect: 'busy' })]),
       side('another waiting, made to give a number of its choice', [first, hears('second', waiting('tablet', { nonce: fixed('chosen').toString('hex') }), ended), { ...first, expect: 'ended', check: undefined }]),
-      side('another waiting, with another certificate', [first, hears('second', waiting('tablet', { certificate: CERTIFICATES.attic }), ended), { ...first, expect: 'ended', check: undefined }]),
+      side('another waiting, of another certificate', [first, hears('second', waiting('tablet', { host: hostOf('tablet', CERTIFICATES.attic) }), ended), { ...first, expect: 'ended', check: undefined }]),
       side('waiting without a number', [hears('waiting', waiting('tablet', { nonce: undefined }), ended)]),
-      side('waiting without a certificate', [hears('waiting', waiting('tablet', { certificate: undefined }), ended), { ...first, expect: 'ended', check: undefined }]),
-      side('waiting with a certificate that is none', [hears('waiting', waiting('tablet', { certificate: 'AAAA' }), ended)]),
-      side('waiting with a certificate with a longer length field than needed', [hears('waiting', waiting('tablet', { certificate: LONG_LENGTH }), ended)]),
-      side('waiting with a certificate followed by other bytes', [hears('waiting', waiting('tablet', { certificate: Buffer.concat([DER, Buffer.alloc(3)]).toString('base64') }), ended)]),
+      side('waiting without the promise of a certificate', [hears('waiting', waiting('tablet', { host: undefined }), ended), { ...first, expect: 'ended', check: undefined }]),
+      side('waiting with a short promise', [hears('waiting', waiting('tablet', { host: hostOf('tablet').slice(2) }), ended)]),
       side('unknown code', [first, hears('code', reply('later'), ended)]),
       side('what is ignored', [hears('answer to another request', waiting('phone'), { error: 'wrong_answer' }), hears('not JSON', 'hello', { error: 'malformed' }), hears('key of another link', waiting('tablet'), unreadable, other.answer),
         hears('its own request sent back', ask('tablet'), unreadable, request), first]),

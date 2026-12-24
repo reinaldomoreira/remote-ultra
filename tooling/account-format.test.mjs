@@ -145,7 +145,7 @@ test('recovery', () => {
 });
 
 test('invitations', () => {
-  const { keys, links, seal, open, commit, check, host, friend } = files.invite;
+  const { keys, links, seal, open, commit, certificate, check, host, friend } = files.invite;
   const bytes = account.readInvite(keys.code);
   const made = account.inviteKeys(bytes);
   assert.equal(account.inviteCode({ topic: account.topicOf(hex(keys.secret)), key: hex(keys.key) }), keys.code);
@@ -154,6 +154,7 @@ test('invitations', () => {
   each(seal, ({ key, nonce, text, envelope }) => assert.equal(account.sealShared({ kind: 4, key: hex(key), nonce: hex(nonce), text }).toString('hex'), envelope));
   each(open, (row) => assert.equal(account.openInvite(hex(row.key), envelopeOf(row)).toString(), row.text));
   assert.equal(account.inviteCommit(hex(commit.nonce)), commit.commit);
+  assert.equal(account.inviteHost(hex(certificate.salt), Buffer.from(certificate.certificate, 'base64')), certificate.host);
   each(check, (row) => assert.equal(account.inviteCheck(Buffer.from(row.ask), Buffer.from(row.waiting), hex(row.nonce)), row.check));
   each(host, (run, title) => {
     const invite = { bytes: account.readInvite(run.code), startedAt: 0, waiting: run.waiting, requests: new Map() };
