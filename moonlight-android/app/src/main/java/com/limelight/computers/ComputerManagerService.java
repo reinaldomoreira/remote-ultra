@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 
 import com.limelight.LimeLog;
 import com.limelight.binding.PlatformBinding;
@@ -28,6 +29,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.mdns.MdnsComputer;
 import com.limelight.nvstream.mdns.MdnsDiscoveryListener;
+import com.limelight.remote_ultra.AccountHosts;
 import com.limelight.remote_ultra.Internet;
 import com.limelight.remote_ultra.PairingRefusal;
 import com.limelight.utils.CacheHelper;
@@ -205,6 +207,7 @@ public class ComputerManagerService extends Service {
                 }
 
                 details.state = ComputerDetails.State.OFFLINE;
+                AccountHosts.unreachable(details);
             }
         } catch (InterruptedException e) {
             releaseLocalDatabaseReference();
@@ -278,6 +281,7 @@ public class ComputerManagerService extends Service {
 
             // Set the listener
             ComputerManagerService.this.listener = listener;
+            AccountHosts.opened();
 
             // Start mDNS autodiscovery too
             discoveryBinder.startDiscovery(MDNS_QUERY_PERIOD_MS);
@@ -803,6 +807,58 @@ public class ComputerManagerService extends Service {
         return true;
     }
 
+    // remote_ultra: changes the entry of this computer while no poll does. change: true if it did. Null if there is no entry
+    public ComputerDetails changeComputer(ComputerDetails computer, boolean add, Predicate<ComputerDetails> change) {
+        if (!getLocalDatabaseReference()) {
+            return null;
+        }
+
+        try {
+            ComputerDetails changed = null;
+            while (changed == null) {
+                PollingTuple known;
+                synchronized (pollingTuples) {
+                    known = findTupleByServerIdLocked(computer.serverId);
+                    for (PollingTuple tuple : pollingTuples) {
+                        // Paired before computers had a server ID, and not migrated yet
+                        if (known == null && computer.serverCert.equals(tuple.computer.serverCert)) {
+                            known = tuple;
+                        }
+                    }
+                    if (known == null) {
+                        if (!add) {
+                            return null;
+                        }
+                        dbManager.updateComputer(computer);
+                        changed = addTuple(computer);
+                        break;
+                    }
+                }
+
+                // The order of the locks everywhere: networkLock -> pollingTuples
+                synchronized (known.networkLock) {
+                    synchronized (pollingTuples) {
+                        if (pollingTuples.contains(known)) {
+                            changed = known.computer;
+                            if (!change.test(changed)) {
+                                return changed;
+                            }
+                            dbManager.updateComputer(changed);
+                        }
+                    }
+                }
+            }
+
+            ComputerManagerListener listener = this.listener; // the main thread clears it
+            if (listener != null) {
+                listener.notifyComputerUpdated(changed);
+            }
+            return changed;
+        } finally {
+            releaseLocalDatabaseReference();
+        }
+    }
+
     public void removeComputer(ComputerDetails computer) {
         if (!getLocalDatabaseReference()) {
             return;
@@ -1152,6 +1208,7 @@ public class ComputerManagerService extends Service {
         }
 
         releaseLocalDatabaseReference();
+        AccountHosts.started(this);
 
         // Monitor for network changes to invalidate our PC state
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -1190,6 +1247,8 @@ public class ComputerManagerService extends Service {
 
     @Override
     public void onDestroy() {
+        AccountHosts.stopped(this);
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             ConnectivityManager connMgr = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             connMgr.unregisterNetworkCallback(networkCallback);

@@ -47,7 +47,7 @@ public class AccountTest {
     private boolean internet = true;
 
     /** Certificates of the vectors, by the name of their device. */
-    private static String certificateOf(String name) {
+    static String certificateOf(String name) {
         Json lists = AccountVectors.read("list").object("lists");
         for (String list : new String[] {"V6", "V6B"}) {
             for (Json device : AccountFormat.devicesOf(readList(AccountVectors.utf8(lists, list)))) {

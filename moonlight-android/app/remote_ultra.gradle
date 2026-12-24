@@ -7,6 +7,7 @@ def brand = new groovy.json.JsonSlurper().parse(rootProject.file('../packaging/b
 android {
     defaultConfig {
         buildConfigField "String", "HOMEPAGE", "\"${brand.homepage}\""
+        buildConfigField "String", "MAILBOX", "\"${brand.mailbox}\"" // empty while there is none: then the account is hidden
         versionName ourVersion
         versionCode major * 1000000 + minor * 1000 + patch // must grow with every version, or phones refuse the update
     }
@@ -72,6 +73,43 @@ abstract class RenameStringsTask extends DefaultTask {
     }
 }
 
+// The words of the account, one list for all our programs
+abstract class AccountWordsTask extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getWords()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void copy() {
+        words.each { file -> new File(outputDir.get().dir('remote_ultra').asFile.tap { it.mkdirs() }, file.name).bytes = file.bytes }
+    }
+}
+
+// The account's cryptography for the unit tests, which run on this computer: its C code, with the OpenSSL installed here
+def linux = System.getProperty('os.name') == 'Linux'
+def accountLibrary = layout.buildDirectory.dir('accountCryptoForTests')
+def accountCryptoForTests = tasks.register('accountCryptoForTests', Exec) {
+    def source = file('src/main/jni/remote_ultra/account_crypto.c')
+    def java = System.getProperty('java.home')
+    inputs.file(source)
+    outputs.dir(accountLibrary)
+    commandLine 'cc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror', "-I$java/include", "-I$java/include/linux",
+            source, '-o', "${accountLibrary.get().asFile}/libmoonlight-core.so", '-lcrypto'
+}
+tasks.withType(Test).configureEach {
+    if (linux) {
+        dependsOn accountCryptoForTests
+        systemProperty 'java.library.path', accountLibrary.get().asFile.path
+        ['../../tooling/account-vectors', '../../mailbox'].each { inputs.dir(it).withPathSensitivity(PathSensitivity.RELATIVE) }
+    }
+    else {
+        exclude '**/Account*Test.class', '**/Mailbox*Test.class'
+    }
+}
+
 androidComponents {
     onVariants(selector().withFlavor("root", "nonRoot")) { variant ->
         def renameStrings = tasks.register("rename${variant.name.capitalize()}Strings", RenameStringsTask) {
@@ -79,5 +117,9 @@ androidComponents {
             strings.from(fileTree('src/main/res') { include 'values*/strings.xml', 'values*/remote_ultra*.xml' })
         }
         variant.sources.res.addGeneratedSourceDirectory(renameStrings, { it.outputDir })
+        def accountWords = tasks.register("${variant.name}AccountWords", AccountWordsTask) {
+            words.from(fileTree('../../packaging') { include 'account-words*.txt' })
+        }
+        variant.sources.resources.addGeneratedSourceDirectory(accountWords, { it.outputDir })
     }
 }
