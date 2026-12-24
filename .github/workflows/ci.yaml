@@ -15,7 +15,7 @@ on:
   schedule:
     - cron: '17 5 * * *'
   push: # TEMPORARY
-    branches: [wt/account-android-screens]
+    branches: [wt/account-android-screens-2]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
