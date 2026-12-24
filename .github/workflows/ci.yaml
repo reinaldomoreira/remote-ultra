@@ -796,7 +796,7 @@ jobs:
         # Maven Central answers 429 to busy runners, and Gradle's own three tries end within a second
         run: >-
           ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000
-          assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease bundleNonRootRelease lintNonRootDebug testNonRootDebugUnitTest
+          assembleNonRootDebug assembleNonRootDebugAndroidTest assembleNonRootRelease bundleNonRootRelease
       - name: Native libraries fit memory pages of 16 KB # or Google Play refuses the app, and newer phones can't start it
         run: |
           apk=$(echo app/build/outputs/apk/nonRoot/release/*.apk)
@@ -836,6 +836,8 @@ jobs:
           path: moonlight-android/app/build/outputs/apk/androidTest/nonRoot/debug/*.apk
           retention-days: 7
           if-no-files-found: error
+      - name: Lint and test
+        run: ./gradlew --continue lintNonRootDebug testNonRootDebugUnitTest
       - name: Reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -847,6 +849,7 @@ jobs:
 
   account-screens: # TEMPORARY
     needs: android
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
