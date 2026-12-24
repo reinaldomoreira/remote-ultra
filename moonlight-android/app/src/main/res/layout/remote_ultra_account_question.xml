@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="16sp" />
+
+    <!-- The page keeps the answer -->
+    <RadioGroup
+        android:id="@+id/remoteUltraAccountAnswers"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:saveEnabled="false">
+
+        <RadioButton
+            android:id="@+id/remoteUltraAccountYes"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="24dp"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/yes" />
+
+        <RadioButton
+            android:id="@+id/remoteUltraAccountNo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/no" />
+    </RadioGroup>
+</LinearLayout>

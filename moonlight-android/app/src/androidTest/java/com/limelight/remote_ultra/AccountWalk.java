@@ -1,0 +1,578 @@
+package com.limelight.remote_ultra;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.preference.PreferenceManager;
+import android.util.Log;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.TextView;
+
+import com.limelight.PcView;
+import com.limelight.R;
+import com.limelight.preferences.StreamSettings;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.function.BooleanSupplier;
+
+/**
+ * Walks through the screens of the account on an emulated phone, as a person with a screen reader would: it finds everything by
+ * the texts that Android gives to one. The other devices and the mailbox are in this process, and their time passes when this
+ * says so.
+ *   adb shell am instrument -w [-e language pt-BR] [-e pictures <prefix>] <id>.debug.test/com.limelight.remote_ultra.AccountWalk
+ * Ends with INSTRUMENTATION_CODE: -1 if all is well. The pictures are in files/pictures of the app.
+ */
+public final class AccountWalk extends Instrumentation {
+    private static final long DEADLINE_MS = 20_000;
+    private static final String OTHER_WORDS = "river candy oxygen salute jungle";
+
+    private final FakeMailbox mailbox = new FakeMailbox();
+    private Json lists;
+    private AccountPeer mine, phone;
+    private String language, pictures, words;
+    private int picture;
+    private volatile Activity shown;
+
+    @Override
+    public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        language = arguments.getString("language", "en");
+        pictures = arguments.getString("pictures");
+        start();
+    }
+
+    @Override
+    public void onStart() {
+        Bundle result = new Bundle();
+        try {
+            walk();
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable e) {
+            result.putString("failed", Log.getStackTraceString(e));
+            try {
+                shoot("failed");
+            } catch (Throwable again) {
+                // the first one tells
+            }
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    @Override
+    public void callActivityOnResume(Activity activity) {
+        super.callActivityOnResume(activity);
+        shown = activity;
+    }
+
+    private void walk() throws Exception {
+        PreferenceManager.getDefaultSharedPreferences(getTargetContext()).edit().putString("list_languages", language).commit();
+        getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_0);
+        hiddenWithoutAMailbox();
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (InputStream vectors = getContext().getAssets().open("list.json")) {
+            byte[] part = new byte[65536];
+            for (int read; (read = vectors.read(part)) > 0; ) {
+                bytes.write(part, 0, read);
+            }
+        }
+        lists = Json.parse(bytes.toByteArray());
+        runOnMainSync(() -> {
+            mine = peer("laptop");
+            phone = peer("phone");
+        });
+        useAccount();
+
+        create();
+        addDevices();
+        change();
+        recover();
+        join();
+        notices();
+    }
+
+    // The steps
+
+    private void hiddenWithoutAMailbox() {
+        open(PcView.class);
+        await("the list of computers", () -> shown.findViewById(R.id.no_pc_found_layout) != null &&
+                language.startsWith(shown.getResources().getConfiguration().locale.getLanguage()));
+        assertNull(find(text(R.string.remote_ultra_account_line_none)));
+        open(StreamSettings.class);
+        node(text(R.string.category_basic_settings));
+        assertNull(find(text(R.string.remote_ultra_account_open)));
+        Activity settings = shown;
+        settings.startActivity(new Intent(settings, AccountActivity.class));
+        waitForIdleSync();
+        await("the settings again", () -> shown == settings && settings.hasWindowFocus());
+        runOnMainSync(settings::finish);
+        await("the list of computers", () -> shown instanceof PcView);
+    }
+
+    private void create() throws Exception {
+        node(text(R.string.remote_ultra_account_line_none));
+        shoot("list");
+        open(StreamSettings.class);
+        node(text(R.string.remote_ultra_account_summary));
+        shoot("settings");
+        click(R.string.remote_ultra_account_open);
+        node(text(R.string.remote_ultra_account_intro));
+        shoot("intro");
+
+        click(R.string.remote_ultra_account_create);
+        node(text(R.string.remote_ultra_account_one_moment));
+        shoot("busy");
+        settle();
+        node(text(R.string.remote_ultra_account_write_words));
+
+        // Android ends the app before the person wrote them down
+        String code = mine.account.unsavedCode();
+        runOnMainSync(mine::restart);
+        useAccount();
+        node(text(R.string.remote_ultra_account_sheet_again_alone));
+        node(AccountPage.spelled(code));
+        shoot("sheet-again");
+        click(R.string.remote_ultra_account_start_again);
+        settle();
+        node(text(R.string.remote_ultra_account_write_words));
+        assertNotEquals(code, mine.account.unsavedCode());
+
+        words = mine.account.sheet().words();
+        String[] each = words.split(" ");
+        for (int i = 0; i < 5; i++) {
+            node(i + 1 + ".  " + each[i]);
+        }
+        shoot("words");
+        turn(true);
+        node("1.  " + each[0]);
+        shoot("words-turned");
+        turn(false);
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); // the only copy of the words doesn't go away
+        node("1.  " + each[0]);
+        click(R.string.remote_ultra_account_wrote_them_down);
+        save(mine.account.unsavedCode());
+        shoot("code");
+        click(R.string.remote_ultra_account_have_code);
+
+        int[] asked = new int[2];
+        for (int i = 0, found = 0; i < 5; i++) {
+            if (find(text(R.string.remote_ultra_account_word, i + 1)) != null) {
+                asked[found++] = i;
+            }
+        }
+        type(text(R.string.remote_ultra_account_word, asked[0] + 1), each[asked[0]]);
+        turn(true); // in the middle
+        type(text(R.string.remote_ultra_account_word, asked[1] + 1), "x");
+        click(R.string.remote_ultra_account_finish);
+        node(text(R.string.remote_ultra_account_check_wrong));
+        turn(false);
+        shoot("check");
+        type(text(R.string.remote_ultra_account_word, asked[1] + 1), each[asked[1]]);
+        click(R.string.remote_ultra_account_finish);
+        node(text(R.string.remote_ultra_account_first_computer));
+        assertEquals("", mine.account.unsavedCode());
+        shoot("no-computer");
+    }
+
+    /** Android's own window for files is another program: this answers in its place. */
+    private void save(String code) throws Exception {
+        File file = new File(getTargetContext().getCacheDir(), "sheet.txt");
+        IntentFilter asks = new IntentFilter(Intent.ACTION_CREATE_DOCUMENT, "text/plain");
+        asks.addCategory(Intent.CATEGORY_OPENABLE);
+        ActivityMonitor picker = addMonitor(asks, new ActivityResult(Activity.RESULT_OK, new Intent().setData(Uri.fromFile(file))), true);
+        click(R.string.remote_ultra_account_save_file);
+        node(text(R.string.remote_ultra_account_saved) + " sheet.txt");
+        assertEquals(1, picker.getHits());
+        removeMonitor(picker);
+        String saved = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        assertTrue(saved, saved.contains("\n" + code + "\n"));
+        assertTrue(file.delete());
+    }
+
+    private void addDevices() throws Exception {
+        click(R.string.remote_ultra_account_add);
+        settle();
+        String code = mine.account.join().code;
+        node(AccountPage.spelled(code));
+        shoot("code-for-device");
+        turn(true);
+        assertEquals(code, mine.account.join().code);
+        turn(false);
+        onMain(() -> phone.account.enterCode(code), 4);
+        node(text(R.string.remote_ultra_account_device_wants, "phone"));
+        assertEquals(phone.account.join().digits, mine.account.join().digits);
+        type(text(R.string.remote_ultra_account_five_words), words);
+        turn(true); // in the middle
+        assertEquals(words, String.valueOf(field(text(R.string.remote_ultra_account_five_words)).getText()));
+        turn(false);
+        shoot("compare");
+        onMain(() -> phone.account.confirmDigits(), 0);
+        click(R.string.remote_ultra_account_same_add);
+        settle();
+        node(text(R.string.remote_ultra_account_device_added, "phone"));
+        runOnMainSync(() -> mailbox.loop.advance(4));
+        assertEquals("member", phone.account.state());
+        click(R.string.remote_ultra_account_done);
+
+        click(R.string.remote_ultra_account_add);
+        settle();
+        AccountPeer.HostJoin[] host = new AccountPeer.HostJoin[1];
+        runOnMainSync(() -> host[0] = new AccountPeer.HostJoin(mailbox, computer(), mine.account.join().code));
+        node(text(R.string.remote_ultra_account_computer_wants, "desk"));
+        type(text(R.string.remote_ultra_account_five_words), words);
+        click(R.string.remote_ultra_account_same_add);
+        settle();
+        node(text(R.string.remote_ultra_account_being_added, "desk"));
+        onMain(() -> host[0].complete(), 10);
+        node(text(R.string.remote_ultra_account_computer_added, "desk"));
+        click(R.string.remote_ultra_account_done);
+        node(text(R.string.remote_ultra_account_device_up_to_date));
+        shoot("devices");
+    }
+
+    private void change() throws Exception {
+        click(text(R.string.remote_ultra_account_remove) + " phone");
+        node(text(R.string.remote_ultra_account_remove_heading, "phone"));
+        type(text(R.string.remote_ultra_account_five_words), OTHER_WORDS);
+        shoot("remove");
+        click(R.string.remote_ultra_account_remove);
+        settle();
+        node(text(R.string.remote_ultra_account_wrong_words));
+        shoot("message");
+        turn(true);
+        node(text(R.string.remote_ultra_account_wrong_words)); // it comes back
+        turn(false);
+        click(android.R.string.ok);
+        type(text(R.string.remote_ultra_account_five_words), words);
+        click(R.string.remote_ultra_account_remove);
+        settle();
+        node(text(R.string.remote_ultra_account_code_replaces));
+        click(R.string.remote_ultra_account_have_code);
+        node(text(R.string.remote_ultra_account_device_up_to_date));
+        assertNull(find("phone"));
+
+        click(R.string.remote_ultra_account_new_words);
+        type(text(R.string.remote_ultra_account_words_now), words);
+        shoot("new-words");
+        click(R.string.remote_ultra_account_continue);
+        settle();
+        node(text(R.string.remote_ultra_account_old_words_valid));
+        click(R.string.remote_ultra_account_cancel);
+        settle();
+        node(text(R.string.remote_ultra_account_words_cancelled));
+        click(android.R.string.ok);
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        node(text(R.string.remote_ultra_account_devices));
+    }
+
+    private void recover() throws Exception {
+        String code = AccountFormat.recoveryCode(AccountFormat.raw(Json.parse(mine.read()).text("seed")));
+        click(R.string.remote_ultra_account_leave);
+        node(leaveQuestion());
+        shoot("leave");
+        turn(true);
+        node(leaveQuestion());
+        turn(false);
+        click(R.string.yes);
+        node(text(R.string.remote_ultra_account_intro));
+
+        click(R.string.remote_ultra_account_lost_devices);
+        type(text(R.string.remote_ultra_account_recovery_code), code);
+        turn(true);
+        type(text(R.string.remote_ultra_account_five_words), words);
+        turn(false);
+        assertEquals(code, String.valueOf(field(text(R.string.remote_ultra_account_recovery_code)).getText()));
+        shoot("recover");
+        click(R.string.remote_ultra_account_recover_now);
+        settle();
+        node(text(R.string.remote_ultra_account_recovered));
+        shoot("recovered");
+        click(R.string.remote_ultra_account_leave);
+        click(R.string.yes);
+        node(text(R.string.remote_ultra_account_intro));
+    }
+
+    private String leaveQuestion() {
+        return String.join("\n\n", text(R.string.remote_ultra_account_leave_question), text(R.string.remote_ultra_account_leave_access),
+                text(R.string.remote_ultra_account_leave_only_client));
+    }
+
+    /** With the keys of a remote control. */
+    private void join() throws Exception {
+        runOnMainSync(phone.account::leave);
+        onMain(phone.account::create, 0);
+        words = phone.account.sheet().words();
+        runOnMainSync(() -> {
+            phone.account.confirmSheet();
+            phone.account.showCode();
+            mailbox.loop.settle();
+            AccountPeer.HostJoin host = new AccountPeer.HostJoin(mailbox, computer(), phone.account.join().code);
+            phone.account.approve(words);
+            mailbox.loop.settle();
+            host.complete();
+            phone.account.showCode();
+            mailbox.loop.settle();
+        });
+
+        setInTouchMode(false);
+        click(R.string.remote_ultra_account_join);
+        type(text(R.string.remote_ultra_account_code_hint, "7KQM-4XWT-9RBC-2HNP-VD5E"), phone.account.join().code);
+        shoot("enter-code");
+        click(R.string.remote_ultra_account_continue);
+        node(text(R.string.remote_ultra_account_looking));
+        runOnMainSync(() -> mailbox.loop.advance(4));
+        node(text(R.string.remote_ultra_account_same_digits));
+        assertFocus(R.string.remote_ultra_account_cancel);
+        turn(true);
+        node(text(R.string.remote_ultra_account_same_digits));
+        assertFocus(R.string.remote_ultra_account_cancel);
+        turn(false);
+        shoot("digits");
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+        assertFocus(R.string.remote_ultra_account_same);
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        node(text(R.string.remote_ultra_account_type_on_other));
+        onMain(() -> phone.account.approve(words), 4);
+        node(text(R.string.remote_ultra_account_joined));
+        assertFocus(R.string.remote_ultra_account_done);
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        node(text(R.string.remote_ultra_account_devices));
+    }
+
+    private void notices() throws Exception {
+        runOnMainSync(shown::finish);
+        await("the settings", () -> shown instanceof StreamSettings);
+        runOnMainSync(() -> { // on the other device
+            AccountPeer tablet = peer("tablet");
+            phone.account.showCode();
+            mailbox.loop.settle();
+            tablet.account.enterCode(phone.account.join().code);
+            mailbox.loop.advance(4);
+            phone.account.approve(words);
+            mailbox.loop.settle();
+            mine.refresh();
+        });
+        String notice = text(R.string.remote_ultra_account_notice_device, "tablet") + "\n\n" + text(R.string.remote_ultra_account_notice_not_you);
+        node(notice);
+        shoot("notice");
+        runOnMainSync(shown::finish);
+        await("the list of computers", () -> shown instanceof PcView);
+        node(notice); // on any screen, until it is read
+        click(android.R.string.ok);
+        await("no notice", () -> mine.account.notices().isEmpty());
+        assertFalse(shown.isFinishing());
+    }
+
+    // What the steps are made of
+
+    private AccountPeer peer(String name) {
+        return new AccountPeer(mailbox, name, AccountPeer.certificateOf(lists, name), () -> true);
+    }
+
+    private FakeMailbox.Host computer() {
+        return mailbox.new Host("desk", AccountPeer.certificateOf(lists, "desk"));
+    }
+
+    /** As after a start of the app, on the screen that is there. */
+    private void useAccount() {
+        Activity before = shown;
+        runOnMainSync(() -> {
+            if (AccountScreens.instance != null) {
+                before.getApplication().unregisterActivityLifecycleCallbacks(AccountScreens.instance);
+                AccountScreens.instance = null;
+            }
+            try {
+                Field account = AccountHosts.class.getDeclaredField("account");
+                account.setAccessible(true);
+                account.set(null, mine.account);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+            before.recreate();
+        });
+        await("the new activity", () -> shown != before);
+    }
+
+    private void onMain(Runnable work, int seconds) {
+        runOnMainSync(() -> {
+            work.run();
+            mailbox.loop.advance(seconds);
+        });
+    }
+
+    /** What the account does in the background. */
+    private void settle() {
+        waitForIdleSync();
+        runOnMainSync(mailbox.loop::settle);
+    }
+
+    private void open(Class<? extends Activity> activity) {
+        getTargetContext().startActivity(new Intent(getTargetContext(), activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        await(activity.getSimpleName(), () -> activity.isInstance(shown) && shown.hasWindowFocus());
+    }
+
+    private void turn(boolean landscape) {
+        Activity before = shown;
+        int orientation = before.getResources().getConfiguration().orientation;
+        getUiAutomation().setRotation(landscape ? UiAutomation.ROTATION_FREEZE_90 : UiAutomation.ROTATION_FREEZE_0);
+        await("another activity after the turn", () -> shown != before && shown.getResources().getConfiguration().orientation != orientation);
+        waitForIdleSync();
+    }
+
+    private String text(int id, Object... values) {
+        return shown.getString(id, values);
+    }
+
+    private static void await(String what, BooleanSupplier done) {
+        long end = SystemClock.uptimeMillis() + DEADLINE_MS;
+        while (!done.getAsBoolean()) {
+            assertTrue("never came: " + what, SystemClock.uptimeMillis() < end);
+            SystemClock.sleep(50);
+        }
+    }
+
+    /** Null if nothing in the window in front has this text now. */
+    private AccessibilityNodeInfo find(String text) {
+        AccessibilityNodeInfo window = getUiAutomation().getRootInActiveWindow();
+        return window == null ? null : find(window, text);
+    }
+
+    private static AccessibilityNodeInfo find(AccessibilityNodeInfo node, String text) {
+        CharSequence said = node.getContentDescription() != null ? node.getContentDescription() : node.getText();
+        if (said != null && text.equalsIgnoreCase(said.toString()) && !node.isEditable()) {
+            return node;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i), found = child == null ? null : find(child, text);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo node(String text) {
+        AccessibilityNodeInfo[] found = new AccessibilityNodeInfo[1];
+        await("\"" + text + "\"", () -> (found[0] = find(text)) != null);
+        return found[0];
+    }
+
+    private void click(int text) {
+        click(text(text));
+    }
+
+    private void click(String text) {
+        await("a button with \"" + text + "\"", () -> {
+            AccessibilityNodeInfo node = find(getUiAutomation().getRootInActiveWindow(), text, true);
+            return node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        });
+        waitForIdleSync();
+    }
+
+    /** With a heading of the same text the button is meant. */
+    private static AccessibilityNodeInfo find(AccessibilityNodeInfo node, String text, boolean clickable) {
+        if (node == null) {
+            return null;
+        }
+        AccessibilityNodeInfo found = find(node, text);
+        if (found == null) {
+            return null;
+        }
+        for (AccessibilityNodeInfo at = found; clickable && at != null; at = at.getParent()) {
+            if (at.isClickable() && at.isEnabled()) {
+                return at; // a row of the settings is, and not its title
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            found = find(node.getChild(i), text, clickable);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** The field under a label, which a screen reader reads for it. */
+    private AccessibilityNodeInfo field(String label) {
+        AccessibilityNodeInfo[] found = new AccessibilityNodeInfo[1];
+        await("a field for \"" + label + "\"", () -> (found[0] = editable(getUiAutomation().getRootInActiveWindow(), label)) != null);
+        return found[0];
+    }
+
+    private static AccessibilityNodeInfo editable(AccessibilityNodeInfo node, String label) {
+        if (node == null) {
+            return null;
+        }
+        if (node.isEditable() && node.getLabeledBy() != null && label.contentEquals(String.valueOf(node.getLabeledBy().getText()))) {
+            return node;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo found = editable(node.getChild(i), label);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private void type(String label, String text) {
+        Bundle value = new Bundle();
+        value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+        assertTrue(field(label).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value));
+        waitForIdleSync();
+    }
+
+    private void assertFocus(int text) {
+        String expected = text(text);
+        await("the focus on \"" + expected + "\"", () -> {
+            View focused = shown.getCurrentFocus();
+            return focused instanceof TextView && expected.contentEquals(((TextView) focused).getText());
+        });
+    }
+
+    /** First it checks that nobody else can take a picture of a screen of the account. */
+    private void shoot(String name) throws Exception {
+        waitForIdleSync();
+        boolean secret = shown instanceof AccountActivity;
+        assertEquals(secret, (shown.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
+        if (pictures == null) {
+            return;
+        }
+        if (secret) {
+            runOnMainSync(() -> shown.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE));
+        }
+        getUiAutomation().waitForIdle(500, DEADLINE_MS);
+        Bitmap screen = getUiAutomation().takeScreenshot();
+        assertNotNull(name, screen);
+        File folder = new File(getTargetContext().getFilesDir(), "pictures");
+        assertTrue(folder.isDirectory() || folder.mkdirs());
+        try (FileOutputStream file = new FileOutputStream(new File(folder, String.format("%s-%02d-%s.png", pictures, ++picture, name)))) {
+            screen.compress(Bitmap.CompressFormat.PNG, 100, file);
+        }
+        if (secret) {
+            runOnMainSync(() -> shown.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE));
+        }
+    }
+}

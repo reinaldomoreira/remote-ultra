@@ -1,0 +1,149 @@
+package com.limelight.remote_ultra;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Application;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.preference.Preference;
+import android.preference.PreferenceCategory;
+import android.preference.PreferenceScreen;
+import android.view.View;
+import android.widget.Button;
+import android.widget.RelativeLayout;
+
+import com.limelight.Game;
+import com.limelight.R;
+import com.limelight.ShortcutTrampoline;
+
+/** Where the account shows up in the app: its entry in the settings, a line in the empty list of computers, and what it has to say on any screen. */
+public final class AccountScreens implements Application.ActivityLifecycleCallbacks {
+    static AccountScreens instance; // main thread; null until there is an account
+
+    final AccountPage page;
+    private Activity shown; // null while the app is in the background or streams
+    private AlertDialog dialog;
+
+    private AccountScreens(Activity activity, Account account) {
+        page = new AccountPage(account, () -> Internet.allowed(activity.getApplicationContext()), () -> SystemClock.elapsedRealtime() / 1000, this::refresh);
+        activity.getApplication().registerActivityLifecycleCallbacks(this);
+    }
+
+    /** Null while this product has no mailbox: then nothing of the account is visible. */
+    static AccountScreens of(Activity activity) {
+        if (instance == null) {
+            Account account = AccountHosts.account(activity);
+            if (account.available()) {
+                instance = new AccountScreens(activity, account);
+            }
+        }
+        return instance;
+    }
+
+    /** At the top of the settings. */
+    public static void addTo(PreferenceScreen settings, Activity activity) {
+        if (of(activity) == null) {
+            return;
+        }
+        PreferenceCategory category = new PreferenceCategory(activity);
+        category.setTitle(R.string.remote_ultra_account_title);
+        category.setOrder(-1);
+        settings.addPreference(category);
+        Preference open = new Preference(activity);
+        open.setTitle(R.string.remote_ultra_account_open);
+        open.setSummary(R.string.remote_ultra_account_summary);
+        open.setIntent(new Intent(activity, AccountActivity.class));
+        category.addPreference(open);
+    }
+
+    /** Below "Searching for hosts", which goes when there is a computer. */
+    public static void addTo(RelativeLayout emptyList, Activity activity) {
+        AccountScreens screens = of(activity);
+        if (screens == null) {
+            return;
+        }
+        Button line = new Button(activity, null, android.R.attr.borderlessButtonStyle) {
+            @Override
+            public void onWindowFocusChanged(boolean hasWindowFocus) {
+                super.onWindowFocusChanged(hasWindowFocus);
+                setText(screens.page.invitation()); // the person may come from the account
+            }
+        };
+        line.setText(screens.page.invitation());
+        line.setAllCaps(false);
+        line.setOnClickListener(view -> activity.startActivity(new Intent(activity, AccountActivity.class)));
+        RelativeLayout.LayoutParams place = new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.WRAP_CONTENT, RelativeLayout.LayoutParams.WRAP_CONTENT);
+        place.addRule(RelativeLayout.BELOW, R.id.pcs_loading);
+        place.addRule(RelativeLayout.CENTER_HORIZONTAL);
+        emptyList.addView(line, place);
+    }
+
+    private void refresh() {
+        if (shown instanceof AccountActivity) {
+            ((AccountActivity) shown).refresh();
+        }
+        else if (shown != null && page.hasSheet()) {
+            shown.startActivity(new Intent(shown, AccountActivity.class));
+            return;
+        }
+        AccountPage.Message message = shown == null || dialog != null ? null : page.message();
+        if (message != null) {
+            show(message);
+        }
+    }
+
+    private void show(AccountPage.Message message) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(shown).setMessage(message.text().apply(shown::getString)).setCancelable(message.question())
+                .setPositiveButton(message.question() ? shown.getText(R.string.yes) : shown.getText(android.R.string.ok), (closed, button) -> close(message, true))
+                .setOnCancelListener(closed -> close(message, false));
+        if (message.question()) {
+            builder.setNegativeButton(R.string.no, (closed, button) -> close(message, false));
+        }
+        dialog = builder.show();
+        // It may come at any moment: a key that was meant for something else must not answer it
+        View first = message.question() ? dialog.getButton(AlertDialog.BUTTON_NEGATIVE) : dialog.findViewById(android.R.id.message);
+        first.setFocusable(true);
+        first.requestFocus();
+    }
+
+    private void close(AccountPage.Message message, boolean yes) {
+        dialog = null;
+        message.closed().accept(yes);
+        refresh();
+    }
+
+    @Override
+    public void onActivityResumed(Activity activity) {
+        if (!(activity instanceof Game) && !(activity instanceof ShortcutTrampoline)) {
+            shown = activity;
+            refresh();
+        }
+    }
+
+    @Override
+    public void onActivityPaused(Activity activity) {
+        if (shown == activity) {
+            shown = null;
+            if (dialog != null) {
+                dialog.dismiss(); // not answered: it comes back
+                dialog = null;
+            }
+        }
+    }
+
+    @Override
+    public void onActivityCreated(Activity activity, Bundle state) {}
+
+    @Override
+    public void onActivityStarted(Activity activity) {}
+
+    @Override
+    public void onActivityStopped(Activity activity) {}
+
+    @Override
+    public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
+
+    @Override
+    public void onActivityDestroyed(Activity activity) {}
+}
