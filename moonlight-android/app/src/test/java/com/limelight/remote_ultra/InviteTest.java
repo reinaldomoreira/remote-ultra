@@ -130,7 +130,7 @@ public class InviteTest {
     private final List<Added> added = new ArrayList<>();
     private final List<String> states = new ArrayList<>();
     private boolean internet = true;
-    private int status; // what the mailbox says instead of passing the next request on, 0 for nothing
+    private int status; // what the mailbox says instead of passing the next request on, 0 for nothing, -1 for no connection until it changes
     private int retryAfter;
     private int sent;
     private final Account.Mailbox moody = new Account.Mailbox() {
@@ -141,8 +141,8 @@ public class InviteTest {
                 mailbox.post(topic, envelope, reply);
                 return;
             }
-            int now = status, wait = retryAfter;
-            status = 0;
+            int now = Math.max(status, 0), wait = retryAfter;
+            status = Math.min(status, 0);
             mailbox.loop.post(() -> {
                 if (wait > 0) {
                     reply.retryAfter(wait);
@@ -350,6 +350,36 @@ public class InviteTest {
 
         assertEquals("number", invite.state());
         assertEquals("ask", desk.received.get(0).text("type"));
+    }
+
+    @Test
+    public void silentServer_isToldAfter20SecondsUntilItAnswers() {
+        status = -1;
+        ask();
+        mailbox.loop.advance(19);
+        assertFalse(invite.isServerSilent());
+        mailbox.loop.advance(1);
+        assertTrue(invite.isServerSilent());
+        assertEquals(List.of("asking", "asking"), states);
+        status = 504;
+        mailbox.loop.advance(4);
+        assertTrue(invite.isServerSilent());
+        mailbox.loop.advance(1);
+
+        assertFalse(invite.isServerSilent());
+        assertEquals(List.of("asking", "asking", "asking"), states);
+        mailbox.loop.advance(5);
+        assertEquals("number", invite.state());
+    }
+
+    @Test
+    public void silentComputer_isNotASilentServer() {
+        mailbox.onAnswer = answer -> null;
+        ask();
+        mailbox.loop.advance(30);
+
+        assertEquals("asking", invite.state());
+        assertFalse(invite.isServerSilent());
     }
 
     @Test

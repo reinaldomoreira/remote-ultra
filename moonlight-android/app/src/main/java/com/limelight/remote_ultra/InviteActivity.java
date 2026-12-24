@@ -239,7 +239,8 @@ public final class InviteActivity extends Activity {
     private String textOf(Invite invite) {
         return switch (invite.state()) {
             case "" -> getString(R.string.remote_ultra_invite_warning, invite.ownName());
-            case "asking" -> getString(R.string.remote_ultra_invite_asking);
+            case "asking" -> getString(R.string.remote_ultra_invite_asking) +
+                    (invite.isServerSilent() ? "\n\n" + getString(R.string.remote_ultra_invite_server_silent) : "");
             case "number" -> getString(R.string.remote_ultra_invite_number);
             case "adding" -> getString(R.string.remote_ultra_invite_adding, invite.computer());
             case "reached" -> getString(R.string.remote_ultra_invite_reached, invite.computer());

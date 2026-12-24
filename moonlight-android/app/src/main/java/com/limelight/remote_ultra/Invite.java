@@ -19,6 +19,7 @@ import java.util.function.Supplier;
 final class Invite {
     private static final int INTERVAL_SECONDS = 5;
     private static final int LIMIT_SECONDS = 330;
+    private static final int SILENCE_SECONDS = 20;
 
     interface Hosts {
         /**
@@ -37,6 +38,7 @@ final class Invite {
     private Runnable changed = () -> {};
     private InviteAsked asked; // null unless a request is under way
     private long since;
+    private boolean serverAnswered, serverSilent;
     private String state = "", number = "", computer = "", network = "";
 
     Invite(byte[] code, Config config) {
@@ -60,6 +62,11 @@ final class Invite {
 
     boolean isUnderWay() {
         return asked != null || state.equals("adding");
+    }
+
+    /** Whether it asks for a while and the server never answered, not even that the computer is silent. */
+    boolean isServerSilent() {
+        return state.equals("asking") && serverSilent;
     }
 
     /** What the friend tells the owner of the computer. */
@@ -107,7 +114,14 @@ final class Invite {
         InviteAsked now = new InviteAsked(code, ask, nonce);
         asked = now;
         since = config.steady.getAsLong();
+        serverAnswered = serverSilent = false;
         set("asking");
+        config.loop.post(() -> {
+            if (asked == now && !serverAnswered) {
+                serverSilent = true;
+                changed.run();
+            }
+        }, SILENCE_SECONDS * 1000L);
         config.loop.post(() -> {
             if (asked == now) {
                 timeOut();
@@ -147,6 +161,13 @@ final class Invite {
             public void take(int status, byte[] envelope) {
                 if (asked != sender) {
                     return;
+                }
+                if (status != 0) {
+                    serverAnswered = true;
+                    if (serverSilent) {
+                        serverSilent = false;
+                        changed.run();
+                    }
                 }
                 if (status == 404 && first) {
                     end("nobody");

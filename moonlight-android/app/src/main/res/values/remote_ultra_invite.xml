@@ -9,6 +9,7 @@
     <string name="remote_ultra_invite_computers">Show my computers</string>
     <string name="remote_ultra_invite_guide">How to use a VPN</string>
     <string name="remote_ultra_invite_asking">Asking the computer…</string>
+    <string name="remote_ultra_invite_server_silent">No answer from the server yet. Check your internet.</string>
     <string name="remote_ultra_invite_number">Tell this number to the computer\'s owner, who has to type it there. Don\'t close this screen until they let you in. The number is valid for 5 minutes.</string>
     <string name="remote_ultra_invite_adding">\"%1$s\" let you in. Looking for it…</string>
     <string name="remote_ultra_invite_reached">Done: \"%1$s\" is in your list of computers.</string>

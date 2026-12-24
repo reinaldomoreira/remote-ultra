@@ -234,6 +234,7 @@
     <string name="remote_ultra_invite_computers">Ver meus computadores</string>
     <string name="remote_ultra_invite_guide">Como usar uma VPN</string>
     <string name="remote_ultra_invite_asking">Pedindo ao computador…</string>
+    <string name="remote_ultra_invite_server_silent">O servidor ainda não respondeu. Verifique sua internet.</string>
     <string name="remote_ultra_invite_number">Diga este número ao dono do computador, que precisa digitá-lo lá. Não feche esta tela até ele deixar você entrar. O número vale por 5 minutos.</string>
     <string name="remote_ultra_invite_adding">\"%1$s\" deixou você entrar. Procurando o computador…</string>
     <string name="remote_ultra_invite_reached">Pronto: \"%1$s\" está na sua lista de computadores.</string>
