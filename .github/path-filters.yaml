@@ -54,6 +54,7 @@ stream: # the unattended stream between host and client
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/macos-sound.swift'
   - 'tooling/e2e-windows.mjs'
+  - 'tooling/e2e-windows-macos.mjs'
   - 'tooling/window-hidden.ps1'
   - 'tooling/close-hidden.ps1'
   - 'tooling/e2e-keyboard.mjs'
@@ -78,7 +79,7 @@ microphone: # the client's microphone on the host, which only host and client to
   - 'moonlight-qt/app/remote_ultra/reconnect.*'
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/macos-sound.swift'
-client-windows: # the client's windows, one per monitor, which only host and client together can prove, on Linux and on Windows
+client-windows: # the client's windows, one per monitor, which only host and client together can prove, on all three
   - 'moonlight-qt/app/remote_ultra/windowstate.*'
   - 'moonlight-qt/app/remote_ultra/launcher.*'
   - 'moonlight-qt/app/remote_ultra/hostlock.*'
@@ -89,6 +90,9 @@ client-windows: # the client's windows, one per monitor, which only host and cli
   - 'moonlight-qt/app/gui/*View.qml'
   - 'moonlight-qt/app/gui/main.qml'
   - 'tooling/e2e-windows.mjs'
+  - 'tooling/e2e-windows-macos.mjs'
+  - 'tooling/macos-screens.m'
+  - 'tooling/macos-sound.swift'
   - 'tooling/window-hidden.ps1'
   - 'tooling/close-hidden.ps1'
 keyboard: # what the client's keys type on the host, which only both sides together can prove

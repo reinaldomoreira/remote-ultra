@@ -29,6 +29,7 @@ const OS = process.platform === 'win32' ? 'windows' : process.platform === 'darw
 const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 const SWIFT = join(process.env.RUNNER_TEMP ?? '/tmp', 'keyboard'); // keyboard.swift, compiled
 const tool = (name) => fileURLToPath(new URL(`keyboard/${name}`, import.meta.url));
+export const buildSwift = () => execFileSync('swiftc', ['-o', SWIFT, tool('keyboard.swift')], { stdio: 'inherit' });
 
 // Keys by position: evdev code, Windows scan code (0x100: extended), macOS key code
 const KEYS = {
@@ -38,6 +39,7 @@ const KEYS = {
   Digit1: [2, 0x02, 0x12], Digit2: [3, 0x03, 0x13], Digit6: [7, 0x07, 0x16], Minus: [12, 0x0c, 0x1b], Equal: [13, 0x0d, 0x18],
   BracketLeft: [26, 0x1a, 0x21], Semicolon: [39, 0x27, 0x29], Quote: [40, 0x28, 0x27], Backslash: [43, 0x2b, 0x2a], Slash: [53, 0x35, 0x2c],
   IntlBackslash: [86, 0x56, 0x0a], IntlRo: [89, 0x73, 0x5e], NumpadComma: [121, 0x7e, 0x5f], NumpadDecimal: [83, 0x53, 0x41],
+  KeyO: [24, 0x18, 0x1f], Enter: [28, 0x1c, 0x24], ArrowUp: [103, 0x148, 0x7e], ArrowDown: [108, 0x150, 0x7d],
   Tab: [15, 0x0f, 0x30], ArrowRight: [106, 0x14d, 0x7c], NumLock: [69, 0x145, 0x47],
   ShiftLeft: [42, 0x2a, 0x38], ControlLeft: [29, 0x1d, 0x3b], ControlRight: [97, 0x11d, 0x3e], AltLeft: [56, 0x38, 0x3a],
   AltRight: [100, 0x138, 0x3d], MetaLeft: [125, 0x15b, 0x37],
@@ -92,8 +94,10 @@ function sway(...args) {
   execFileSync('swaymsg', ['-s', join(process.env.XDG_RUNTIME_DIR, socket), ...args]);
 }
 
-// Where the host types. `text()`: what it has typed there; `held()`: the keys that are down there
-async function openField(layout, hostPid) {
+// Where the host types. `text()`: what it has typed there; `held()`: the keys that are down there; `mouse()`: the events of
+// its mouse, only on macOS: [{ mouse: 'move', 'down' or 'up', x, y }]
+export async function openField(layout, hostPid) {
+  const mouse = [];
   let text = '';
   let held = '';
   let ready = false;
@@ -107,6 +111,7 @@ async function openField(layout, hostPid) {
     const said = JSON.parse(line);
     text = said.text ?? text;
     held = said.held ?? held;
+    if (said.mouse) mouse.push(said);
     ready ||= said.ready;
     if (process.env.KEYBOARD_LOG) console.log('  field:', line);
   });
@@ -114,11 +119,11 @@ async function openField(layout, hostPid) {
     if (child.failure || child.exitCode !== null) throw new Error(`the text field stopped: ${child.failure ?? child.exitCode}`);
     return ready;
   });
-  return { text: () => text, held: () => held, close: () => child.kill() };
+  return { text: () => text, held: () => held, mouse: () => mouse, close: () => child.kill() };
 }
 
 // Presses keys in the client. `posted`: on Windows, to its window on the hidden desktop. `send` takes [key, down] pairs
-async function openKeyboard(pid, posted) {
+export async function openKeyboard(pid, posted) {
   const code = (key) => KEYS[key][{ linux: 0, windows: 1, macos: 2 }[OS]];
   if (OS === 'linux') {
     const windows = look('xwininfo', '-root', '-tree').toString();
@@ -152,6 +157,8 @@ async function openKeyboard(pid, posted) {
   return {
     layout: (name) => ask(`layout ${LAYOUTS[name]}`),
     send: (list) => ask(list.map(([key, down]) => `${code(key).toString(16)}${down ? '+' : '-'}`).join(' ')),
+    front: () => ask('front'),
+    click: (x, y) => ask(`click ${x} ${y}`), // macOS
     leave: () => ask('leave'),
     close: () => child.stdin.end(),
   };
@@ -372,7 +379,7 @@ async function pressingTest(rig) {
 
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string', default: HOST }, client: { type: 'string', default: CLIENT } } });
-  if (OS === 'macos') execFileSync('swiftc', ['-o', SWIFT, tool('keyboard.swift')], { stdio: 'inherit' });
+  if (OS === 'macos') buildSwift();
   const options = {
     ...values, encoder: 'software',
     // The host's screen may be a Wayland session; the client's window belongs on another one

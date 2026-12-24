@@ -1,10 +1,14 @@
-// What e2e-virtual-macos.mjs needs to see of a Mac's screens. That test builds and runs it:
+// What e2e-virtual-macos.mjs and e2e-windows-macos.mjs need to see of a Mac's screens. The first one builds and runs it:
 //   state                      the displays and whether the session is locked, as JSON
 //   paint <display> <rrggbb>   covers a display with a color until it is killed
 //   color display <id> | color window <pid>   the color of a display, or of a client's stream
 //   watch <display>            prints the color of a display and whether it is captured and the session locked, over and
 //                              over, until it is killed
 //   disable <display>          disconnects a display until it is killed
+//   display <width> <height>   adds a virtual display to the right of the main one until it is killed
+//   windows                    the windows of apps, front to back, and the process id of the app in front, as JSON
+//   place <pid> <x> <y> <width> <height>   moves the window of a program
+//   front <pid>                brings a program to the front, as its icon in the Dock does
 #import <AppKit/AppKit.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <dlfcn.h>
@@ -18,6 +22,26 @@ static void print_json(id value) {
   NSData *json = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
   printf("%.*s\n", (int) json.length, (const char *) json.bytes);
 }
+
+// Private; what the apps that add a display use
+@interface CGVirtualDisplayMode : NSObject
+- (instancetype)initWithWidth:(uint32_t)width height:(uint32_t)height refreshRate:(double)rate;
+@end
+@interface CGVirtualDisplaySettings : NSObject
+@property(nonatomic) uint32_t hiDPI;
+@property(retain, nonatomic) NSArray *modes;
+@end
+@interface CGVirtualDisplayDescriptor : NSObject
+@property(retain, nonatomic) dispatch_queue_t queue;
+@property(retain, nonatomic) NSString *name;
+@property(nonatomic) uint32_t maxPixelsWide, maxPixelsHigh, vendorID, productID, serialNum;
+@property(nonatomic) CGSize sizeInMillimeters;
+@end
+@interface CGVirtualDisplay : NSObject
+@property(readonly, nonatomic) CGDirectDisplayID displayID;
+- (instancetype)initWithDescriptor:(CGVirtualDisplayDescriptor *)descriptor;
+- (BOOL)applySettings:(CGVirtualDisplaySettings *)settings;
+@end
 
 static BOOL is_locked(void) {
   NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
@@ -36,8 +60,11 @@ static int state(void) {
     if (!mode) {
       continue;  // it went away since
     }
+    const CGRect bounds = CGDisplayBounds(ids[i]);
     [displays addObject:@{
       @"id": @(ids[i]),
+      @"x": @(bounds.origin.x),
+      @"y": @(bounds.origin.y),
       @"main": @((BOOL) CGDisplayIsMain(ids[i])),
       @"mirrored": @((BOOL) CGDisplayIsInMirrorSet(ids[i])),
       @"captured": @((BOOL) CGDisplayIsCaptured(ids[i])),
@@ -217,6 +244,82 @@ static int disable(CGDirectDisplayID display) {
   return 0;
 }
 
+static int display(uint32_t width, uint32_t height) {
+  // Not linked: the names are missing from the SDK
+  CGVirtualDisplayDescriptor *descriptor = [[NSClassFromString(@"CGVirtualDisplayDescriptor") alloc] init];
+  descriptor.queue = dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0);
+  descriptor.name = @"Second";
+  descriptor.maxPixelsWide = width;
+  descriptor.maxPixelsHigh = height;
+  descriptor.sizeInMillimeters = CGSizeMake(width / 4.0, height / 4.0);
+  descriptor.vendorID = descriptor.productID = descriptor.serialNum = 0x7265;
+  CGVirtualDisplaySettings *settings = [[NSClassFromString(@"CGVirtualDisplaySettings") alloc] init];
+  settings.modes = @[[[NSClassFromString(@"CGVirtualDisplayMode") alloc] initWithWidth:width height:height refreshRate:60]];
+  __attribute__((objc_precise_lifetime)) CGVirtualDisplay *added = [[NSClassFromString(@"CGVirtualDisplay") alloc] initWithDescriptor:descriptor];
+  if (![added applySettings:settings]) {
+    return fail(@"macOS adds no display");
+  }
+  CGDisplayConfigRef config;
+  CGError error = CGBeginDisplayConfiguration(&config);
+  if (!error) error = CGConfigureDisplayOrigin(config, added.displayID, CGDisplayBounds(CGMainDisplayID()).size.width, 0);
+  if (!error) error = CGCompleteDisplayConfiguration(config, kCGConfigureForSession);
+  if (error) {
+    return fail([NSString stringWithFormat:@"placing the display failed: %d", error]);
+  }
+  CFRunLoopRun();
+  return 0;
+}
+
+static int windows(void) {
+  NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+  NSMutableArray *found = [NSMutableArray array];
+  for (NSDictionary *window in all) {
+    if ([window[(id) kCGWindowLayer] intValue] != 0) {
+      continue;
+    }
+    CGRect bounds;
+    CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef) window[(id) kCGWindowBounds], &bounds);
+    [found addObject:@{
+      @"pid": window[(id) kCGWindowOwnerPID],
+      @"title": window[(id) kCGWindowName] ?: @"",
+      @"x": @(bounds.origin.x),
+      @"y": @(bounds.origin.y),
+      @"width": @(bounds.size.width),
+      @"height": @(bounds.size.height),
+    }];
+  }
+  print_json(@{@"front": @(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier), @"windows": found});
+  return 0;
+}
+
+static int place(pid_t program, CGPoint origin, CGSize size) {
+  AXUIElementRef app = AXUIElementCreateApplication(program);
+  CFTypeRef list = NULL;
+  AXError error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &list);
+  NSArray *own = CFBridgingRelease(list);
+  if (error || own.count == 0) {
+    return fail([NSString stringWithFormat:@"the program shows no window: %d", error]);
+  }
+  AXUIElementRef window = (__bridge AXUIElementRef) own[0];
+  id position = CFBridgingRelease(AXValueCreate(kAXValueTypeCGPoint, &origin)), extent = CFBridgingRelease(AXValueCreate(kAXValueTypeCGSize, &size));
+  error = AXUIElementSetAttributeValue(window, kAXPositionAttribute, (__bridge CFTypeRef) position);
+  if (!error) error = AXUIElementSetAttributeValue(window, kAXSizeAttribute, (__bridge CFTypeRef) extent);
+  if (error) {
+    return fail([NSString stringWithFormat:@"moving the window failed: %d", error]);
+  }
+  print_json(@[]);
+  return 0;
+}
+
+static int front(pid_t program) {
+  const AXError error = AXUIElementSetAttributeValue(AXUIElementCreateApplication(program), kAXFrontmostAttribute, kCFBooleanTrue);
+  if (error) {
+    return fail([NSString stringWithFormat:@"bringing the program to the front failed: %d", error]);
+  }
+  print_json(@[]);
+  return 0;
+}
+
 int main(int argc, char *argv[]) {
   @autoreleasepool {
     const NSString *command = argc > 1 ? @(argv[1]) : @"";
@@ -225,6 +328,10 @@ int main(int argc, char *argv[]) {
     if ([command isEqual:@"color"] && argc == 4) return color(strcmp(argv[2], "window") == 0, strtoul(argv[3], NULL, 10));
     if ([command isEqual:@"watch"] && argc == 3) return watch(strtoul(argv[2], NULL, 10));
     if ([command isEqual:@"disable"] && argc == 3) return disable(strtoul(argv[2], NULL, 10));
+    if ([command isEqual:@"display"] && argc == 4) return display(atoi(argv[2]), atoi(argv[3]));
+    if ([command isEqual:@"windows"]) return windows();
+    if ([command isEqual:@"place"] && argc == 7) return place(atoi(argv[2]), CGPointMake(atoi(argv[3]), atoi(argv[4])), CGSizeMake(atoi(argv[5]), atoi(argv[6])));
+    if ([command isEqual:@"front"] && argc == 3) return front(atoi(argv[2]));
     return fail(@"unknown command");
   }
 }
