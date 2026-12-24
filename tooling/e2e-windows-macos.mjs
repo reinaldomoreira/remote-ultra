@@ -271,7 +271,20 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
   await use(2, open); // from the other monitor
   await quit(open[2]);
 
+  const start = Date.now();
+  const watch = async (what, seconds) => {
+    let last;
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) {
+      const now = displays().map(({ id, points, x }) => `${id}:${points}@${x}`).join(' ');
+      if (now !== last) console.log('DIAG', what, ((Date.now() - start) / 1000).toFixed(2), now);
+      last = now;
+    }
+  };
+  await watch('before', 1);
   drop(added);
+  await watch('dropped', 12);
+  ask('resize', own.id, own.width, own.height);
+  await watch('resized', 12);
   await until('the second monitor goes away', 15, () => displays().length === 1);
   // macOS may give the other one another size, which the tests after this one would keep
   await until('the first monitor has its size', 15, () => displays()[0].points === own.points || (ask('resize', own.id, own.width, own.height), false));
