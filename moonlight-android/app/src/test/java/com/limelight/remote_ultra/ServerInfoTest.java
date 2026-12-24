@@ -1,6 +1,7 @@
 package com.limelight.remote_ultra;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 
 import com.limelight.nvstream.http.ComputerDetails;
@@ -113,6 +114,21 @@ public class ServerInfoTest {
     @Test
     public void codecsOfAnOlderHostThatNamesNone_areZero() throws Exception {
         assertEquals(0, codecs(""));
+    }
+
+    private static String access(String field) throws Exception {
+        return ask("<root status_code=\"200\"><HttpsPort>47984</HttpsPort><PairStatus>1</PairStatus><state>FREE</state>" + field + "</root>",
+                http -> http.getComputerDetails(http.getServerInfo(true))).remoteUltraAccess;
+    }
+
+    @Test
+    public void limitedAccess_isRead() throws Exception {
+        assertEquals("view", access("<RemoteUltraAccess>view</RemoteUltraAccess>"));
+    }
+
+    @Test
+    public void accessThatTheHostDoesNotName_isNull() throws Exception {
+        assertNull(access(""));
     }
 
     private static String version(String status) throws Exception {
