@@ -478,7 +478,7 @@ final class AccountPage implements Account.Listener {
         }
         else {
             if (!newWordsInUse) {
-                items.text(R.string.remote_ultra_account_keep_old_words);
+                items.text(R.string.remote_ultra_account_old_words_valid);
             }
             switch (step) {
                 case "add" -> add(items);
@@ -855,7 +855,7 @@ final class AccountPage implements Account.Listener {
                     items.text(R.string.remote_ultra_account_check_wrong);
                 }
                 if (waits()) {
-                    items.text(R.string.remote_ultra_account_keep_old_words);
+                    items.text(R.string.remote_ultra_account_old_words_valid);
                 }
                 for (int i = 0; i < 2; i++) {
                     items.list.add(new Item(Kind.FIELD, "word" + i, items.texts.get(R.string.remote_ultra_account_word, sheet.asked[i] + 1), null, true,

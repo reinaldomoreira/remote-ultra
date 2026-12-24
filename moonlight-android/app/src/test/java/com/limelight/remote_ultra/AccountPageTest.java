@@ -360,14 +360,14 @@ public class AccountPageTest {
         create();
         List<Boolean> seen = new ArrayList<>(); // whether the text is there, each time that the screen changes
         page = new AccountPage(laptop.account, () -> internet, () -> mailbox.loop.nowMs / 1000,
-                () -> seen.add(shows(R.string.remote_ultra_account_keep_old_words)));
+                () -> seen.add(shows(R.string.remote_ultra_account_old_words_valid)));
         page.opened(this);
         press("words");
         type("oldWords", words);
         press("wordsNow");
         press("wordsNext");
         press("codeNext");
-        assertTrue(shows(R.string.remote_ultra_account_keep_old_words));
+        assertTrue(shows(R.string.remote_ultra_account_old_words_valid));
         typeAsked(laptop.account.sheet().words());
         seen.clear();
 
@@ -377,7 +377,7 @@ public class AccountPageTest {
         assertEquals(List.of(true), seen);
         mailbox.loop.settle();
         assertTrue(shows(R.string.remote_ultra_account_devices));
-        assertFalse(shows(R.string.remote_ultra_account_keep_old_words));
+        assertFalse(shows(R.string.remote_ultra_account_old_words_valid));
     }
 
     @Test

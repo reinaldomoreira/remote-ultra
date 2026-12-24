@@ -271,7 +271,8 @@ public final class AccountWalk extends Instrumentation {
         @Override
         public Bundle call(String method, String argument, Bundle extras) {
             if (method.equals("android:deleteDocument")) {
-                deleted = file().delete();
+                deleted = true; // or asked to be
+                file().delete();
             }
             Bundle state = new Bundle();
             state.putBoolean("deleted", deleted);

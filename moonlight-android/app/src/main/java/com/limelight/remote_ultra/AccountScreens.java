@@ -140,7 +140,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         first.post(first::requestFocus); // before it has a size it can't get it
     }
 
-    /** The person sees all of what they answer to: nothing of another app is on top. */
+    /** From other apps. Before Android 12 their windows still show, and only a tap through one is ignored. */
     static void keepUncovered(Window window) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             window.setHideOverlayWindows(true);
