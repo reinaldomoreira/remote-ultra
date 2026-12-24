@@ -349,7 +349,7 @@ async function useWindowsInput(rig, clients) {
   await until('the windows that tell the clicks', 30, () => ready);
 
   const { keyboards, pids } = clients;
-  const window = (monitor, ...args) => lookOnWindows('-Title', `Monitor ${monitor} `, ...args);
+  const window = (monitor, ...args) => lookOnWindows('-Title', found[monitor - 1].name, ...args);
   const opened = async (what, monitor, open) => {
     const connections = () => count(hostLog(), 'CLIENT CONNECTED');
     const before = connections();
