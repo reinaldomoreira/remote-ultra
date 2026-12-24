@@ -331,6 +331,41 @@ static int place(pid_t program, CGPoint origin, CGSize size) {
   return 0;
 }
 
+static NSString *seen(AXUIElementRef window) {
+  CFTypeRef p = NULL, s = NULL;
+  CGPoint point = {0}; CGSize size = {0};
+  AXUIElementCopyAttributeValue(window, kAXPositionAttribute, &p);
+  AXUIElementCopyAttributeValue(window, kAXSizeAttribute, &s);
+  if (p) AXValueGetValue(p, kAXValueTypeCGPoint, &point);
+  if (s) AXValueGetValue(s, kAXValueTypeCGSize, &size);
+  return [NSString stringWithFormat:@"%g,%g %gx%g", point.x, point.y, size.width, size.height];
+}
+static int place2(int way, pid_t program, CGPoint origin, CGSize size) {
+  AXUIElementRef app = AXUIElementCreateApplication(program);
+  CFTypeRef list = NULL;
+  AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &list);
+  NSArray *own = CFBridgingRelease(list);
+  if (own.count == 0) return fail(@"no window");
+  AXUIElementRef window = (__bridge AXUIElementRef) own[0];
+  id position = CFBridgingRelease(AXValueCreate(kAXValueTypeCGPoint, &origin)), extent = CFBridgingRelease(AXValueCreate(kAXValueTypeCGSize, &size));
+  NSMutableArray *log = [NSMutableArray array];
+  if (way == 2) { [log addObject:@(AXUIElementSetAttributeValue(window, kAXSizeAttribute, (__bridge CFTypeRef) extent))]; [log addObject:seen(window)]; }
+  [log addObject:@(AXUIElementSetAttributeValue(window, kAXPositionAttribute, (__bridge CFTypeRef) position))]; [log addObject:seen(window)];
+  if (way == 1) { usleep(1000000); [log addObject:seen(window)]; }
+  if (way != 2) { [log addObject:@(AXUIElementSetAttributeValue(window, kAXSizeAttribute, (__bridge CFTypeRef) extent))]; [log addObject:seen(window)]; }
+  print_json(log);
+  return 0;
+}
+static int plain(void) {
+  [NSApplication sharedApplication];
+  [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+  NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 800, 600) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+  window.title = @"plain";
+  [window orderFrontRegardless];
+  [NSApp run];
+  return 0;
+}
+
 static int front(pid_t program) {
   const AXError error = AXUIElementSetAttributeValue(AXUIElementCreateApplication(program), kAXFrontmostAttribute, kCFBooleanTrue);
   if (error) {
@@ -350,6 +385,8 @@ int main(int argc, char *argv[]) {
     if ([command isEqual:@"disable"] && argc == 3) return disable(strtoul(argv[2], NULL, 10));
     if ([command isEqual:@"display"] && argc == 4) return display(atoi(argv[2]), atoi(argv[3]));
     if ([command isEqual:@"resize"] && argc == 5) return resize(strtoul(argv[2], NULL, 10), atoi(argv[3]), atoi(argv[4]));
+    if ([command isEqual:@"plain"]) return plain();
+    if ([command isEqual:@"place-late"] || [command isEqual:@"size-first"]) return place2([command isEqual:@"size-first"] ? 2 : 1, atoi(argv[2]), CGPointMake(atoi(argv[3]), atoi(argv[4])), CGSizeMake(atoi(argv[5]), atoi(argv[6])));
     if ([command isEqual:@"windows"]) return windows();
     if ([command isEqual:@"place"] && argc == 7) return place(atoi(argv[2]), CGPointMake(atoi(argv[3]), atoi(argv[4])), CGSizeMake(atoi(argv[5]), atoi(argv[6])));
     if ([command isEqual:@"front"] && argc == 3) return front(atoi(argv[2]));

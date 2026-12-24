@@ -167,7 +167,7 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
     await sleep(500); // for what must not follow
     const got = { mouse: field.mouse().slice(before.mouse), text: field.text().slice(before.text), packets: packets() - before.packets };
     console.log(`input in the window of monitor ${monitor}, at`, from, 'arrived as', JSON.stringify(got));
-    const problems = [...inputProblems(got, to, screens[monitor - 1]), ...(front === pid ? [] : ['the click did not bring the window to the front']),
+    const problems = [...inputProblems(got, to, screens[process.env.VARIANT === 'wrong-down' ? 2 - monitor : monitor - 1]), ...(front === pid ? [] : ['the click did not bring the window to the front']),
       ...(alone === 'a' ? [] : ['the key did not arrive while the other client was stopped'])];
     if (problems.length) throw new Error(`monitor ${monitor}: ${problems.join('; ')}`);
   };
@@ -212,6 +212,24 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
   const devices = new Set(pinnedSessions(hostLog()).map(({ device }) => device));
   if (devices.size !== 2) throw new Error(`the host pinned these monitors: ${[...devices]}`);
 
+  if (process.env.VARIANT === 'sizes') {
+    const plain = keep('plain');
+    await sleep(2000);
+    const at = (pid) => { const w = ask('windows').windows.find((one) => one.pid === pid); return w && `${w.x},${w.y} ${w.width}x${w.height}`; };
+    const S1 = [60, 60], S2 = [screens[1].x + 112, 56];
+    const settle = async (pid, where, size) => { for (let i = 0; i < 3; i++) { ask('place', pid, ...where, ...size); await sleep(700); } return at(pid); };
+    for (const [name, pid] of Object.entries({ plain: plain.pid, app: gui.pid, stream2: open[2], stream1: open[1] })) {
+      for (const [from, to] of [[S2, S1], [S1, S2], [S1, [200, 120]]]) {
+        for (const way of ['place', 'place-late', 'size-first']) {
+          const start = await settle(pid, from, [800, 628]);
+          const log = ask(way, pid, ...to, 640, 508);
+          await sleep(1000);
+          console.log('DIAG', name, way, 'from', start, 'to', `${to}`, '->', at(pid), JSON.stringify(log));
+        }
+      }
+    }
+    throw new Error('DIAG done');
+  }
   const tone = spawn(sound, ['play'], { stdio: 'inherit' });
   try {
     await sleep(1000);
