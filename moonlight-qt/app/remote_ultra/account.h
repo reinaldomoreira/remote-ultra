@@ -9,6 +9,7 @@
 #include <QSslCertificate>
 #include <QThreadPool>
 #include <QTimer>
+#include <QUrl>
 #include <QVariant>
 
 #include <functional>
@@ -25,23 +26,35 @@ class Account : public QObject
     // False while this product has no mailbox: then nothing here does anything
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
-    // "none", "member", "rejoin": this device has to join again before it can change anything, or "damaged": what is saved can't
-    // be read, and leave() gives it up
+    // "none", "member", "rejoin": this device has to join again before it can change anything, "maybe_removed": a computer
+    // that knew this device doesn't any more, and nothing can be changed until one has our list or a newer one with this
+    // device, or "damaged": what is saved can't be read, and leave() gives it up
     Q_PROPERTY(QString state READ state NOTIFY changed)
     // { key, kind, name, self, confirmed, code, otherCertificate }. otherCertificate: this computer was paired with another
     // one, which stays until the person deletes it from the list of computers
     Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
-    // Computers that don't have the newest list yet: { key, name, removed, code }
+    // Computers that don't have the newest list yet: { key, name, removed, code }. Without those of dismiss()
     Q_PROPERTY(QVariantList unconfirmed READ unconfirmed NOTIFY changed)
+    // With "maybe_removed": the name of that computer
+    Q_PROPERTY(QString doubtedBy READ doubtedBy NOTIFY changed)
     // Joining. After showCode(): "connecting", "code" (with code), "opening", "compare" (digits, name, kind, replaces),
-    // "approved". After enterCode(): "looking", "compare" (digits), "waiting", "joined". Both: "failed" (reason). Empty otherwise
+    // "approved" (name, kind, adding). adding: this computer has not answered as one of the account yet. unreached: no computer answered, so the list may be old. After enterCode(): "looking", "compare" (digits),
+    // "waiting", "joined". Both: "failed" (reason). Empty otherwise
     Q_PROPERTY(QVariantMap join READ join NOTIFY changed)
     // A computer has a list that doesn't follow from ours: merge() makes one of both. Until merge() has
     // checked it with the words, it may also be one that the computer made up, and has no questions
     Q_PROPERTY(bool conflict READ conflict NOTIFY changed)
+    // The names of the computers with such a list. Not a removed one with a list that
+    // it may have made up: nothing would end that
+    Q_PROPERTY(QStringList conflictWith READ conflictWith NOTIFY changed)
     // What merge() needs to know: { key, name, kind, added, replaces, stays }. added: only the other list has it; otherwise
     // the other list removed it. replaces: the name of the device that goes if this one stays. stays: undefined without an answer
     Q_PROPERTY(QVariantList questions READ questions NOTIFY changed)
+    // The recovery code of the last sheet, until confirmSheet(). Also after a restart, but never the words. Empty otherwise
+    Q_PROPERTY(QString unsavedCode READ unsavedCode NOTIFY changed)
+    // What the person has to know, also after a restart, until noticed(): { what, name, kind }. "added": another device added
+    // this one. "used_code": after this one was added, another device used the same code
+    Q_PROPERTY(QVariantList notices READ notices NOTIFY changed)
 
 public:
     struct Config
@@ -55,6 +68,7 @@ public:
         std::function<qint64()> now; // UTC seconds
         std::function<qint64()> steady; // seconds of a clock that nobody sets
         QString setting = "account"; // where it is saved
+        QString sheets; // the folder of sheetFile()
     };
 
     // For QML, with the computers of its ComputerManager
@@ -69,8 +83,12 @@ public:
     QVariantList devices() const;
     QVariantList unconfirmed() const;
     QVariantMap join() const { return m_Join; }
-    bool conflict() const { return !m_Others.isEmpty(); }
+    bool conflict() const { return !conflictWith().isEmpty(); }
+    QStringList conflictWith() const;
+    QString doubtedBy() const;
     QVariantList questions() const;
+    QString unsavedCode() const;
+    QVariantList notices() const { return m_State.notices.toVariantList(); }
 
     // Call it when the list of computers opens. Asks the computers where they are, once a minute at most
     Q_INVOKABLE void refresh();
@@ -89,6 +107,17 @@ public:
     Q_INVOKABLE void changeWords(const QString& words);
     // After sheetMade() with new words that nothing uses yet, `busy` stays true until this: whether the person wrote them down
     Q_INVOKABLE void confirmWords(bool kept);
+    // The person has the last sheet
+    Q_INVOKABLE void confirmSheet();
+    // The person has read this one of `notices`
+    Q_INVOKABLE void noticed(const QVariantMap& notice);
+    // Writes a sheet to a file that only its owner can read, where the drive has permissions, in place of one with that name, and returns its path.
+    // Empty if that failed
+    Q_INVOKABLE QString saveSheet(const QUrl& file, const QString& text) const;
+    // A name for it that no file has yet
+    Q_INVOKABLE QUrl sheetFile() const;
+    // A removed computer that is not worth a notice any more. It is still told when it answers
+    Q_INVOKABLE void dismiss(const QString& key);
     // Forgets the account on this device only
     Q_INVOKABLE void leave();
     Q_INVOKABLE void answer(const QString& key, bool stays);
@@ -99,10 +128,9 @@ public:
 signals:
     void changed();
     void finished(const QString& code);
-    // For paper, once: nothing keeps them. words: empty if those that the person typed are still right. Before new words
-    // replace others it waits for confirmWords(), as losing them would lock the account
+    // For paper, once: nothing keeps the words, and the code can be had again only until confirmSheet(). words: empty if
+    // those that the person typed are still right. Before new words replace others it waits for confirmWords(), as losing them would lock the account
     void sheetMade(const QString& words, const QString& recoveryCode);
-    void deviceAdded(const QString& name, const QString& kind);
     // Another device removed this one: the account is gone from here
     void removed();
 
@@ -117,8 +145,10 @@ private:
         QByteArray list; // exactly as signed
         QByteArray signature;
         QMap<QString, int> confirmed; // the version that each host has
-        QJsonArray leaving; // removed hosts that don't know it yet
+        QJsonArray leaving; // removed hosts that don't know it yet, with `dismissed` if the person doesn't want to hear of one
+        bool sheetUnsaved = false; // the person has not confirmed the sheet of this seed
         QStringList merged; // SHA-256 of lists that are part of ours: who still has one is only behind
+        QJsonArray notices;
     };
     struct Watch
     {
@@ -132,6 +162,7 @@ private:
         std::optional<Watch> since;
         QJsonObject device;
         QByteArray joined;
+        bool unreached = false;
     };
     struct Typing
     {
@@ -146,6 +177,8 @@ private:
     {
         AccountFormat::Signed list;
         bool trusted; // somebody with the words of this account made it
+        QString name; // of the host, which may be in no list of ours any more
+        bool related; // its key follows from one that ours had too, which no host can make up
     };
     // What scrypt gives for an edit or a merge
     struct Keys
@@ -179,6 +212,9 @@ private:
     void ask(const QJsonObject& host, QJsonObject request, std::function<void(const QJsonObject&)> done, std::optional<qint64> hostTime = {});
     void ring(const QJsonObject& host);
     void sendList(const QJsonObject& host);
+    void heard(const QString& host, const QString& code);
+    void unconfirm(const QString& host);
+    bool conflicts(const QString& host) const;
     void takeAnswer(const QJsonObject& host, const QJsonObject& answer);
     void consider(const QJsonObject& host, const AccountFormat::Signed& theirs);
     void takeOver(const AccountFormat::Signed& theirs);
@@ -186,6 +222,8 @@ private:
     void gather(std::function<void()> done, int round = 0);
     // By host; empty if there is none
     QString trustedOther() const;
+    QString obstacle() const;
+    void notKnownBy(const QString& host);
 
     using Change = std::function<QString(QJsonObject& list)>;
     void makeKeys(const Secret& words, const Secret& theirWords, const Secret& nextWords, const Secret& nextSeed, std::function<void(const Keys&)> then);
@@ -223,6 +261,10 @@ private:
     QHash<QString, qint64> m_Rung;
     QSet<QString> m_Located;
     QSet<QString> m_OtherCertificate;
+    QSet<QString> m_UpToDate; // hosts that answered with our list since the last refresh
+    QString m_DoubtedBy; // the key of the host that makes it "maybe_removed"
+    QHash<QString, Watch> m_Joining; // hosts that were just told they joined, until they answer a ring
+    bool m_Unreached = false; // there are hosts, and none answered the last gather()
     qint64 m_Floor = 0; // the highest version of a list that is ours, from any host
     std::optional<qint64> m_RefreshedAt;
 

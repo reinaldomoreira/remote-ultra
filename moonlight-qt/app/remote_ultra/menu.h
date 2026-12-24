@@ -10,8 +10,7 @@
 #include "SDL_compat.h"
 
 // The menu over the stream (Ctrl+Alt+Shift+O). It only keeps state: the session feeds it events, draws
-// text() on the overlay and carries out the chosen action. Its text is not translated: the overlay's font
-// has no letters beyond ASCII.
+// text() on the overlay and carries out the chosen action.
 class StreamMenu
 {
 public:
@@ -47,6 +46,8 @@ public:
     Result handleEvent(const SDL_Event& event);
     bool isOpen() const;
     QString text() const;
+    // text with lines of at most this many characters; the rest of a longer one goes to the next, indented as the items are
+    static QString wrapped(const QString& text, int columns);
 
     // Command line (without the program) that reopens the stream after a choice. current: the arguments of
     // this process, which has no `stream` command when it was started from the GUI.

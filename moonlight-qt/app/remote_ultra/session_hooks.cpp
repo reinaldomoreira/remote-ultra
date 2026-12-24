@@ -3,6 +3,7 @@
 #include "cli/commandlineparser.h"
 #include "clipboardwindow.h"
 #include "launcher.h"
+#include "streamtext.h"
 #include "updater.h"
 #include "utils.h"
 #include "windowstate.h"
@@ -181,11 +182,27 @@ void Session::restoreWindow(int& x, int& y, int& width, int& height, Uint32& win
         y = geometry->y();
         width = geometry->width();
         height = geometry->height();
+        m_RestoredPosition = geometry->topLeft();
         windowFlags &= ~SDL_WINDOW_MAXIMIZED;
         if (saved && saved->maximized && !m_IsFullScreen) {
             windowFlags |= SDL_WINDOW_MAXIMIZED;
         }
     }
+}
+
+// Called once the renderer is ready, for which SDL may have replaced the window. On X11 the new one is higher by the title
+// bar and to the left by the border, so that a window would creep up each time it opens. From there Openbox takes the
+// right position, which SDL gives for the frame, for the one that the window already has: hence the step beside it.
+// shortcut: a stream that starts maximized or fullscreen is not corrected, so its window may be that much too high once
+// restored; correct it on SDL_WINDOWEVENT_RESTORED if users notice.
+void Session::windowRecreated()
+{
+    const Uint32 placed = SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | m_FullScreenFlag;
+    if (m_RestoredPosition && !(SDL_GetWindowFlags(m_Window) & placed) && strcmp(SDL_GetCurrentVideoDriver(), "x11") == 0) {
+        SDL_SetWindowPosition(m_Window, m_RestoredPosition->x(), m_RestoredPosition->y() + 1);
+        SDL_SetWindowPosition(m_Window, m_RestoredPosition->x(), m_RestoredPosition->y());
+    }
+    m_RestoredPosition.reset();
 }
 
 // Minimizes a window that should open minimized. Called each time it gets a decoder, not before the first: on Windows a
@@ -286,6 +303,16 @@ void Session::showFilesStatus()
     }
 }
 
+// What the status overlay can show of this text, which it would cut off at the window's edge
+static QByteArray fitted(SDL_Window* window, const QString& text)
+{
+    // OverlayManager: each letter of its font, at the size of the status overlay, takes 22 pixels, the outline 8 more,
+    // and beyond 1024 pixels it wraps lines itself and leaves out the outline
+    int width, height;
+    SDL_GetWindowSize(window, &width, &height);
+    return StreamMenu::wrapped(text, (qMin(width, 1024) - 8) / 22).toUtf8();
+}
+
 bool Session::handleMenuEvent(const SDL_Event& event)
 {
     if (event.type == SDL_DROPFILE) {
@@ -296,6 +323,9 @@ bool Session::handleMenuEvent(const SDL_Event& event)
 
     if (event.type == SDL_WINDOWEVENT) {
         rememberWindow();
+        if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && !m_MenuOpen) {
+            refreshStatusOverlay(); // its lines may break elsewhere now
+        }
     }
 
     const FileTransfer::Status files = m_Files->status();
@@ -317,7 +347,7 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         m_MenuOpen = true;
         m_MenuNotice = false;
 
-        QByteArray text = (m_Menu->text() + microphoneLine()).toUtf8();
+        QByteArray text = fitted(m_Window, m_Menu->text() + microphoneLine());
         bool changed = text != m_OverlayManager.getOverlayText(Overlay::OverlayStatusUpdate);
         if (changed) {
             m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, text.constData());
@@ -372,7 +402,7 @@ bool Session::handleMenuEvent(const SDL_Event& event)
 // Added to what covers the indicator
 QString Session::microphoneLine() const
 {
-    return m_Microphone && m_Microphone->state() == MicrophoneData::State::On ? "\nMicrophone on" : QString();
+    return m_Microphone && m_Microphone->state() == MicrophoneData::State::On ? "\n" + StreamText::tr("Microphone on") : QString();
 }
 
 // What names an app on the command line: the title of a monitor changes, its id doesn't
@@ -384,11 +414,12 @@ static QString appArgument(const NvApp& app)
 void Session::relaunch(const NvApp& app, int bitrateKbps)
 {
     if (app.id != m_App.id && !HostLock(m_Computer->uuid, HostLock::Purpose::Window, app.id).tryLock()) {
-        // Stays until the next key or click
+        // Stays until the next key or click.
+        // shortcut: a resize meanwhile does not break its lines again; keep its text if notices ever stay longer.
         m_MenuOpen = true;
         m_MenuNotice = true;
         m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
-                                           ("This monitor is already open in another window" + microphoneLine()).toUtf8().constData());
+                                           fitted(m_Window, StreamText::tr("This monitor is already open in another window") + microphoneLine()).constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         return;
     }
@@ -643,7 +674,7 @@ void Session::updateMicrophone()
 
     if (m_MicrophoneCutOff && m_FirstFrameTicks != 0) {
         m_MicrophoneCutOff = false;
-        m_Microphone->setNotice("The microphone was turned off: the stream opened again");
+        m_Microphone->setNotice(StreamText::tr("The microphone was turned off: the stream opened again"));
     }
 
     const QString text = m_Microphone->overlayText(SDL_GetTicks());
@@ -680,13 +711,13 @@ void Session::refreshStatusOverlay()
     QStringList lines;
     if (m_NoVideo) {
         // Not "connection lost": a host whose display is off or restarting sends no video either
-        lines << "No video from the host";
+        lines << StreamText::tr("No video from the host");
     }
     else if (m_LoweredNotice) {
-        lines << "Slow network: quality lowered";
+        lines << StreamText::tr("Slow network: quality lowered");
     }
     else if (m_PoorNotice) {
-        lines << (m_StreamConfig.bitrate > 5000 ? "Slow connection to PC\nReduce your bitrate" : "Poor connection to PC");
+        lines << (m_StreamConfig.bitrate > 5000 ? StreamText::tr("Slow connection to PC\nReduce your bitrate") : StreamText::tr("Poor connection to PC"));
     }
     if (!m_MicrophoneText.isEmpty()) {
         lines << m_MicrophoneText;
@@ -698,10 +729,10 @@ void Session::refreshStatusOverlay()
         lines << m_ClipboardNotice;
     }
     if (m_MouseEmulationRefCount > 0) {
-        lines << "Gamepad mouse mode active\nLong press Start to deactivate";
+        lines << StreamText::tr("Gamepad mouse mode active\nLong press Start to deactivate");
     }
     if (!lines.isEmpty()) {
-        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, lines.join('\n').toUtf8().constData());
+        m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, fitted(m_Window, lines.join('\n')).constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         redrawOverlay();
         return;

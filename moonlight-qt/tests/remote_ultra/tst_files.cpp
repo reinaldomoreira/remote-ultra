@@ -94,6 +94,7 @@ namespace
         {
             worker = std::make_unique<FileWorker>(host.url(), QSslConfiguration(), QSslCertificate(), "token",
                                                   directory.filePath("in"), [this]() { measurements++; return 0; });
+            worker->m_StartDelayMs = 0;
             worker->m_RetryMs = 0;
             worker->m_AvailableBytes = [](const QString&) { return 2 * FileRules::RESERVED_BYTES; };
             QObject::connect(worker.get(), &FileWorker::status,
@@ -241,7 +242,7 @@ private slots:
 
     void displayNameFitsTheOverlay()
     {
-        QCOMPARE(FileRules::displayName(QString::fromUtf8("caf\xc3\xa9.txt")), QString("caf?.txt"));
+        QCOMPARE(FileRules::displayName(QString::fromUtf8("cafe\xcc\x81 \xd0\xb4.txt")), QString::fromUtf8("caf\xc3\xa9 ?.txt"));
         QCOMPARE(int(FileRules::displayName(QString(40, 'a') + ".jpeg").size()), 32);
     }
 
@@ -271,11 +272,37 @@ private slots:
     void chunksFollowTheSpeed()
     {
         FilePacing pacing;
-        QCOMPARE(pacing.chunkBytes(), qint64(125000)); // 50 ms at 20 Mbit/s
-        for (int i = 0; i < 20; i++) {
-            pacing.pauseMs(0, 0, 10);
+        QCOMPARE(pacing.chunkBytes(), qint64(62500)); // 25 ms at 20 Mbit/s
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(pacing.chunkBytes(), 0, 10);
         }
         QCOMPARE(pacing.chunkBytes(), FileRules::CHUNK_BYTES);
+    }
+
+    void eachFileStartsWithSmallChunks()
+    {
+        FilePacing pacing;
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(pacing.chunkBytes(), 0, 10);
+        }
+        pacing.prepare(10);
+        QCOMPARE(pacing.chunkBytes(), qint64(64 * 1024));
+    }
+
+    void chunksGrowWithTheRoundTrip()
+    {
+        FilePacing pacing;
+        pacing.prepare(26);
+        QCOMPARE(pacing.chunkBytes(), qint64(65000));
+    }
+
+    void tinyFilesTellNothingAboutTheNetwork()
+    {
+        FilePacing pacing;
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(1000, 5, 10);
+        }
+        QCOMPARE(pacing.chunkBytes(), qint64(64 * 1024));
     }
 
     void downloads()
@@ -291,9 +318,55 @@ private slots:
         FilePacing pacing;
         pacing.prepare(10);
         for (int i = 0; i < 20; i++) {
-            pacing.pauseMs(0, 0, 50);
+            pacing.pauseMs(0, 1000, 50);
         }
         QCOMPARE(pacing.bitsPerSecond(), qint64(2000000));
+    }
+
+    void pacingSlowsDownOnceUntilTheRoundTripShowsIt()
+    {
+        FilePacing pacing;
+        pacing.prepare(10);
+        for (int i = 0; i < 10; i++) {
+            pacing.pauseMs(0, 100, 50);
+        }
+        QCOMPARE(pacing.bitsPerSecond(), qint64(10000000));
+        pacing.pauseMs(0, 100, 50);
+        QCOMPARE(pacing.bitsPerSecond(), qint64(5000000));
+    }
+
+    void pacingSlowsDownFromTheSpeedItReached()
+    {
+        FilePacing pacing;
+        pacing.prepare(10);
+        pacing.pauseMs(100000, 100, 50); // 8 Mbit/s, of the 20 allowed
+        QCOMPARE(pacing.bitsPerSecond(), qint64(4000000));
+    }
+
+    void chunksFitWhatTheStreamCanWaitFor()
+    {
+        FilePacing pacing;
+        // A network of 100 Mbit/s that takes 10 ms more for each request
+        for (int i = 0; i < 100; i++) {
+            const qint64 burst = pacing.chunkBytes() / 12500;
+            pacing.pauseMs(pacing.chunkBytes(), burst + 10, 10, burst);
+        }
+        const double burst = pacing.chunkBytes() / 12500.0;
+        const double wait = burst * burst / (2 * (burst + 10));
+        QVERIFY2(wait > 1.5 && wait < 2.5, qPrintable(QString::number(wait)));
+    }
+
+    void chunksGrowBackOnAFastNetwork()
+    {
+        FilePacing pacing;
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(250000, 30, 10, 20);
+        }
+        QVERIFY(pacing.chunkBytes() < FileRules::CHUNK_BYTES);
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(250000, 5, 10); // too fast to tell how long the network was busy
+        }
+        QCOMPARE(pacing.chunkBytes(), FileRules::CHUNK_BYTES);
     }
 
     void stockHostRefusesFilesThatWereDropped_data()
@@ -332,6 +405,15 @@ private slots:
         t.worker->save();
         QVERIFY(t.worker->pending().isEmpty());
         QVERIFY(t.statuses.isEmpty());
+    }
+
+    void leavesTheStartOfTheStreamToTheVideo()
+    {
+        FakeHost host;
+        FileWorker worker(host.url(), QSslConfiguration(), QSslCertificate(), "token", QString(), []() { return 0; });
+        worker.start();
+        QVERIFY(worker.findChildren<QNetworkReply*>().isEmpty());
+        QVERIFY(worker.m_StartDelayMs > 0);
     }
 
     void probeNeverReadsTheClipboard()

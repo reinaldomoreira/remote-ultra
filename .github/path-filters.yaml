@@ -50,6 +50,9 @@ stream: # the unattended stream between host and client
   - 'tooling/e2e-stream.mjs'
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/macos-sound.swift'
+  - 'tooling/e2e-windows.mjs'
+  - 'tooling/window-hidden.ps1'
+  - 'tooling/close-hidden.ps1'
   - 'tooling/e2e-keyboard.mjs'
   - 'tooling/keyboard/**'
   - 'tooling/e2e-kde.mjs'
@@ -72,6 +75,19 @@ microphone: # the client's microphone on the host, which only host and client to
   - 'moonlight-qt/app/remote_ultra/reconnect.*'
   - 'tooling/e2e-microphone.mjs'
   - 'tooling/macos-sound.swift'
+client-windows: # the client's windows, one per monitor, which only host and client together can prove, on Linux and on Windows
+  - 'moonlight-qt/app/remote_ultra/windowstate.*'
+  - 'moonlight-qt/app/remote_ultra/launcher.*'
+  - 'moonlight-qt/app/remote_ultra/hostlock.*'
+  - 'moonlight-qt/app/remote_ultra/menu.*'
+  - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
+  - 'moonlight-qt/app/remote_ultra/x11keypad*' # short clicks
+  - 'moonlight-qt/app/streaming/session.cpp'
+  - 'moonlight-qt/app/gui/*View.qml'
+  - 'moonlight-qt/app/gui/main.qml'
+  - 'tooling/e2e-windows.mjs'
+  - 'tooling/window-hidden.ps1'
+  - 'tooling/close-hidden.ps1'
 keyboard: # what the client's keys type on the host, which only both sides together can prove
   - 'sunshine/src/input.cpp'
   - 'sunshine/src/platform/*/input*'
@@ -103,6 +119,23 @@ kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which onl
   - 'moonlight-qt/app/remote_ultra/clipboard*'
   - 'tooling/e2e-kde.mjs'
   - 'tooling/kde-session.sh'
+account: # the optional account, which only host, client and mailbox together can prove
+  - *account
+  - 'packaging/account-words*.txt'
+  - 'sunshine/src/nvhttp.cpp' # who is paired
+  - 'sunshine/src/rtsp.cpp' # ends the streams of who no longer is
+  - 'sunshine/src/remote_ultra/access.*'
+  - 'sunshine/src/remote_ultra/account*'
+  - 'sunshine/src/remote_ultra/interfaces.*'
+  - 'sunshine/src/remote_ultra/mailbox_client.*'
+  - 'sunshine/src/remote_ultra/state_file.*'
+  - 'moonlight-qt/app/backend/computermanager.*'
+  - 'moonlight-qt/app/backend/nvhttp.*' # which certificates it trusts
+  - 'moonlight-qt/app/remote_ultra/account*'
+  - 'moonlight-qt/app/remote_ultra/mailboxclient.*'
+  - 'moonlight-qt/tests/account_client/**'
+  - 'mailbox/*.mjs'
+  - 'tooling/e2e-account.mjs'
 cross-os: # between Windows and Linux, which only the four builds together can prove
   - 'tooling/e2e-cross-os.mjs'
   - 'tooling/cross-os.sh'

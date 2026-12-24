@@ -1,6 +1,6 @@
 #include "fileworker.h"
 #include "brand.h"
-#include "hostrequest.h"
+#include "streamtext.h"
 #include "backend/nvhttp.h"
 
 #include <QCryptographicHash>
@@ -14,6 +14,8 @@
 #include <QNetworkProxy>
 #include <QRegularExpression>
 #include <QStorageInfo>
+
+#include <cmath>
 
 #if defined(Q_OS_WIN32)
 #include <windows.h>
@@ -39,7 +41,9 @@
 #define MIN_BITS_PER_SECOND (2 * 1000 * 1000)
 #define MAX_BITS_PER_SECOND (1000 * 1000 * 1000)
 #define MAX_RTT_GROWTH_MS 5
-#define CHUNKS_PER_SECOND 20
+#define CHUNK_MS 25 // of the speed, in one chunk
+#define SETTLE_MS 1000 // the round trip is an average, which takes about this long to follow a change
+#define STREAM_WAIT_MS 2 // that chunks may add to a packet of the stream, on average: well below MAX_RTT_GROWTH_MS
 
 std::optional<QString> FileRules::cleanName(const QString& name)
 {
@@ -134,9 +138,10 @@ std::optional<QString> FileRules::publish(const QString& partPath, const QString
 
 QString FileRules::displayName(const QString& name)
 {
-    QString text = name;
+    QString text = name.normalized(QString::NormalizationForm_C); // macOS keeps accents apart from their letters
     for (QChar& c : text) {
-        if (c < QChar(' ') || c > QChar('~')) {
+        const bool latin = c > QChar(0xA0) && c <= QChar(0xFF) && c != QChar::SoftHyphen;
+        if ((c < QChar(' ') || c > QChar('~')) && !latin) {
             c = '?';
         }
     }
@@ -145,27 +150,50 @@ QString FileRules::displayName(const QString& name)
 
 void FilePacing::prepare(quint32 rttMs)
 {
+    follow(rttMs);
+    m_MaxChunk = qMin(m_MaxChunk, FIRST_CHUNK_BYTES); // uploads and small files let it grow without a measurement
+}
+
+void FilePacing::follow(quint32 rttMs)
+{
     if (rttMs != 0 && (m_BaselineMs == 0 || rttMs < m_BaselineMs)) {
         m_BaselineMs = rttMs;
     }
 }
 
-int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs)
+int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 burstMs)
 {
-    prepare(rttMs);
+    follow(rttMs);
+    m_SettleMs -= elapsedMs + m_PauseMs;
 
     if (rttMs > m_BaselineMs + MAX_RTT_GROWTH_MS) {
-        m_Rate = qMax<qint64>(MIN_BITS_PER_SECOND, m_Rate / 2);
+        // Only once until the round trip can show the effect, or one growth would take the speed down to the minimum
+        if (m_SettleMs <= 0) {
+            if (bytes >= FileRules::MIN_CHUNK_BYTES) {
+                m_Rate = qMin(m_Rate, bytes * 8 * 1000 / qMax<qint64>(1, elapsedMs)); // what it reached, not what was allowed
+            }
+            m_Rate = qMax<qint64>(MIN_BITS_PER_SECOND, m_Rate / 2);
+            m_SettleMs = SETTLE_MS;
+        }
     }
     else if (rttMs != 0) {
         m_Rate = qMin<qint64>(MAX_BITS_PER_SECOND, m_Rate + m_Rate / 10);
     }
-    return int(qMax<qint64>(0, bytes * 8 * 1000 / m_Rate - elapsedMs));
+    m_PauseMs = qMax<qint64>(0, bytes * 8 * 1000 / m_Rate - elapsedMs);
+
+    if (rttMs != 0 && bytes >= FileRules::MIN_CHUNK_BYTES) {
+        // A packet that comes during a burst waits for half of it: on average burst^2 / (2 * time from chunk to chunk)
+        const qint64 fitting = burstMs > 0 ? qint64(bytes * std::sqrt(2.0 * STREAM_WAIT_MS * (elapsedMs + m_PauseMs)) / burstMs) :
+                                             m_MaxChunk + m_MaxChunk / 10;
+        m_MaxChunk = qMax(FileRules::MIN_CHUNK_BYTES, (3 * m_MaxChunk + qMin(fitting, FileRules::CHUNK_BYTES) + 3) / 4);
+    }
+    return int(m_PauseMs);
 }
 
 qint64 FilePacing::chunkBytes() const
 {
-    return qMin(FileRules::CHUNK_BYTES, m_Rate / 8 / CHUNKS_PER_SECOND);
+    // Each chunk waits for the answer to the one before, so a long round trip needs larger ones for the same speed
+    return qMin(m_MaxChunk, m_Rate / 8 * qMax<qint64>(CHUNK_MS, m_BaselineMs) / 1000);
 }
 
 static bool isId(const QByteArray& id)
@@ -234,7 +262,7 @@ void FileWorker::start()
     m_Timer->setSingleShot(true);
     connect(m_Timer, &QTimer::timeout, this, [this]() { (this->*m_Step)(); });
 
-    probe();
+    later(m_StartDelayMs, &FileWorker::probe);
 }
 
 // Asks for a file that no offer has: any answer with our header tells that the host exchanges files
@@ -255,7 +283,7 @@ void FileWorker::send(const QStringList& paths)
 {
     if (m_Stopped) {
         if (!paths.isEmpty()) {
-            emit status("This host can't receive files", false);
+            emit status(StreamText::tr("This host can't receive files"), false);
         }
         return;
     }
@@ -265,13 +293,13 @@ void FileWorker::send(const QStringList& paths)
         const QFileInfo info(path);
         const auto name = FileRules::cleanName(info.fileName());
         if (info.isDir()) {
-            refuse(info.fileName(), "folders can't be sent");
+            refuse(info.fileName(), StreamText::tr("folders can't be sent"));
         }
         else if (!info.isFile()) { // a device or a pipe could block forever
-            refuse(info.fileName(), "can't be read");
+            refuse(info.fileName(), StreamText::tr("can't be read"));
         }
         else if (!name) {
-            refuse(info.fileName(), "this name is not allowed");
+            refuse(info.fileName(), StreamText::tr("this name is not allowed"));
         }
         else {
             Job job { true, path, *name };
@@ -307,7 +335,7 @@ void FileWorker::cancel()
         // shortcut: Windows keeps a part that another program has open, until removeOldParts(); try again if that is too long
         QFile::remove(part);
     }
-    emit status("File transfer cancelled", false);
+    emit status(StreamText::tr("File transfer cancelled"), false);
     if (!m_Ready) {
         probe();
     }
@@ -368,8 +396,8 @@ void FileWorker::list()
             listed(reply->readAll());
         }
         else {
-            refuse(QString(), status == 501 ? "This host can't offer copied files" :
-                              status == 413 ? "Too many files are copied on the host" : "The host can't read its copied files");
+            refuse(QString(), status == 501 ? StreamText::tr("This host can't offer copied files") :
+                              status == 413 ? StreamText::tr("Too many files are copied on the host") : StreamText::tr("The host can't read its copied files"));
         }
         m_ListAll = false;
         m_ResumeIds.clear();
@@ -387,7 +415,7 @@ void FileWorker::listed(const QByteArray& body)
 
     QList<QByteArray> missing = m_ResumeIds;
     if (files.size() > MAX_LISTED_FILES) {
-        refuse(QString(), "Too many files are copied on the host");
+        refuse(QString(), StreamText::tr("Too many files are copied on the host"));
         return;
     }
 
@@ -406,10 +434,10 @@ void FileWorker::listed(const QByteArray& body)
         }
         missing.removeOne(job.id);
         if (!clean) {
-            refuse(name, "this name is not allowed");
+            refuse(name, StreamText::tr("this name is not allowed"));
         }
         else if (!isId(job.id) || !(size >= 0 && size <= 9007199254740992.0)) { // what a double counts exactly
-            refuse(name, "the host answered wrongly");
+            refuse(name, StreamText::tr("the host answered wrongly"));
         }
         else {
             job.size = qint64(size);
@@ -418,16 +446,16 @@ void FileWorker::listed(const QByteArray& body)
     }
 
     if (!missing.isEmpty()) {
-        refuse(QString(), "Some files are no longer copied on the host");
+        refuse(QString(), StreamText::tr("Some files are no longer copied on the host"));
     }
     else if (!m_ListAll) {
         return;
     }
     else if (list["folders"].toInt() > 0) {
-        refuse(QString(), "Folders can't be saved, only files");
+        refuse(QString(), StreamText::tr("Folders can't be saved, only files"));
     }
     else if (files.isEmpty()) {
-        refuse(QString(), "No files are copied on the host");
+        refuse(QString(), StreamText::tr("No files are copied on the host"));
     }
 }
 
@@ -454,18 +482,18 @@ void FileWorker::next()
     const int moved = m_Sent + m_Saved;
     QString text;
     if (moved == 1) {
-        text = m_Sent ? "Sent to the host: " + m_LastName : "Saved in Downloads: " + m_LastName;
+        text = m_Sent ? StreamText::tr("Sent to the host: %1").arg(m_LastName) : StreamText::tr("Saved in Downloads: %1").arg(m_LastName);
     }
     else if (moved > 1) {
-        text = QString::number(moved) + (m_Saved == 0 ? " files sent to the host" :
-                                         m_Sent == 0 ? " files saved in Downloads" : " files transferred");
+        text = (m_Saved == 0 ? StreamText::tr("%1 files sent to the host") :
+                m_Sent == 0 ? StreamText::tr("%1 files saved in Downloads") : StreamText::tr("%1 files transferred")).arg(moved);
     }
     if (m_Refused > 0) {
         if (!text.isEmpty()) {
             text += "\n";
         }
         if (m_Refused > 1) {
-            text += QString::number(m_Refused) + " problems, the last one:\n";
+            text += StreamText::tr("%1 problems, the last one:").arg(m_Refused) + "\n";
         }
         text += m_LastProblem;
     }
@@ -480,7 +508,7 @@ void FileWorker::openUpload()
 {
     m_File.setFileName(m_Jobs.first().path);
     if (!m_File.open(QIODevice::ReadOnly)) {
-        fail("can't be read");
+        fail(StreamText::tr("can't be read"));
         return;
     }
     m_Offset = -1;
@@ -497,7 +525,7 @@ void FileWorker::upload()
     // Parts of two versions must not end up in one file
     const QFileInfo info(job.path);
     if (info.size() != job.size || info.lastModified().toMSecsSinceEpoch() != job.modifiedMs) {
-        fail("changed while it was being sent");
+        fail(StreamText::tr("changed while it was being sent"));
         return;
     }
 
@@ -506,7 +534,7 @@ void FileWorker::upload()
         const qint64 wanted = qMin(m_Pacing.chunkBytes(), job.size - m_Offset);
         chunk = m_File.seek(m_Offset) ? m_File.read(wanted) : QByteArray();
         if (chunk.size() != wanted) {
-            fail("can't be read");
+            fail(StreamText::tr("can't be read"));
             return;
         }
     }
@@ -547,7 +575,7 @@ void FileWorker::uploaded(int status, QNetworkReply* reply, qint64 sent)
     case 409: {
         const qint64 stored = reply->rawHeader(FILES_HEADER).toLongLong();
         if (stored < 0 || stored > m_Jobs.first().size) {
-            fail("the host answered wrongly");
+            fail(StreamText::tr("the host answered wrongly"));
             return;
         }
         if (m_MaybeSent && stored == 0) {
@@ -566,16 +594,16 @@ void FileWorker::uploaded(int status, QNetworkReply* reply, qint64 sent)
         return;
     }
     case 400:
-        fail("the host doesn't allow this name");
+        fail(StreamText::tr("the host doesn't allow this name"));
         return;
     case 501:
-        fail("nobody is signed in on the host");
+        fail(StreamText::tr("nobody is signed in on the host"));
         return;
     case 507:
-        fail("the host's disk is full");
+        fail(StreamText::tr("the host's disk is full"));
         return;
     default:
-        fail("the host can't save it");
+        fail(StreamText::tr("the host can't save it"));
         return;
     }
 }
@@ -593,8 +621,8 @@ void FileWorker::openDownload()
     m_PartLock = std::make_unique<QLockFile>(path + ".lock");
     m_PartLock->setStaleLockTime(0);
     if (!m_PartLock->tryLock(0)) {
-        fail(m_PartLock->error() == QLockFile::LockFailedError ? "another window is saving it" :
-                                                                 "can't write in Downloads");
+        fail(m_PartLock->error() == QLockFile::LockFailedError ? StreamText::tr("another window is saving it") :
+                                                                 StreamText::tr("can't write in Downloads"));
         return;
     }
 
@@ -603,7 +631,7 @@ void FileWorker::openDownload()
     }
     m_File.setFileName(path);
     if (!m_File.open(QIODevice::WriteOnly | QIODevice::Append)) {
-        fail("can't write in Downloads");
+        fail(StreamText::tr("can't write in Downloads"));
         return;
     }
     markOrigin(path);
@@ -621,7 +649,7 @@ void FileWorker::download()
         return;
     }
     if (!FileRules::hasRoom(m_AvailableBytes(m_Downloads), job.size - m_Offset)) {
-        fail("not enough disk space");
+        fail(StreamText::tr("not enough disk space"));
         return;
     }
 
@@ -644,20 +672,24 @@ void FileWorker::downloaded(int status, const QByteArray& body)
         return;
     }
     if (status != 200) {
-        fail(status == 410 ? "it changed or is no longer copied" : "the host can't read it");
+        fail(status == 410 ? StreamText::tr("it changed or is no longer copied") : StreamText::tr("the host can't read it"));
         return;
     }
     if (body.isEmpty() || body.size() > m_Jobs.first().size - m_Offset) {
-        fail("the host answered wrongly");
+        fail(StreamText::tr("the host answered wrongly"));
         return;
     }
     if (m_File.write(body) != body.size() || !m_File.flush()) {
         m_File.resize(m_Offset);
-        fail("can't write in Downloads");
+        fail(StreamText::tr("can't write in Downloads"));
         return;
     }
     m_Offset += body.size();
-    later(m_Pacing.pauseMs(body.size(), m_RequestTime.elapsed(), m_RttMs()), &FileWorker::download);
+
+    // How long the network was busy with the body, from the speed of what followed its first piece, if that is enough to tell
+    const qint64 rest = body.size() - m_FirstBytes;
+    const qint64 burstMs = rest * 4 >= body.size() ? (m_AnsweredNs - m_FirstNs) * body.size() / rest / 1000000 : 0;
+    later(m_Pacing.pauseMs(body.size(), m_RequestTime.elapsed(), m_RttMs(), burstMs), &FileWorker::download);
 }
 
 void FileWorker::finishDownload()
@@ -669,7 +701,7 @@ void FileWorker::finishDownload()
         return;
     }
     if (!name || name->isEmpty()) {
-        fail("can't write in Downloads"); // the part stays, and saving it again goes on from there
+        fail(StreamText::tr("can't write in Downloads")); // the part stays, and saving it again goes on from there
         return;
     }
     done(*name);
@@ -706,7 +738,7 @@ void FileWorker::forbidden()
     reset();
     m_Forbidden = left;
     m_ForbiddenTime.start();
-    emit status("The host no longer allows file transfer", false);
+    emit status(StreamText::tr("The host no longer allows file transfer"), false);
 }
 
 void FileWorker::retry(void (FileWorker::*step)())
@@ -723,19 +755,19 @@ void FileWorker::later(int ms, void (FileWorker::*step)())
 
 void FileWorker::report(bool waiting)
 {
-    QString text = "Looking for files on the host";
+    QString text = StreamText::tr("Looking for files on the host");
     if (m_File.isOpen()) {
         const Job& job = m_Jobs.first();
-        text = (job.upload ? "Sending " : "Saving ") + FileRules::displayName(job.name);
+        text = (job.upload ? StreamText::tr("Sending %1") : StreamText::tr("Saving %1")).arg(FileRules::displayName(job.name));
         if (m_Jobs.size() > 1) {
-            text += QString(" (%1 more)").arg(m_Jobs.size() - 1);
+            text += " " + StreamText::tr("(%1 more)").arg(m_Jobs.size() - 1);
         }
         if (!waiting) {
             text += QString("\n%1%").arg(job.size > 0 ? int(qMax<qint64>(0, m_Offset) * 100.0 / job.size) : 0);
         }
     }
     if (waiting) {
-        text += "\nWaiting for the host";
+        text += "\n" + StreamText::tr("Waiting for the host");
     }
     if (text != m_LastStatus) {
         m_LastStatus = text;
@@ -782,10 +814,10 @@ void FileWorker::stop()
     reset();
     emit stopped();
     if (refused) {
-        emit status("This host can't receive files", false);
+        emit status(StreamText::tr("This host can't receive files"), false);
     }
     else if (busy) {
-        emit status("The host stopped exchanging files", false);
+        emit status(StreamText::tr("The host stopped exchanging files"), false);
     }
 }
 
@@ -802,11 +834,18 @@ void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(i
 {
     m_Reply = reply;
     m_RequestTime.start();
+    m_FirstBytes = m_FirstNs = 0;
     NvHTTP::pinServerCert(reply, m_ServerCert, [this]() { stop(); });
     connect(reply, &QNetworkReply::downloadProgress, this, [this, reply, maxBytes](qint64 received, qint64 total) {
         if (qMax(received, total) > maxBytes && reply == m_Reply) {
             reply->setProperty("tooLarge", true);
             reply->abort();
+        }
+    });
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+        if (reply == m_Reply && m_FirstBytes == 0) {
+            m_FirstBytes = reply->bytesAvailable();
+            m_FirstNs = m_RequestTime.nsecsElapsed();
         }
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply, finished = std::move(finished)]() {
@@ -815,6 +854,7 @@ void FileWorker::run(QNetworkReply* reply, qint64 maxBytes, std::function<void(i
             return;
         }
         m_Reply = nullptr;
+        m_AnsweredNs = m_RequestTime.nsecsElapsed();
 
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status != 0 && !reply->hasRawHeader(FILES_HEADER)) {

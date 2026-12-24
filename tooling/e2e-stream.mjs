@@ -331,14 +331,15 @@ export async function stream({
     if (service) serviceCommand('Restart-Service', service);
     else startHost();
     await hostAnswers();
-    // Kills the host as a crash would, and starts it again. Its service does that by itself.
-    const crashHost = async () => {
+    // Kills the host as a crash would, and starts it again, after `whileGone()`. Its service does that by itself.
+    const crashHost = async (whileGone) => {
       if (service) {
         serviceCommand('Stop-Process -Force -Name', 'sunshine');
       } else {
         killHost();
         await until('the host is gone', 12, () => gone(host));
         host = undefined;
+        whileGone?.();
         startHost();
       }
       await hostAnswers();
@@ -461,7 +462,7 @@ export async function stream({
       ...problems(stats, { badNetwork }),
       ...(record ? recordProblems(record) : []),
       ...(proxy ? networkProblems(conditions, { bitrates: after.bitrates, bitrateKbps: Number(bitrateKbps), seconds: Number(seconds) }) : []),
-      ...(proxy && proxy.udpFromHost() < after.sent ? ['the stream went around the bad network'] : []),
+      ...(proxy && proxy.udpFromHost.length < after.sent ? ['the stream went around the bad network'] : []),
       ...hostProblems(after, after.sent - before.sent, {
         codec,
         software: encoder === 'software',

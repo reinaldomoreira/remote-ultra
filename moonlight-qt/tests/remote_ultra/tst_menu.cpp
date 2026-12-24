@@ -46,6 +46,26 @@ private slots:
         StreamingPreferences::get()->reload();
     }
 
+    void longLinesBreakBetweenWords_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("shown");
+        QTest::newRow("fits") << "exactly 20 letters!!" << "exactly 20 letters!!";
+        QTest::newRow("one break") << "choose the microphone now" << "choose the\n  microphone now";
+        QTest::newRow("space at the limit") << "exactly 20 letters!! and" << "exactly 20 letters!!\n  and";
+        QTest::newRow("several breaks") << "> one two three four five six seven eight nine"
+                                        << "> one two three four\n  five six seven\n  eight nine";
+        QTest::newRow("only the long line") << "short\nchoose the microphone now\nshort"
+                                            << "short\nchoose the\n  microphone now\nshort";
+        QTest::newRow("no space") << "  averyveryverylongdevicename" << "  averyveryverylongd\n  evicename";
+    }
+
+    void longLinesBreakBetweenWords()
+    {
+        QFETCH(QString, text);
+        QTEST(StreamMenu::wrapped(text, 20), "shown");
+    }
+
     void closedMenuLeavesInputAlone()
     {
         StreamMenu menu(MONITORS, "Monitor 1", 30000);

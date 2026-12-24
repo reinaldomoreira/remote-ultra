@@ -2415,6 +2415,7 @@ void Session::exec()
                     m_InputHandler->setCaptureActive(true);
                     needsPostDecoderCreationCapture = false;
                 }
+                windowRecreated();
             }
 
             // The new renderer has none of the overlays yet

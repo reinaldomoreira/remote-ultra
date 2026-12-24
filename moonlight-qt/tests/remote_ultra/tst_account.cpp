@@ -2,6 +2,7 @@
 #include "accountmailbox.h"
 #include "runner.h"
 #include "remote_ultra/account.h"
+#include "remote_ultra/recoverysheet.h"
 #include "settings/streamingpreferences.h"
 
 #include <QProcess>
@@ -11,6 +12,12 @@
 #include <QTemporaryDir>
 
 #include <memory>
+
+#ifdef Q_OS_WIN32
+#include <qt_windows.h>
+#include <aclapi.h>
+#include <sddl.h>
+#endif
 
 using namespace AccountFormat;
 
@@ -106,6 +113,7 @@ private:
         config.now = [] { return s_Now; };
         config.steady = [] { return s_Steady; };
         config.setting = "account-" + name;
+        config.sheets = QFileInfo(QSettings().fileName()).path();
         return config;
     }
 
@@ -166,7 +174,7 @@ class TestAccount : public QObject
     }
 
     // Puts a computer into the list of the client, by hand
-    void joinHost(Client& client, AccountHost& host)
+    void joinHost(Client& client, AccountHost& host, bool listens = true)
     {
         host.now = s_Now;
         const QString code = showCode(client);
@@ -181,7 +189,9 @@ class TestAccount : public QObject
         host.signature = joined.list.signature;
         host.account = keyOf(host.list);
         client.cancelJoin();
-        host.setOnline(true);
+        if (listens) {
+            host.setOnline(true);
+        }
     }
 
     void addHost(Client& client, AccountHost& host)
@@ -429,6 +439,41 @@ private slots:
         QCOMPARE(client->added.last().addresses, QStringList("192.0.2.7:47989")); // no other one may be tried
     }
 
+    void computerThatListensOnlyLaterIsFound()
+    {
+        const auto client = create("laptop");
+        AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
+        joinHost(*client, host, false);
+        m_Mailbox->missed.clear();
+        QTRY_VERIFY(m_Mailbox->missed[host.topic()] >= 1);
+        host.setOnline(true);
+        s_Steady += 5;
+
+        QTRY_VERIFY(!client->added.isEmpty() && agree(*client, host)); // nobody opened the list again
+    }
+
+    void computerIsBeingAddedUntilItAnswers()
+    {
+        const auto client = create("laptop");
+        AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
+        const QString code = showCode(*client);
+        Joiner joiner(*m_Mailbox, code, host.entry(), host.device);
+        joiner.send(joiner.session.join);
+        joiner.send(joiner.opening());
+        QCOMPARE(client->run([&]() { client->approve(client->words); }), QString());
+        QVERIFY(client->join()["adding"].toBool());
+        joiner.send(joiner.opening());
+        host.now = s_Now;
+        host.list = client->list();
+        host.signature = raw(client->saved()["signature"].toString());
+        host.account = keyOf(host.list);
+        host.setOnline(true);
+        s_Steady += 5;
+
+        QTRY_VERIFY(!client->join()["adding"].toBool());
+        QCOMPARE(client->join()["state"].toString(), QString("approved"));
+    }
+
     void clientJoinsAClient()
     {
         const auto laptop = create("laptop");
@@ -580,6 +625,11 @@ private slots:
         QCOMPARE(first.send(first.opening()).code, QString("ended"));
 
         QCOMPARE(client->list(), before);
+        const QVariantList notices = Client(m_Mailbox->url(), "laptop").notices(); // also after a restart
+        QCOMPARE(notices.size(), approved ? 1 : 0);
+        if (approved) {
+            QCOMPARE(notices[0].toMap(), QVariantMap({ { "what", "used_code" }, { "name", "desk" }, { "kind", "host" } }));
+        }
     }
 
     void codeEndsWithEitherClock_data()
@@ -668,12 +718,208 @@ private slots:
         QCOMPARE(keyOf(host.list), hex(publicOf(KeyType::Sign, accountKey(normalizeWords(laptop->words), readRecoveryCode(laptop->code)))));
         QVERIFY(recoveryOf(deviceOf(readList(host.list), host.key()), host.device) == recoveryKey(readRecoveryCode(laptop->code)));
         // It can't change anything any more, and learns nothing
-        QCOMPARE(phone.run([&]() { phone.remove(laptop->key(), phone.words); }), QString());
-        QTRY_COMPARE(deviceNamed(phone, "desk")["code"].toString(), QString("unknown_sender"));
+        const QByteArray before = phone.list();
+        QCOMPARE(phone.run([&]() { phone.remove(laptop->key(), phone.words); }), QString("maybe_removed"));
+        QCOMPARE(phone.run([&]() { phone.changeWords(phone.words); }), QString("maybe_removed"));
+        QCOMPARE(phone.run([&]() { phone.showCode(); }), QString("maybe_removed"));
+        QVERIFY(phone.join().isEmpty());
+        QCOMPARE(phone.run([&]() { phone.merge(phone.words); }), QString("maybe_removed"));
+        QCOMPARE(phone.list(), before);
         QVERIFY(agree(*laptop, host));
     }
 
-    // Another device removes this one, and a host tells it
+    void hostThatForgotThisDeviceDoesntEraseTheAccount()
+    {
+        const auto laptop = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk")), attic(*m_Mailbox, "attic", certificateOf("attic"));
+        addHost(*laptop, desk);
+        addHost(*laptop, attic);
+        attic.setOnline(false);
+        desk.instead = [](const QJsonObject&) { return QJsonObject { { "code", "unknown_sender" } }; };
+        QSignalSpy removed(laptop.get(), &Account::removed);
+
+        refresh(*laptop);
+        QTRY_COMPARE(laptop->state(), QString("maybe_removed"));
+        QCOMPARE(laptop->doubtedBy(), QString("desk"));
+        QCOMPARE(removed.count(), 0);
+
+        // Another computer has our list, with this device
+        attic.setOnline(true);
+        refresh(*laptop);
+        QTRY_COMPARE(laptop->state(), QString("member"));
+        QCOMPARE(laptop->run([&]() { laptop->remove(desk.key(), laptop->words); }), QString()); // so a bad one can be removed
+    }
+
+    void hostThatDoesntKnowThisDeviceYetIsNoSign()
+    {
+        const auto laptop = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*laptop, desk);
+        desk.setOnline(false);
+        Client phone(m_Mailbox->url(), "phone");
+        addClient(*laptop, phone);
+        desk.instead = [](const QJsonObject&) { return QJsonObject { { "code", "unknown_sender" } }; };
+        desk.setOnline(true);
+
+        refresh(phone);
+
+        QTRY_COMPARE(deviceNamed(phone, "desk")["code"].toString(), QString("unknown_sender"));
+        QCOMPARE(phone.state(), QString("member"));
+    }
+
+    void everyClientTellsAComputerThatWasRemoved()
+    {
+        const auto laptop = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk")), attic(*m_Mailbox, "attic", certificateOf("attic"));
+        addHost(*laptop, desk);
+        addHost(*laptop, attic);
+        Client phone(m_Mailbox->url(), "phone");
+        addClient(*laptop, phone);
+        QTRY_VERIFY(agree(phone, desk) && agree(phone, attic));
+        attic.setOnline(false);
+        QCOMPARE(laptop->run([&]() { laptop->remove(attic.key(), laptop->words); }), QString());
+        QTRY_COMPARE(desk.list, laptop->list());
+
+        refresh(phone);
+        QTRY_COMPARE(phone.list(), laptop->list());
+        QTRY_VERIFY(phone.unconfirmed().isEmpty()); // the other device shows the notice
+        attic.setOnline(true);
+        refresh(phone);
+
+        QTRY_COMPARE(attic.list, phone.list());
+        QTRY_VERIFY(phone.saved()["leaving"].toArray().isEmpty());
+    }
+
+    void addedDeviceIsToldUntilThePersonHasReadIt()
+    {
+        const auto laptop = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk")), attic(*m_Mailbox, "attic", certificateOf("attic"));
+        addHost(*laptop, desk);
+        auto phone = std::make_unique<Client>(m_Mailbox->url(), "phone");
+        addClient(*laptop, *phone);
+        QTRY_VERIFY(agree(*phone, desk));
+        QVERIFY(phone->notices().isEmpty());
+        joinHost(*laptop, attic);
+        QTRY_COMPARE(desk.list, laptop->list());
+        refresh(*phone);
+        QTRY_COMPARE(phone->notices().size(), 1);
+
+        phone = std::make_unique<Client>(m_Mailbox->url(), "phone");
+        QCOMPARE(phone->notices(), QVariantList { QVariantMap({ { "what", "added" }, { "name", "attic" }, { "kind", "host" } }) });
+        phone->noticed(phone->notices()[0].toMap());
+
+        QVERIFY(phone->notices().isEmpty());
+        phone = std::make_unique<Client>(m_Mailbox->url(), "phone");
+        QVERIFY(phone->notices().isEmpty());
+    }
+
+    void computerThatRefusesIsNotUpToDate_data()
+    {
+        QTest::addColumn<QString>("code");
+        for (const char* code : { "newer_format", "version_limit", "unknown_sender" }) {
+            QTest::newRow(code) << code;
+        }
+    }
+
+    void computerThatRefusesIsNotUpToDate()
+    {
+        QFETCH(QString, code);
+        const auto client = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*client, desk);
+        QCOMPARE(deviceNamed(*client, "desk")["confirmed"].toBool(), true);
+        desk.instead = [&](const QJsonObject&) { return QJsonObject { { "code", code } }; };
+
+        refresh(*client);
+
+        QTRY_COMPARE(deviceNamed(*client, "desk")["code"].toString(), code);
+        QCOMPARE(deviceNamed(*client, "desk")["confirmed"].toBool(), false);
+        QCOMPARE(client->unconfirmed().size(), 1);
+
+        // Silence is no confirmation, and neither is a restart
+        desk.setOnline(false);
+        refresh(*client);
+        QTRY_COMPARE(deviceNamed(*client, "desk")["code"].toString(), QString("offline"));
+        QCOMPARE(deviceNamed(*client, "desk")["confirmed"].toBool(), false);
+        QCOMPARE(Client(m_Mailbox->url(), "laptop").unconfirmed().size(), 1);
+
+        desk.instead = {};
+        desk.setOnline(true);
+        refresh(*client);
+        QTRY_VERIFY(client->unconfirmed().isEmpty());
+    }
+
+    void removedComputerCantKeepAConflict()
+    {
+        const auto client = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*client, desk);
+        QJsonObject list = readList(client->list());
+        list["version"] = 50;
+        const Signed own = signList(list, randomBytes(32));
+        desk.instead = [&](const QJsonObject&) {
+            return QJsonObject { { "code", "older" }, { "list", QString::fromLatin1(own.list.toBase64()) }, { "signature", hex(own.signature) } };
+        };
+
+        QCOMPARE(client->run([&]() { client->remove(desk.key(), client->words); }), QString());
+
+        QTRY_COMPARE(client->unconfirmed().size(), 1);
+        QTRY_COMPARE(client->unconfirmed()[0].toMap()["code"].toString(), QString("unknown_key"));
+        QVERIFY(!client->conflict());
+        QVERIFY(client->conflictWith().isEmpty());
+        QCOMPARE(client->run([&]() { client->merge(client->words); }), QString("nothing_to_merge"));
+    }
+
+    // Only the removed computer has what the other client did
+    void removedComputerCanStillShowARealConflict()
+    {
+        const Fork both = fork([](Fork& fork) { QCOMPARE(fork.laptop->run([&]() { fork.laptop->changeWords(fork.laptop->words); }), QString()); },
+                               [](Fork& fork) { QCOMPARE(fork.phone->run([&]() { fork.phone->changeWords(fork.phone->words); }), QString()); });
+
+        QCOMPARE(both.laptop->run([&]() { both.laptop->remove(both.attic->key(), both.laptop->words); }), QString());
+
+        QTRY_COMPARE(both.laptop->conflictWith(), QStringList("attic"));
+        QCOMPARE(both.laptop->run([&]() { both.laptop->merge(both.laptop->words); }), QString("no_match")); // it asks for the other words
+    }
+
+    void codeSaysThatNoComputerAnswered()
+    {
+        const auto laptop = create("laptop");
+        showCode(*laptop);
+        QCOMPARE(laptop->join()["unreached"].toBool(), false); // there is none
+        laptop->cancelJoin();
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*laptop, desk);
+        showCode(*laptop);
+        QCOMPARE(laptop->join()["unreached"].toBool(), false);
+        laptop->cancelJoin();
+        desk.setOnline(false);
+
+        showCode(*laptop);
+
+        QCOMPARE(laptop->join()["unreached"].toBool(), true);
+    }
+
+    void followingListTooFarAheadIsIgnored()
+    {
+        const auto client = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*client, desk);
+        const QByteArray before = client->list();
+        QJsonObject list = readList(before);
+        list["version"] = list["version"].toInt() + MAX_VERSION_STEP + 1;
+        const Signed ahead = signList(list, accountKey(normalizeWords(client->words), readRecoveryCode(client->code)));
+        desk.instead = [&](const QJsonObject&) {
+            return QJsonObject { { "code", "ring_ok" }, { "list_version", list["version"] }, { "list", QString::fromLatin1(ahead.list.toBase64()) }, { "signature", hex(ahead.signature) } };
+        };
+
+        refresh(*client);
+
+        QTRY_COMPARE(deviceNamed(*client, "desk")["code"].toString(), QString("version_limit"));
+        QCOMPARE(client->list(), before);
+    }
+
+    // No host of ours sends a list to a device that isn't in it, but one may
     void accountIsErasedWhenThisDeviceWasRemoved()
     {
         const auto laptop = create("laptop");
@@ -713,6 +959,133 @@ private slots:
         refresh(*laptop);
         QTRY_VERIFY(laptop->unconfirmed().isEmpty());
         QCOMPARE(attic.list, laptop->list()); // so it knows that it is out
+    }
+
+    void dismissedComputerIsStillTold()
+    {
+        const auto laptop = create("laptop");
+        AccountHost attic(*m_Mailbox, "attic", certificateOf("attic"));
+        addHost(*laptop, attic);
+        laptop->dismiss(attic.key()); // only a removed one
+        attic.setOnline(false);
+        QCOMPARE(laptop->run([&]() { laptop->remove(attic.key(), laptop->words); }), QString());
+        QCOMPARE(laptop->unconfirmed().size(), 1);
+
+        laptop->dismiss(attic.key());
+
+        QVERIFY(laptop->unconfirmed().isEmpty());
+        QCOMPARE(laptop->run([&]() { laptop->changeWords(laptop->words); }), QString());
+        QVERIFY(laptop->unconfirmed().isEmpty()); // also after another change
+        Client again(m_Mailbox->url(), "laptop");
+        QVERIFY(again.unconfirmed().isEmpty());
+        attic.setOnline(true);
+        refresh(again);
+        QTRY_COMPARE(attic.list, again.list());
+        QTRY_VERIFY(again.saved()["leaving"].toArray().isEmpty());
+    }
+
+    void sheetComesBackUntilItIsConfirmed()
+    {
+        auto client = create("laptop");
+        QCOMPARE(client->unsavedCode(), client->code);
+        QVERIFY(!QSettings().value("account-laptop").toString().contains(client->words.split(' ')[0] + ' '));
+
+        Client again(m_Mailbox->url(), "laptop"); // after a crash
+        QCOMPARE(again.unsavedCode(), client->code);
+        again.confirmSheet();
+
+        QCOMPARE(again.unsavedCode(), QString());
+        QCOMPARE(Client(m_Mailbox->url(), "laptop").unsavedCode(), QString());
+        QCOMPARE(again.state(), QString("member"));
+    }
+
+    void eachNewSheetHasToBeConfirmed()
+    {
+        const auto laptop = create("laptop");
+        laptop->confirmSheet();
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*laptop, desk);
+        QCOMPARE(laptop->unsavedCode(), QString()); // the same sheet
+
+        // With new words the person says so before they count
+        QCOMPARE(laptop->run([&]() { laptop->changeWords(laptop->words); }), QString());
+        QCOMPARE(laptop->unsavedCode(), QString());
+
+        QCOMPARE(laptop->run([&]() { laptop->remove(desk.key(), laptop->words); }), QString());
+        QCOMPARE(laptop->unsavedCode(), laptop->code);
+    }
+
+    // Its code is the only one that the old sheet can be saved from
+    void newWordsThatDontComeKeepTheUnsavedSheet()
+    {
+        const auto laptop = create("laptop");
+        const QString code = laptop->code;
+        laptop->answersSheet = false;
+        QSignalSpy sheet(laptop.get(), &Account::sheetMade);
+        laptop->changeWords(laptop->words);
+        QVERIFY(sheet.wait(30000));
+
+        laptop->confirmSheet(); // too early: the change still waits
+        QCOMPARE(laptop->run([&]() { laptop->confirmWords(false); }), QString("cancelled"));
+
+        QCOMPARE(laptop->unsavedCode(), code);
+    }
+
+    void anotherDevicesSheetReplacesTheUnsavedOne()
+    {
+        const auto laptop = create("laptop");
+        AccountHost desk(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*laptop, desk);
+        Client phone(m_Mailbox->url(), "phone");
+        addClient(*laptop, phone);
+        QVERIFY(!laptop->unsavedCode().isEmpty());
+        QCOMPARE(phone.unsavedCode(), QString());
+
+        QCOMPARE(phone.run([&]() { phone.changeWords(phone.words); }), QString());
+        QTRY_VERIFY(agree(phone, desk));
+        refresh(*laptop);
+
+        QTRY_COMPARE(laptop->list(), phone.list());
+        QCOMPARE(laptop->unsavedCode(), QString());
+    }
+
+    void savedSheetIsForItsOwnerOnly()
+    {
+        const auto client = create("laptop");
+
+        const QString path = client->sheetFile().toLocalFile();
+        QFile old(path); // one that everybody may read
+        QVERIFY(old.open(QIODevice::WriteOnly));
+        old.close();
+        QVERIFY(client->sheetFile().toLocalFile() != path);
+
+        QCOMPARE(client->saveSheet(QUrl::fromLocalFile(path), "one"), QDir::toNativeSeparators(path));
+
+        QCOMPARE(QFileInfo(path).dir().entryList({ "*.tmp" }), QStringList());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("one"));
+        QVERIFY(QFileInfo(path).fileName().endsWith("-recovery-2027-01-15.txt"));
+#ifdef Q_OS_WIN32
+        PSECURITY_DESCRIPTOR descriptor = nullptr;
+        LPWSTR text = nullptr;
+        QCOMPARE(GetNamedSecurityInfoW(reinterpret_cast<LPCWSTR>(path.utf16()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, &descriptor), DWORD(ERROR_SUCCESS));
+        QVERIFY(ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &text, nullptr));
+        QCOMPARE(QString::fromWCharArray(text), QString("D:P(A;;FA;;;OW)"));
+        LocalFree(text);
+        LocalFree(descriptor);
+#else
+        const QFileDevice::Permissions others = QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther;
+        QVERIFY(!(QFile::permissions(path) & others));
+#endif
+    }
+
+    void sheetThatCantBeSavedHasNoPath()
+    {
+        QFile file(m_Dir.filePath("no folder"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(!RecoverySheet::save(file.fileName() + "/x", "one"));
+        QVERIFY(!RecoverySheet::save(QString(), "one"));
     }
 
     void wrongClockGetsASecondTry()
@@ -844,6 +1217,11 @@ private slots:
         refresh(*client);
         QTRY_VERIFY(host.received.size() >= 2);
         QTRY_COMPARE(client->conflict(), conflict);
+        QCOMPARE(client->conflictWith(), conflict ? QStringList("desk") : QStringList());
+        if (conflict) {
+            QCOMPARE(client->unconfirmed().size(), 1);
+            QCOMPARE(client->unconfirmed()[0].toMap()["code"].toString(), QString("conflict"));
+        }
         QVERIFY(client->questions().isEmpty());
         QCOMPARE(client->run([&]() { client->merge(client->words); }), QString(conflict ? "no_match" : "nothing_to_merge"));
         QCOMPARE(client->list(), before);

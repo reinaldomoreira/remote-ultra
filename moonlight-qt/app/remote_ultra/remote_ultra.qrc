@@ -7,9 +7,20 @@
         <file>info.svg</file>
         <file>qml_pt_BR.qm</file>
     </qresource>
+    <!-- Of the overlay, instead of upstream's ModeSeven.ttf, which has ASCII only but the same look and letter width.
+         Bedstead 3.261 by Ben Harris, https://bjh21.me.uk/bedstead/bedstead.otf, public domain (CC0-1.0),
+         SHA-256 9473c5671c703d26e728a8187f8d30ca7a19497ee17cc5b076bd0fb6e2986007 -->
+    <qresource prefix="/data">
+        <file>bedstead.otf</file>
+    </qresource>
     <!-- Next to the upstream files, whose types they use without an import -->
     <qresource prefix="/gui">
         <file>AboutButton.qml</file>
+        <file>AccountDialogs.qml</file>
+        <file>AccountFileDialog.qml</file>
+        <file>AccountLine.qml</file>
+        <file>AccountPage.qml</file>
+        <file>AccountSettings.qml</file>
         <file>ThisComputerButton.qml</file>
         <file>UpdateDialog.qml</file>
     </qresource>

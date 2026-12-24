@@ -1,5 +1,5 @@
 #include "clipboardworker.h"
-#include "hostrequest.h"
+#include "streamtext.h"
 #include "backend/nvhttp.h"
 
 #include <QBuffer>
@@ -208,7 +208,7 @@ void ClipboardWorker::start()
     m_Nam = new QNetworkAccessManager(this);
     m_Nam->setProxy(QNetworkProxy::NoProxy);
 
-    probe();
+    QTimer::singleShot(m_StartDelayMs, this, &ClipboardWorker::probe);
 }
 
 // Runs work on a thread of its own, then done on the receiver's, if it still exists: a large image takes seconds,
@@ -242,7 +242,7 @@ void ClipboardWorker::send(const ClipboardItem& item, const QByteArray& identity
         }
         if (!*body) {
             qWarning() << "Clipboard item is over the size limit, not sent";
-            emit failed("What you copied is too large for the host");
+            emit failed(StreamText::tr("What you copied is too large for the host"));
             return;
         }
         post(**body, contentType, identity);
@@ -260,7 +260,7 @@ void ClipboardWorker::post(const QByteArray& body, const char* contentType, cons
         }
         else if (status != 0) {
             qWarning() << "Host refused the clipboard item:" << status;
-            emit failed("The host did not accept what you copied");
+            emit failed(StreamText::tr("The host did not accept what you copied"));
         }
     });
 }
@@ -282,7 +282,8 @@ void ClipboardWorker::fetch(quint64 seq)
     }
 }
 
-// Learns the current sequence number, so that content older than this stream is never delivered
+// The first poll asks from 0, not from the number in this answer, which may count something copied since the stream
+// began. The host never sends what is older than the stream. The first request after the host starts is what makes it watch the clipboard.
 void ClipboardWorker::probe()
 {
     QNetworkReply* reply = request(QString());
@@ -297,7 +298,6 @@ void ClipboardWorker::probe()
             return;
         }
 
-        m_Seq = reply->rawHeader(SEQ_HEADER).toULongLong();
         if (!m_Ready) {
             m_Ready = true;
             emit ready();
