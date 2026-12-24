@@ -114,14 +114,6 @@ public final class AccountActivity extends Activity {
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        if (page != null) {
-            refresh();
-        }
-    }
-
-    @Override
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused && !focusable && page != null) {
@@ -161,7 +153,7 @@ public final class AccountActivity extends Activity {
 
     // What the page has
 
-    /** Changes only what is different, so that the focus, the keyboard and a screen reader stay where they are. */
+    /** Also each time it comes to the front, see AccountScreens. Changes only what is different, so that the focus, the keyboard and a screen reader stay where they are. */
     void refresh() {
         items = page.items(this::getString, this::save, canPrint() ? this::print : null);
         Map<String, Item> now = new HashMap<>();

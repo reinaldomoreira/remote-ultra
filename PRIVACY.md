@@ -84,7 +84,8 @@ Android's cloud backup gets neither the list of your computers nor the key that 
   in a folder that neither a backup nor the move to a new phone takes. On a computer, *Save as a file*
   puts the recovery code where you choose, or in your Downloads folder where the app can't ask, as in the AppImage. Only
   your user can read it, if the drive has permissions, which a USB stick often doesn't. A service such as OneDrive or
-  iCloud may copy that folder to its servers. Print the file and delete it, there too.
+  iCloud may copy that folder to its servers. Print the file and delete it, there too. On Android the code goes where you
+  choose in Android's own window, or to the printing service of the printer you pick, which may use a server of its maker.
 - **Client, the record of connections:** for each of the last 500 attempts to stream, when it was, the kind of path
   (local network, IPv4, IPv6, VPN or not reachable), how the host says its router is set up, whether it continued
   another stream, and how long the video took or where it failed, with the error number. It holds no name, address or
