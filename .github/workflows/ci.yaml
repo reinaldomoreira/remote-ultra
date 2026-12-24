@@ -1238,7 +1238,6 @@ jobs:
         if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb xclip xterm trayer > /dev/null
-          sudo ip link set lo mtu 1500 # as on a real network, see e2e-files.mjs
           # The terminal beside the client's window keeps the screen moving. The host reads the clipboard only with a system tray
           xvfb-run -a -s '-screen 0 1600x720x24' bash -c '
             xterm -geometry 40x40+1290+0 -e "while sleep 0.02; do date +%N; done" &

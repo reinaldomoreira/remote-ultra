@@ -4,7 +4,7 @@
 // --encoder: `encoder` in the host's settings, such as amdvce. --kbps: limit of the link, or Infinity. A file must take
 // well over 10 s, and one of 2000 MB does at the 1 Gbit/s that a transfer never exceeds.
 // Not on a machine in use: it replaces the clipboard, shows the host's tray icon and puts files in Downloads, which it
-// removes at the end. Host and client share that folder. Linux needs xclip, a system tray and `sudo ip link set lo mtu 1500`; macOS first `sudo ifconfig lo0 alias 127.0.0.2`.
+// removes at the end. Host and client share that folder. Linux needs xclip and a system tray; macOS first `sudo ifconfig lo0 alias 127.0.0.2`.
 // The host's files come from the real clipboard. On Windows the large file is really dropped on the client's window;
 // everything else starts from the record that a stream leaves for the one that continues it, so neither the drop on macOS
 // and Linux nor the menu's *Send copied files* and *Save copied files* are tested.
@@ -18,7 +18,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { count, lostFrames, requestedApps, sentFrames } from './e2e-sessions.mjs';
-import { timing } from './bad-network.mjs';
 import { CLIENT, HOST, settingsFile, stream, until, videoStats } from './e2e-stream.mjs';
 
 const OUTAGE_SECONDS = 15;
@@ -120,7 +119,7 @@ function recordPath(uuid, app) {
 }
 
 async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
-  const { dir, address, api, startClient, hostLog, gone, proxy = { udpFromHost: [], outage() {} } } = rig;
+  const { dir, address, api, startClient, hostLog, gone, proxy } = rig;
   const folder = downloads();
   mkdirSync(folder, { recursive: true });
   const tag = `ru-e2e-${randomBytes(4).toString('hex')}`;
@@ -221,11 +220,8 @@ async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
   // Waits for a large file on its way, measures the stream, interrupts it, and waits for the rest
   const large = async (name, original, before) => {
     await until(`${name} is on its way`, 60, () => arrived() > 4 << 20);
-    timing();
     const during = await sample();
-    timing();
     const kept = arrived();
-    if (process.env.DIRECT) { console.log('DIRECT', during); throw new Error('measured'); }
     check(kept, `${name} arrived before the measurement ended: use more --megabytes`);
     const sessions = started();
     proxy.outage(OUTAGE_SECONDS * 1000);
@@ -352,16 +348,11 @@ async function main() {
       client: { type: 'string', default: CLIENT },
     },
   });
-  // With its 64 KB, each write of the client is less than a packet, so the end of every chunk waits 40 ms for the receiver
-  // to confirm the start. No real network has packets that large.
-  if (!process.env.ANY_MTU && process.platform === 'linux' && Number(readFileSync('/sys/class/net/lo/mtu', 'utf8')) > 1500) {
-    throw new Error('sending would look slower than it is: sudo ip link set lo mtu 1500');
-  }
   await stream({
     host: opt.host,
     client: opt.client,
     encoder: opt.encoder,
-    network: process.env.DIRECT ? undefined : `--kbps ${opt.kbps}`,
+    network: `--kbps ${opt.kbps}`,
     // Files need the keyboard's permission; the clipboard of the host is read by the tray's application
     hostSettings: { keyboard: 'enabled', system_tray: 'enabled' },
     // Thrown inside, so that a failure keeps the logs
