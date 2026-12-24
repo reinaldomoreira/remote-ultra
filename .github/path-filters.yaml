@@ -180,6 +180,7 @@ packaging-windows: # the Windows installer with host and client, and the update 
   - 'sunshine/src/remote_ultra/windows/**'
 tooling:
   - 'tooling/**'
+  - 'docs/invite/**'
   - 'mailbox/**'
   - '.githooks/**'
   - 'packaging/**'
