@@ -14,6 +14,8 @@ on:
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
     - cron: '17 5 * * *'
+  push: # TEMPORARY
+    branches: [wt/account-android-screens]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -36,21 +38,21 @@ jobs:
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
-      sunshine: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.sunshine }}
-      moonlight: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.moonlight }}
-      android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.android }}
-      stream: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream }}
-      microphone: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.microphone }}
-      client-windows: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.client-windows }}
-      virtual-macos: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.virtual-macos }}
-      keyboard: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.keyboard }}
-      kde: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.kde }}
-      account: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.account }}
-      cross-os: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.cross-os }}
-      stream-android: ${{ github.event_name == 'schedule' || inputs.release || steps.filter.outputs.stream-android }}
-      nat-lab: ${{ steps.filter.outputs.nat-lab }}
-      packaging: ${{ steps.filter.outputs.packaging }}
-      packaging-windows: ${{ steps.filter.outputs.packaging-windows }}
+      sunshine: 'false'
+      moonlight: 'false'
+      android: 'true'
+      stream: 'false'
+      microphone: 'false'
+      client-windows: 'false'
+      virtual-macos: 'false'
+      keyboard: 'false'
+      kde: 'false'
+      account: 'false'
+      cross-os: 'false'
+      stream-android: 'false'
+      nat-lab: 'false'
+      packaging: 'false'
+      packaging-windows: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -842,6 +844,62 @@ jobs:
           path: moonlight-android/app/build/reports
           retention-days: 7
           if-no-files-found: ignore
+
+  account-screens: # TEMPORARY
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-android
+          path: app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-test-app
+          path: test-app
+      - uses: ./.github/actions/android-emulator
+        with:
+          api: ${{ matrix.api }}
+      - name: Walk
+        run: |
+          id=$(jq -r .id packaging/brand.json)
+          adb root; sleep 3; adb wait-for-device
+          adb install app/*.apk
+          adb install test-app/*.apk
+          failed=0
+          walk() {
+            echo "== $1"
+            name=$1; shift
+            timeout 600 adb shell am instrument -w -e pictures "$name" "$@" "$id.debug.test/com.limelight.remote_ultra.AccountWalk" | tee walk.txt
+            grep -q 'INSTRUMENTATION_CODE: -1' walk.txt || failed=1
+          }
+          adb shell 'wm size 720x1280; wm density 320; cmd uimode night no'
+          walk phone-en-light -e language en
+          if [ ${{ matrix.api }} = 35 ]; then
+            adb shell cmd uimode night yes
+            walk phone-pt-dark -e language pt-BR
+            adb shell settings put system font_scale 2.0
+            walk phone-en-large -e language en
+            adb shell settings put system font_scale 1.0
+          fi
+          adb shell 'cmd uimode night no; wm size 1280x800; wm density 160'
+          walk tablet-pt-light -e language pt-BR
+          adb pull "/data/data/$id.debug/files/pictures" pictures || true
+          adb logcat -d -b crash | tail -n 100
+          adb logcat -d -s AndroidRuntime ActivityManager:E com.limelight.LimeLog | tail -n 60
+          exit $failed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures-${{ matrix.api }}
+          path: pictures
+          retention-days: 3
 
   # A real stream on one machine: what this PR built, each side also against the other's stock release.
   stream-windows:
