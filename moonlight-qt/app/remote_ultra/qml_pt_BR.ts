@@ -160,8 +160,12 @@
         <translation>Não há nada para comparar agora. Se o aviso continuar, ligue todos os seus computadores e tente novamente.</translation>
     </message>
     <message>
-        <source>The words don&apos;t fit the other list. If you changed the words, type the old and the new ones. If they are right, a computer sent a list that isn&apos;t yours. Remove it: %1</source>
-        <translation>As palavras não combinam com a outra lista. Se você trocou as palavras, digite as antigas e as novas. Se elas estão certas, um computador enviou uma lista que não é sua. Remova-o: %1</translation>
+        <source>The words don&apos;t fit the other list. If you changed the words, type the old and the new ones.</source>
+        <translation>As palavras não combinam com a outra lista. Se você trocou as palavras, digite as antigas e as novas.</translation>
+    </message>
+    <message>
+        <source>If they are right, a computer sent a list that isn&apos;t yours. Remove it: %1</source>
+        <translation>Se elas estão certas, um computador enviou uma lista que não é sua. Remova-o: %1</translation>
     </message>
     <message>
         <source>The account was changed on another device. Answer the questions, then type the words again.</source>
@@ -766,8 +770,8 @@
         <translation>Nenhum outro dispositivo seu pode alterar a conta. Sem este, só o código de recuperação junto com as suas cinco palavras a traz de volta.</translation>
     </message>
     <message>
-        <source>Some of your computers don&apos;t have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.</source>
-        <translation>Alguns dos seus computadores ainda não têm a lista mais nova. Se você sair, este dispositivo deixa de enviá-la a eles. Até que outro dispositivo seu faça isso, eles ainda deixam entrar os dispositivos que você removeu.</translation>
+        <source>Some of your computers may not have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.</source>
+        <translation>Alguns dos seus computadores podem ainda não ter a lista mais nova. Se você sair, este dispositivo deixa de enviá-la a eles. Até que outro dispositivo seu faça isso, eles ainda deixam entrar os dispositivos que você removeu.</translation>
     </message>
 </context>
 <context>
