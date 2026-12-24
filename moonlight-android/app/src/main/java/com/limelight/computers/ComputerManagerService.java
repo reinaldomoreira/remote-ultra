@@ -810,7 +810,8 @@ public class ComputerManagerService extends Service {
     }
 
     // remote_ultra: changes the entry of this computer. change: true if it did. Null if there is no entry. It doesn't take the
-    // networkLock, which a computer that answers slowly can hold: what a poll brings meanwhile doesn't touch these fields
+    // networkLock, which a computer that answers slowly can hold: a poll keeps these fields, and if it saves an older entry at
+    // the same moment, its next answer saves this one
     public ComputerDetails changeComputer(ComputerDetails computer, boolean add, Predicate<ComputerDetails> change) {
         if (!getLocalDatabaseReference()) {
             return null;
