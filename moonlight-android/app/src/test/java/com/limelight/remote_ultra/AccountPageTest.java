@@ -625,8 +625,13 @@ public class AccountPageTest {
                 "signature", AccountFormat.hex(desk.signature));
         laptop.refresh();
 
-        assertEquals(text(R.string.remote_ultra_account_removed), message());
         assertTrue(shows(R.string.remote_ultra_account_intro));
+        restart(); // before the person has read it
+        assertEquals(text(R.string.remote_ultra_account_removed), message());
+        answer(true);
+        assertEquals("", message());
+        restart();
+        assertEquals("", message());
     }
 
     @Test

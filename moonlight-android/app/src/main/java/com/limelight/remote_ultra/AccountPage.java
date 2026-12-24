@@ -253,8 +253,7 @@ final class AccountPage implements Account.Listener {
 
     @Override
     public void removed() {
-        closeSheet();
-        say(texts -> texts.get(R.string.remote_ultra_account_removed));
+        closeSheet(); // the account's notices() tell the person
         changed.run();
     }
 
@@ -290,6 +289,9 @@ final class AccountPage implements Account.Listener {
     }
 
     private static String noticeText(Texts texts, Notice notice) {
+        if (notice.what().equals("removed")) {
+            return texts.get(R.string.remote_ultra_account_removed);
+        }
         if (notice.what().equals("used_code")) {
             return texts.get(R.string.remote_ultra_account_notice_used_code, notice.name());
         }
