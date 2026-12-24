@@ -45,9 +45,27 @@ Its server is not published, so the programs hide the account and contact nobody
 - **Without it:** the client's *Contact servers on the internet* turns it off too; on the host, leave the account. Computers you
   already have in the list keep working.
 
+### Invitation links (not available yet)
+
+They use the same server as the account, without needing one, and stay hidden until it and the page of the links are published.
+Once they are:
+
+- **When the host contacts it:** only while a link you made is live, which is 24 hours at most, and for up to 2 minutes after it
+  ends if you had just approved someone, so that their app gets the answer.
+- **When the app of a friend contacts it** (desktop client or Android): only after they press *Ask* on an invitation, then about every 5 seconds until the
+  computer's owner decides, they leave the window or 5 and a half minutes have passed.
+- **What it sees:** internet addresses, times, the size of the messages, and an address made for that link alone.
+- **What it can't see:** the messages, the names, the number, the link or its key.
+- **The link itself** holds that key, so whoever gets the link can ask for access. The page it opens is on GitHub, which sees the
+  visit, but not the part after `#`. Asking gives nothing: you approve, with the number that your friend tells you.
+- **What the computer's owner gets:** the name of the friend's device, its certificate and internet address, and what they type or
+  copy there once they are in.
+- **Without it:** *Contact servers on the internet* in the app turns it off too. Being added with a PIN needs no
+  server.
+
 ### Host
 
-The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for the account. The other contacts are made by the
+The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for the account and invitation links. The other contacts are made by the
 browser that shows its settings page. They have no switch, because each needs a click. Servers also get what a browser
 always sends, such as its version and the address of the settings page.
 
@@ -67,6 +85,9 @@ In development. It contacts `stun.moonlight-stream.org` and `android.conntest.mo
 the desktop client. *Settings > Advanced Settings > Contact servers on the internet* turns both off; it is on by default.
 Android's cloud backup gets neither the list of your computers nor the key that opens them, nor anything of an
 [account](#the-optional-account-not-available-yet).
+
+*Invitation links*: the same as in the desktop client, [described above](#invitation-links-not-available-yet). The same switch
+turns them off.
 
 ### Not covered here
 
@@ -98,6 +119,8 @@ Android's cloud backup gets neither the list of your computers nor the key that 
   box art, and for each computer the time of the last copy it sent there. An image copied on the host is kept in memory, and
   passes through a file that is deleted at once when an app pastes it. When you set up a new phone from the old one, Android
   12 and newer can copy the list, but not the key. Logs go to Android's own log.
+- **Host, invitation links:** a link and the requests that came through it stay in memory, and end with the program. Who you
+  approve is kept like any other device.
 - **Host, only with an account:** its keys there and the account's list of devices with their names.
 - **Host:** its settings and key, a hash of the settings page's password, the devices you approved with the name you gave
   each, its log, and a record of who connected.

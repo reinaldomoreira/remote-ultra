@@ -563,7 +563,178 @@ function mailbox() {
   };
 }
 
-export const vectors = { codes: codes(), mailbox: mailbox(), envelope: envelopes(), list: lists(), host: hosts(), join: joins(), recovery: recoveries() };
+function invites() {
+  const topic = account.topicOf(fixed('listen invite'));
+  const code = account.inviteCode({ topic, key: fixed('key invite', 16) });
+  const bytes = Buffer.from(code, 'base64url');
+  const { request, answer } = account.inviteKeys(bytes);
+  const other = account.inviteKeys(Buffer.from(account.inviteCode({ topic, key: fixed('key other', 16) }), 'base64url'));
+  const seal4 = (key, message, name) => account.sealShared({ kind: 4, key, nonce: nonce(`invite ${name}`), text: message }).toString('hex');
+  const link = (name, input, expect) => ({ name, input, ...expect });
+  const good = { code };
+  const bad = { error: 'bad_code' };
+
+  // Of the friend `name`: what it sends, and what the host answers first
+  const secret = (name) => fixed(`invite open ${name}`);
+  const ask = (name, extra) => JSON.stringify({ type: 'ask', id: id(`invite ${name}`), commit: account.inviteCommit(secret(name)), name, certificate: CERTIFICATES[name], ...extra });
+  const open = (name, extra) => JSON.stringify({ type: 'open', id: id(`invite ${name}`), nonce: secret(name).toString('hex'), ...extra });
+  const salt = (name) => fixed(`invite salt ${name}`);
+  const hostOf = (name, certificate = CERTIFICATES.desk) => account.inviteHost(salt(name), Buffer.from(certificate, 'base64'));
+  const waiting = (name, extra) => JSON.stringify({ reply_to: id(`invite ${name}`), code: 'waiting', nonce: fixed(`invite waiting ${name}`).toString('hex'), host: hostOf(name), ...extra });
+  const number = (name, text = ask(name)) => account.inviteCheck(Buffer.from(text), Buffer.from(waiting(name)), secret(name));
+  const names = Object.keys(CERTIFICATES);
+
+  // Host. at: seconds since it made the link. A step is a message, a number typed for a request (null: rejected), or the cancelling
+  const refused = { expect: 'refused' };
+  const wait = { expect: 'waiting' };
+  const got = (name, at, message, expect, key = request) => ({ name, at, envelope: seal4(key, message, name), ...expect });
+  const typed = (name, at, who, value, expect) => ({ name, at, id: id(`invite ${who}`), number: value, expect });
+  const cancel = (at) => ({ name: 'cancel', at, cancel: true });
+  const run = (name, steps, answers = names) => ({ name, code, waiting: Object.fromEntries(answers.map((who) => [id(`invite ${who}`), waiting(who)])), steps });
+  const asks = (who, at = 0) => got(`${who} asks`, at, ask(who), wait);
+  const opens = (who, at = 1) => got(`${who} opens`, at, open(who), { ...wait, check: number(who) });
+  const wrongAsk = (name, extra) => run(name, [got('ask', 0, ask('tablet', extra), refused), asks('tablet')]);
+  // Another device that gets the number of the tablet
+  let twin = 0;
+  const twinSecret = () => fixed(`invite twin ${twin}`);
+  const twinAsk = () => ask('phone', { commit: account.inviteCommit(twinSecret()) });
+  while (account.inviteCheck(Buffer.from(twinAsk()), Buffer.from(waiting('phone')), twinSecret()) !== number('tablet')) twin++;
+  const wrongNumber = String((Number(number('tablet')) + 1) % 1e4).padStart(4, '0');
+  const DER = Buffer.from(CERTIFICATES.tablet, 'base64');
+
+  // Friend
+  const reply = (codeName, extra) => JSON.stringify({ reply_to: id('invite tablet'), code: codeName, ...extra });
+  const approval = { name: 'desk', salt: salt('tablet').toString('hex'), certificate: CERTIFICATES.desk, network: '1;v4=mapped;v6=none', addresses: [{ ip: '203.0.113.7', port: 47989 }, { ip: '2001:db8::7', port: 47989 }, { ip: '127.0.0.1', port: 47989 }] };
+  const usable = { name: 'desk', certificate: CERTIFICATES.desk, addresses: approval.addresses.slice(0, 2) };
+  const hears = (name, message, expect, key = answer) => ({ name, envelope: seal4(key, message, `answer ${name}`), ...expect });
+  const side = (name, steps) => ({ name, code, ask: ask('tablet'), nonce: secret('tablet').toString('hex'), steps });
+  const first = hears('waiting', waiting('tablet'), { ...wait, check: number('tablet') });
+  const ended = { expect: 'ended' };
+  // The certificate fits what waiting promised, but isn't valid
+  const invalid = (name, certificate) => {
+    const text = waiting('tablet', { host: hostOf('tablet', certificate) });
+    return side(name, [hears('waiting', text, { ...wait, check: account.inviteCheck(Buffer.from(ask('tablet')), Buffer.from(text), secret('tablet')) }), hears('approved', reply('approved', { ...approval, certificate }), ended)]);
+  };
+  const approved = (name, extra, expect = ended) => side(name, [first, hears('approved', reply('approved', { ...approval, ...extra }), expect)]);
+
+  const full = JSON.stringify({ filler: '' });
+  const filled = JSON.stringify({ filler: 'x'.repeat(account.MAX.inviteEnvelope - 29 - full.length) });
+  const text = ask('tablet');
+  const unreadable = { error: 'unreadable' };
+  const sealed = Buffer.from(seal4(request, text, 'open'), 'hex');
+  return {
+    keys: { secret: fixed('listen invite').toString('hex'), topic, key: fixed('key invite', 16).toString('hex'), code, request: request.toString('hex'), answer: answer.toString('hex') },
+    links: [
+      link('the code alone', code, good),
+      link('with spaces around', ` ${code}\r\n`, good),
+      link('of the page', `https://example.com/remote/invite/#${code}`, good),
+      link('of the button', `remote-ultra:invite/${code}`, good),
+      link('newer version', Buffer.concat([Buffer.of(2), bytes.subarray(1)]).toString('base64url'), { error: 'unknown_version' }),
+      link('version 0', Buffer.concat([Buffer.of(0), bytes.subarray(1)]).toString('base64url'), { error: 'unknown_version' }),
+      link('empty', '', bad),
+      link('43 characters', code.slice(1), bad),
+      link('45 characters', `${code}A`, bad),
+      link('with padding', `${code}=`, bad),
+      link('standard base64', `${code.slice(0, 43)}+`, bad),
+      link('space inside', `${code.slice(0, 20)} ${code.slice(20)}`, bad),
+      link('without encryption', `http://example.com/invite/#${code}`, bad),
+      link('another page', `https://example.com/#${code}`, bad),
+      link('code in the query', `https://example.com/invite/?${code}`, bad),
+      link('something after the code', `https://example.com/invite/#${code}&x=1`, bad),
+      link('another action of the button', `remote-ultra:quit/${code}`, bad),
+      link('button with an option', `remote-ultra:invite/${code} --fullscreen`, bad),
+      link('button with slashes', `remote-ultra://invite/${code}`, bad),
+      link('two lines', `${code}\n${code}`, bad),
+    ],
+    seal: [{ key: request.toString('hex'), nonce: nonce('invite open').toString('hex'), text, envelope: sealed.toString('hex') }],
+    open: [
+      { name: 'good', envelope: sealed.toString('hex'), text },
+      { name: '8192 bytes', envelope: seal4(request, filled, 'full'), text: filled },
+      { name: '8193 bytes', envelope: seal4(request, filled, 'full'), zeros: 1, error: 'too_large' },
+      { name: 'key of another link', envelope: seal4(other.request, text, 'other'), ...unreadable },
+      { name: 'key of the other direction', envelope: seal4(answer, text, 'direction'), ...unreadable },
+      { name: 'sealed as a join', envelope: account.sealShared({ kind: 2, key: request, nonce: nonce('invite join'), text }).toString('hex'), ...unreadable },
+      { name: 'sealed as a join, first byte changed', envelope: Buffer.concat([Buffer.of(4), account.sealShared({ kind: 2, key: request, nonce: nonce('invite join'), text }).subarray(1)]).toString('hex'), ...unreadable },
+      { name: 'next first byte', envelope: Buffer.concat([Buffer.of(5), sealed.subarray(1)]).toString('hex'), ...unreadable },
+      { name: 'changed byte', envelope: flip(sealed, 40).toString('hex'), ...unreadable },
+      { name: 'changed tag', envelope: flip(sealed, -1).toString('hex'), ...unreadable },
+      { name: 'one byte short', envelope: sealed.subarray(0, -1).toString('hex'), ...unreadable },
+      { name: '28 bytes', envelope: sealed.subarray(0, 28).toString('hex'), ...unreadable },
+      { name: 'empty', envelope: '', ...unreadable },
+    ].map((row) => ({ ...row, key: request.toString('hex') })),
+    commit: { nonce: secret('tablet').toString('hex'), commit: account.inviteCommit(secret('tablet')) },
+    certificate: { salt: salt('tablet').toString('hex'), certificate: CERTIFICATES.desk, host: hostOf('tablet') },
+    check: names.map((name) => ({ name, ask: ask(name), waiting: waiting(name), nonce: secret(name).toString('hex'), check: number(name) })),
+    host: [
+      run('approved', [asks('tablet'), got('ask again', 5, ask('tablet'), wait), opens('tablet', 6), got('open again', 11, open('tablet'), { ...wait, check: number('tablet') }),
+        typed('right number', 20, 'tablet', number('tablet'), 'approved'), got('open', 21, open('tablet'), { expect: 'approved' }), typed('typed again', 22, 'tablet', number('tablet'), 'ended'),
+        got('119 s later', 139, open('tablet'), { expect: 'approved' }), got('120 s later', 140, open('tablet'), refused)]),
+      run('messages repeated after the approval', [asks('tablet'), opens('tablet'), typed('right number', 2, 'tablet', number('tablet'), 'approved'), got('ask', 3, ask('tablet'), refused), got('ask, much later', 9000, ask('tablet'), refused)]),
+      run('wrong number', [asks('tablet'), opens('tablet'), typed('wrong number', 2, 'tablet', wrongNumber, 'refused'), typed('the right one is too late', 3, 'tablet', number('tablet'), 'ended'),
+        got('open', 4, open('tablet'), refused), got('ask', 5, ask('tablet'), refused)]),
+      run('rejected', [asks('tablet'), opens('tablet'), typed('reject', 2, 'tablet', null, 'refused'), got('open', 3, open('tablet'), refused)]),
+      run('number typed before the friend can see it', [asks('tablet'), typed('early', 1, 'tablet', number('tablet'), 'ended'), opens('tablet', 2)]),
+      run('number typed for another request', [asks('tablet'), opens('tablet'), asks('phone', 2), opens('phone', 3), typed('number of the tablet', 4, 'phone', number('tablet'), 'refused'),
+        got('the tablet still waits', 5, open('tablet'), { ...wait, check: number('tablet') }), typed('right number', 6, 'tablet', number('tablet'), 'approved'), got('the phone', 7, open('phone'), refused)]),
+      run('the same id with another certificate changes nothing', [asks('tablet'), got('changed', 1, ask('tablet', { certificate: CERTIFICATES.phone }), refused), opens('tablet', 2), got('changed after opening', 3, ask('tablet', { certificate: CERTIFICATES.phone }), refused),
+        typed('right number', 4, 'tablet', number('tablet'), 'approved'), got('open', 5, open('tablet'), { expect: 'approved' })]),
+      run('the same id with another promise changes nothing', [asks('tablet'), got('changed', 1, ask('tablet', { commit: account.inviteCommit(secret('phone')) }), refused), got('opened with that', 2, open('tablet', { nonce: secret('phone').toString('hex') }), refused), opens('tablet', 3)]),
+      run('opened with another number than promised changes nothing', [asks('tablet'), got('open', 1, open('tablet', { nonce: secret('phone').toString('hex') }), refused), opens('tablet', 2)]),
+      run('opened without asking', [got('open', 0, open('tablet'), refused), asks('tablet', 1)]),
+      run('a number that this link already gave', [asks('tablet'), opens('tablet'), typed('reject', 2, 'tablet', null, 'refused'), got('phone asks', 400, twinAsk(), wait),
+        got('phone opens', 401, open('phone', { nonce: twinSecret().toString('hex') }), refused), typed('typed', 402, 'phone', number('tablet'), 'ended'), got('phone opens again', 403, open('phone', { nonce: twinSecret().toString('hex') }), refused)]),
+      run('a fifth request, opened or not', [...names.slice(0, 4).map((who, i) => asks(who, i)), opens(names[0], 4), got('fifth', 5, ask('tablet'), { expect: 'busy' }), got('those that wait go on', 6, ask(names[1]), wait),
+        got('still full', 299, ask('tablet'), { expect: 'busy' }), asks('tablet', 300), got('the first one is over', 301, open(names[0]), refused)]),
+      run('a decision makes room', [...names.slice(0, 4).map((who, i) => asks(who, i)), opens(names[0], 4), typed('reject', 5, names[0], null, 'refused'), asks('tablet', 6)]),
+      run('five minutes', [asks('tablet', 100), opens('tablet', 101), got('299 s later', 399, open('tablet'), { ...wait, check: number('tablet') }), typed('too late', 400, 'tablet', number('tablet'), 'ended'), got('300 s later', 400, open('tablet'), refused), got('asked again with the same id', 401, ask('tablet'), refused)]),
+      run('approved in the last second', [asks('tablet'), opens('tablet'), typed('right number', 299, 'tablet', number('tablet'), 'approved'), got('open', 304, open('tablet'), { expect: 'approved' })]),
+      run('24 hours', [asks('tablet', 86398), opens('tablet', 86399), asks('phone', 86399), typed('too late', 86400, 'tablet', number('tablet'), 'ended'), got('open', 86400, open('tablet'), refused), got('another', 86400, ask('desk'), refused)]),
+      run('approved just before the 24 hours', [asks('tablet', 86390), opens('tablet', 86391), typed('right number', 86399, 'tablet', number('tablet'), 'approved'), got('open', 86401, open('tablet'), { expect: 'approved' })]),
+      run('cancelled', [asks('tablet'), opens('tablet'), asks('phone', 2), opens('phone', 3), typed('right number', 4, 'tablet', number('tablet'), 'approved'), cancel(5), got('the approved one', 6, open('tablet'), { expect: 'approved' }),
+        got('the other', 7, open('phone'), refused), typed('its number', 8, 'phone', number('phone'), 'ended'), got('a new one', 9, ask('desk'), refused)]),
+      run('unknown field', [got('ask', 0, ask('tablet', { newer: { a: 1 } }), wait), got('open', 1, open('tablet', { newer: [] }), { ...wait, check: number('tablet', ask('tablet', { newer: { a: 1 } })) })]),
+      run('unknown type', [got('type', 0, ask('tablet', { type: 'hello' }), refused), asks('tablet')]),
+      wrongAsk('promise that is none', { commit: undefined }),
+      wrongAsk('without a name', { name: undefined }),
+      wrongAsk('empty name', { name: '' }),
+      wrongAsk('name of 65 bytes', { name: 'x'.repeat(65) }),
+      wrongAsk('name with a line break', { name: 'a\nb' }),
+      wrongAsk('without a certificate', { certificate: undefined }),
+      wrongAsk('certificate that is none', { certificate: 'AAAA' }),
+      wrongAsk('certificate with a longer length field than needed', { certificate: LONG_LENGTH }),
+      wrongAsk('certificate followed by other bytes', { certificate: Buffer.concat([DER, Buffer.alloc(3)]).toString('base64') }),
+      run('what gets no answer', [got('not JSON', 0, 'hello', { error: 'malformed' }), got('no id', 0, ask('tablet', { id: undefined }), { error: 'malformed' }), got('id in capitals', 0, ask('tablet', { id: id('invite tablet').toUpperCase() }), { error: 'malformed' }),
+        got('key of another link', 0, ask('tablet'), unreadable, other.request), got('an answer sent back', 0, waiting('tablet'), unreadable, answer), asks('tablet')]),
+    ],
+    friend: [
+      side('approved', [first, first, hears('approved', reply('approved', approval), { expect: 'approved', host: usable }), hears('approved again', reply('approved', approval), ended)]),
+      approved('approved without addresses', { addresses: undefined }, { expect: 'approved', host: { ...usable, addresses: [] } }),
+      approved('approved with an unknown field', { newer: 1 }, { expect: 'approved', host: usable }),
+      approved('approved with another certificate than promised', { certificate: CERTIFICATES.attic }),
+      approved('approved with another salt', { salt: salt('phone').toString('hex') }),
+      approved('approved without a salt', { salt: undefined }),
+      approved('approved without a certificate', { certificate: undefined }),
+      invalid('approved with a certificate that is none', 'AAAA'),
+      invalid('approved with a certificate with a longer length field than needed', LONG_LENGTH),
+      invalid('approved with a certificate followed by other bytes', Buffer.concat([DER, Buffer.alloc(3)]).toString('base64')),
+      approved('approved without a name', { name: undefined }),
+      side('approved without waiting', [hears('approved', reply('approved', approval), ended), { ...first, expect: 'ended', check: undefined }]),
+      side('refused', [first, hears('refused', reply('refused'), refused), { ...first, expect: 'ended', check: undefined }]),
+      side('refused at once', [hears('refused', reply('refused'), refused)]),
+      side('busy', [hears('busy', reply('busy'), { expect: 'busy' })]),
+      side('another waiting, made to give a number of its choice', [first, hears('second', waiting('tablet', { nonce: fixed('chosen').toString('hex') }), ended), { ...first, expect: 'ended', check: undefined }]),
+      side('another waiting, of another certificate', [first, hears('second', waiting('tablet', { host: hostOf('tablet', CERTIFICATES.attic) }), ended), { ...first, expect: 'ended', check: undefined }]),
+      side('waiting without a number', [hears('waiting', waiting('tablet', { nonce: undefined }), ended)]),
+      side('waiting without the promise of a certificate', [hears('waiting', waiting('tablet', { host: undefined }), ended), { ...first, expect: 'ended', check: undefined }]),
+      side('waiting with a short promise', [hears('waiting', waiting('tablet', { host: hostOf('tablet').slice(2) }), ended)]),
+      side('unknown code', [first, hears('code', reply('later'), ended)]),
+      side('what is ignored', [hears('answer to another request', waiting('phone'), { error: 'wrong_answer' }), hears('not JSON', 'hello', { error: 'malformed' }), hears('key of another link', waiting('tablet'), unreadable, other.answer),
+        hears('its own request sent back', ask('tablet'), unreadable, request), first]),
+    ],
+  };
+}
+
+export const vectors = { codes: codes(), mailbox: mailbox(), envelope: envelopes(), list: lists(), host: hosts(), join: joins(), recovery: recoveries(), invite: invites() };
 export const vectorFile = (name) => new URL(`account-vectors/${name}.json`, import.meta.url);
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

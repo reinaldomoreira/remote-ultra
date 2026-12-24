@@ -37,6 +37,12 @@ Recording and Accessibility from the macOS host, and the app says so before. Sig
 keeps them. For that, not for opening without a warning, one that we make ourselves is enough (tried on macOS 26). The update from the last
 unsigned version to the first signed one, and any change of certificate, still takes them; at a change the app does not warn.
 
+## The invitation page
+
+`docs/invite/index.html` is what an invitation link opens. It is not published, and without its address the feature stays hidden.
+Once the product's name is final, since installed hosts keep the address: *Settings > Pages > Deploy from a branch*, `main`, folder
+`/docs`. Open `https://<owner>.github.io/<repository>/invite/`, and put that address in `packaging/brand.json` with a PR.
+
 ## Google Play
 
 Optional, and nothing here is automatic: the workflow never uploads. Google's rules and names below are as of

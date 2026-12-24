@@ -31,6 +31,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
@@ -42,6 +44,9 @@ public final class AccountHosts {
     static final long LIST_STACK = 8 << 20; // as the main thread's: a list may have 1024 levels
     private static final long PROBE_MS = 10_000;
     private static final int MAX_INFO = 1 << 16;
+
+    // Apart, so that computers that answer slowly don't hold up what is known of the others
+    private static final ExecutorService ENTRIES = threads(1, 0), PROBES = threads(8, 0);
 
     private static Account account; // main thread
     private static volatile Account.Loop loop; // null until there is an account
@@ -78,15 +83,12 @@ public final class AccountHosts {
         if (account == null) {
             Context context = anyContext.getApplicationContext();
             LimelightCryptoProvider identity = PlatformBinding.getCryptoProvider(context);
-            HttpUrl address = MailboxClient.address(BuildConfig.MAILBOX);
             Account.Loop main = new MainLoop();
-            // Apart, so that computers that answer slowly don't hold up what is known of the others
-            ExecutorService entries = threads(1, 0), probes = threads(8, 0);
             account = new Account(new Account.Config(
-                    address == null ? null : new MailboxClient(address, () -> Internet.allowed(context), main),
+                    mailbox(context, main),
                     () -> encoded(identity.getClientCertificate()), nameOf(context), () -> isPortuguese(context), () -> Internet.allowed(context),
-                    (certificate, name, addresses, pinned) -> entries.execute(() -> {
-                        Boolean result = add(certificate, name, addresses, identity, probes);
+                    (certificate, name, addresses, pinned) -> ENTRIES.execute(() -> {
+                        Boolean result = add(certificate, name, addresses, identity, reached -> {});
                         main.post(() -> pinned.accept(result), 0);
                     }),
                     new AccountFile(context.getNoBackupFilesDir()),
@@ -94,6 +96,33 @@ public final class AccountHosts {
             loop = account.available() ? main : null;
         }
         return account;
+    }
+
+    /** Null while this product has none. */
+    private static MailboxClient mailbox(Context context, Account.Loop main) {
+        HttpUrl address = MailboxClient.address(BuildConfig.MAILBOX);
+        return address == null ? null : new MailboxClient(address, () -> Internet.allowed(context), main);
+    }
+
+    static boolean hasInvitations() {
+        return !BuildConfig.INVITE_PAGE.isEmpty() && MailboxClient.address(BuildConfig.MAILBOX) != null;
+    }
+
+    /** On the main thread, and only if there are invitations. code: of the link. */
+    static Invite invite(Context anyContext, byte[] code) {
+        Context context = anyContext.getApplicationContext();
+        LimelightCryptoProvider identity = PlatformBinding.getCryptoProvider(context);
+        Account.Loop main = new MainLoop();
+        return new Invite(code, new Invite.Config(mailbox(context, main), () -> encoded(identity.getClientCertificate()), nameOf(context),
+                () -> Internet.allowed(context),
+                (certificate, name, addresses, result) -> ENTRIES.execute(() -> {
+                    Consumer<String> tell = outcome -> main.post(() -> result.accept(outcome), 0);
+                    Boolean pinned = add(certificate, name, addresses, identity, reached -> tell.accept(reached ? "reached" : "unreachable"));
+                    if (!Boolean.TRUE.equals(pinned)) {
+                        tell.accept(pinned == null ? "not_saved" : "other_certificate");
+                    }
+                }),
+                () -> SystemClock.elapsedRealtime() / 1000, main));
     }
 
     // For ComputerManagerService
@@ -162,8 +191,8 @@ public final class AccountHosts {
         return computer;
     }
 
-    /** As Account.Hosts says. */
-    private static Boolean add(byte[] der, String name, List<AccountFormat.Address> addresses, LimelightCryptoProvider identity, ExecutorService probes) {
+    /** As Account.Hosts says. reached: called once, on any thread, if this gives true: whether an address answered. */
+    private static Boolean add(byte[] der, String name, List<AccountFormat.Address> addresses, LimelightCryptoProvider identity, Consumer<Boolean> reached) {
         ComputerManagerService running = service;
         if (running == null) {
             return null;
@@ -196,13 +225,18 @@ public final class AccountHosts {
 
         // More addresses than a computer has places for: the first that answers with this certificate becomes its address
         AtomicBoolean found = new AtomicBoolean();
+        AtomicInteger left = new AtomicInteger(given.size());
         for (AddressTuple address : given) {
-            probes.execute(() -> {
-                if (found.get() || known.state == ComputerDetails.State.ONLINE) {
-                    return;
+            PROBES.execute(() -> {
+                boolean online = found.get() || known.state == ComputerDetails.State.ONLINE;
+                if ((online || answers(address, certificate, identity, PROBE_MS)) && found.compareAndSet(false, true)) {
+                    if (!online) { // otherwise nobody has looked whether it is at this address
+                        running.changeComputer(host, false, computer -> use(computer, address, given));
+                    }
+                    reached.accept(true);
                 }
-                if (answers(address, certificate, identity, PROBE_MS) && found.compareAndSet(false, true)) {
-                    running.changeComputer(host, false, computer -> use(computer, address, given));
+                if (left.decrementAndGet() == 0 && !found.get()) {
+                    reached.accept(false);
                 }
             });
         }
@@ -214,7 +248,7 @@ public final class AccountHosts {
         long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMs);
         try {
             NvHTTP http = new NvHTTP(address, 0, null, certificate, identity);
-            OkHttpClient client = http.getPinnedClient().newBuilder().followRedirects(false).followSslRedirects(false).build();
+            OkHttpClient client = http.getPinnedClient();
             HttpUrl.Builder url = new HttpUrl.Builder().host(address.address).addPathSegment("serverinfo");
             try (Response info = get(client, url.scheme("http").port(address.port).build(), end)) {
                 if (!info.isSuccessful()) {

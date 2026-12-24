@@ -143,3 +143,35 @@ test('recovery', () => {
   each(receive, (row, name) => assert.equal(account.recoveryReceive({ privateKey: hex(row.private), ...memberOf(row) }, envelopeOf(row)).code, row.expect, name));
   each(answer, (row, name) => assert.equal(account.recoveryAnswer({ privateKey: hex(row.private), key: row.key, id: row.id }, hex(row.envelope)), row.expect, name));
 });
+
+test('invitations', () => {
+  const { keys, links, seal, open, commit, certificate, check, host, friend } = files.invite;
+  const bytes = account.readInvite(keys.code);
+  const made = account.inviteKeys(bytes);
+  assert.equal(account.inviteCode({ topic: account.topicOf(hex(keys.secret)), key: hex(keys.key) }), keys.code);
+  assert.deepEqual([made.topic, made.request.toString('hex'), made.answer.toString('hex')], [keys.topic, keys.request, keys.answer]);
+  each(links, ({ input, code }) => assert.equal(account.readInvite(input).toString('base64url'), code));
+  each(seal, ({ key, nonce, text, envelope }) => assert.equal(account.sealShared({ kind: 4, key: hex(key), nonce: hex(nonce), text }).toString('hex'), envelope));
+  each(open, (row) => assert.equal(account.openInvite(hex(row.key), envelopeOf(row)).toString(), row.text));
+  assert.equal(account.inviteCommit(hex(commit.nonce)), commit.commit);
+  assert.equal(account.inviteHost(hex(certificate.salt), Buffer.from(certificate.certificate, 'base64')), certificate.host);
+  each(check, (row) => assert.equal(account.inviteCheck(Buffer.from(row.ask), Buffer.from(row.waiting), hex(row.nonce)), row.check));
+  each(host, (run, title) => {
+    const invite = { bytes: account.readInvite(run.code), startedAt: 0, waiting: run.waiting, requests: new Map() };
+    each(run.steps, (row) => {
+      if (row.cancel) invite.cancelledAt = row.at;
+      else if (row.id) assert.equal(account.inviteDecide(invite, row.at, row.id, row.number), row.expect, `${title}: ${row.name}`);
+      else {
+        const { code, check: number } = account.inviteReceive(invite, row.at, hex(row.envelope));
+        assert.deepEqual([code, number], [row.expect, row.check], `${title}: ${row.name}`);
+      }
+    });
+  });
+  each(friend, (run, title) => {
+    const session = { bytes: account.readInvite(run.code), ask: Buffer.from(run.ask), nonce: hex(run.nonce) };
+    each(run.steps, (row) => {
+      const { code, check: number, ...shown } = account.inviteAnswer(session, hex(row.envelope));
+      assert.deepEqual([code, number, shown], [row.expect, row.check, row.host ?? {}], `${title}: ${row.name}`);
+    });
+  });
+});

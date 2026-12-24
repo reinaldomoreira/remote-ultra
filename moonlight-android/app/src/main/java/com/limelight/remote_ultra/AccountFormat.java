@@ -1,5 +1,7 @@
 package com.limelight.remote_ultra;
 
+import com.limelight.BuildConfig;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,6 +19,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import okhttp3.HttpUrl;
 import okio.ByteString;
@@ -28,6 +32,8 @@ import okio.ByteString;
  */
 final class AccountFormat {
     static final int MAX_ENVELOPE = 196608;
+    static final int MAX_INVITE_ENVELOPE = 8192;
+    static final int MAX_INVITE_LINK = 2048; // characters: any website can send one
     static final int MAX_LIST = 131072;
     static final int MAX_CERTIFICATE = 2048;
     static final int MAX_NAME = 64;
@@ -43,6 +49,7 @@ final class AccountFormat {
     /** How envelopes between more than two devices start. */
     static final byte JOIN = 2;
     static final byte RECOVERY = 3;
+    static final byte INVITE = 4;
 
     private static final String ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -73,6 +80,16 @@ final class AccountFormat {
     }
 
     record RecoveryKeys(byte[] listen, byte[] request) {}
+
+    /** topic: where the computer listens. */
+    record InviteKeys(String topic, byte[] request, byte[] answer) {}
+
+    /** check: the four digits. answer: null unless it is an approval, whose name and certificate have been checked. */
+    record InviteStep(String code, String check, Json answer) {
+        InviteStep(String code) {
+            this(code, "", null);
+        }
+    }
 
     /** nothing: the other list is only behind, so ours is sent as it is. */
     record MergeAsks(List<String> added, List<String> removed, boolean nothing) {}
@@ -950,6 +967,111 @@ final class AccountFormat {
             } catch (Refusal refusal) {
                 return false; // a secret that doesn't open
             }
+        }
+    }
+
+    // Invitation links
+
+    private static final Pattern INVITE_LINK = Pattern.compile(
+            "(?:https://[^\\s#]+/invite/#|" + Pattern.quote(BuildConfig.INVITE_SCHEME) + ":invite/)?([A-Za-z0-9_-]{44})");
+
+    /** The 33 bytes of the code in a link, or of the code alone. */
+    static byte[] readInvite(String text) {
+        if (text.length() > MAX_INVITE_LINK) {
+            throw new Refusal("bad_code");
+        }
+        int start = 0, end = text.length();
+        while (start < end && isLinkSpace(text.charAt(start))) {
+            start++;
+        }
+        while (end > start && isLinkSpace(text.charAt(end - 1))) {
+            end--;
+        }
+        Matcher link = INVITE_LINK.matcher(text.substring(start, end));
+        ByteString code = link.matches() ? ByteString.decodeBase64(link.group(1)) : null;
+        if (code == null) {
+            throw new Refusal("bad_code");
+        }
+        if (code.getByte(0) != 1) {
+            throw new Refusal("unknown_version");
+        }
+        return code.toByteArray();
+    }
+
+    private static boolean isLinkSpace(char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    }
+
+    static InviteKeys inviteKeys(byte[] code) {
+        return new InviteKeys(hex(Arrays.copyOfRange(code, 1, 17)), AccountCrypto.derive(code, "invite-request"), AccountCrypto.derive(code, "invite-answer"));
+    }
+
+    static byte[] openInvite(byte[] key, byte[] envelope) {
+        if (envelope.length > MAX_INVITE_ENVELOPE) {
+            throw new Refusal("too_large");
+        }
+        return openShared(INVITE, key, envelope);
+    }
+
+    static String inviteCommit(byte[] nonce) {
+        return hex(sha256(AccountCrypto.label("invite-commit"), nonce));
+    }
+
+    static String inviteHost(byte[] salt, byte[] certificate) {
+        return hex(sha256(AccountCrypto.label("invite-host"), salt, certificate));
+    }
+
+    static String inviteCheck(byte[] ask, byte[] waiting, byte[] nonce) {
+        byte[] hash = sha256(AccountCrypto.label("invite-check"), AccountCrypto.sha256(ask), AccountCrypto.sha256(waiting), nonce);
+        String digits = Long.toString(Long.parseLong(hex(Arrays.copyOf(hash, 4)), 16) % 10000);
+        return "0000".substring(digits.length()) + digits;
+    }
+
+    /** What a friend asked with a link. */
+    static final class InviteAsked {
+        final InviteKeys keys;
+        final byte[] ask;
+        final byte[] nonce;
+        private byte[] waiting;
+        private boolean over;
+
+        InviteAsked(byte[] code, byte[] ask, byte[] nonce) {
+            this.keys = inviteKeys(code);
+            this.ask = ask;
+            this.nonce = nonce;
+        }
+
+        InviteStep receive(byte[] envelope) {
+            byte[] bytes = openInvite(keys.answer, envelope);
+            Json answer = Json.parse(bytes);
+            if (!Json.parse(ask).text("id").equals(answer.get("reply_to"))) {
+                throw new Refusal("wrong_answer");
+            }
+            if (over) {
+                return new InviteStep("ended");
+            }
+            String code = answer.text("code");
+            if (code.equals("waiting") && isHex(answer.get("nonce"), 32) && isHex(answer.get("host"), 32)) {
+                if (waiting == null) {
+                    waiting = bytes; // only the first: another one could be made to give any number
+                }
+                if (Arrays.equals(waiting, bytes)) {
+                    return new InviteStep("waiting", inviteCheck(ask, waiting, nonce), null);
+                }
+            }
+            over = true;
+            if (code.equals("refused") || code.equals("busy")) {
+                return new InviteStep(code);
+            }
+            return code.equals("approved") && waiting != null && isName(answer.get("name")) && isPromised(answer)
+                    ? new InviteStep("approved", "", answer) : new InviteStep("ended");
+        }
+
+        /** Whether the certificate is the one that the number covers. */
+        private boolean isPromised(Json answer) {
+            byte[] certificate = readBase64(answer.get("certificate"), MAX_CERTIFICATE);
+            return certificate != null && AccountCrypto.isCertificate(certificate) && isHex(answer.get("salt"), 32) &&
+                    inviteHost(raw(answer.text("salt")), certificate).equals(Json.parse(waiting).get("host"));
         }
     }
 

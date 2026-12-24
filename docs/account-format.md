@@ -1,7 +1,7 @@
 # Account format
 
 For whoever writes or reviews the optional account ([ROADMAP](../ROADMAP.md) 4B): the exact bytes that host, client and
-mailbox exchange. Nothing of it ships yet. `tooling/account-format.mjs` is the reference, for tests only, and
+mailbox exchange. Invitation links (section 10) use the same parts and need no account. Nothing of it ships yet. `tooling/account-format.mjs` is the reference, for tests only, and
 `tooling/account-vectors/*.json` the cases that **every implementation must pass**, with the codes used here. A change
 here changes all three.
 
@@ -177,7 +177,7 @@ At most 196,608 bytes. The first byte says how it is sealed; anything else is dr
 | 1, between devices | sender's key (32) ‖ nonce (12) ‖ sealed text | `D(X25519(sender, receiver), "envelope", sender ‖ receiver)` | 1 ‖ sender ‖ receiver |
 | 2, join | nonce (12) ‖ sealed text | section 5 | 2 |
 | 3, recovery request | nonce (12) ‖ sealed text | `D(R, "recovery-request")` | 3 |
-| 4 | reserved for invitations | | |
+| 4, invitation | nonce (12) ‖ sealed text | section 10 | 4 |
 
 Nonces are random, new for each message. What doesn't open is dropped without an answer (`unreadable`), and so is
 `malformed` text. There is no forward secrecy: who later steals a device key can read recorded messages, which hold
@@ -317,8 +317,6 @@ change one, add a device, or answer for one.
   ignore the limit. Old hosts then refuse every later list, removals included, so the editor warns and names them first.
 - Never go back to an older version because of an error from outside an envelope: the mailbox could cause it. The `code`
   in an answer, or a field in a list, may tell what the other side can do.
-- Invitations (ROADMAP 4B.3) get first byte 4 and labels `invite-…`. A guest is not in the list; the host keeps its
-  limits.
 
 ## 9. What this doesn't protect against
 
@@ -341,6 +339,118 @@ change one, add a device, or answer for one.
 - An account without any host: changes reach only the device that joins. Add a computer before a second client.
 - Flooding: one IP address is enough to use up the free plan in a day, and ten to reach the limit of a topic, also to hold
   back a removal. Saved addresses keep working.
+
+## 10. Invitation links
+
+A link lets a friend **ask** a host for access over the internet. The friend's app shows a number of four digits, the
+friend tells it to the host's owner, and the owner types it at the host, with the access and its end, as for a PIN.
+**G** is the friend's app, **H** the host. No account is needed on either side, and a guest is never in an account's list.
+
+**The code** is 33 bytes in base64url without padding, always 44 characters, and case matters:
+
+| Bytes | What |
+|---|---|
+| 0 | Version, 1. Another one is `unknown_version`: G asks the person to update |
+| 1 to 16 | The mailbox address, the 16 raw bytes of the topic |
+| 17 to 32 | 16 random bytes |
+
+For each link H draws the last 16 bytes and, apart from them, an **address secret** of 32 bytes. The address is the topic
+of that secret (section 7). The secret is not in the link and can't be found from it, so only H can listen there. H sends
+it to nobody but the mailbox, and keeps link and secret in memory only.
+
+**The link** is `<page>#<code>`, with `<page>` from `invitePage` in `packaging/brand.json`: `https://…/invite/`, or empty
+while there is none, which hides the feature, as an empty `mailbox` does. The page's button opens `remote-ultra:invite/<code>`
+(the brand's `scheme`, without `//`). G drops spaces, tabs and line breaks around the text and then takes only
+these three forms, whole: the code, `https://<anything without # or space>/invite/#<code>`, and the button's. All else is
+`bad_code`. Nothing in a link chooses the mailbox: that address is always the program's own. **G sends nothing before the
+person pressed *Ask*.**
+
+**Keys**, with `code` the 33 bytes: `D(code, "invite-request")` from G to H, `D(code, "invite-answer")` from H to G. All
+envelopes have first byte 4 and at most **8,192 bytes** (`too_large`). Extra data is the byte 4. What doesn't open, isn't a
+JSON object or has no valid `id` gets no answer and changes nothing. Unknown fields are ignored.
+
+| Message | Fields |
+|---|---|
+| `ask`, G to H | `type`, `id`: hex 16, `commit`: hex 32, `name`, `certificate`: base64 |
+| `open`, G to H | `type`, `id`, `nonce`: hex 32 |
+| `waiting`, H to G | `reply_to`: the id, `code`, `nonce`: hex 32, `host`: hex 32 |
+| `approved`, H to G | `reply_to`, `code`, `name`, `salt`: hex 32, `certificate`: base64, `addresses` and `network` as in `ring_ok` (section 4) |
+| `refused`, `busy`, H to G | `reply_to`, `code` |
+
+`name` and `certificate` are those of the sender, by the rules of section 3. A host whose certificate doesn't pass them, or has
+another issuer than subject, makes no link. **There is no address to reply to:** H's answer goes back through the mailbox
+as the response to G's request.
+
+**Steps**
+1. G draws `id` and `r`, 32 random bytes, and sends `ask` with `commit = H(L("invite-commit") ‖ r)`. A new press of *Ask* is a
+   new `id` and `r`; G never asks anew by itself.
+2. H remembers the bytes of the `ask` under its id and draws `nonce` and `salt`, 32 random bytes each. It answers `waiting`
+   with `nonce` and `host = H(L("invite-host") ‖ salt ‖ certificate)`, the certificate in DER, always the same bytes for one
+   id. So H is bound to its certificate before the approval, but doesn't show it: public indexes tell which internet address
+   has which certificate. Nobody gets `salt` before `approved`. **G keeps the first `waiting` with its id. Any other one later ends the request.**
+3. G sends `open` with `nonce = r`, at once and then 5 s after each answer. H checks it against `commit`.
+4. **Both compute the number:** the first 4 bytes of `H(L("invite-check") ‖ H(ask text) ‖ H(waiting text) ‖ r)`, modulo 10,000,
+   with zeros in front. G shows it. H shows the request now and not before, with the name as plain text, and **never the
+   number**, nor sends it to its web page or a log: the owner has to hear it from the friend. If the certificate in the
+   `ask` is paired already, H also shows the name stored for that device, and says that approving replaces its name, access
+   and end.
+5. The owner picks a request, chooses access and end, and types four digits. Without an explicit access and end H refuses
+   the call before it looks at the number, and the request keeps waiting. If the digits are the request's number, H stores
+   the friend's certificate as a paired device, and only then answers `open` with `approved`. If it can't be stored, the
+   pairings stay as they were and the request ends without approval. **Any other number, or *Reject*, ends that request**,
+   and no other. **After a wrong number H tells the owner:** if the friend's app says that it was approved, it is at another
+   computer, and the friend must close it.
+
+**The invitation card at H always says:** "No request here, but your friend's app says approved? They are at another
+computer, and must close it." Who made a false link need not contact H at all, and then no notice would come up.
+
+**What H answers**
+- `ask` with a new id, the first that applies: `refused` if the link is over or a field is wrong; `busy` if 4 requests of
+  the link wait, those by PIN not counted; else `waiting`. Only the last is remembered.
+- `ask` with a known id: `waiting` if the bytes are the same and it waits, else `refused`.
+- `open` of a known id, with the right `nonce`: `approved` for 120 s after the approval, `waiting` while it waits, else `refused`.
+- Everything else, unknown types too: `refused`. **None of these answers changes the request that has that id.**
+
+A request **waits** from its `ask`, opened or not, until it is decided, 300 s have passed or the link is over. H remembers
+ids and numbers until the link is over, so an old message starts nothing. **If a number was already given by this link**,
+to a request that is over or not, the new request ends when it is opened.
+
+**The link is over** 24 h after it was made, when the owner cancels it, or when H ends. The time runs on a clock that can't
+be set; if that clock stops while the computer sleeps, the system's clock ends the link too. H stops listening then, but
+if it approved somebody in the last 120 s it goes on until those are over, for that answer only. A new link ends this
+at once. There is one link at a time. H contacts the mailbox for it only from its making to here.
+
+**What G does**
+- `waiting`: shows the number. `refused`, `busy` or anything it can't use, such as an unknown `code`, ends the request, with
+  its own text for the first two. It may be asked again by hand. What doesn't open or has another `reply_to` is ignored.
+- 404 to the first `ask`: the link is over or the computer is off, and G stops. Every other failure, and a 404 later: it
+  sends the same bytes again after 5 s, or after `Retry-After`. It stops by itself 330 s after the first `ask`.
+- `approved`, only after a `waiting`: G adds the computer as it does with a host of the account. Before that it
+  checks that `certificate` is valid (section 3) and that with `salt` it gives the `host` of the `waiting` it kept, or the
+  request ends. It pins that certificate, tries the usable `addresses` (section 4), and takes only one that shows it over
+  HTTPS. A computer that it already knows with another certificate is never
+  changed. From there on it is a normal paired computer: H knows G's certificate
+  from the `ask`, G proves over TLS that it has its key, and there is no other pairing. Without an address that answers it
+  keeps the computer all the same and says that it is approved but can't be reached, with the reason that `network` gives.
+  With no usable address in the answer there is nothing to keep, and it says the same.
+- **No request to a host follows a redirect,** those that only look whether it is online included.
+
+**Why the number is made this way.** It covers both certificates, so it fits that request at that computer only. Whoever has
+the link can open requests under any name, but can't see or change another's: they can't listen, and don't know its id. The
+other way in would be to have the friend open a false link and pass on the number of a request of their own. For that both
+numbers must be equal, and neither side of it can be chosen: the thief's `r` is fixed before H's `nonce` is known, and the
+friend's `r` is shown only after the false host fixed its `nonce`. What is left is chance, 1 in 10,000
+for each request, and there are 4 in five minutes: an unopened one counts, or numbers could be tried without the owner seeing it.
+
+**What this doesn't protect against**
+- Someone who can write in the friend's name: they tell the owner their own number.
+- A false link: the friend sees the computer of whoever made it, which can send `approved` without any number. G says so
+  before *Ask*. The number makes it visible, not impossible: but for chance it fits no request at the
+  owner's computer, or there is none to type it for, hence the notice after a wrong one
+  and the sentence on the card.
+- The mailbox together with someone who has the link: it could answer in place of H and show the friend another computer,
+  as a false link does, or read the messages. It still gets no access to H. The mailbox alone reads and changes nothing.
+- Flooding: whoever has the link can fill the 4 places. The owner cancels it and makes another.
 
 ## Word lists
 

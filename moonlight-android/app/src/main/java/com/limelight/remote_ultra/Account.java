@@ -70,6 +70,9 @@ final class Account {
 
         interface Reply {
             void take(int status, byte[] envelope);
+
+            /** Before take(), if the mailbox says how long to wait. */
+            default void retryAfter(int seconds) {}
         }
     }
 

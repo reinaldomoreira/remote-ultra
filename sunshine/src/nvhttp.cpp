@@ -39,6 +39,7 @@
 #include "remote_ultra/clipboard.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/files.h"
+#include "remote_ultra/invite.h"
 #include "remote_ultra/keys.h"
 #include "remote_ultra/microphone.h"
 #include "remote_ultra/monitors.h"
@@ -816,12 +817,16 @@ namespace nvhttp {
         .address = sess->async_insert_pin.address,
       });
     }
+    remote_ultra::invite::append_to(result);
     return result;
   }
 
   bool cancel_pairing(const std::string_view pairing_id) {
     if (!is_valid_pairing_id(pairing_id)) {
       return false;
+    }
+    if (remote_ultra::invite::reject(pairing_id)) {
+      return true;
     }
 
     std::scoped_lock lock {map_id_sess_mutex()};
@@ -1284,6 +1289,9 @@ namespace nvhttp {
   bool pin(const std::string_view pairing_id, const std::string &pin, std::string name, std::optional<remote_ultra::access::grant_t> grant) {
     if (!is_valid_pairing_id(pairing_id) || !is_valid_pairing_pin(pin) || !is_valid_pairing_name(name)) {
       return false;
+    }
+    if (const auto paired = remote_ultra::invite::approve(pairing_id, pin, name, grant)) {
+      return *paired;
     }
 
     std::shared_ptr<pairing_completion_t> completion;
@@ -2111,6 +2119,7 @@ namespace nvhttp {
     const auto microphone = remote_ultra::microphone::mount(https_server);
     const auto files = remote_ultra::files::mount(https_server);
     const auto account = remote_ultra::account::start();
+    const auto invite = remote_ultra::invite::start();
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);
@@ -2275,6 +2284,23 @@ namespace nvhttp {
     }
     rebuild_client_cert_chain();
     return saved;
+  }
+
+  bool pair_invited(const std::string &name, std::string cert, const remote_ultra::access::grant_t &grant) {
+    std::lock_guard lock {client_auth_mutex()};
+    auto &clients = client_root.named_devices;
+    const auto before = clients;
+    std::erase_if(clients, [&cert](const named_cert_t &client) {
+      return canonical_certificate_pem(client.cert) == cert;
+    });
+    clients.push_back({name, uuid_util::uuid_t::generate().string(), std::move(cert), true, grant});
+    if (!save_state()) {
+      clients = before;
+      return false;
+    }
+    record_access(remote_ultra::connection_log::event_e::approved, clients.back());
+    rebuild_client_cert_chain();
+    return true;
   }
 
   /**

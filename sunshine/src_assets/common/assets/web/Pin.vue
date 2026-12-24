@@ -14,7 +14,7 @@
               {{ pendingPairings.length ? $t('pin.select_pairing') : $t('pin.no_pending_pairings') }}
             </option>
             <option v-for="pairing in pendingPairings" :key="pairing.id" :value="pairing.id">
-              {{ pairing.name || $t('pin.unknown_device') }} — {{ pairing.address || $t('pin.unknown_address') }}
+              {{ pairing.name || $t('pin.unknown_device') }} — {{ pairing.invitation ? $t('remote_ultra.invite_request') : pairing.address || $t('pin.unknown_address') }}
             </option>
           </select>
           <button
@@ -41,7 +41,10 @@
           </span>
           <input v-model="name" type="text" :placeholder="`${$t('pin.device_name')}`" id="name-input" class="form-control" required />
         </div>
-        <AccessChoice v-model="access"></AccessChoice>
+        <div v-if="typeof selectedPairing?.paired_as === 'string'" class="alert alert-warning" id="invite-paired-as">
+          {{ $t('remote_ultra.invite_paired_as') }} <bdi>{{ selectedPairing.paired_as || $t('pin.unknown_device') }}</bdi>
+        </div>
+        <AccessChoice v-model="access" :guest-only="selectedPairing?.invitation"></AccessChoice>
         <button type="submit" class="btn btn-primary" :disabled="!access">
           <forward :size="18" class="icon"></forward>
           {{ $t('pin.send') }}
@@ -52,12 +55,14 @@
       </div>
       <div v-if="status" :class="`alert alert-${status.type}`" role="alert">{{ status.message }}</div>
     </form>
+    <InviteCard></InviteCard>
   </div>
 </template>
 
 <script>
   import Navbar from './Navbar.vue'
   import AccessChoice from './remote_ultra/AccessChoice.vue'
+  import InviteCard from './remote_ultra/InviteCard.vue'
   import { apiFetch } from './fetch_utils'
   import {
     Forward,
@@ -70,6 +75,7 @@
   export default {
     components: {
       AccessChoice,
+      InviteCard,
       Navbar,
       Forward,
       Hash,
@@ -88,6 +94,11 @@
         selectedPairingId: '',
         status: null,
       };
+    },
+    computed: {
+      selectedPairing() {
+        return this.pendingPairings.find((pairing) => pairing.id === this.selectedPairingId);
+      },
     },
     watch: {
       // The answer to whose device it is belongs to one request
@@ -134,6 +145,7 @@
           return;
         }
 
+        const invited = this.selectedPairing?.invitation;
         const body = JSON.stringify({
           pairing_id: this.selectedPairingId,
           pin: this.pin,
@@ -153,7 +165,7 @@
           this.pin = '';
           this.name = '';
         } else {
-          this.status = {type: 'danger', message: this.i18n.t('pin.pair_failure')};
+          this.status = {type: 'danger', message: this.i18n.t(invited ? 'remote_ultra.invite_refused' : 'pin.pair_failure')};
         }
         await this.loadPendingPairings();
       },

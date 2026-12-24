@@ -190,16 +190,6 @@ Item {
         onClosed: Qt.callLater(next)
     }
 
-    component DialogButton: Button {
-        flat: true
-        Keys.onReturnPressed: clicked()
-        Keys.onEnterPressed: clicked()
-        Keys.onRightPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
-        Keys.onLeftPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocusReason)
-        Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
-        Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocusReason)
-    }
-
     component Paragraph: Label {
         Layout.fillWidth: true
         Layout.preferredWidth: 560

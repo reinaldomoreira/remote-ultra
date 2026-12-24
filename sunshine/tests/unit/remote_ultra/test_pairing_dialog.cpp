@@ -3,7 +3,7 @@
  * @brief Test src/remote_ultra/pairing_dialog.cpp
  */
 // test includes
-#include "../../tests_common.h"
+#include "invite_friend.h"
 
 #if defined(SUNSHINE_TRAY) && SUNSHINE_TRAY >= 1
 
@@ -488,6 +488,48 @@ TEST_F(PairingDialogTest, GuestIsPairedWithTheChosenAccess) {
     const auto guest = nvhttp::get_all_clients().front();
     EXPECT_EQ(guest["access"], "view");
     EXPECT_GT(guest["expires_at"], 0);
+  });
+}
+
+TEST_F(PairingDialogTest, WhoComesThroughALinkIsAlwaysAGuest) {
+  expect_passes([]() {
+    config::sunshine.flags[config::flag::FRESH_STATE] = true;  // Never write the paired client to disk.
+    const auto credentials = crypto::gen_creds("Office", 2048);
+    account_peers::mailbox_t mailbox;
+    const auto invite = std::make_shared<remote_ultra::invite::invite_t>(remote_ultra::invite::host_t {
+      .certificate = credentials.x509,
+      .name = "Office",
+      .page = "https://example.com/invite/",
+      .listen = mailbox.functions().listen,
+      .notify = []() {},
+    });
+    const auto guard = remote_ultra::invite::serve(invite);
+    invite->make();
+    account_peers::friend_t guest {invite->status()["link"].get<std::string>(), credentials};
+    ASSERT_EQ(guest.read(mailbox.send(guest.topic(), guest.ask())), "waiting");
+    ASSERT_EQ(guest.read(mailbox.send(guest.topic(), guest.open())), "waiting");
+    nvhttp::test_support::add_client("Laptop of Ana", credentials.x509, true);
+    const auto local = add_request("a");
+
+    const window_t window;
+    ASSERT_EQ(window.requests->topLevelItemCount(), 2);
+    EXPECT_EQ(window.requests->topLevelItem(1)->text(1).toStdString(), "Invitation link");
+    window.choose(guest.id);
+    EXPECT_EQ(window.who->currentIndex(), 2);
+    EXPECT_FALSE(window.who->isEnabled());
+    auto *const paired_as = window.dialog->findChild<QLabel *>("paired_as");
+    EXPECT_TRUE(paired_as->isVisible());
+    EXPECT_TRUE(paired_as->text().contains("Laptop of Ana"));
+    auto *const help = window.dialog->findChild<QLabel *>("help");
+    EXPECT_TRUE(help->text().contains("best in a call"));
+    window.pin->setText("1234");
+    EXPECT_TRUE(window.pair->isEnabled());
+
+    window.choose(local);
+    EXPECT_EQ(window.who->currentIndex(), 0);
+    EXPECT_TRUE(window.who->isEnabled());
+    EXPECT_FALSE(paired_as->isVisible());
+    EXPECT_TRUE(help->text().contains("check the address"));
   });
 }
 

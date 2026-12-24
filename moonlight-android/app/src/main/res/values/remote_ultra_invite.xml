@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Invitation links. In Portuguese in values-pt-rBR/remote_ultra.xml -->
+<resources>
+    <string name="remote_ultra_invite_title">Invitation</string>
+    <string name="remote_ultra_invite_warning">This invitation is for the computer of whoever sent it to you: you will see their computer, not one of yours. Go on only if you know who sent it.\n\nIf you ask for access, the computer\'s owner sees the name of this device (%1$s), your internet address and what you type there. If they give you full control, also what you copy.\n\nNothing is sent until you press \"Ask\".</string>
+    <string name="remote_ultra_invite_ask">Ask</string>
+    <string name="remote_ultra_invite_ask_again">Ask again</string>
+    <string name="remote_ultra_invite_close">Close</string>
+    <string name="remote_ultra_invite_computers">Show my computers</string>
+    <string name="remote_ultra_invite_guide">How to use a VPN</string>
+    <string name="remote_ultra_invite_asking">Asking the computer…</string>
+    <string name="remote_ultra_invite_server_silent">No answer from the server yet. Check your internet.</string>
+    <string name="remote_ultra_invite_number">Tell this number to the computer\'s owner, who has to type it there. Don\'t close this screen until they let you in. The number is valid for 5 minutes.</string>
+    <string name="remote_ultra_invite_adding">\"%1$s\" let you in. Looking for it…</string>
+    <string name="remote_ultra_invite_reached">Done: \"%1$s\" is in your list of computers.</string>
+    <string name="remote_ultra_invite_unreachable">\"%1$s\" let you in and is in your list of computers, but it can\'t be reached from here.</string>
+    <string name="remote_ultra_invite_no_address">\"%1$s\" let you in, but it has no address that can be reached from here, so it was not added to your list of computers.</string>
+    <string name="remote_ultra_invite_other_certificate">\"%1$s\" let you in, but it could not be added: your list already has this computer with another key, and that was not changed. If you trust the invitation, delete the computer from the list and ask for a new one.</string>
+    <string name="remote_ultra_invite_not_saved">\"%1$s\" let you in, but it could not be saved in your list of computers. Check that this device has free space and ask again.</string>
+    <string name="remote_ultra_invite_bad_code">This invitation link is not complete. Copy the whole link and try again.</string>
+    <string name="remote_ultra_invite_unknown_version">This invitation needs a newer version of the app. Update the app and open the link again.</string>
+    <string name="remote_ultra_invite_internet_off">Invitations need the internet. In the settings, turn on \"Contact servers on the internet\" and ask again.</string>
+    <string name="remote_ultra_invite_nobody">The computer did not answer. It is off, or the invitation is over: one lasts 24 hours at most. Ask its owner.</string>
+    <string name="remote_ultra_invite_refused">You were not let in. The number may have been wrong, or the invitation is over. Ask the computer\'s owner.</string>
+    <string name="remote_ultra_invite_busy">Too many people are asking for access to this computer now. Try again in a few minutes.</string>
+    <string name="remote_ultra_invite_timed_out">Nobody let you in within 5 minutes. Talk to the computer\'s owner and try again.</string>
+    <string name="remote_ultra_invite_no_server">The invitations\' server can\'t be reached. Check this device\'s internet connection and ask again.</string>
+    <string name="remote_ultra_invite_add_by_hand">With a VPN on both devices, add the computer by its VPN address and pair with a PIN.</string>
+    <string name="remote_ultra_invite_ended">The computer gave an answer that can\'t be trusted, so the request was ended. Ask its owner for a new invitation.</string>
+    <string name="remote_ultra_invite_network_mapped">Its public address may have changed, or this network blocks it. Use another network or a VPN.</string>
+    <string name="remote_ultra_invite_network_ipv6">It accepts connections from the internet over IPv6 only, which this network may not have. Use another network or a VPN.</string>
+    <string name="remote_ultra_invite_network_cgnat">Its internet provider shares one IPv4 address among customers (CGNAT), so nothing can connect to it. Use a VPN.</string>
+    <string name="remote_ultra_invite_network_unmapped">Its router did not open the ports. Its owner can forward them on the router, or you both use a VPN.</string>
+    <string name="remote_ultra_invite_network_off">Connections from the internet are off on it. Its owner can allow them in the network settings, or you both use a VPN.</string>
+    <string name="remote_ultra_invite_network_unknown">It needs open ports on its router or a VPN.</string>
+</resources>

@@ -80,7 +80,13 @@ final class MailboxClient implements Account.Mailbox {
                 }
                 int code = status;
                 byte[] complete = answer;
-                loop.post(() -> reply.take(code, complete), 0);
+                String wait = response.header("Retry-After", "");
+                loop.post(() -> {
+                    if (wait.matches("[0-9]{1,6}")) {
+                        reply.retryAfter(Integer.parseInt(wait));
+                    }
+                    reply.take(code, complete);
+                }, 0);
             }
         });
     }

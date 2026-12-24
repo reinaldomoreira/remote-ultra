@@ -130,11 +130,13 @@ account: # the optional account, which only host, client and mailbox together ca
   - 'sunshine/src/remote_ultra/access.*'
   - 'sunshine/src/remote_ultra/account*'
   - 'sunshine/src/remote_ultra/interfaces.*'
+  - 'sunshine/src/remote_ultra/invite*'
   - 'sunshine/src/remote_ultra/mailbox_client.*'
   - 'sunshine/src/remote_ultra/state_file.*'
   - 'moonlight-qt/app/backend/computermanager.*'
   - 'moonlight-qt/app/backend/nvhttp.*' # which certificates it trusts
   - 'moonlight-qt/app/remote_ultra/account*'
+  - 'moonlight-qt/app/remote_ultra/invite*'
   - 'moonlight-qt/app/remote_ultra/mailboxclient.*'
   - 'moonlight-qt/tests/account_client/**'
   - 'mailbox/*.mjs'
@@ -180,6 +182,7 @@ packaging-windows: # the Windows installer with host and client, and the update 
   - 'sunshine/src/remote_ultra/windows/**'
 tooling:
   - 'tooling/**'
+  - 'docs/invite/**'
   - 'mailbox/**'
   - '.githooks/**'
   - 'packaging/**'

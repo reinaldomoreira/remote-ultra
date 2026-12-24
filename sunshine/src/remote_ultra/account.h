@@ -147,11 +147,36 @@ namespace remote_ultra::account {
   };
 
   /**
+   * @brief Get the certificate of this host in the form that other devices keep.
+   *
+   * @param pem Certificate in PEM.
+   * @return Certificate in DER.
+   * @throws account_format::refusal_t `certificate` when they would not take it, as when an authority issued it, which changes it often.
+   */
+  std::string own_certificate(const std::string &pem);
+
+  /**
+   * @brief Add to an answer how clients reach this host.
+   *
+   * @param answer Answer to fill.
+   */
+  void add_addresses(nlohmann::json &answer);
+
+  /**
    * @brief Load the account of this host. Does nothing while there is no mailbox.
    *
    * @return Guard that ends it.
    */
   [[nodiscard]] std::shared_ptr<void> start();
+
+  /**
+   * @brief Answer a request of the web UI that changes something, if it is JSON from an authenticated user with a CSRF token.
+   *
+   * @param response Response.
+   * @param request Request.
+   * @param act Makes the change. What it throws becomes the `error` of the answer: the reason of a refusal, or `failed`.
+   */
+  void change(const confighttp::resp_https_t &response, const confighttp::req_https_t &request, const std::function<void()> &act);
 
   /**
    * @brief Add the routes of the account to the web UI.

@@ -21,6 +21,8 @@
 #include <QWeakPointer>
 #include <QVector>
 
+#include <functional>
+
 class ComputerManager;
 
 class DelayedFlushThread : public QThread
@@ -235,7 +237,8 @@ public:
     void addNewHost(NvAddress address, bool mdns, QString name = QString(), NvAddress mdnsIpv6Address = NvAddress());
 
     // In remote_ultra/accounthosts.cpp
-    bool addAccountHost(const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses);
+    bool addAccountHost(const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses,
+                        const std::function<void(bool reached)>& done = {});
 
     QString generatePinString();
 

@@ -36,6 +36,9 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        // It shows the names of computers and apps
+        ToolTip.toolTip.contentItem.textFormat = Text.PlainText
+
         // Show the window according to the user's preferences
         if (SystemProperties.hasDesktopEnvironment) {
             if (StreamingPreferences.uiDisplayMode == StreamingPreferences.UI_MAXIMIZED) {
@@ -90,6 +93,7 @@ ApplicationWindow {
         visible: false
         font: ToolTip.toolTip.font
         text: ToolTip.toolTip.text
+        textFormat: Text.PlainText
     }
 
     // This configures the maximum width of the singleton attached QML ToolTip. If left unconstrained,
@@ -269,6 +273,7 @@ ApplicationWindow {
             visible: toolBar.width > 700
             anchors.fill: parent
             text: stackView.currentItem.objectName
+            textFormat: Text.PlainText
             font.pointSize: 20
             elide: Label.ElideRight
             horizontalAlignment: Qt.AlignHCenter
@@ -308,6 +313,7 @@ ApplicationWindow {
                 // the remaining space in the RowLayout. To "hide" it, we
                 // just set the text to empty string.
                 text: !titleLabel.visible ? stackView.currentItem.objectName : ""
+                textFormat: Text.PlainText
             }
 
             Label {
@@ -505,6 +511,7 @@ ApplicationWindow {
 
     UpdateDialog {}
     AccountDialogs {}
+    InviteDialog { id: inviteDialog }
 
     // This dialog appears when quitting via keyboard or gamepad button
     NavigableMessageDialog {
@@ -540,7 +547,7 @@ ApplicationWindow {
 
     NavigableDialog {
         id: addPcDialog
-        property string label: qsTr("Enter the IP address of your host PC:")
+        property string label: inviteDialog.addPcLabel || qsTr("Enter the IP address of your host PC:")
 
         standardButtons: Dialog.Ok | Dialog.Cancel
 
@@ -554,7 +561,7 @@ ApplicationWindow {
         }
 
         onAccepted: {
-            if (editText.text) {
+            if (editText.text && !inviteDialog.take(editText.text)) {
                 ComputerManager.addNewHostManually(editText.text.trim())
             }
         }

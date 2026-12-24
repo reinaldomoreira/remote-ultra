@@ -46,6 +46,18 @@ bool Launcher::start(const QStringList& arguments, const QString& reconnectAttem
     return process.startDetached();
 }
 
+bool Launcher::startMainWindow(const QStringList& arguments)
+{
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.remove(LAUNCHED_VARIABLE);
+
+    QProcess process;
+    process.setProgram(program());
+    process.setArguments(arguments);
+    process.setProcessEnvironment(environment);
+    return process.startDetached();
+}
+
 bool Launcher::isLaunchedProcess()
 {
     return qEnvironmentVariableIsSet(LAUNCHED_VARIABLE);

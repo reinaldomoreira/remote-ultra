@@ -19,6 +19,7 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.remote_ultra.Internet;
+import com.limelight.remote_ultra.InviteActivity;
 import com.limelight.remote_ultra.LocalNetwork;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
@@ -319,6 +320,11 @@ public class AddComputerManually extends Activity {
 
         if (hostAddress.length() == 0) {
             Toast.makeText(AddComputerManually.this, getResources().getString(R.string.addpc_enter_ip), Toast.LENGTH_LONG).show();
+            return true;
+        }
+
+        if (InviteActivity.open(this, hostAddress)) {
+            finish();
             return true;
         }
 

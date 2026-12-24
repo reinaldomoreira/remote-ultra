@@ -11,10 +11,13 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.ComponentName;
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
@@ -24,6 +27,7 @@ import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.preference.PreferenceManager;
+import android.util.Base64;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -34,6 +38,7 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
 
+import com.limelight.BuildConfig;
 import com.limelight.PcView;
 import com.limelight.R;
 import com.limelight.preferences.StreamSettings;
@@ -47,7 +52,9 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Walks through the screens of the account on an emulated phone, as a person with a screen reader would: it finds everything by
@@ -112,6 +119,7 @@ public final class AccountWalk extends Instrumentation {
             }
         }
         lists = Json.parse(bytes.toByteArray());
+        invitation();
         runOnMainSync(() -> {
             mine = peer("laptop");
             phone = peer("phone");
@@ -143,6 +151,60 @@ public final class AccountWalk extends Instrumentation {
         await("the settings again", () -> shown == settings && settings.hasWindowFocus());
         runOnMainSync(settings::finish);
         await("the list of computers", () -> shown instanceof PcView);
+    }
+
+    /** A link that another app opens, up to the approval. The app without an address for such links hides all of this. */
+    private void invitation() throws Exception {
+        Activity list = shown;
+        Uri link = Uri.parse(BuildConfig.INVITE_SCHEME + ":invite/");
+        Intent opens = new Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(getTargetContext().getPackageName())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PackageManager packages = getTargetContext().getPackageManager();
+        ComponentName screen = new ComponentName(getTargetContext(), InviteActivity.class);
+        if (InviteActivity.invites == null) {
+            assertNull(packages.resolveActivity(opens, 0));
+        }
+        InvitePeer computer = new InvitePeer(mailbox, AccountPeer.certificateOf(lists, "desk"));
+        ArrayList<Consumer<String>> added = new ArrayList<>();
+        BiFunction<Context, byte[], Invite> before = InviteActivity.invites;
+        packages.setComponentEnabledSetting(screen, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+        try {
+            runOnMainSync(() -> InviteActivity.invites = (context, code) -> new Invite(code, new Invite.Config(mailbox,
+                    () -> AccountFormat.readBase64(AccountPeer.certificateOf(lists, "phone"), AccountFormat.MAX_CERTIFICATE), "phone", () -> true,
+                    (certificate, name, addresses, result) -> added.add(result), () -> mailbox.loop.nowMs / 1000, mailbox.loop)));
+            getTargetContext().startActivity(opens);
+            await("the invitation", () -> shown instanceof InviteActivity && shown.hasWindowFocus());
+            node(text(R.string.remote_ultra_invite_bad_code));
+            assertUncovered(shown.getWindow(), true);
+
+            // Another link takes the place of one that asks nothing
+            getTargetContext().startActivity(opens.setData(Uri.parse(link + Base64.encodeToString(computer.code, Base64.URL_SAFE | Base64.NO_WRAP))));
+            node(text(R.string.remote_ultra_invite_warning, "phone"));
+            shoot("invitation");
+            settle();
+            assertTrue(computer.received.isEmpty());
+            click(R.string.remote_ultra_invite_ask);
+            settle();
+            node(text(R.string.remote_ultra_invite_number));
+            String number = AccountPage.spelled(computer.number);
+            node(number);
+            shoot("invitation-number");
+            getTargetContext().startActivity(opens.setData(link)); // it must not end the request
+            turn(true);
+            node(number);
+            shoot("invitation-turned");
+            turn(false);
+            onMain(() -> computer.decided = "approved", 5);
+            node(text(R.string.remote_ultra_invite_adding, "desk"));
+            runOnMainSync(() -> added.get(0).accept("unreachable"));
+            node(text(R.string.remote_ultra_invite_unreachable, "desk") + "\n\n" + text(R.string.remote_ultra_invite_network_cgnat));
+            shoot("invitation-unreachable");
+            click(R.string.remote_ultra_invite_computers);
+            await("the list of computers", () -> shown == list && list.hasWindowFocus());
+        } finally {
+            runOnMainSync(() -> InviteActivity.invites = before);
+            packages.setComponentEnabledSetting(screen, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
+        }
     }
 
     private void create() throws Exception {

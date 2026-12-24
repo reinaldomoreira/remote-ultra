@@ -81,6 +81,17 @@ expect_width() {
     fail "$2: $(grep width "$client" || true)"
   }
 }
+# A link opens the client, once invitations have a page
+links=/usr/share/applications/$id.invite.desktop
+check_links() {
+  if [ -z "$(jq -r .invitePage /packaging/brand.json)" ]; then
+    [ ! -e "$links" ] || fail 'invitation links are registered without a page'
+    return
+  fi
+  desktop-file-validate "$links"
+  grep -qx "MimeType=x-scheme-handler/$(jq -r .scheme /packaging/brand.json);" "$links" || fail 'invitation links do not open the client'
+  ! as_tester "$slug" invite --version 2> /dev/null || fail 'the client took an option as an invitation'
+}
 check_client() {
   as_tester xvfb-run -a "$slug" --version
   start_client
@@ -91,12 +102,13 @@ check_client() {
   expect_width 1111 'the client took over the settings again'
   grep -qx width=4321 "$stock_client/Moonlight.conf" || fail "the client changed stock Moonlight's settings"
   desktop-file-validate "/usr/share/applications/$id.desktop"
+  check_links
 }
 
 # After the removal
 check_removed() {
   local left
-  for left in "/opt/$slug" "/usr/bin/$slug" /usr/bin/sunshine "/usr/share/applications/$id.desktop"; do
+  for left in "/opt/$slug" "/usr/bin/$slug" /usr/bin/sunshine "/usr/share/applications/$id.desktop" "$links"; do
     [ ! -e "$left" ] || fail "$left is left"
   done
   grep -q Before "$config/sunshine.conf" || fail 'the settings of the host are gone'

@@ -3,7 +3,7 @@
  * @brief Test src/remote_ultra/account_format.cpp with the vectors that host, client and mailbox share.
  */
 // test includes
-#include "account_peers.h"
+#include "invite_friend.h"
 
 // standard includes
 #include <fstream>
@@ -219,6 +219,44 @@ namespace {
   TEST(AccountFormatTest, HostsAnswerRecoveries) {
     each(vectors("recovery")["receive"], "expect", [](const json &row) {
       return judge_recovery({.private_key = unhex(row["private"]), .key = unhex(row["key"]), .list = text(row, "list")}, envelope_of(row)).code;
+    });
+  }
+
+  TEST(AccountFormatTest, KeysOfAnInvitationFollowFromItsCode) {
+    const auto keys = vectors("invite")["keys"];
+    const auto code = invite_code(unhex(keys["secret"]), unhex(keys["key"]));
+    EXPECT_EQ(keys["code"], invite_text(code));
+    EXPECT_EQ(code, code_of(keys["code"].get<std::string>()));
+    EXPECT_EQ(keys["request"], to_hex(invite_keys(code).request));
+    EXPECT_EQ(keys["answer"], to_hex(invite_keys(code).answer));
+  }
+
+  TEST(AccountFormatTest, SealedInvitationHasTheSameBytes) {
+    each(vectors("invite")["seal"], "envelope", [](const json &row) {
+      return to_hex(seal_shared(invite_envelope, unhex(row["key"]), unhex(row["nonce"]), text(row, "text")));
+    });
+  }
+
+  TEST(AccountFormatTest, OnlyRightInvitationsOpen) {
+    each(vectors("invite")["open"], "text", [](const json &row) {
+      try {
+        return read_invite_message(unhex(row["key"]), envelope_of(row)).text;
+      } catch (const refusal_t &refusal) {
+        if (refusal.what() == std::string {"malformed"}) {
+          return text(row, "text");  // it opened, but is no request
+        }
+        throw;
+      }
+    });
+  }
+
+  TEST(AccountFormatTest, PromisesAndNumbersOfAnInvitationAreTheSame) {
+    const auto rows = vectors("invite");
+    EXPECT_EQ(rows["commit"]["commit"], to_hex(invite_commit(unhex(rows["commit"]["nonce"]))));
+    const auto &host = rows["certificate"];
+    EXPECT_EQ(host["host"], to_hex(invite_host(unhex(host["salt"]), from_base64(text(host, "certificate"), max_certificate).value())));
+    each(rows["check"], "check", [](const json &row) {
+      return invite_check(text(row, "ask"), text(row, "waiting"), unhex(row["nonce"]));
     });
   }
 

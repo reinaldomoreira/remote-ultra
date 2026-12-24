@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
-import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -25,7 +24,6 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
@@ -57,7 +55,6 @@ import java.util.Map;
  */
 public final class AccountActivity extends Activity {
     private static final int SAVE = 1;
-    private static final int WIDEST_DP = 600;
     private static final String NEW_WORDS = "new_words"; // that some wait, and not which
 
     private final Object key = new Object(); // for the page, which outlives this
@@ -93,18 +90,7 @@ public final class AccountActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             root.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         }
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            int side = Math.max(0, dp(getResources().getConfiguration().screenWidthDp - WIDEST_DP) / 2);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Insets camera = insets.getInsets(WindowInsets.Type.displayCutout());
-                view.setPadding(Math.max(side, camera.left), 0, Math.max(side, camera.right),
-                        insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()).bottom);
-            }
-            else {
-                view.setPadding(side, 0, side, insets.getSystemWindowInsetBottom());
-            }
-            return insets;
-        });
+        AccountScreens.fit(this, root);
         covered = findViewById(R.id.remoteUltraAccountCovered);
         busy = findViewById(R.id.remoteUltraAccountBusy);
         scroll = findViewById(R.id.remoteUltraAccountScroll);
@@ -176,11 +162,8 @@ public final class AccountActivity extends Activity {
     @Override
     public boolean dispatchTouchEvent(MotionEvent touch) {
         boolean handled = super.dispatchTouchEvent(touch);
-        if ((touch.getFlags() & MotionEvent.FLAG_WINDOW_IS_OBSCURED) != 0) {
-            covered.setVisibility(View.VISIBLE);
-        }
-        else if (touch.getActionMasked() == MotionEvent.ACTION_UP) { // not before, as it moves what is under the finger
-            covered.setVisibility(View.GONE);
+        if (covered != null) {
+            AccountScreens.explain(covered, touch);
         }
         return handled;
     }

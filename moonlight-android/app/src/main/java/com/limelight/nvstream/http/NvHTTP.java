@@ -349,6 +349,8 @@ public class NvHTTP {
                 .connectTimeout(LONG_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
                 .proxy(Proxy.NO_PROXY)
                 .fastFallback(false)
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .build();
 
         httpClientShortConnectTimeout = httpClientLongConnectTimeout.newBuilder()

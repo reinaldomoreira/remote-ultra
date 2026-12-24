@@ -52,6 +52,20 @@ public class ServerInfoTest {
     }
 
     @Test
+    public void redirect_isNotFollowed() throws Exception {
+        try (MockWebServer elsewhere = new MockWebServer(); MockWebServer server = new MockWebServer()) {
+            elsewhere.start();
+            server.enqueue(new MockResponse.Builder().code(302).setHeader("Location", elsewhere.url("/serverinfo").toString()).build());
+            server.start();
+            NvHTTP http = new NvHTTP(new ComputerDetails.AddressTuple("127.0.0.1", server.getPort()), 0, null, null, new HostTrustTest.NoClientCertificate());
+
+            assertThrows(IOException.class, () -> http.getComputerDetails(false));
+            assertEquals(1, server.getRequestCount());
+            assertEquals(0, elsewhere.getRequestCount());
+        }
+    }
+
+    @Test
     public void httpsPortThatIsNoNumber_isAnUnreadableAnswer() {
         assertThrows(IOException.class, () -> poll("x", "47989"));
     }

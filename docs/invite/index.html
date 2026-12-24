@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- `node --test tooling/invite-page.test.mjs` prints the new hashes after a change to the style or the script. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'sha256-ATKWjauUf4iWFHIgWgdxGgHRmS2gUL6zTYba3gGEv38='; script-src 'sha256-yEm/QCop00J05AMmxRZW8Ve4htm/PJn1y9IzH55QRvI='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Remote Ultra</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 92 92'%3E%3Crect width='92' height='92' rx='20' fill='%231F3A5F'/%3E%3Crect x='20' y='26' width='52' height='36' rx='4' fill='%23FFF'/%3E%3C/svg%3E">
+<style>
+:root { --page: #eef2f7; --card: #fff; --text: #1b2430; --quiet: #4a5768; --line: #76859a; --accent: #1f3a5f; --on-accent: #fff; }
+@media (prefers-color-scheme: dark) {
+  :root { --page: #10151c; --card: #1a222d; --text: #e8edf4; --quiet: #b3bfce; --line: #76859a; --accent: #a5c8f2; --on-accent: #0d1520; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 1rem; background: var(--page); color: var(--text); font: 1.0625rem/1.55 system-ui, sans-serif; }
+main { max-width: 36rem; margin: 4vh auto; padding: 1.5rem; background: var(--card); border-radius: 1rem; overflow-wrap: break-word; }
+h1 { margin: 0 0 1rem; font-size: 1.6rem; line-height: 1.25; }
+h2 { margin: 1.75rem 0 .5rem; font-size: 1.1rem; }
+p, ol { margin: 0 0 1rem; }
+ol { padding-left: 1.4rem; }
+li { margin-bottom: .35rem; }
+a { color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.actions > * { flex: 1 1 13rem; min-height: 3rem; padding: .7rem 1rem; border: 2px solid var(--line); border-radius: .6rem; background: none; color: var(--accent); font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
+.actions > .main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+#status { min-height: 1.55em; margin: .5rem 0 0; }
+.quiet { margin: 1.5rem 0 0; color: var(--quiet); font-size: .95rem; }
+</style>
+</head>
+<body>
+<noscript><p>This page needs JavaScript to read the invitation.</p><p lang="pt-BR">Esta página precisa de JavaScript para ler o convite.</p></noscript>
+<main id="page" hidden>
+  <section id="bad" hidden>
+    <h1 data-text="badTitle"></h1>
+    <p data-text="badText"></p>
+  </section>
+  <section id="invitation" hidden>
+    <h1 data-text="title"></h1>
+    <p data-text="what"></p>
+    <p data-text="nothingYet"></p>
+    <p id="noApp" hidden><strong data-text="noApp"></strong></p>
+    <div class="actions">
+      <a id="open" class="main" data-text="open"></a>
+      <button id="copy" type="button" data-text="copy"></button>
+    </div>
+    <p id="status" role="status"></p>
+    <div id="steps">
+      <h2 data-text="stepsTitle"></h2>
+      <ol>
+        <li data-text="stepAsk"></li>
+        <li data-text="stepNumber"></li>
+        <li data-text="stepApproved"></li>
+      </ol>
+      <h2 data-text="missingTitle"></h2>
+      <p data-text="missing"></p>
+      <p><a href="https://github.com/reinaldomoreira/remote-ultra/releases/latest" rel="noreferrer" data-text="download"></a></p>
+    </div>
+    <p class="quiet" data-text="private"></p>
+  </section>
+</main>
+<script>
+'use strict';
+const NAME = 'Remote Ultra';
+const SCHEME = 'remote-ultra';
+const TEXTS = {
+  'en': {
+    badTitle: 'This link is incomplete',
+    badText: 'Part of the invitation is missing. Copy the whole link again, or ask the person who sent it for a new one.',
+    title: 'You are invited to connect to a computer',
+    what: `Someone sent you this link so that you can see their computer, and perhaps use it, from yours. It works with ${NAME}, a free program.`,
+    nothingYet: 'Nothing is shared until you press Ask in the app. Continue only if you know who sent you the link.',
+    noApp: 'There is no app for this device. Copy the link and open it on a computer with Windows, macOS or Linux, or on an Android phone.',
+    open: 'Open in the app',
+    copy: 'Copy the link',
+    copied: 'Link copied.',
+    notCopied: 'The browser did not allow it. Copy the address of this page instead.',
+    stepsTitle: 'What happens next',
+    stepAsk: 'The app shows what the other person will see about you. Press Ask to go on.',
+    stepNumber: 'It shows a 4-digit number. Tell it to the person who invited you.',
+    stepApproved: 'They type it on their computer and choose what you can do. Then the app connects.',
+    missingTitle: 'Did nothing open?',
+    missing: `Install ${NAME} and come back to this link. If the button still does nothing, copy the link and paste it into Add PC manually in the app.`,
+    download: `Download ${NAME}`,
+    private: 'The invitation stays in your browser: this page does not send it anywhere.',
+  },
+  'pt-BR': {
+    badTitle: 'Este link está incompleto',
+    badText: 'Falta uma parte do convite. Copie o link inteiro de novo ou peça outro a quem o enviou.',
+    title: 'Você recebeu um convite para se conectar a um computador',
+    what: `Este link serve para ver, e talvez usar, o computador de quem o enviou, a partir do seu. Ele funciona com o ${NAME}, um programa gratuito.`,
+    nothingYet: 'Nada é compartilhado até você clicar em Pedir no aplicativo. Continue só se souber quem enviou o link.',
+    noApp: 'Não há aplicativo para este dispositivo. Copie o link e abra-o em um computador com Windows, macOS ou Linux, ou em um celular Android.',
+    open: 'Abrir no aplicativo',
+    copy: 'Copiar o link',
+    copied: 'Link copiado.',
+    notCopied: 'O navegador não permitiu. Copie o endereço desta página.',
+    stepsTitle: 'O que acontece depois',
+    stepAsk: 'O aplicativo mostra o que a outra pessoa verá sobre você. Clique em Pedir para continuar.',
+    stepNumber: 'Ele mostra um número de 4 dígitos. Diga-o a quem convidou você.',
+    stepApproved: 'A pessoa digita o número no computador dela e escolhe o que você pode fazer. Então o aplicativo se conecta.',
+    missingTitle: 'Nada abriu?',
+    missing: `Instale o ${NAME} e volte a este link. Se o botão ainda não fizer nada, copie o link e cole-o em Adicionar PC manualmente, no aplicativo.`,
+    download: `Baixar o ${NAME}`,
+    private: 'O convite fica no seu navegador: esta página não o envia a lugar nenhum.',
+  },
+};
+
+const byId = (id) => document.getElementById(id);
+const known = navigator.languages.map((l) => l.toLowerCase().split('-')[0]).find((l) => l === 'en' || l === 'pt');
+const language = known === 'pt' ? 'pt-BR' : 'en';
+const texts = TEXTS[language];
+// An iPad says that it is a Mac, but no Mac has a touch screen.
+const noApp = !/Android/.test(navigator.userAgent) &&
+  (/iPhone|iPad|iPod|Mobile/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+let code;
+
+function show() {
+  code = /^#([A-Za-z0-9_-]{44})$/.exec(location.hash)?.[1];
+  byId('bad').hidden = Boolean(code);
+  byId('invitation').hidden = !code;
+  byId('status').textContent = '';
+  if (code) byId('open').href = `${SCHEME}:invite/${code}`;
+  else byId('open').removeAttribute('href');
+  document.title = `${code ? texts.title : texts.badTitle} - ${NAME}`;
+}
+
+document.documentElement.lang = language;
+for (const element of document.querySelectorAll('[data-text]')) element.textContent = texts[element.dataset.text];
+byId('noApp').hidden = !noApp;
+byId('open').hidden = noApp;
+byId('steps').hidden = noApp;
+byId('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(`${location.href.split(/[?#]/)[0]}#${code}`);
+    byId('status').textContent = texts.copied;
+  } catch {
+    byId('status').textContent = texts.notCopied;
+  }
+});
+addEventListener('hashchange', show); // another link pasted into the same tab
+show();
+byId('page').hidden = false;
+</script>
+</body>
+</html>

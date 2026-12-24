@@ -28,3 +28,7 @@ printf '#!/bin/sh\nexec "/opt/%s/AppRun" "$@"\n' "$slug" > "$root/usr/bin/$slug"
 chmod 755 "$root/usr/bin/$slug"
 install -Dm 644 "$here/icon.svg" "$share/icons/hicolor/scalable/apps/$id.svg"
 sed -e "s|@name@|$name|" -e "s|@slug@|$slug|" -e "s|@id@|$id|" "$here/app.desktop" > "$share/applications/$id.desktop"
+if [ -n "$(brand invitePage)" ]; then
+  sed -e "s|@name@|$name|" -e "s|@slug@|$slug|" -e "s|@id@|$id|" -e "s|@scheme@|$(brand scheme)|" "$here/invite.desktop" \
+    > "$share/applications/$id.invite.desktop"
+fi

@@ -184,37 +184,6 @@ namespace remote_ultra::account {
       return !ec;
     }
 
-    /**
-     * @brief Add to an answer how clients reach this host.
-     *
-     * @param answer Answer to fill.
-     */
-    void add_addresses(json &answer) {
-      const auto status = reachability::status();
-      const auto text = [&status](const char *name) {
-        return status.at(name).get<std::string>();
-      };
-      answer["network"] = reachability::summary_t {text("external_ip"), text("ipv6"), text("v4"), text("v6")}.network();
-
-      std::vector<std::string> texts {text("external_ip"), text("ipv6")};
-      for (const auto &entry : interfaces::addresses()) {
-        if (entry.stable) {
-          texts.push_back(entry.address.to_string());
-        }
-      }
-      auto addresses = json::array();
-      std::vector<boost::asio::ip::address> added;
-      for (const auto &entry : texts) {
-        boost::system::error_code ec;
-        const auto address = boost::asio::ip::make_address(entry, ec);  // the first one may be a name
-        if (!ec && format::is_usable(address) && !std::ranges::contains(added, address) && added.size() < format::max_addresses) {
-          added.push_back(address);
-          addresses.push_back({{"ip", address.to_string()}, {"port", net::map_port(nvhttp::PORT_HTTP)}});
-        }
-      }
-      answer["addresses"] = std::move(addresses);
-    }
-
     std::string nonce() {
       return crypto::rand(12);
     }
@@ -248,6 +217,41 @@ namespace remote_ultra::account {
       return current;
     }
   }  // namespace
+
+  std::string own_certificate(const std::string &pem) {
+    const auto certificate = to_der(pem);
+    const auto x509 = format::certificate(certificate);
+    if (!x509 || certificate.size() > format::max_certificate || X509_NAME_cmp(X509_get_issuer_name(x509.get()), X509_get_subject_name(x509.get())) != 0) {
+      throw refusal_t {"certificate"};
+    }
+    return certificate;
+  }
+
+  void add_addresses(json &answer) {
+    const auto status = reachability::status();
+    const auto text = [&status](const char *name) {
+      return status.at(name).get<std::string>();
+    };
+    answer["network"] = reachability::summary_t {text("external_ip"), text("ipv6"), text("v4"), text("v6")}.network();
+
+    std::vector<std::string> texts {text("external_ip"), text("ipv6")};
+    for (const auto &entry : interfaces::addresses()) {
+      if (entry.stable) {
+        texts.push_back(entry.address.to_string());
+      }
+    }
+    auto addresses = json::array();
+    std::vector<boost::asio::ip::address> added;
+    for (const auto &entry : texts) {
+      boost::system::error_code ec;
+      const auto address = boost::asio::ip::make_address(entry, ec);  // the first one may be a name
+      if (!ec && format::is_usable(address) && !std::ranges::contains(added, address) && added.size() < format::max_addresses) {
+        added.push_back(address);
+        addresses.push_back({{"ip", address.to_string()}, {"port", net::map_port(nvhttp::PORT_HTTP)}});
+      }
+    }
+    answer["addresses"] = std::move(addresses);
+  }
 
   account_t::account_t(host_t host):
       host {std::move(host)} {
@@ -408,11 +412,7 @@ namespace remote_ultra::account {
       throw refusal_t {"joining"};
     }
     const auto keys = format::join_keys(format::normalize_code(code));
-    const auto certificate = to_der(host.certificate);
-    const auto x509 = format::certificate(certificate);
-    if (!x509 || certificate.size() > format::max_certificate || X509_NAME_cmp(X509_get_issuer_name(x509.get()), X509_get_subject_name(x509.get())) != 0) {
-      throw refusal_t {"certificate"};
-    }
+    const auto certificate = own_certificate(host.certificate);
 
     auto started = std::make_shared<attempt_t>();
     started->keys = keys;
@@ -664,6 +664,21 @@ namespace remote_ultra::account {
             }};
   }
 
+  void change(const confighttp::resp_https_t &response, const confighttp::req_https_t &request, const std::function<void()> &act) {
+    if (!confighttp::check_content_type(response, request, "application/json") || !confighttp::authenticate(response, request) || !confighttp::validate_csrf_token(response, request, confighttp::get_client_id(request))) {
+      return;
+    }
+    try {
+      act();
+      confighttp::send_response(response, {{"status", true}});
+    } catch (const refusal_t &refusal) {
+      confighttp::bad_request(response, refusal.what());
+    } catch (const std::exception &e) {
+      BOOST_LOG(error) << request->path << ": "sv << e.what();
+      confighttp::bad_request(response, "failed");
+    }
+  }
+
   void add_routes(confighttp::https_server_t &server) {
     using confighttp::req_https_t;
     using confighttp::resp_https_t;
@@ -677,22 +692,13 @@ namespace remote_ultra::account {
 
     const auto add = [&server](std::string_view path, void (*act)(account_t &account, const std::string &body)) {
       server.resource[confighttp::web_ui_route("^/api/account/"s.append(path).append("$"))]["POST"] = [act](const resp_https_t &response, const req_https_t &request) {
-        if (!confighttp::check_content_type(response, request, "application/json") || !confighttp::authenticate(response, request) || !confighttp::validate_csrf_token(response, request, confighttp::get_client_id(request))) {
-          return;
-        }
-        try {
+        change(response, request, [&]() {
           const auto account = get_current();
           if (!account) {
             throw refusal_t {"unavailable"};
           }
           act(*account, request->content.string());
-          confighttp::send_response(response, {{"status", true}});
-        } catch (const refusal_t &refusal) {
-          confighttp::bad_request(response, refusal.what());
-        } catch (const std::exception &e) {
-          BOOST_LOG(error) << "Account: "sv << e.what();
-          confighttp::bad_request(response, "failed");
-        }
+        });
       };
     };
     add("join", [](account_t &account, const std::string &body) {

@@ -194,6 +194,24 @@ private slots:
         }
     }
 
+    void nameOfAHostIsShortAndVisible()
+    {
+        Host host("200 OK", {}, serverInfo("Of&#x202E;fice&#10;" + QByteArray(200, 'a'), "1"));
+        Client http(host);
+        QCOMPARE(NvComputer(http, http.getServerInfo(NvHTTP::NVLL_NONE)).name, "Office" + QString(58, 'a'));
+    }
+
+    void staysWithTheHostThatItAsked()
+    {
+        Host other("200 OK", {}, "<root status_code=\"200\"/>");
+        Host host("302 Found", "Location: " + other.url().toEncoded() + "/serverinfo\r\n");
+
+        QVERIFY_EXCEPTION_THROWN(Client(host).getServerInfo(NvHTTP::NVLL_NONE), GfeHttpResponseException);
+
+        QCOMPARE(host.requests.size(), 1);
+        QVERIFY(other.requests.isEmpty());
+    }
+
     void cleanup()
     {
         QSslConfiguration::setDefaultConfiguration(m_DefaultConfig);

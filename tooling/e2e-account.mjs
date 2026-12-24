@@ -1,16 +1,18 @@
-// The optional account, real parts together on one Linux machine: our host, our client and the mailbox of mailbox/node.mjs.
+// The optional account and invitation links, real parts together on one Linux machine: our host, our client and the mailbox of mailbox/node.mjs.
 //   node tooling/e2e-account.mjs --host <sunshine> --client <AppRun> --account-client <account-client>
 // On top of e2e-stream.mjs, with its rules and limits, in software. --account-client is moonlight-qt/tests/account_client:
 // the client's account without its windows, on the settings that the client itself then streams with. The machine needs an
 // address besides 127.0.0.1, which a client never tries for a computer of its account.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { startMailbox } from '../mailbox/node.mjs';
+import { inviteKeys, readInvite } from './account-format.mjs';
 import { count, sentFrames } from './e2e-sessions.mjs';
 import { hostProblems, hostReport, problems, recordProblems, settingsFile, stream, until, videoStats } from './e2e-stream.mjs';
 
@@ -134,6 +136,80 @@ function streamTools({ dir, api, gone, hostLog }) {
 const NOT_PAIRED = 'has not been paired';
 const NOT_FOUND = 'Failed to connect to'; // nobody whom the client trusts answers at the address
 
+// Before there is an account: a link works without one
+async function inviteTest({ api, dir }, streams, friend) {
+  const own = new X509Certificate(readFileSync(join(dir, 'cert.pem'))).fingerprint256.replaceAll(':', '').toLowerCase();
+  const paired = async () => (await api('GET', 'clients/list')).named_certs;
+  const requests = async () => (await api('GET', 'pin')).pairings.filter(({ invitation }) => invitation);
+  const ends = (state) => friend.wait(`the invitation is ${state}`, ({ invite }) => invite.state === state);
+  const before = await paired();
+  assert.equal((await api('GET', 'invite')).link, undefined, 'a link that nobody made');
+
+  const makes = async () => {
+    await api('POST', 'invite', {});
+    const { link } = await until('the host waits for friends', 60, async () => {
+      const status = await api('GET', 'invite');
+      return status.connected && status;
+    });
+    return link;
+  };
+  const opens = async (link) => {
+    friend.call('invite', link);
+    await ends('ready');
+  };
+  const asks = async () => {
+    friend.call('ask');
+    const number = await friend.wait('the number for the owner', ({ invite }) => invite.state === 'asking' && invite.number);
+    const [{ id }] = await until('the request is on the settings page', 30, async () => {
+      const waiting = await requests();
+      return waiting.length && waiting;
+    });
+    return { id, number };
+  };
+  const decide = async (id, pin) => (await api('POST', 'pin', { pairing_id: id, pin, name: 'Ana', access: 'view', expires_in: 7200 })).status;
+
+  const first = await makes();
+  await opens(first);
+  assert.deepEqual(await requests(), [], 'the requests before the friend asks');
+  const mistyped = await asks();
+  assert.equal(await decide(mistyped.id, mistyped.number === '0000' ? '0001' : '0000'), false);
+  await ends('refused');
+  assert.equal((await paired()).length, before.length, 'the clients after a wrong number');
+
+  // Before anyone is approved: after that, the host stays in the mailbox for 2 minutes, so that the friend hears of it
+  await opens(first);
+  await asks(); // still waits when the link ends
+  await api('DELETE', 'invite'); // Node sends a body of DELETE without its length, and the host would read it as the next request
+  assert.equal((await api('GET', 'invite')).link, undefined);
+  assert.deepEqual(await requests(), [], 'the requests after the link');
+  // The client asks only once whether anybody is there, so not before the mailbox knows
+  const { topic } = inviteKeys(readInvite(first));
+  await until('the host leaves the mailbox', 30, async () => {
+    const { status } = await fetch(`${process.env.REMOTE_ULTRA_MAILBOX}/v1/${topic}`, { method: 'POST', body: 'x', signal: AbortSignal.timeout(30_000) });
+    return status === 404;
+  });
+  await opens(first);
+  friend.call('ask');
+  await ends('offline');
+  assert.equal((await paired()).length, before.length, 'the clients after the link');
+
+  await opens(await makes());
+  const right = await asks();
+  assert.equal(await decide(right.id, right.number), true);
+  await ends('connected');
+  const added = (await paired()).find(({ uuid }) => !before.some((client) => client.uuid === uuid));
+  assert.deepEqual([added.name, added.access, added.expires_at > 0], ['Ana', 'view', true]);
+  const { id } = await friend.computer('the host, paired by the invitation', ({ state, paired: isPaired }) => state === 'online' && isPaired);
+  assert.deepEqual(friend.state.computers.map((computer) => computer.certificate), [own], 'the certificate that the friend pinned');
+
+  await api('POST', 'clients/unpair', { uuid: added.uuid });
+  await friend.computer('the host, not paired any more', ({ state, paired: isPaired }) => state === 'online' && !isPaired);
+  await api('DELETE', 'invite');
+  await friend.close();
+  await streams.refused(friend, 'friend-refused', id, NOT_PAIRED);
+  console.log('invitation: only the right number let the friend in, and nothing is left after the removal and the link');
+}
+
 async function accountTest(rig, program, clients) {
   const { api, dir, address, startClient, crashHost } = rig;
   const streams = streamTools(rig);
@@ -190,6 +266,7 @@ async function accountTest(rig, program, clients) {
   };
 
   assert.equal(await paired(), 1, 'the client paired by PIN');
+  await inviteTest(rig, streams, await client('friend'));
   const one = await client('one');
   await one.run('create');
   const { words, code: firstSheet } = one.sheet;
@@ -303,7 +380,7 @@ async function accountTest(rig, program, clients) {
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, 'account-client': { type: 'string' } } });
   const { server, url } = await startMailbox();
-  process.env.REMOTE_ULTRA_MAILBOX = url; // the host and every client inherit it
+  process.env.REMOTE_ULTRA_MAILBOX = url; // the host and every client inherit it, and it turns on the invitations of both
   const clients = [];
   try {
     await stream({

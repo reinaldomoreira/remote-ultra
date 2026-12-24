@@ -223,7 +223,8 @@ or Windows stops with an error that does not say why.
 The installer also asks whether the client may [contact servers on the internet](PRIVACY.md#desktop-client); silent: `CONTACT_INTERNET=0`,
 or with the same version already installed `ADDLOCAL=Offline` for no and `REMOVE=Offline` for yes. `ADDLOCAL=ALL` also means no.
 
-Besides the program it adds a firewall rule and, with the host, a service, another firewall rule and the virtual display
+Besides the program it adds a firewall rule, the opening of invitation links (only once `packaging/brand.json` has
+their page) and, with the host, a service, another firewall rule and the virtual display
 driver. If Steam is installed, the host also sets up Steam's drivers for streaming sound. Microsoft's Visual C++ files are only
 in the client's folder, and GameInput is not installed; the client's own `.exe` does install both in Windows, where they stay.
 An uninstall leaves settings, pairings, logs, received files, Steam's sound drivers, a stock Sunshine turned off, the trust in the
@@ -261,6 +262,8 @@ in its settings page.
 
 An optional account, without e-mail or password, that puts your computers in the list on all your devices is being built. It is
 [not available yet](docs/remote-access.md#account-not-available-yet), and everything works without it.
+[Invitation links](docs/remote-access.md#invitation-links-not-available-yet), which let a friend ask for access, are not
+available yet either.
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
 Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).

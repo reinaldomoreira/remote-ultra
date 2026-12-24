@@ -24,7 +24,8 @@ public:
 
     explicit MailboxClient(const QUrl& address, QObject* parent = nullptr);
 
-    // Always calls done later, with the status of the mailbox and the answer if it is 200, or with 0
+    // Always calls done later, with the status of the mailbox and the answer if it is 200, or with 0. With 429 the answer is
+    // what Retry-After says
     void post(const QString& topic, const QByteArray& envelope, std::function<void(int status, const QByteArray& answer)> done);
 
 private:

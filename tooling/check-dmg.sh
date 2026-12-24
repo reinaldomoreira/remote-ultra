@@ -59,6 +59,11 @@ app="$mount/$name.app"
 host="$app/Contents/Library/LoginItems/$name Host.app"
 check_brand "$app" "$name" "$id" x86_64 arm64
 check_brand "$host" "$name Host" "$id.host" arm64
+# Invitation links open the app, once they have a page
+scheme=
+[ -z "$(plutil -extract invitePage raw -o - "$brand")" ] || scheme=$(plutil -extract scheme raw -o - "$brand")
+links=$(info "$app" CFBundleURLTypes.0.CFBundleURLSchemes.0 2> /dev/null) || links= # plutil writes that it found nothing to the output
+[ "$links" = "$scheme" ] || fail "wrong links open the app"
 check_app "$app"
 check_app "$host"
 codesign --display --verbose=2 "$host" 2>&1 | grep 'flags=.*runtime' > /dev/null || fail "the host lacks the hardened runtime"

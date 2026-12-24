@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=@name@
+Exec=@slug@ invite %u
+Icon=@id@
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/@scheme@;

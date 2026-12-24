@@ -14,6 +14,9 @@ android {
         if (target37) targetSdk 37
         buildConfigField "String", "HOMEPAGE", "\"${brand.homepage}\""
         buildConfigField "String", "MAILBOX", "\"${brand.mailbox}\"" // empty while there is none: then the account is hidden
+        buildConfigField "String", "INVITE_PAGE", "\"${brand.invitePage}\"" // empty while there is none: then invitations are hidden
+        buildConfigField "String", "INVITE_SCHEME", "\"${brand.scheme}\""
+        manifestPlaceholders += [inviteScheme: brand.scheme, hasInvitations: String.valueOf(brand.invitePage && brand.mailbox)]
         versionName ourVersion
         versionCode major * 1000000 + minor * 1000 + patch // must grow with every version, or phones refuse the update
         testInstrumentationRunner 'com.limelight.remote_ultra.AccountWalk'
@@ -119,7 +122,7 @@ tasks.withType(Test).configureEach {
         ['../../tooling/account-vectors', '../../mailbox'].each { inputs.dir(it).withPathSensitivity(PathSensitivity.RELATIVE) }
     }
     else {
-        exclude '**/Account*Test.class', '**/Mailbox*Test.class'
+        exclude '**/Account*Test.class', '**/Invite*Test.class', '**/Mailbox*Test.class'
     }
 }
 

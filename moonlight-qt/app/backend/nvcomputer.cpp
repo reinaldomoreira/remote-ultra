@@ -1,5 +1,6 @@
 #include "nvcomputer.h"
 #include "nvapp.h"
+#include "remote_ultra/accountformat.h"
 #include "settings/compatfetcher.h"
 
 #include <QUdpSocket>
@@ -153,6 +154,7 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
     if (this->name.isEmpty()) {
         this->name = "UNKNOWN";
     }
+    this->name = AccountFormat::fitName(this->name);
 
     this->legacyUniqueId = NvHTTP::getXmlString(serverInfo, "uniqueid");
     QString newMacString = NvHTTP::getXmlString(serverInfo, "mac");
