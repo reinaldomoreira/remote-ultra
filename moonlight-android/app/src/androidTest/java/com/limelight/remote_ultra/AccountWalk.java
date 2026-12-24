@@ -237,14 +237,18 @@ public final class AccountWalk extends Instrumentation {
         pick(Uri.withAppendedPath(disk, "locked.txt"));
         node(text(R.string.remote_ultra_account_file_not_saved));
         assertFalse(deletedOn(disk));
+        String saved = text(R.string.remote_ultra_account_saved) + " sheet.txt";
+        pick(Uri.withAppendedPath(disk, "sheet.txt"));
+        node(saved);
         pick(Uri.withAppendedPath(disk, "sheet.txt"));
         await("the file without the sheet is deleted", () -> deletedOn(disk));
+        await("it is not called saved", () -> find(saved) == null);
 
         File file = new File(getTargetContext().getCacheDir(), "sheet.txt");
         pick(Uri.fromFile(file));
-        node(text(R.string.remote_ultra_account_saved) + " sheet.txt");
-        String saved = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-        assertTrue(saved, saved.contains("\n" + code + "\n"));
+        node(saved);
+        String written = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        assertTrue(written, written.contains("\n" + code + "\n"));
         assertTrue(file.delete());
     }
 
@@ -261,7 +265,7 @@ public final class AccountWalk extends Instrumentation {
         return getTargetContext().getContentResolver().call(disk, "", null, null).getBoolean("deleted");
     }
 
-    /** A folder where nothing can be written, and locked.txt not even opened. In the process of the test app. */
+    /** A folder where a file can be written only once, and locked.txt not at all. In the process of the test app. */
     public static final class FullDisk extends ContentProvider {
         private boolean deleted;
 
@@ -271,11 +275,13 @@ public final class AccountWalk extends Instrumentation {
 
         @Override
         public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-            deleted = false;
             if (uri.getLastPathSegment().equals("locked.txt")) {
+                deleted = false; // the walk starts with it
+                file().delete();
                 throw new FileNotFoundException();
             }
-            return ParcelFileDescriptor.open(file(), ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_READ_ONLY);
+            return ParcelFileDescriptor.open(file(), file().exists() ? ParcelFileDescriptor.MODE_READ_ONLY
+                    : ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_WRITE_ONLY);
         }
 
         @Override

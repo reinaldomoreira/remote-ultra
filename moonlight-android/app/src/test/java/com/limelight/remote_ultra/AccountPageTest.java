@@ -305,7 +305,7 @@ public class AccountPageTest {
         type("removeWords", words);
         press("removeNow");
         restart(); // with the sheet on the screen
-        page.sheetSaved("sheet.txt");
+        page.sheetSaved("a", "sheet.txt");
         phone.refresh();
         phone.account.changeWords(words);
         mailbox.loop.settle();
@@ -387,10 +387,10 @@ public class AccountPageTest {
 
         page.sheetNotSaved(null);
         assertTrue(shows(R.string.remote_ultra_account_file_not_saved));
-        page.sheetSaved("sheet.txt");
+        page.sheetSaved("a", "sheet.txt");
 
         assertFalse(shows(R.string.remote_ultra_account_file_not_saved));
-        page.sheetSaved("et.txt");
+        page.sheetSaved("b", "et.txt");
         page.sheetNotSaved(null);
         assertEquals("Saved: sheet.txt, et.txt", item("savedAs").text());
         String sheet = page.sheetText(this::text, "Remote Ultra", "24 December");
@@ -402,14 +402,14 @@ public class AccountPageTest {
     public void savedSheetThatIsLost_isNotCalledSaved() {
         press("create");
         press("wordsNext");
-        page.sheetSaved("sheet.txt");
-        page.sheetSaved("other.txt");
+        page.sheetSaved("a", "sheet.txt");
+        page.sheetSaved("b", "sheet.txt");
 
-        page.sheetNotSaved("sheet.txt"); // the second time over the same file
+        page.sheetNotSaved("a"); // the second time over the same file
 
         assertTrue(shows(R.string.remote_ultra_account_file_not_saved));
-        assertEquals("Saved: other.txt", item("savedAs").text());
-        page.sheetNotSaved("other.txt");
+        assertEquals("Saved: sheet.txt", item("savedAs").text());
+        page.sheetNotSaved("b");
         assertNull(item("savedAs"));
     }
 
@@ -600,7 +600,7 @@ public class AccountPageTest {
         press("wordsNow");
         assertTrue(shows(R.string.remote_ultra_account_old_words_valid));
         press("wordsNext");
-        page.sheetSaved("sheet.txt");
+        page.sheetSaved("a", "sheet.txt");
         press("sheetBack");
 
         press("sheetCancel");

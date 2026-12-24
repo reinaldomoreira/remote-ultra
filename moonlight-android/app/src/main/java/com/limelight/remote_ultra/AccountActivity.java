@@ -435,15 +435,13 @@ public final class AccountActivity extends Activity {
             emptied = to != null;
             to.write(sheetText().getBytes(StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException e) { // whatever the program behind that folder throws
-            String lost = null;
             if (emptied) {
-                lost = nameOf(file);
                 delete(file);
             }
-            page.sheetNotSaved(lost);
+            page.sheetNotSaved(emptied ? file.toString() : null);
             return;
         }
-        page.sheetSaved(nameOf(file));
+        page.sheetSaved(file.toString(), nameOf(file));
     }
 
     private void delete(Uri file) {
