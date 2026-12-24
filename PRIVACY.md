@@ -52,15 +52,15 @@ Once they are:
 
 - **When the host contacts it:** only while a link you made is live, which is 24 hours at most, and for up to 2 minutes after it
   ends if you had just approved someone, so that their app gets the answer.
-- **When the desktop client contacts it:** only after you press *Ask* on an invitation, then about every 5 seconds until the
-  computer's owner decides, you close the window or 5 and a half minutes have passed.
+- **When the app of a friend contacts it** (desktop client or Android): only after they press *Ask* on an invitation, then about every 5 seconds until the
+  computer's owner decides, they leave the window or 5 and a half minutes have passed.
 - **What it sees:** internet addresses, times, the size of the messages, and an address made for that link alone.
 - **What it can't see:** the messages, the names, the number, the link or its key.
 - **The link itself** holds that key, so whoever gets the link can ask for access. The page it opens is on GitHub, which sees the
   visit, but not the part after `#`. Asking gives nothing: you approve, with the number that your friend tells you.
-- **What the computer's owner gets:** the name of your device, its certificate and your internet address, and what you type or
-  copy there once you are in.
-- **Without it:** *Contact servers on the internet* in the desktop client turns it off too. Being added with a PIN needs no
+- **What the computer's owner gets:** the name of the friend's device, its certificate and internet address, and what they type or
+  copy there once they are in.
+- **Without it:** *Contact servers on the internet* in the app turns it off too. Being added with a PIN needs no
   server.
 
 ### Host
