@@ -144,7 +144,8 @@ still need one of the ways above.
 - **Add a device:** a device in the account shows a code, you type it on the new one, compare six digits on both and type the
   five words. On a computer that you want to control, type it on its settings page, under *Troubleshooting*, *Account*.
 - **Remove a device** that you lost, with the five words. A computer that is off still lets that device in until it is on and
-  has the new list. *Hide* only takes the notice away: the client keeps trying to tell it.
+  has the new list. *Hide* only takes the notice away: the client still tries to tell it each time you open the list of
+  computers.
 - **Leave at the computer,** in the same place: the devices that the account added there lose access and their streams end;
   those paired with a PIN stay. Your other devices still list the computer until you remove it there.
 - **All devices lost:** *I lost my devices* on a new one asks for the recovery code and the five words, and one of your

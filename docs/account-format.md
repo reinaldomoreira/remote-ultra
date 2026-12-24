@@ -133,6 +133,8 @@ key, with its own list. An editor that meets a list which doesn't follow from it
   removed counts as known), and the links of its own lead from that key: the host is only behind, and the editor just sends its own. The
   same goes for a list that it already merged into its own: it remembers the SHA-256 of the last 32. Otherwise a host could
   block every edit, its own removal too, by sending such a list again and again.
+- **Doesn't tell the person** of the list of a host that it removed, unless that list's `key` follows from one that its own
+  had too: the host may have made it up, and nothing would end the notice.
 - **Asks the person** about each key that only the other list has, and each of its own that the other removed: does it stay?
   Otherwise someone who knows the words and has the seed of a removed client could slip a device in, or throw all others out. A
   new key with a certificate it knows is one question: did this computer join again? Only one of the two keys stays. Without an
@@ -157,7 +159,7 @@ If two clients removed each other at once, each host keeps the first, and the pe
   they can't be stored, streams still end, but the list isn't stored and the answer isn't `accepted`: the host sends none.
 - If the list has no `host` with its own key, it has left: it unpairs the devices the account added and erases the
   account. Those that its owner limited or switched off stay paired but switched off: joining an account that lists them
-  gives them back that switch, with the same limits.
+  gives them back that switch, with the same limits. One that somebody deletes by hand in between comes back without them.
 
 A client that is no longer in an accepted list erases seed and account. Hosts don't send it that list (section 4), so it
 usually only sees `unknown_sender` from a host that had confirmed a list with it. That may mean a removal, or a bad host:
@@ -264,9 +266,9 @@ the sheet needs only the code and works while any host is online.
 
 A host that missed a change of the key listens only at the address of the old sheet. The app says so when nobody answers.
 
-It works at once; every device shows once that one was added, when it gets the new list from a host. The sheet alone
-gives nothing but the chance to try words at a host. If its thief also listens at the address while the owner recovers,
-they can go on offline, at the cost in section 2.
+It works at once; every device shows that one was added, when it gets the new list from a host, until the person there
+confirms it. The sheet alone gives nothing but the chance to try words at a host. If its thief also listens at the
+address while the owner recovers, they can go on offline, at the cost in section 2.
 An old request sent again only gives its first sender the same answer. `wrong_words` may come from a thief who listens
 there: the app says that the words are wrong *or* someone interferes. Without sheet or words, or with no host left, the
 person starts a new account at each computer.
