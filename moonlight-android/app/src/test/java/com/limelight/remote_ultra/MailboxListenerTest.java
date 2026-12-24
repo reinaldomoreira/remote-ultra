@@ -115,7 +115,9 @@ public class MailboxListenerTest {
 
     @After
     public void end() throws IOException {
-        listener.close();
+        if (listener != null) {
+            listener.close();
+        }
         loop.end();
         server.close();
     }

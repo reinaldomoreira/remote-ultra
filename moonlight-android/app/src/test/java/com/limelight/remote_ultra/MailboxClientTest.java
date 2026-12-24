@@ -110,7 +110,7 @@ public class MailboxClientTest {
 
     @Test
     public void redirect_isNotFollowed() throws Exception {
-        assertEquals(307, post(true, new MockResponse.Builder().code(307).setHeader("Location", server.url("/elsewhere")).build()).status);
+        assertEquals(307, post(true, new MockResponse.Builder().code(307).setHeader("Location", "/elsewhere").build()).status);
         assertEquals(1, server.getRequestCount());
     }
 
