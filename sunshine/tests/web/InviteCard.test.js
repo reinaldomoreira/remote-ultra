@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.spyOn(console, 'error').mockImplementation(() => {})
   invite = none
-  network = { v4: 'mapped', external_ip: '203.0.113.7', v6: 'none', double_nat: false }
+  network = { v4: 'mapped', external_ip: '203.0.113.7', v6: 'none', double_nat: false, conflicts: ['TCP 47989'] }
   pairings = []
   refusal = null
   vi.stubGlobal('fetch', vi.fn(async (url, options) => {
@@ -113,7 +113,7 @@ describe('InviteCard', () => {
   })
 
   it('says that connections from the internet are off', async () => {
-    network = { v4: 'off', v6: 'none', double_nat: false }
+    network = { v4: 'off', v6: 'none', double_nat: false, conflicts: [] }
     await show()
     expect(wrapper.get('#invite-network').text()).toBe(texts.invite_off)
   })
@@ -122,6 +122,7 @@ describe('InviteCard', () => {
     await show()
     expect(wrapper.get('#invite-network').text()).toContain(texts.network_v4_mapped)
     expect(wrapper.get('#invite-network').text()).toContain('203.0.113.7')
+    expect(wrapper.get('#invite-network').text()).toContain('TCP 47989')
     expect(wrapper.text()).not.toContain('missing:')
   })
 

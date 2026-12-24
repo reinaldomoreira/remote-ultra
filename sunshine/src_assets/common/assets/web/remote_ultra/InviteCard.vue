@@ -1,9 +1,9 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { apiFetch } from '../fetch_utils'
+import NetworkStatus from './NetworkStatus.vue'
 
 const changedMeanwhile = ['exists', 'unavailable']
-const addressFor = { v4: 'external_ip', v6: 'ipv6' }
 
 const invite = ref(null)
 const network = ref(null)
@@ -143,13 +143,8 @@ onBeforeUnmount(() => {
       <div class="mb-3" id="invite-network" v-if="network">
         <div class="alert alert-warning text-body mb-0" v-if="network.v4 === 'off'">{{ $t('remote_ultra.invite_off') }}</div>
         <template v-else>
-          <div v-for="family in ['v4', 'v6']" :key="family">
-            <strong>{{ $t(`remote_ultra.network_${family}`) }}:</strong>
-            {{ $t(network[family] === 'manual' ? 'remote_ultra.invite_v4_manual' : `remote_ultra.network_${family}_${network[family]}`) }}
-            <code v-if="network[addressFor[family]]">{{ network[addressFor[family]] }}</code>
-          </div>
-          <div v-if="network.double_nat">{{ $t('remote_ultra.network_double_nat') }}</div>
-          <div class="form-text">{{ $t('remote_ultra.network_note') }} {{ $t('remote_ultra.invite_needs') }}</div>
+          <NetworkStatus :status="network"></NetworkStatus>
+          <div class="form-text">{{ $t('remote_ultra.invite_needs') }}</div>
         </template>
       </div>
 

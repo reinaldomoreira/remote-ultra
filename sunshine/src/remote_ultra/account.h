@@ -170,6 +170,15 @@ namespace remote_ultra::account {
   [[nodiscard]] std::shared_ptr<void> start();
 
   /**
+   * @brief Answer a request of the web UI that changes something, if it is JSON from an authenticated user with a CSRF token.
+   *
+   * @param response Response.
+   * @param request Request.
+   * @param act Makes the change. What it throws becomes the `error` of the answer: the reason of a refusal, or `failed`.
+   */
+  void change(const confighttp::resp_https_t &response, const confighttp::req_https_t &request, const std::function<void()> &act);
+
+  /**
    * @brief Add the routes of the account to the web UI.
    *
    * @param server Server of the web UI.

@@ -285,12 +285,12 @@ namespace remote_ultra::pairing {
         const auto *const invited = invitation();
         who_->setEnabled(can_act && !streaming_ && !invited);
         help_->setText(
-          invited ? text("Your friend must tell you the number that their app shows, best in a call: type it as the PIN.\nAnyone who has the link can send a request under any name.") :
+          invited ? text("Type the four digits that your friend tells you, best in a call: their app shows them.\nAnyone who has the link can send a request under any name.") :
                     text("Start pairing on the other device, choose it here and type the PIN it shows.\nAny device on the network can send a request under any name: check the address.")
         );
         paired_as_->setVisible(invited && invited->paired_as);
         if (invited && invited->paired_as) {
-          paired_as_->setText(text("This device is already paired as \"%1\". Approving replaces its name, its access and the end.").arg(QString::fromStdString(display_name(*invited->paired_as))));
+          paired_as_->setText(text("This device is already paired as \"%1\". Approving replaces its name, what it may do and until when.").arg(QString::fromStdString(display_name(*invited->paired_as))));
         }
         level_->setVisible(is_guest);
         duration_->setVisible(is_guest);

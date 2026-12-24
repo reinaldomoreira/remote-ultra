@@ -385,22 +385,13 @@ namespace remote_ultra::invite {
     };
     const auto change = [](void (*act)(const std::shared_ptr<invite_t> &invite)) {
       return [act](const resp_https_t &response, const req_https_t &request) {
-        if (!confighttp::check_content_type(response, request, "application/json") || !confighttp::authenticate(response, request) || !confighttp::validate_csrf_token(response, request, confighttp::get_client_id(request))) {
-          return;
-        }
-        try {
+        account::change(response, request, [&]() {
           const auto invite = get_current();
           if (!invite) {
             throw refusal_t {"unavailable"};
           }
           act(invite);
-          confighttp::send_response(response, {{"status", true}});
-        } catch (const refusal_t &refusal) {
-          confighttp::bad_request(response, refusal.what());
-        } catch (const std::exception &e) {
-          BOOST_LOG(error) << "Invitation: "sv << e.what();
-          confighttp::bad_request(response, "failed");
-        }
+        });
       };
     };
     resource["POST"] = change([](const std::shared_ptr<invite_t> &invite) {
