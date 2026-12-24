@@ -69,6 +69,7 @@
 #include "gui/sdlgamepadkeynavigation.h"
 #include "remote_ultra/account.h"
 #include "remote_ultra/brand.h"
+#include "remote_ultra/invite.h"
 #include "remote_ultra/invitelink.h"
 #include "remote_ultra/product.h"
 #include "remote_ultra/settingsimport.h"
@@ -1044,6 +1045,7 @@ int main(int argc, char *argv[])
 
     Account::registerType();
     inviteOpener.registerType();
+    Invite::registerType();
     Product::registerType();
     Updater::registerType();
 

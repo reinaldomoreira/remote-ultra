@@ -65,6 +65,10 @@ endif()
 cmake_language(DEFER CALL set_source_files_properties "${CMAKE_SOURCE_DIR}/src/remote_ultra/mailbox_client.cpp"
         DIRECTORY ${_remote_ultra_dirs}
         PROPERTIES COMPILE_DEFINITIONS "REMOTE_ULTRA_MAILBOX=\"${_brand_mailbox}\"")
+# The page that invitation links open, likewise.
+cmake_language(DEFER CALL set_source_files_properties "${CMAKE_SOURCE_DIR}/src/remote_ultra/invite.cpp"
+        DIRECTORY ${_remote_ultra_dirs}
+        PROPERTIES COMPILE_DEFINITIONS "REMOTE_ULTRA_INVITE_PAGE=\"${_brand_invitePage}\"")
 
 # The version carries the commit: defined for every file, it would make the compiler cache miss on each new one.
 list(FILTER SUNSHINE_DEFINITIONS EXCLUDE REGEX "^PROJECT_VERSION(_COMMIT)?=")

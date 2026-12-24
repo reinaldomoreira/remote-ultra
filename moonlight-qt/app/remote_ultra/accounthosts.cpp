@@ -1,8 +1,10 @@
-// What connects the account to the list of computers and to QML
+// What connects the account and invitations to the list of computers and to QML
 #include "account.h"
 #include "backend/computermanager.h"
 #include "backend/identitymanager.h"
 #include "backend/nvhttp.h"
+#include "invite.h"
+#include "invitelink.h"
 #include "settings/streamingpreferences.h"
 
 #include <Limelight.h>
@@ -10,7 +12,9 @@
 #include <atomic>
 
 #include <QLocale>
+#include <QPromise>
 #include <QReadLocker>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QThreadPool>
@@ -53,8 +57,33 @@ void Account::registerType()
     });
 }
 
-// Pins the certificate of a computer of the account. False if it has another one, which stays
-bool ComputerManager::addAccountHost(const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses)
+void Invite::registerType()
+{
+    qmlRegisterSingletonType<Invite>("Invite", 1, 0, "Invite", [](QQmlEngine* engine, QJSEngine*) -> QObject* {
+        auto manager = engine->singletonInstance<ComputerManager*>(qmlTypeId("ComputerManager", 1, 0, "ComputerManager"));
+        Config config;
+        config.hasPage = !InviteOpener::page().isEmpty();
+        config.mailbox = MailboxClient::address();
+        config.certificate = QSslCertificate(IdentityManager::get()->getCertificate()).toDer();
+        config.name = QSysInfo::machineHostName();
+        config.addHost = [manager](const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses,
+                                   const std::function<void(bool)>& done) {
+            const auto reached = std::make_shared<QPromise<bool>>();
+            reached->start();
+            reached->future().then(manager, done); // in this thread, and never once the app has closed
+            return manager->addAccountHost(certificate, name, addresses, [reached](bool answered) {
+                reached->addResult(answered);
+                reached->finish();
+            });
+        };
+        return new Invite(config);
+    });
+}
+
+// Pins the certificate of a computer that the account or an invitation names. False if it has another one, which stays.
+// Otherwise done, called once and in any thread, tells whether one of the addresses answered with that certificate
+bool ComputerManager::addAccountHost(const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses,
+                                     const std::function<void(bool)>& done)
 {
     PSERVER_IDENTITY identity = nullptr;
     const int status = LiComputeServerIdentityFromCert(certificate.toPem().constData(), nullptr, 0, &identity);
@@ -104,29 +133,44 @@ bool ComputerManager::addAccountHost(const QSslCertificate& certificate, const Q
 
     // More addresses than a computer has places for: the first that answers with this certificate becomes its address
     const auto found = std::make_shared<std::atomic_bool>(false);
+    const auto left = std::make_shared<std::atomic_int>(int(addresses.size()));
     for (const NvAddress& address : addresses) {
-        QThreadPool::globalInstance()->start([computer, certificate, address, addresses, found]() {
+        QThreadPool::globalInstance()->start([computer, certificate, address, addresses, found, left, done]() {
+            const auto last = qScopeGuard([&] {
+                if (--*left == 0 && !*found && done) {
+                    done(false);
+                }
+            });
+            bool online;
             {
                 QReadLocker lock(&computer->lock);
-                if (*found || computer->state == NvComputer::CS_ONLINE || computer->isDeleted()) {
+                if (*found || computer->isDeleted()) {
                     return;
                 }
+                online = computer->state == NvComputer::CS_ONLINE;
             }
             try {
-                (void)NvHTTP(address, 0, certificate, true).getServerInfo(NvHTTP::NVLL_NONE, true);
+                if (!online) {
+                    (void)NvHTTP(address, 0, certificate, true).getServerInfo(NvHTTP::NVLL_NONE, true);
+                }
             } catch (...) {
                 return;
             }
             if (found->exchange(true)) {
                 return;
             }
-            QWriteLocker lock(&computer->lock);
-            if (computer->state != NvComputer::CS_ONLINE) {
-                computer->activeAddress = address;
-                computer->activeHttpsPort = 0;
-                if (computer->manualAddress.isNull() || addresses.contains(computer->manualAddress)) {
-                    computer->manualAddress = address;
+            {
+                QWriteLocker lock(&computer->lock);
+                if (computer->state != NvComputer::CS_ONLINE) {
+                    computer->activeAddress = address;
+                    computer->activeHttpsPort = 0;
+                    if (computer->manualAddress.isNull() || addresses.contains(computer->manualAddress)) {
+                        computer->manualAddress = address;
+                    }
                 }
+            }
+            if (done) {
+                done(true);
             }
         });
     }

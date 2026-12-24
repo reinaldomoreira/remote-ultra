@@ -160,14 +160,40 @@ still need one of the ways above.
 
 [What its server sees](../PRIVACY.md#the-optional-account-not-available-yet).
 
-## Invitation links on Android (not available yet)
+## Invitation links (not available yet)
 
-Hidden in the Android app until their page and the server of the account are published. Open the link, or paste it into *Add PC
-manually*, press *Ask* and tell the computer's owner the number that the app shows. You may switch to another app to send it,
-but closing the screen ends the request, and Android may pause it while the app is in the background. Once the owner lets you
-in, the computer is in your list. An invitation opens no path through a router: if the app says that the computer can't be
-reached, one of the ways above is still needed. If the computer had no address to give, the app adds nothing to the list: with a
-VPN on both, add the computer by its VPN address and pair with a PIN.
+To let a friend in without reading a PIN from their screen first. Like the account, they are hidden until its server
+is published, and the page that they open too, but they need no account. A link opens no path through a router: a friend on another network still needs *Allow
+connections from the internet* on, and a router that opens the ports, or one of the ways above.
+
+1. On the host's settings page, under *PIN*, choose *Make a link* and send it to your friend. There is one link at a time. It
+   ends after 24 hours, when you cancel it, or when the host program restarts.
+2. Your friend opens it in the app, which shows a number of four digits. Let them tell it to you in a call, where you know
+   the voice: the name beside a request is only what the other side wrote.
+3. The request appears where PIN requests do, as *Invitation link*. Choose what the friend may do and until when, and type the
+   number within 5 minutes. A wrong number ends the request, and your friend has to ask again.
+
+- Up to four requests wait at a time. They take no place from devices that pair with a PIN.
+- **Cancelling the link** removes nobody whom you approved. Remove them in *Troubleshooting*, like any other device.
+- **Your friend's app says approved, but nothing arrived here:** they are at another computer, and should close it.
+
+### Opening an invitation
+
+In the desktop client:
+
+1. Open the link, or paste it in *Add PC manually*. You will see *their* computer, so go on only if you know who sent it.
+2. Press *Ask* and tell the four digits to the computer's owner, who types them there. Keep the window open: closing it stops the
+   request, and the number is valid for 5 minutes.
+3. Once they let you in, the computer is in your list like any other.
+
+In our Android app the steps are the same. You may switch to another app to send the number, but closing the screen ends the
+request, and Android may pause it while the app is in the background.
+
+An invitation opens no path through a router. If the app says that the computer let you in but can't be reached, both of you
+need one of the ways above, such as [Tailscale](#tailscale). If the computer sent no address to try, it is not in the list:
+[add it](#add-the-host) by its VPN address and pair with a PIN.
+
+[What the server and the owner see](../PRIVACY.md#invitation-links-not-available-yet).
 
 ## Gestures on a phone
 

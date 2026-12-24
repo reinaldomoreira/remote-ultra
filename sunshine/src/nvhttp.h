@@ -185,6 +185,8 @@ namespace nvhttp {
     std::string id;  ///< Unguessable approval identifier.
     std::string name;  ///< Untrusted device name reported by the pairing client.
     std::string address;  ///< Network address from which the request originated.
+    bool invitation = false;  ///< Whether it came through an invitation link, so without an address.
+    std::string paired_as = {};  ///< Name of the paired device that has the same certificate, known only for an invitation.
   };
 
   /**
@@ -397,6 +399,16 @@ namespace nvhttp {
    * @return False when it could not be saved. Then nobody was paired, and who was unpaired or disabled stays so until the host restarts; call again to save it.
    */
   bool update_account_clients(const std::vector<remote_ultra::access::device_t> &pair, const std::function<bool(remote_ultra::access::device_t &)> &unpair);
+
+  /**
+   * @brief Pair the device of somebody who asked through an invitation link.
+   *
+   * @param name Name given by the owner.
+   * @param cert Certificate in PEM.
+   * @param grant Access to give, also to a device that is paired already.
+   * @return False when it could not be saved. Then nothing changed.
+   */
+  bool pair_invited(const std::string &name, std::string cert, const remote_ultra::access::grant_t &grant);
 
   /**
    * @brief Get cert by UUID.

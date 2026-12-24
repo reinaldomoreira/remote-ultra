@@ -2,7 +2,7 @@
 set(_brand_file "${CMAKE_SOURCE_DIR}/../packaging/brand.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_brand_file}")
 file(READ "${_brand_file}" _brand)
-foreach(_key IN ITEMS name publisher homepage mailbox windowsService windowsUpgradeCode)
+foreach(_key IN ITEMS name publisher homepage mailbox invitePage windowsService windowsUpgradeCode)
     string(JSON _brand_${_key} GET "${_brand}" ${_key})
 endforeach()
 

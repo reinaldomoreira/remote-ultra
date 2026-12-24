@@ -118,6 +118,9 @@ namespace remote_ultra::pairing {
         warning_->setObjectName(QStringLiteral("warning"));
         warning_->setTextFormat(Qt::PlainText);
         warning_->setWordWrap(true);
+        paired_as_->setObjectName(QStringLiteral("paired_as"));
+        paired_as_->setTextFormat(Qt::PlainText);
+        paired_as_->setWordWrap(true);
         addresses_->setTextFormat(Qt::PlainText);
         addresses_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         addresses_->setWordWrap(true);
@@ -139,6 +142,7 @@ namespace remote_ultra::pairing {
         layout->addWidget(addresses_);
         layout->addWidget(help);
         layout->addWidget(requests_);
+        layout->addWidget(paired_as_);
         layout->addLayout(choice);
         layout->addWidget(warning_);
         layout->addLayout(controls);
@@ -198,7 +202,6 @@ namespace remote_ultra::pairing {
         // A spontaneous event only means that the window was minimized.
         if (!event->spontaneous()) {
           pin_->clear();
-          forget_choice();
           if (!pairing_) {
             status_->clear();
           }
@@ -206,6 +209,7 @@ namespace remote_ultra::pairing {
           requests_->clear();
           pending_.clear();
           chosen_.clear();
+          forget_choice();
           had_selection_ = false;
           streaming_ = false;
           update_controls();
@@ -225,10 +229,20 @@ namespace remote_ultra::pairing {
       }
 
       /**
-       * @brief Ask again who is pairing: the answer belongs to one request.
+       * @brief Get the selected request if it came through an invitation link.
+       *
+       * @return The request, or null.
+       */
+      const nvhttp::pending_pairing_t *invitation() const {
+        const auto request = std::ranges::find(pending_, selected(), &nvhttp::pending_pairing_t::id);
+        return request != pending_.end() && request->invitation ? &*request : nullptr;
+      }
+
+      /**
+       * @brief Ask again who is pairing: the answer belongs to one request. Who was invited is always a guest.
        */
       void forget_choice() {
-        who_->setCurrentIndex(0);
+        who_->setCurrentIndex(invitation() ? guest : 0);
         level_->setCurrentIndex(0);
         duration_->setCurrentIndex(0);
       }
@@ -271,7 +285,12 @@ namespace remote_ultra::pairing {
         reject_->setEnabled(can_act);
 
         const bool is_guest = who_->currentIndex() == guest;
-        who_->setEnabled(can_act && !streaming_);
+        const auto *const invited = invitation();
+        who_->setEnabled(can_act && !streaming_ && !invited);
+        paired_as_->setVisible(invited && !invited->paired_as.empty());
+        if (invited) {
+          paired_as_->setText(text("This device is already paired as \"%1\". Approving replaces its name, its access and the end.").arg(QString::fromStdString(display_name(invited->paired_as))));
+        }
         level_->setVisible(is_guest);
         duration_->setVisible(is_guest);
         const auto level = static_cast<access::level_e>(level_->currentData().toInt());
@@ -318,7 +337,7 @@ namespace remote_ultra::pairing {
           const QSignalBlocker blocker {requests_};
           requests_->clear();
           for (const auto &request : pending_) {
-            auto *item = new QTreeWidgetItem(requests_, {QString::fromStdString(display_name(request.name)), QString::fromStdString(request.address)});
+            auto *item = new QTreeWidgetItem(requests_, {QString::fromStdString(display_name(request.name)), request.invitation ? text("Invitation link") : QString::fromStdString(request.address)});
             item->setData(0, Qt::UserRole, QString::fromStdString(request.id));
             item->setSelected(request.id == next);
           }
@@ -349,7 +368,7 @@ namespace remote_ultra::pairing {
 
         const auto name = display_name(request->name);
         // pin() waits for the device to answer. Detached, because joining would freeze the window or delay the host's exit.
-        std::thread([self = QPointer<dialog_t> {this}, id, name, pin = pin_->text().toStdString(), grant = grant()]() {
+        std::thread([self = QPointer<dialog_t> {this}, id, name, pin = pin_->text().toStdString(), grant = grant(), invited = request->invitation]() {
           bool paired = false;
           try {
             paired = nvhttp::pin(id, pin, name, grant);
@@ -358,9 +377,9 @@ namespace remote_ultra::pairing {
           }
           QMetaObject::invokeMethod(
             qApp,
-            [self, name, paired]() {
+            [self, name, paired, invited]() {
               if (self) {
-                self->finish(name, paired);
+                self->finish(name, paired, invited);
               }
             },
             Qt::QueuedConnection
@@ -378,12 +397,14 @@ namespace remote_ultra::pairing {
        *
        * @param name Shown name of the device.
        * @param paired Whether the device is now paired.
+       * @param invited Whether it asked through an invitation link.
        */
-      void finish(const std::string &name, const bool paired) {
+      void finish(const std::string &name, const bool paired, const bool invited) {
         pairing_ = false;
         status_->setText(
-          paired ? text("%1 is paired.").arg(QString::fromStdString(name)) :
-                   text("Not paired. The PIN was wrong or the device stopped answering. Start pairing again on the device.")
+          paired  ? text("%1 is paired.").arg(QString::fromStdString(name)) :
+          invited ? text("Not approved, and the request ended. If your friend's app says that it was approved, it is at another computer, and your friend should close it.") :
+                    text("Not paired. The PIN was wrong or the device stopped answering. Start pairing again on the device.")
         );
         refresh();
         update_controls();
@@ -397,6 +418,7 @@ namespace remote_ultra::pairing {
       QComboBox *level_ = new QComboBox;  ///< What the guest may do.
       QComboBox *duration_ = new QComboBox;  ///< How long the guest has access.
       QLabel *warning_ = new QLabel;  ///< What the chosen level also allows.
+      QLabel *paired_as_ = new QLabel;  ///< Which paired device the approval replaces.
       QTreeWidget *requests_ = new QTreeWidget;  ///< Requests waiting for approval.
       QLineEdit *pin_ = new QLineEdit;  ///< PIN shown by the device.
       QPushButton *pair_ = new QPushButton(text("Pair"));  ///< Sends the PIN.
