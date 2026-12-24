@@ -185,7 +185,7 @@
     </message>
     <message>
         <source>This device was removed from your account on another device. Your computers don&apos;t let it in any more, unless you pair it with them again.</source>
-        <translation>Este dispositivo foi removido da sua conta em outro dispositivo. Os seus computadores não o deixam mais entrar, a menos que você o pareie com eles de novo.</translation>
+        <translation>Este dispositivo foi removido da sua conta em outro dispositivo. Os seus computadores não o deixam mais entrar, a menos que você o emparelhe com eles de novo.</translation>
     </message>
     <message>
         <source>OK</source>
@@ -691,7 +691,7 @@
     </message>
     <message>
         <source>The devices that the account added there can then no longer control this computer, and what they are using now ends. Devices paired with a PIN still can.</source>
-        <translation>Os dispositivos que a conta adicionou lá não poderão mais controlar este computador, e o que estiverem usando agora termina. Os pareados com um PIN ainda poderão.</translation>
+        <translation>Os dispositivos que a conta adicionou lá não poderão mais controlar este computador, e o que estiverem usando agora termina. Os emparelhados com um PIN ainda poderão.</translation>
     </message>
     <message>
         <source>This device can then no longer control your computers. If it is using one now, that ends.</source>
@@ -924,11 +924,11 @@
     </message>
     <message>
         <source>Please enter %1 on your host PC. This dialog will close when pairing is completed.</source>
-        <translation>Digite o PIN %1 no PC host. Esta janela será fechada quando o pareamento terminar.</translation>
+        <translation>Digite o PIN %1 no PC host. Esta janela será fechada quando o emparelhamento terminar.</translation>
     </message>
     <message>
         <source>If your host PC does not ask for the PIN, click its pairing notification or choose &quot;Pair a Device&quot; in the tray menu of its host program. If you see neither, enter the PIN in the web page of that program.</source>
-        <translation>Se o PC host não pedir o PIN, clique na notificação de pareamento dele ou escolha &quot;Pair a Device&quot; no menu do programa host na bandeja do sistema. Se não encontrar nenhum dos dois, digite o PIN na página web desse programa.</translation>
+        <translation>Se o PC host não pedir o PIN, clique na notificação de emparelhamento dele ou escolha &quot;Emparelhar um Dispositivo&quot; (em inglês, &quot;Pair a Device&quot;) no menu do programa host na bandeja do sistema. Se não encontrar nenhum dos dois, digite o PIN na página web desse programa.</translation>
     </message>
 </context>
 <context>
@@ -1040,6 +1040,350 @@
     </message>
 </context>
 <context>
+    <name>StreamText</name>
+    <message>
+        <source>Low (10 Mbps)</source>
+        <translation>Baixa (10 Mbps)</translation>
+    </message>
+    <message>
+        <source>Medium (30 Mbps)</source>
+        <translation>Média (30 Mbps)</translation>
+    </message>
+    <message>
+        <source>High (80 Mbps)</source>
+        <translation>Alta (80 Mbps)</translation>
+    </message>
+    <message>
+        <source>Monitor</source>
+        <translation>Monitor</translation>
+    </message>
+    <message>
+        <source>Quality</source>
+        <translation>Qualidade</translation>
+    </message>
+    <message>
+        <source>Turn microphone on</source>
+        <translation>Ligar o microfone</translation>
+    </message>
+    <message>
+        <source>Turn microphone off</source>
+        <translation>Desligar o microfone</translation>
+    </message>
+    <message>
+        <source>Send copied files</source>
+        <translation>Enviar arquivos copiados</translation>
+    </message>
+    <message>
+        <source>Save copied files</source>
+        <translation>Salvar arquivos copiados</translation>
+    </message>
+    <message>
+        <source>Cancel file transfer</source>
+        <translation>Cancelar a transferência de arquivos</translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <translation>Sair</translation>
+    </message>
+    <message>
+        <source>Microphone on</source>
+        <translation>Microfone ligado</translation>
+    </message>
+    <message>
+        <source>Turning the microphone on</source>
+        <translation>Ligando o microfone</translation>
+    </message>
+    <message>
+        <source>In the host&apos;s apps, choose the microphone</source>
+        <translation>Nos aplicativos do host, escolha o microfone</translation>
+    </message>
+    <message>
+        <source>The microphone was turned off: the stream opened again</source>
+        <translation>O microfone foi desligado: a transmissão foi reaberta</translation>
+    </message>
+    <message>
+        <source>The microphone is on in another window</source>
+        <translation>O microfone está ligado em outra janela</translation>
+    </message>
+    <message>
+        <source>The microphone can&apos;t be encoded</source>
+        <translation>Não foi possível codificar o som do microfone</translation>
+    </message>
+    <message>
+        <source>The sound of this computer does not work.</source>
+        <translation>O som deste computador não funciona.</translation>
+    </message>
+    <message>
+        <source>This computer has no microphone, or blocks it in its privacy settings.</source>
+        <translation>Este computador não tem microfone ou o bloqueia nas configurações de privacidade.</translation>
+    </message>
+    <message>
+        <source>Allow the microphone, then turn it on again</source>
+        <translation>Permita o uso do microfone e ligue-o de novo</translation>
+    </message>
+    <message>
+        <source>macOS blocks the microphone. Allow it for %1 in System Settings, Privacy &amp; Security.</source>
+        <translation>O macOS bloqueia o microfone. Permita-o para %1 em Ajustes do Sistema, Privacidade e Segurança.</translation>
+    </message>
+    <message>
+        <source>The host did not answer about the microphone</source>
+        <translation>O host não respondeu sobre o microfone</translation>
+    </message>
+    <message>
+        <source>Another client is using the microphone of the host</source>
+        <translation>Outro cliente está usando o microfone do host</translation>
+    </message>
+    <message>
+        <source>The host does not accept a microphone</source>
+        <translation>O host não aceita um microfone</translation>
+    </message>
+    <!-- The host's own answers about the microphone, from sunshine/src/remote_ultra -->
+    <message>
+        <source>Another microphone is already in use on this computer.</source>
+        <translation>Outro microfone já está em uso no host.</translation>
+    </message>
+    <message>
+        <source>The microphone needs a running stream with full access to this computer.</source>
+        <translation>O microfone precisa de uma transmissão em andamento com acesso total ao host.</translation>
+    </message>
+    <message>
+        <source>This computer doesn&apos;t let clients type, so it doesn&apos;t accept their microphone either.</source>
+        <translation>O host não deixa os clientes digitarem, por isso também não aceita o microfone deles.</translation>
+    </message>
+    <message>
+        <source>The host couldn&apos;t start the microphone.</source>
+        <translation>O host não conseguiu iniciar o microfone.</translation>
+    </message>
+    <message>
+        <source>The host is shutting down.</source>
+        <translation>O host está sendo encerrado.</translation>
+    </message>
+    <message>
+        <source>The host&apos;s sound system doesn&apos;t answer. Restart the host and try again.</source>
+        <translation>O sistema de som do host não responde. Reinicie o host e tente novamente.</translation>
+    </message>
+    <message>
+        <source>The microphone was turned off.</source>
+        <translation>O microfone foi desligado.</translation>
+    </message>
+    <message>
+        <source>The host couldn&apos;t create a virtual microphone. On the host, check that PulseAudio is running, or PipeWire with the pipewire-pulse package.</source>
+        <translation>O host não conseguiu criar um microfone virtual. No host, verifique se o PulseAudio está em execução, ou o PipeWire com o pacote pipewire-pulse.</translation>
+    </message>
+    <message>
+        <source>The host has no virtual microphone. On the host, install BlackHole 2ch (free, existential.audio/blackhole), then try again.</source>
+        <translation>O host não tem um microfone virtual. No host, instale o BlackHole 2ch (gratuito, existential.audio/blackhole) e tente novamente.</translation>
+    </message>
+    <message>
+        <source>The host&apos;s virtual microphone already carries the host&apos;s own sound, so you would hear yourself. On the host, choose another sound output.</source>
+        <translation>O microfone virtual do host já leva o som do próprio host, e você ouviria a si mesmo. No host, escolha outra saída de som.</translation>
+    </message>
+    <message>
+        <source>The host has no virtual microphone. On the host, install Steam, or VB-CABLE (free, vb-audio.com/Cable) and restart it, then try again.</source>
+        <translation>O host não tem um microfone virtual. No host, instale o Steam, ou instale o VB-CABLE (gratuito, vb-audio.com/Cable) e reinicie o host. Depois tente novamente.</translation>
+    </message>
+    <message>
+        <source>BlackHole already carries the host&apos;s own sound, so you would hear yourself. On the host, choose another sound output, or also install BlackHole 16ch.</source>
+        <translation>O BlackHole já leva o som do próprio host, e você ouviria a si mesmo. No host, escolha outra saída de som ou instale também o BlackHole 16ch.</translation>
+    </message>
+    <message>
+        <source>The host couldn&apos;t open its virtual microphone. Restart the host and try again.</source>
+        <translation>O host não conseguiu abrir o microfone virtual dele. Reinicie o host e tente novamente.</translation>
+    </message>
+    <message>
+        <source>This monitor is already open in another window</source>
+        <translation>Este monitor já está aberto em outra janela</translation>
+    </message>
+    <message>
+        <source>No video from the host</source>
+        <translation>Sem vídeo do host</translation>
+    </message>
+    <message>
+        <source>Slow network: quality lowered</source>
+        <translation>Rede lenta: qualidade reduzida</translation>
+    </message>
+    <message>
+        <source>Slow connection to PC
+Reduce your bitrate</source>
+        <translation>Conexão lenta com o PC
+Reduza a taxa de bits</translation>
+    </message>
+    <message>
+        <source>Poor connection to PC</source>
+        <translation>Conexão ruim com o PC</translation>
+    </message>
+    <message>
+        <source>Gamepad mouse mode active
+Long press Start to deactivate</source>
+        <translation>Modo mouse do controle ativado
+Segure Start para desativar</translation>
+    </message>
+    <message>
+        <source>What was copied on the host can&apos;t be pasted here</source>
+        <translation>O que foi copiado no host não pode ser colado aqui</translation>
+    </message>
+    <message>
+        <source>What you copied is too large for the host</source>
+        <translation>O que você copiou é grande demais para o host</translation>
+    </message>
+    <message>
+        <source>The host did not accept what you copied</source>
+        <translation>O host não aceitou o que você copiou</translation>
+    </message>
+    <message>
+        <source>This host can&apos;t receive files</source>
+        <translation>Este host não pode receber arquivos</translation>
+    </message>
+    <message>
+        <source>Can&apos;t read copied files here: drop them on the window</source>
+        <translation>Aqui não é possível ler arquivos copiados: solte-os na janela</translation>
+    </message>
+    <message>
+        <source>Can&apos;t read copied files here</source>
+        <translation>Aqui não é possível ler arquivos copiados</translation>
+    </message>
+    <message>
+        <source>No files are copied on this computer</source>
+        <translation>Nenhum arquivo foi copiado neste computador</translation>
+    </message>
+    <message>
+        <source>folders can&apos;t be sent</source>
+        <translation>não é possível enviar pastas</translation>
+    </message>
+    <message>
+        <source>can&apos;t be read</source>
+        <translation>não foi possível ler</translation>
+    </message>
+    <message>
+        <source>this name is not allowed</source>
+        <translation>este nome não é permitido</translation>
+    </message>
+    <message>
+        <source>File transfer cancelled</source>
+        <translation>Transferência de arquivos cancelada</translation>
+    </message>
+    <message>
+        <source>This host can&apos;t offer copied files</source>
+        <translation>Este host não pode oferecer arquivos copiados</translation>
+    </message>
+    <message>
+        <source>Too many files are copied on the host</source>
+        <translation>Há arquivos demais copiados no host</translation>
+    </message>
+    <message>
+        <source>The host can&apos;t read its copied files</source>
+        <translation>O host não consegue ler os arquivos copiados nele</translation>
+    </message>
+    <message>
+        <source>the host answered wrongly</source>
+        <translation>o host deu uma resposta inválida</translation>
+    </message>
+    <message>
+        <source>Some files are no longer copied on the host</source>
+        <translation>Alguns arquivos não estão mais copiados no host</translation>
+    </message>
+    <message>
+        <source>Folders can&apos;t be saved, only files</source>
+        <translation>Não é possível salvar pastas, só arquivos</translation>
+    </message>
+    <message>
+        <source>No files are copied on the host</source>
+        <translation>Nenhum arquivo foi copiado no host</translation>
+    </message>
+    <message>
+        <source>Sent to the host: %1</source>
+        <translation>Enviado ao host: %1</translation>
+    </message>
+    <message>
+        <source>Saved in Downloads: %1</source>
+        <translation>Salvo em Downloads: %1</translation>
+    </message>
+    <message>
+        <source>%1 files sent to the host</source>
+        <translation>%1 arquivos enviados ao host</translation>
+    </message>
+    <message>
+        <source>%1 files saved in Downloads</source>
+        <translation>%1 arquivos salvos em Downloads</translation>
+    </message>
+    <message>
+        <source>%1 files transferred</source>
+        <translation>%1 arquivos transferidos</translation>
+    </message>
+    <message>
+        <source>%1 problems, the last one:</source>
+        <translation>%1 problemas, o último:</translation>
+    </message>
+    <message>
+        <source>changed while it was being sent</source>
+        <translation>mudou durante o envio</translation>
+    </message>
+    <message>
+        <source>the host doesn&apos;t allow this name</source>
+        <translation>o host não permite este nome</translation>
+    </message>
+    <message>
+        <source>nobody is signed in on the host</source>
+        <translation>ninguém iniciou uma sessão no host</translation>
+    </message>
+    <message>
+        <source>the host&apos;s disk is full</source>
+        <translation>o disco do host está cheio</translation>
+    </message>
+    <message>
+        <source>the host can&apos;t save it</source>
+        <translation>o host não consegue salvá-lo</translation>
+    </message>
+    <message>
+        <source>another window is saving it</source>
+        <translation>outra janela o está salvando</translation>
+    </message>
+    <message>
+        <source>can&apos;t write in Downloads</source>
+        <translation>não foi possível gravar em Downloads</translation>
+    </message>
+    <message>
+        <source>not enough disk space</source>
+        <translation>não há espaço suficiente no disco</translation>
+    </message>
+    <message>
+        <source>it changed or is no longer copied</source>
+        <translation>mudou ou não está mais copiado</translation>
+    </message>
+    <message>
+        <source>the host can&apos;t read it</source>
+        <translation>o host não consegue lê-lo</translation>
+    </message>
+    <message>
+        <source>The host no longer allows file transfer</source>
+        <translation>O host não permite mais a transferência de arquivos</translation>
+    </message>
+    <message>
+        <source>Looking for files on the host</source>
+        <translation>Procurando arquivos no host</translation>
+    </message>
+    <message>
+        <source>Sending %1</source>
+        <translation>Enviando %1</translation>
+    </message>
+    <message>
+        <source>Saving %1</source>
+        <translation>Salvando %1</translation>
+    </message>
+    <message>
+        <source>(%1 more)</source>
+        <translation>(mais %1)</translation>
+    </message>
+    <message>
+        <source>Waiting for the host</source>
+        <translation>Aguardando o host</translation>
+    </message>
+    <message>
+        <source>The host stopped exchanging files</source>
+        <translation>O host parou de trocar arquivos</translation>
+    </message>
+</context>
+<context>
     <name>ThisComputerButton</name>
     <message>
         <source>This computer</source>
@@ -1051,7 +1395,7 @@
     </message>
     <message>
         <source>Let this computer be controlled? Devices paired with it, also those paired earlier with %1, can then connect, and it starts at every login.</source>
-        <translation>Permitir que este computador seja controlado? Os dispositivos pareados com ele, inclusive os que já foram pareados com o %1, poderão se conectar, e o host será iniciado a cada login.</translation>
+        <translation>Permitir que este computador seja controlado? Os dispositivos emparelhados com ele, inclusive os que já foram emparelhados com o %1, poderão se conectar, e o host será iniciado a cada login.</translation>
     </message>
     <message>
         <source>This computer can&apos;t be controlled because its background item is turned off in Login Items. Open System Settings to allow it?</source>

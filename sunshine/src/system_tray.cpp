@@ -88,6 +88,7 @@
   #include "logging.h"
   #include "platform/common.h"
   #include "process.h"
+  #include "remote_ultra/desktop_texts.h"
   #include "remote_ultra/pairing_dialog.h"
   #include "src/entry_handler.h"
   #include "string_hash.h"
@@ -99,6 +100,7 @@
   #endif
 
 using namespace std::literals;
+using remote_ultra::desktop_texts::translated;
 
 // system_tray namespace
 namespace system_tray {
@@ -841,6 +843,10 @@ namespace system_tray {
   #endif
 
     resolve_tray_icon_paths();
+    // Not in the menu's definition: the settings, with the language, are read later than that.
+    for (auto *item = tray.menu; item->text != nullptr; ++item) {
+      item->text = translated(item->text);
+    }
 
     tray_set_log_callback(qt_log_to_boost);
 
@@ -942,21 +948,21 @@ namespace system_tray {
   static void display_update_notification(const updates::result_t &result) {
     using enum updates::status_e;
     static std::string message;
-    tray.notification_title = "Sunshine Updates";
+    tray.notification_title = translated("Sunshine Updates");
     tray.notification_cb = nullptr;
     if (!result.upstream.empty()) {
-      message = std::format("Sunshine {} is on GitHub. ", result.upstream);
+      message = std::vformat(translated("Sunshine {} is on GitHub. "), std::make_format_args(result.upstream));
       if (result.status == failed) {
-        message += "Could not verify your package source.";
+        message += translated("Could not verify your package source.");
       } else if (result.status == available) {
-        message += std::format("Your package source has {} so far.", result.tag);
+        message += std::vformat(translated("Your package source has {} so far."), std::make_format_args(result.tag));
       } else {
-        message += "Not yet available from your package source.";
+        message += translated("Not yet available from your package source.");
       }
     } else if (result.status == available) {
-      message = std::format("Sunshine {} is available. Click to view release notes.", result.tag);
+      message = std::vformat(translated("Sunshine {} is available. Click to view release notes."), std::make_format_args(result.tag));
     } else {
-      message = result.status == current ? "Sunshine is up to date." : "Could not check for updates. Try again later.";
+      message = result.status == current ? translated("Sunshine is up to date.") : translated("Could not check for updates. Try again later.");
     }
     if (result.status == available || !result.upstream.empty()) {
       tray.notification_cb = []() {
@@ -981,11 +987,11 @@ namespace system_tray {
     tray.icon = tray.allIconPaths[2];
     tray_update(&tray);
     tray.icon = tray.allIconPaths[2];
-    tray.notification_title = "Stream Started";
+    tray.notification_title = translated("Stream Started");
 
     // The tray keeps a pointer to the text, so it lives in static storage; set it on every call.
     static std::string msg;
-    msg = std::format("Streaming started for {}", app_name);
+    msg = std::vformat(translated("Streaming started for {}"), std::make_format_args(app_name));
     tray.notification_text = msg.c_str();
     tray.tooltip = msg.c_str();
     tray.notification_icon = notification_icon_path(2);
@@ -1007,9 +1013,9 @@ namespace system_tray {
 
     // The tray keeps a pointer to the text, so it lives in static storage; set it on every call.
     static std::string msg;
-    msg = std::format("Streaming paused for {}", app_name);
+    msg = std::vformat(translated("Streaming paused for {}"), std::make_format_args(app_name));
     tray.icon = tray.allIconPaths[3];
-    tray.notification_title = "Stream Paused";
+    tray.notification_title = translated("Stream Paused");
     tray.notification_text = msg.c_str();
     tray.tooltip = msg.c_str();
     tray.notification_icon = notification_icon_path(3);
@@ -1031,10 +1037,10 @@ namespace system_tray {
 
     // The tray keeps a pointer to the text, so it lives in static storage; set it on every call.
     static std::string msg;
-    msg = std::format("Application {} successfully stopped", app_name);
+    msg = std::vformat(translated("Application {} successfully stopped"), std::make_format_args(app_name));
     tray.icon = tray.allIconPaths[0];
     tray.notification_icon = notification_icon_path(0);
-    tray.notification_title = "Application Stopped";
+    tray.notification_title = translated("Application Stopped");
     tray.notification_text = msg.c_str();
     tray.tooltip = PROJECT_NAME;
     tray_update(&tray);
@@ -1053,8 +1059,8 @@ namespace system_tray {
     tray.icon = tray.allIconPaths[0];
     tray_update(&tray);
     tray.icon = tray.allIconPaths[0];
-    tray.notification_title = "Incoming Pairing Request";
-    tray.notification_text = "Click here to complete the pairing process";
+    tray.notification_title = translated("Incoming Pairing Request");
+    tray.notification_text = translated("Click here to complete the pairing process");
     tray.notification_icon = notification_icon_path(1);
     tray.tooltip = PROJECT_NAME;
     tray.notification_cb = remote_ultra::pairing::open_pairing_dialog;

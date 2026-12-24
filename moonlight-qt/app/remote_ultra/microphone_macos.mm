@@ -1,4 +1,5 @@
 #include "brand.h"
+#include "streamtext.h"
 
 #import <AVFoundation/AVFoundation.h>
 
@@ -11,8 +12,8 @@ QString microphoneProblem()
     case AVAuthorizationStatusNotDetermined:
         // Doesn't wait for the answer: the end of the stream would have to wait too
         [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL) {}];
-        return "Allow the microphone, then turn it on again";
+        return StreamText::tr("Allow the microphone, then turn it on again");
     default:
-        return "macOS blocks the microphone. Allow it for " + Brand::value("name") + " in System Settings, Privacy & Security.";
+        return StreamText::tr("macOS blocks the microphone. Allow it for %1 in System Settings, Privacy & Security.").arg(Brand::value("name"));
     }
 }

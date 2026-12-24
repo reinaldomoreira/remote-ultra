@@ -9,7 +9,7 @@ using namespace Overlay;
 
 OverlayManager::OverlayManager() :
     m_Renderer(nullptr),
-    m_FontData(Path::readDataFile("ModeSeven.ttf"))
+    m_FontData(Path::readDataFile("bedstead.otf"))
 {
     memset(m_Overlays, 0, sizeof(m_Overlays));
 

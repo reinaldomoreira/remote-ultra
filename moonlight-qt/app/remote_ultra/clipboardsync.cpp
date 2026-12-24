@@ -1,5 +1,6 @@
 #include "clipboardsync.h"
 #include "hostlock.h"
+#include "streamtext.h"
 
 #include "backend/nvcomputer.h"
 
@@ -81,7 +82,7 @@ LocalClipboard ClipboardSync::localClipboard()
         [this]() { return m_Sdl3->takeItem(); },
         [this](const ClipboardItem& item) {
             if (!m_Sdl3->write(item)) {
-                m_Notify("What was copied on the host can't be pasted here");
+                m_Notify(StreamText::tr("What was copied on the host can't be pasted here"));
             }
         },
         [this]() { return m_Sdl3->identity(); },

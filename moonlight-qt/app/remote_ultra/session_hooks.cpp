@@ -3,6 +3,7 @@
 #include "cli/commandlineparser.h"
 #include "clipboardwindow.h"
 #include "launcher.h"
+#include "streamtext.h"
 #include "updater.h"
 #include "utils.h"
 #include "windowstate.h"
@@ -401,7 +402,7 @@ bool Session::handleMenuEvent(const SDL_Event& event)
 // Added to what covers the indicator
 QString Session::microphoneLine() const
 {
-    return m_Microphone && m_Microphone->state() == MicrophoneData::State::On ? "\nMicrophone on" : QString();
+    return m_Microphone && m_Microphone->state() == MicrophoneData::State::On ? "\n" + StreamText::tr("Microphone on") : QString();
 }
 
 // What names an app on the command line: the title of a monitor changes, its id doesn't
@@ -418,7 +419,7 @@ void Session::relaunch(const NvApp& app, int bitrateKbps)
         m_MenuOpen = true;
         m_MenuNotice = true;
         m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate,
-                                           fitted(m_Window, "This monitor is already open in another window" + microphoneLine()).constData());
+                                           fitted(m_Window, StreamText::tr("This monitor is already open in another window") + microphoneLine()).constData());
         m_OverlayManager.setOverlayState(Overlay::OverlayStatusUpdate, true);
         return;
     }
@@ -673,7 +674,7 @@ void Session::updateMicrophone()
 
     if (m_MicrophoneCutOff && m_FirstFrameTicks != 0) {
         m_MicrophoneCutOff = false;
-        m_Microphone->setNotice("The microphone was turned off: the stream opened again");
+        m_Microphone->setNotice(StreamText::tr("The microphone was turned off: the stream opened again"));
     }
 
     const QString text = m_Microphone->overlayText(SDL_GetTicks());
@@ -710,13 +711,13 @@ void Session::refreshStatusOverlay()
     QStringList lines;
     if (m_NoVideo) {
         // Not "connection lost": a host whose display is off or restarting sends no video either
-        lines << "No video from the host";
+        lines << StreamText::tr("No video from the host");
     }
     else if (m_LoweredNotice) {
-        lines << "Slow network: quality lowered";
+        lines << StreamText::tr("Slow network: quality lowered");
     }
     else if (m_PoorNotice) {
-        lines << (m_StreamConfig.bitrate > 5000 ? "Slow connection to PC\nReduce your bitrate" : "Poor connection to PC");
+        lines << (m_StreamConfig.bitrate > 5000 ? StreamText::tr("Slow connection to PC\nReduce your bitrate") : StreamText::tr("Poor connection to PC"));
     }
     if (!m_MicrophoneText.isEmpty()) {
         lines << m_MicrophoneText;
@@ -728,7 +729,7 @@ void Session::refreshStatusOverlay()
         lines << m_ClipboardNotice;
     }
     if (m_MouseEmulationRefCount > 0) {
-        lines << "Gamepad mouse mode active\nLong press Start to deactivate";
+        lines << StreamText::tr("Gamepad mouse mode active\nLong press Start to deactivate");
     }
     if (!lines.isEmpty()) {
         m_OverlayManager.updateOverlayText(Overlay::OverlayStatusUpdate, fitted(m_Window, lines.join('\n')).constData());
