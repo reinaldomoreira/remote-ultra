@@ -14,8 +14,6 @@ on:
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
     - cron: '17 5 * * *'
-  push: # TEMPORARY
-    branches: [wt/account-e2e-2]
   pull_request: # no path filter: a workflow that never starts would leave the required check pending
   workflow_call: # release.yaml: everything, on GitHub's own runners only
     inputs:
@@ -369,6 +367,37 @@ jobs:
           path: sunshine/build/cpack_artifacts/*.deb
           retention-days: 7
           if-no-files-found: error
+      - name: Test
+        timeout-minutes: 15
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' ./test_sunshine --gtest_color=yes --gtest_filter='-SystemTrayVisualTest.*' # without -noreset the server restarts when its last client leaves, and may refuse the next test
+      - name: Test the virtual microphone
+        timeout-minutes: 5
+        working-directory: sunshine/build/tests
+        env:
+          REMOTE_ULTRA_TEST_PULSE: '1'
+        run: |
+          sudo apt-get install -y pulseaudio
+          # Its own empty configuration: no hardware, and no fallback to another server.
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
+          set -o pipefail
+          ./test_sunshine --gtest_color=yes --gtest_filter='MicrophoneLinux*' | tee microphone.log
+          grep -q 'tests\? from MicrophoneLinuxTest' microphone.log # GoogleTest passes when no test matches
+      - name: Test virtual monitors and the clipboard in a KDE session
+        timeout-minutes: 15
+        run: |
+          sudo modprobe vgem # KWin's OpenGL needs a DRM device
+          bash tests/unit/remote_ultra/kwin-session.sh
+      - name: Test the clipboard in a GNOME session
+        timeout-minutes: 15
+        run: |
+          sudo apt-get install -y libpipewire-0.3-modules
+          bash tests/unit/remote_ultra/gnome-session.sh
+      - name: Test opening ports on a real router
+        timeout-minutes: 15
+        run: bash ../tooling/nat-lab/run.sh build/tests/test_sunshine
 
   moonlight:
     needs: changes
@@ -643,7 +672,6 @@ jobs:
   # One .deb with host and client, for a PR that builds both.
   package-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
     steps:
@@ -1185,6 +1213,39 @@ jobs:
             (cd "$(dirname "$image")" && "./$(basename "$image")" --appimage-extract > /dev/null)
           done
           sudo apt-get update
+      - name: Stream
+        env:
+          BUILT_HOST: ${{ needs.sunshine-linux.result == 'success' }}
+          BUILT_CLIENT: ${{ needs.moonlight-linux.result == 'success' }}
+        run: |
+          stream() {
+            echo "== $1 -> $2"
+            # Both hosts install to the same place, so the one to test replaces the other
+            sudo apt-get install -y --allow-downgrades ./"$1"/*.deb > /dev/null
+            xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-stream.mjs --encoder software --decoder software \
+              --host /usr/bin/sunshine --client "$2/squashfs-root/AppRun" "${@:3}"
+          }
+          if $BUILT_HOST; then stream built stock --stock-client; fi
+          if $BUILT_HOST && $BUILT_CLIENT; then stream built built; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host; fi
+          if $BUILT_CLIENT; then stream stock built --stock-host --pair-with stock/squashfs-root/AppRun; fi
+          if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream stock stock --stock-host --stock-client; fi
+      - name: Reconnect after a local firewall, not after the host's end
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb xdotool > /dev/null
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs reconnect --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+      - name: Files during a stream
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb xclip xterm trayer > /dev/null
+          # The terminal beside the client's window keeps the screen moving. The host reads the clipboard only with a system tray
+          xvfb-run -a -s '-screen 0 1600x720x24' bash -c '
+            xterm -geometry 40x40+1290+0 -e "while sleep 0.02; do date +%N; done" &
+            trayer &
+            sleep 2
+            node tooling/e2e-files.mjs --host /usr/bin/sunshine --client built/squashfs-root/AppRun'
       - name: The account of host, client and mailbox
         if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
         timeout-minutes: 8
@@ -1193,6 +1254,83 @@ jobs:
           install -m 755 account-client/account-client built/squashfs-root/usr/bin/ # where it finds the client's libraries
           xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-account.mjs --host /usr/bin/sunshine \
             --client built/squashfs-root/AppRun --account-client built/squashfs-root/usr/bin/account-client
+      - name: Join a stream of a still screen
+        if: needs.sunshine-linux.result == 'success'
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg > /dev/null
+          # The host's screen is a Wayland session that shows a picture, the clients' an X server, so that nothing moves on
+          # the first. Twice the stream's 60 Hz makes the host send only what changes
+          echo "output HEADLESS-1 mode --custom 1280x720@120Hz bg $PWD/sunshine/docs/images/applications.png fill" > sway.conf
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/session"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_RENDERER=pixman sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          client=(built/squashfs-root/AppRun)
+          [ -f "${client[0]}" ] || client=(stock/squashfs-root/AppRun --stock-client)
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-sessions.mjs join --host /usr/bin/sunshine --client "${client[@]}"
+      - name: The client's windows, one per monitor
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 8
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb sway swaybg wev seatd xserver-xorg-core xserver-xorg-video-dummy \
+            openbox xdotool x11-apps x11-utils x11-xserver-utils pulseaudio pulseaudio-utils > /dev/null
+          # This X server would take the monitor of the KDE test below from KWin
+          trap 'sudo pkill -x "Xorg|seatd" || true; pkill -x "sway|openbox" || true' EXIT
+          # The host's screen: two monitors, each of its own color, and the mouse and keyboard that the host creates
+          cat > sway.conf <<'EOF'
+          output HEADLESS-1 mode --custom 1280x720@30Hz position 0 0 bg #c06020 solid_color
+          output HEADLESS-2 mode --custom 1280x720@30Hz position 1280 0 bg #2060c0 solid_color
+          EOF
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/windows"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          sudo chmod 666 /dev/uinput
+          sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
+          timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
+          LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1 WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman \
+            sway -c sway.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
+          export SWAYSOCK
+          # The client's screen: an X server with two monitors, which must not take the host's mouse and keyboard
+          cat > xorg.conf <<'EOF'
+          Section "ServerFlags"
+            Option "AutoAddDevices" "false"
+          EndSection
+          Section "Device"
+            Identifier "dummy"
+            Driver "dummy"
+            VideoRam 65536
+          EndSection
+          Section "Monitor"
+            Identifier "monitor"
+            HorizSync 5-1000
+            VertRefresh 5-200
+          EndSection
+          Section "Screen"
+            Identifier "screen"
+            Device "dummy"
+            Monitor "monitor"
+            DefaultDepth 24
+            SubSection "Display"
+              Depth 24
+              Modes "1920x1080"
+              Virtual 3840 1080
+            EndSubSection
+          EndSection
+          EOF
+          export DISPLAY=:90
+          sudo /usr/lib/xorg/Xorg $DISPLAY -config "$PWD/xorg.conf" -logfile "$PWD/xorg.log" -noreset -novtswitch -sharevts -ac > /dev/null 2>&1 &
+          timeout 30 sh -c 'until xrandr > /dev/null 2>&1; do sleep 0.2; done'
+          xrandr --addmode DUMMY1 1920x1080
+          xrandr --output DUMMY0 --mode 1920x1080 --pos 0x0 --output DUMMY1 --mode 1920x1080 --pos 1920x0
+          openbox > openbox.log 2>&1 &
+          # The host's apps play a tone into `speakers`, the clients into another device
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix \
+            --load='module-null-sink sink_name=client' --load='module-null-sink sink_name=speakers' --load='module-sine sink=speakers frequency=400'
+          pactl set-default-sink client
+          node tooling/e2e-windows.mjs --host /usr/bin/sunshine --client built/*.AppImage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -1202,6 +1340,51 @@ jobs:
             /tmp/remote-ultra-e2e-*/screen.xwd
             xorg.log
           retention-days: 7
+      - name: Stream with the microphone
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb pulseaudio pulseaudio-utils x11-utils xdotool > /dev/null
+          # No hardware: apps play into `speakers`, which the host streams, and record a tone that never goes there
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix \
+            --load='module-null-sink sink_name=speakers' --load='module-null-sink sink_name=tone' \
+            --load='module-remap-source master=tone.monitor source_name=tone-microphone' \
+            --load='module-sine sink=tone frequency=400'
+          pactl set-default-sink speakers
+          pactl set-default-source tone-microphone
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-microphone.mjs \
+            --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+      - name: Type during a stream
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb sway seatd xdotool x11-utils x11-xkb-utils python3-gi gir1.2-gtk-4.0 > /dev/null
+          printf '%s\n' 'output HEADLESS-1 mode --custom 1280x720@60Hz' 'bindsym Mod1+Tab focus next' > keyboard.conf
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/keyboard-session"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          # For the keyboard that the host creates: sway reads real devices only through a seat
+          sudo chmod 666 /dev/uinput
+          sudo env SEATD_VTBOUND=0 seatd -u "$USER" > seatd.log 2>&1 &
+          timeout 30 sh -c 'until [ -S /run/seatd.sock ]; do sleep 0.2; done'
+          export LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1
+          WLR_BACKENDS=headless,libinput WLR_RENDERER=pixman sway -c keyboard.conf > sway.log 2>&1 &
+          export WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland GSK_RENDERER=cairo
+          timeout 30 sh -c 'until [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.2; done'
+          xvfb-run -a -s '-screen 0 1280x720x24' node tooling/e2e-keyboard.mjs --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+      - name: Virtual monitors, privacy mode and the clipboard of a KDE host
+        if: runner.environment == 'github-hosted' && needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 8
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb pipewire-bin x11-apps x11-utils xclip xdotool > /dev/null
+          sudo modprobe vkms # a monitor that KWin can turn off
+          # The host creates a mouse, and KWin reads it, without a login that would allow both
+          sudo chmod 666 /dev/uinput
+          echo 'SUBSYSTEM=="input", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kde.rules
+          sudo udevadm control --reload
+          trap 'docker rm -f remote-ultra-kde > /dev/null' EXIT
+          bash tooling/kde-session.sh "$RUNNER_TEMP/kde"
+          xvfb-run -a -s '-screen 0 1600x900x24' node tooling/e2e-kde.mjs --session "$RUNNER_TEMP/kde" \
+            --host /usr/bin/sunshine --client built/squashfs-root/AppRun
       - name: Logs
         if: failure()
         run: |
