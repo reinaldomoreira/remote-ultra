@@ -1038,9 +1038,11 @@ private slots:
         member(app);
         app.openPage();
         QObject* dialog = app.window->findChild<QObject*>("leaveDialog");
-        QVERIFY(dialog->property("text").toString().contains("Some of your computers don't have the newest list yet"));
+        QVERIFY(dialog->property("text").toString().contains("Some of your computers may not have the newest list yet"));
         app.account->setProperty("unconfirmed", QVariantList());
         QVERIFY(!dialog->property("text").toString().contains("newest list"));
+        app.account->setProperty("hiddenUnconfirmed", true);
+        QVERIFY(dialog->property("text").toString().contains("newest list"));
     }
 
     void leavingStartsAtNoAlsoTheSecondTime()
@@ -1088,6 +1090,22 @@ private slots:
         QVERIFY2(!app.message().contains('(' + code + ')'), qPrintable(app.message()));
     }
 
+    void listOfAnotherAccountNamesOnlyComputersToRemove()
+    {
+        App app;
+        QVariantList computers { QVariantMap { { "key", "c" }, { "name", "Attic" }, { "removed", true }, { "code", "conflict" } } };
+        app.account->setProperty("conflictWith", QStringList({ "Attic", "Office" }));
+        app.account->setProperty("unconfirmed", computers);
+        app.finish("no_match");
+        QTRY_VERIFY(app.message().endsWith("type the old and the new ones."));
+        app.closeMessage();
+
+        computers.append(QVariantMap { { "key", "d" }, { "name", "Office" }, { "removed", false }, { "code", "conflict" } });
+        app.account->setProperty("unconfirmed", computers);
+        app.finish("no_match");
+        QTRY_VERIFY(app.message().endsWith("Remove it: Office"));
+    }
+
     void everyFailedJoinHasAText()
     {
         App app;
@@ -1132,8 +1150,9 @@ private slots:
     {
         App app;
         app.makeSheet(WORDS);
+        app.account->setProperty("notices", QVariantList { QVariantMap { { "what", "removed" } } });
         QMetaObject::invokeMethod(app.account, "removed");
-        QTRY_VERIFY(app.message().contains("was removed"));
+        QTRY_VERIFY(app.notice().contains("was removed"));
         QVERIFY(!app.sheet()->property("visible").toBool());
     }
 

@@ -242,6 +242,13 @@ QVariantList Account::unconfirmed() const
     return hosts;
 }
 
+bool Account::hiddenUnconfirmed() const
+{
+    return std::any_of(m_State.leaving.begin(), m_State.leaving.end(), [&](const QJsonValue& host) {
+        return host["dismissed"].toBool() && m_Codes.value(host["key"].toString()) != "unknown_sender";
+    });
+}
+
 bool Account::conflicts(const QString& host) const
 {
     const auto other = m_Others.constFind(host);
@@ -320,22 +327,24 @@ void Account::load()
     try {
         if (!saved.isEmpty()) {
             const QJsonObject from = parse(saved);
-            state.device = raw(from["device"].toString());
-            state.seed = raw(from["seed"].toString());
-            const auto list = readSigned(from);
-            if (!list || deviceOf(readList(list->list), hex(publicOf(KeyType::Agree, state.device))).isEmpty()) {
-                throw Refusal { "malformed" };
-            }
-            state.list = list->list;
-            state.signature = list->signature;
-            const QJsonObject confirmed = from["confirmed"].toObject();
-            for (auto it = confirmed.begin(); it != confirmed.end(); ++it) {
-                state.confirmed[it.key()] = it.value().toInt();
-            }
-            state.leaving = from["leaving"].toArray();
-            state.merged = from["merged"].toVariant().toStringList();
-            state.sheetUnsaved = from["sheet_unsaved"].toBool();
             state.notices = from["notices"].toArray();
+            if (from.keys() != QStringList("notices")) { // those alone are of an account that is gone
+                state.device = raw(from["device"].toString());
+                state.seed = raw(from["seed"].toString());
+                const auto list = readSigned(from);
+                if (!list || deviceOf(readList(list->list), hex(publicOf(KeyType::Agree, state.device))).isEmpty()) {
+                    throw Refusal { "malformed" };
+                }
+                state.list = list->list;
+                state.signature = list->signature;
+                const QJsonObject confirmed = from["confirmed"].toObject();
+                for (auto it = confirmed.begin(); it != confirmed.end(); ++it) {
+                    state.confirmed[it.key()] = it.value().toInt();
+                }
+                state.leaving = from["leaving"].toArray();
+                state.merged = from["merged"].toVariant().toStringList();
+                state.sheetUnsaved = from["sheet_unsaved"].toBool();
+            }
         }
     } catch (const Refusal& refusal) {
         qWarning() << "The saved account is not usable:" << refusal.code;
@@ -360,7 +369,8 @@ bool Account::save(const State& state)
     }
     // shortcut: two windows that write in the same instant can still undo each other, take a HostLock if that ever happens.
     // One value, so that a crash can't leave half of a change
-    const Secret bytes = write({ { "device", hex(state.device) }, { "seed", hex(state.seed) }, { "list", QString::fromLatin1(state.list.toBase64()) },
+    const Secret bytes = state.list.isEmpty() ? state.notices.isEmpty() ? QByteArray() : write({ { "notices", state.notices } })
+                       : write({ { "device", hex(state.device) }, { "seed", hex(state.seed) }, { "list", QString::fromLatin1(state.list.toBase64()) },
                                  { "signature", hex(state.signature) }, { "confirmed", confirmed }, { "leaving", state.leaving }, { "merged", QJsonArray::fromStringList(state.merged) },
                                  { "sheet_unsaved", state.sheetUnsaved }, { "notices", state.notices } });
     QSettings settings;
@@ -369,7 +379,7 @@ bool Account::save(const State& state)
         return false; // another window of this app changed it, and this one would undo that
     }
     SettingsFile::limitToOwner(settings);
-    settings.setValue(m_Config.setting, bytes);
+    bytes.isEmpty() ? settings.remove(m_Config.setting) : settings.setValue(m_Config.setting, bytes);
     settings.sync();
     if (settings.status() != QSettings::NoError) {
         qWarning() << "Unable to save the account";
@@ -399,6 +409,10 @@ void Account::erase(const QString& code)
     }
     m_State = State();
     m_Saved = Secret();
+    if (code == "removed") {
+        m_State.notices.append(QJsonObject { { "what", code } }); // there may be no window to tell it now
+        save(m_State); // which refuses if another window has saved something since
+    }
     m_Damaged = false;
     m_Pending = {};
     m_Codes.clear();
@@ -1020,6 +1034,9 @@ QString Account::commit(State next, const QJsonObject& list, const Secret& key, 
         }
         next.list = made.list;
         next.signature = made.signature;
+        if (m_State.list.isEmpty()) {
+            next.notices = m_State.notices; // that the last account is gone, if nobody has read it yet
+        }
     } catch (const Refusal& refusal) {
         return refusal.code;
     }
@@ -1521,6 +1538,7 @@ void Account::useJoined()
     next.device = m_Typing->session.device;
     next.list = m_Typing->list.list;
     next.signature = m_Typing->list.signature;
+    next.notices = m_State.notices;
     // It opens: the join checked it
     next.seed = openSecret("seed", next.device, raw(deviceOf(readList(next.list), hex(publicOf(KeyType::Agree, next.device)))["seed"].toString()));
     if (!save(next)) {

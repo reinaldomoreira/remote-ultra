@@ -51,6 +51,9 @@ Item {
     }
 
     function noticeText(notice) {
+        if (notice.what === "removed") {
+            return qsTr("This device was removed from your account on another device. Your computers don't let it in any more, unless you pair it with them again.")
+        }
         if (notice.what === "used_code") {
             return qsTr("After you added \"%1\", another device used the same code. Check that \"%1\" works. If it doesn't, or you don't know it, open Account in the settings, remove it and get new words.").arg(notice.name || "")
         }
@@ -139,7 +142,10 @@ Item {
         case "nothing_to_merge":
             return qsTr("There is nothing to compare now. If the notice stays, turn on all your computers and try again.")
         case "no_match":
-            return qsTr("The words don't fit the other list. If you changed the words, type the old and the new ones. If they are right, a computer sent a list that isn't yours. Remove it: %1").arg(account.conflictWith.join(", "))
+            // conflictWith also names computers that are removed already
+            const senders = account.unconfirmed.filter(computer => computer.code === "conflict" && !computer.removed).map(computer => computer.name)
+            return qsTr("The words don't fit the other list. If you changed the words, type the old and the new ones.") +
+                (senders.length > 0 ? " " + qsTr("If they are right, a computer sent a list that isn't yours. Remove it: %1").arg(senders.join(", ")) : "")
         case "undecided":
             return qsTr("The account was changed on another device. Answer the questions, then type the words again.")
         case "refused":
@@ -165,7 +171,7 @@ Item {
             const lost = !newWordsInUse
             newWordsInUse = true
             if (!code || code === "cancelled" || code === "removed") {
-                return // the person did it, or onRemoved() tells
+                return // the person did it, or `notices` tells
             }
             say(problem(code) + (lost ? "\n\n" + qsTr("The new words and the new recovery code are not valid: destroy them. The old ones still are.") : ""))
         }
@@ -173,8 +179,7 @@ Item {
             sheetDialog.show(words, recoveryCode, false)
         }
         function onRemoved() {
-            sheetDialog.close()
-            say(qsTr("This device was removed from your account on another device. Your computers don't let it in any more, unless you pair it with them again."))
+            sheetDialog.close() // `notices` tells the person
         }
     }
 
