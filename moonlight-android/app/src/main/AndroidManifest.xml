@@ -143,9 +143,10 @@
             <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
             <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
         </activity>
-        <!-- Android may end it and start it again: remote_ultra/AccountPage has its state. onBackPressed() goes back one step -->
+        <!-- Android may end it and start it again: remote_ultra/AccountPage has its state. configChanges: a new activity would end the printing. onBackPressed() goes back one step -->
         <activity
             android:name=".remote_ultra.AccountActivity"
+            android:configChanges="touchscreen|keyboard|keyboardHidden|navigation|screenLayout|orientation|screenSize|smallestScreenSize"
             android:enableOnBackInvokedCallback="false"
             android:exported="false"
             android:launchMode="singleTop"

@@ -3,6 +3,7 @@ package com.limelight.remote_ultra;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Application;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -24,9 +25,11 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
     final AccountPage page;
     private Activity shown; // null while the app is in the background or streams
     private AlertDialog dialog;
+    private Preference entry; // while the settings are there
 
     private AccountScreens(Activity activity, Account account) {
-        page = new AccountPage(account, () -> Internet.allowed(activity.getApplicationContext()), () -> SystemClock.elapsedRealtime() / 1000, this::refresh);
+        Context app = activity.getApplicationContext();
+        page = new AccountPage(account, () -> Internet.allowed(app), () -> SystemClock.elapsedRealtime() / 1000, this::refresh);
         activity.getApplication().registerActivityLifecycleCallbacks(this);
     }
 
@@ -36,14 +39,23 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
             Account account = AccountHosts.account(activity);
             if (account.available()) {
                 instance = new AccountScreens(activity, account);
+                instance.focused(activity);
             }
         }
         return instance;
     }
 
+    // The first screen may be in front already
+    private void focused(Activity activity) {
+        if (shown == null && activity.hasWindowFocus()) {
+            onActivityResumed(activity);
+        }
+    }
+
     /** At the top of the settings. */
     public static void addTo(PreferenceScreen settings, Activity activity) {
-        if (of(activity) == null) {
+        AccountScreens screens = of(activity);
+        if (screens == null) {
             return;
         }
         PreferenceCategory category = new PreferenceCategory(activity);
@@ -52,9 +64,10 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         settings.addPreference(category);
         Preference open = new Preference(activity);
         open.setTitle(R.string.remote_ultra_account_open);
-        open.setSummary(R.string.remote_ultra_account_summary);
+        open.setSummary(screens.page.summary());
         open.setIntent(new Intent(activity, AccountActivity.class));
         category.addPreference(open);
+        screens.entry = open;
     }
 
     /** Below "Searching for hosts", which goes when there is a computer. */
@@ -68,6 +81,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
             public void onWindowFocusChanged(boolean hasWindowFocus) {
                 super.onWindowFocusChanged(hasWindowFocus);
                 setText(screens.page.invitation()); // the person may come from the account
+                screens.focused(activity);
             }
         };
         line.setText(screens.page.invitation());
@@ -77,9 +91,13 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         place.addRule(RelativeLayout.BELOW, R.id.pcs_loading);
         place.addRule(RelativeLayout.CENTER_HORIZONTAL);
         emptyList.addView(line, place);
+        emptyList.setTranslationZ(1); // the list, which is empty, would get the touches
     }
 
     private void refresh() {
+        if (entry != null) {
+            entry.setSummary(page.summary());
+        }
         if (shown instanceof AccountActivity) {
             ((AccountActivity) shown).refresh();
         }
@@ -95,7 +113,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
 
     private void show(AccountPage.Message message) {
         AlertDialog.Builder builder = new AlertDialog.Builder(shown).setMessage(message.text().apply(shown::getString)).setCancelable(message.question())
-                .setPositiveButton(message.question() ? shown.getText(R.string.yes) : shown.getText(android.R.string.ok), (closed, button) -> close(message, true))
+                .setPositiveButton(message.question() ? R.string.yes : android.R.string.ok, (closed, button) -> close(message, true))
                 .setOnCancelListener(closed -> close(message, false));
         if (message.question()) {
             builder.setNegativeButton(R.string.no, (closed, button) -> close(message, false));
@@ -145,5 +163,9 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
     public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
 
     @Override
-    public void onActivityDestroyed(Activity activity) {}
+    public void onActivityDestroyed(Activity activity) {
+        if (entry != null && entry.getContext() == activity) {
+            entry = null;
+        }
+    }
 }

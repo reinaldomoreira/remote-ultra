@@ -13,12 +13,14 @@ import android.app.UiAutomation;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.preference.PreferenceManager;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -119,6 +121,7 @@ public final class AccountWalk extends Instrumentation {
         open(PcView.class);
         await("the list of computers", () -> shown.findViewById(R.id.no_pc_found_layout) != null &&
                 language.startsWith(shown.getResources().getConfiguration().locale.getLanguage()));
+        node(text(R.string.searching_pc));
         assertNull(find(text(R.string.remote_ultra_account_line_none)));
         open(StreamSettings.class);
         node(text(R.string.category_basic_settings));
@@ -132,8 +135,16 @@ public final class AccountWalk extends Instrumentation {
     }
 
     private void create() throws Exception {
-        node(text(R.string.remote_ultra_account_line_none));
+        Rect line = new Rect();
+        node(text(R.string.remote_ultra_account_line_none)).getBoundsInScreen(line);
         shoot("list");
+        Activity list = shown;
+        for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) { // with a finger
+            sendPointerSync(MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), action, line.centerX(), line.centerY(), 0));
+        }
+        node(text(R.string.remote_ultra_account_intro));
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        await("the list of computers", () -> shown == list && list.hasWindowFocus());
         open(StreamSettings.class);
         node(text(R.string.remote_ultra_account_summary));
         shoot("settings");
@@ -218,7 +229,7 @@ public final class AccountWalk extends Instrumentation {
         node(AccountPage.spelled(code));
         shoot("code-for-device");
         turn(true);
-        assertEquals(code, mine.account.join().code);
+        node(AccountPage.spelled(code));
         turn(false);
         onMain(() -> phone.account.enterCode(code), 4);
         node(text(R.string.remote_ultra_account_device_wants, "phone"));
@@ -437,8 +448,12 @@ public final class AccountWalk extends Instrumentation {
         Activity before = shown;
         int orientation = before.getResources().getConfiguration().orientation;
         getUiAutomation().setRotation(landscape ? UiAutomation.ROTATION_FREEZE_90 : UiAutomation.ROTATION_FREEZE_0);
-        await("another activity after the turn", () -> shown != before && shown.getResources().getConfiguration().orientation != orientation);
+        String title = text(R.string.remote_ultra_account_title);
+        await("the turn", () -> before.getResources().getConfiguration().orientation != orientation);
+        runOnMainSync(before::recreate); // as Android does for other changes
+        await("another activity", () -> shown != before);
         waitForIdleSync();
+        assertEquals(title, text(R.string.remote_ultra_account_title)); // the language stays
     }
 
     private String text(int id, Object... values) {
@@ -485,14 +500,14 @@ public final class AccountWalk extends Instrumentation {
 
     private void click(String text) {
         await("a button with \"" + text + "\"", () -> {
-            AccessibilityNodeInfo node = find(getUiAutomation().getRootInActiveWindow(), text, true);
+            AccessibilityNodeInfo node = findButton(getUiAutomation().getRootInActiveWindow(), text);
             return node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         });
         waitForIdleSync();
     }
 
     /** With a heading of the same text the button is meant. */
-    private static AccessibilityNodeInfo find(AccessibilityNodeInfo node, String text, boolean clickable) {
+    private static AccessibilityNodeInfo findButton(AccessibilityNodeInfo node, String text) {
         if (node == null) {
             return null;
         }
@@ -500,13 +515,13 @@ public final class AccountWalk extends Instrumentation {
         if (found == null) {
             return null;
         }
-        for (AccessibilityNodeInfo at = found; clickable && at != null; at = at.getParent()) {
+        for (AccessibilityNodeInfo at = found; at != null; at = at.getParent()) {
             if (at.isClickable() && at.isEnabled()) {
                 return at; // a row of the settings is, and not its title
             }
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            found = find(node.getChild(i), text, clickable);
+            found = findButton(node.getChild(i), text);
             if (found != null) {
                 return found;
             }

@@ -12,11 +12,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -59,8 +57,9 @@ final class AccountPage implements Account.Listener {
         final boolean again; // after a restart
         final int[] asked = new int[2]; // which of the words
         String step;
-        String savedAs = ""; // the name of the file
-        boolean notSaved, wrong;
+        String savedAs = ""; // the names of the files
+        boolean notSaved;
+        int wrong; // tries
 
         SheetSteps(String words, String code, boolean again) {
             this.words = words.isEmpty() ? null : words.split(" ");
@@ -125,6 +124,7 @@ final class AccountPage implements Account.Listener {
         step = "";
         recovered = false;
         typed.clear();
+        messages.removeIf(Message::question);
         leaveJoin();
     }
 
@@ -148,7 +148,7 @@ final class AccountPage implements Account.Listener {
 
     /** Changes when the screen shows something else, and not only news about the same. */
     String place() {
-        return sheet != null ? "sheet " + sheet.step : step + " " + seenState + " " + seenJoin;
+        return sheet != null ? "sheet " + sheet.step + sheet.wrong : step + " " + seenState + " " + seenJoin;
     }
 
     /** The control that gets the keys of a remote control or keyboard in a new place. Null for the first. */
@@ -201,8 +201,7 @@ final class AccountPage implements Account.Listener {
 
     // What the account tells
 
-    @Override
-    public void changed() {
+    private void look() {
         if (!seenState.equals(account.state())) {
             seenState = account.state();
             leaveStep();
@@ -216,6 +215,11 @@ final class AccountPage implements Account.Listener {
                 step = ""; // the time to answer the new device is over
             }
         }
+    }
+
+    @Override
+    public void changed() {
+        look();
         if (sheet != null && sheet.again && !seenState.equals("none") && !account.unsavedCode().equals(sheet.code)) {
             // The computers answered after the start: another device has replaced this code, and has the newer sheet
             String savedAs = sheet.savedAs;
@@ -240,6 +244,7 @@ final class AccountPage implements Account.Listener {
         }
 
         typed.keySet().removeIf(field -> !field.endsWith("Code"));
+        look();
         leaveStep();
         if (code.isEmpty() && (step.equals("recover") || step.equals("remove") || step.equals("words") || step.equals("merge"))) {
             recovered = step.equals("recover");
@@ -253,13 +258,17 @@ final class AccountPage implements Account.Listener {
 
     @Override
     public void removed() {
-        closeSheet(); // the account's notices() tell the person
-        changed.run();
+        closeSheet(); // the account's notices() tell the person. changed() follows
     }
 
     /** The line in the empty list of computers. */
     int invitation() {
         return seenState.equals("none") ? R.string.remote_ultra_account_line_none : R.string.remote_ultra_account_line_member;
+    }
+
+    /** Of the entry in the settings. */
+    int summary() {
+        return seenState.equals("none") ? R.string.remote_ultra_account_summary : R.string.remote_ultra_account_summary_member;
     }
 
     // The dialogs
@@ -279,13 +288,11 @@ final class AccountPage implements Account.Listener {
     }
 
     private void ask(Function<Texts, String> text, boolean question, Consumer<Boolean> closed) {
-        Message[] message = new Message[1];
-        message[0] = new Message(text, question, yes -> {
-            messages.remove(message[0]);
+        messages.add(new Message(text, question, yes -> {
+            messages.remove(); // it was the first, see message()
             closed.accept(yes);
             changed.run();
-        });
-        messages.add(message[0]);
+        }));
     }
 
     private static String noticeText(Texts texts, Notice notice) {
@@ -301,10 +308,7 @@ final class AccountPage implements Account.Listener {
 
     private void askToLeave() {
         List<Device> devices = account.devices();
-        boolean member = seenState.equals("member"), alone = true;
-        for (Device device : devices) {
-            alone = alone && (device.self() || !device.kind().equals("client"));
-        }
+        boolean member = seenState.equals("member"), alone = devices.stream().noneMatch(device -> !device.self() && device.kind().equals("client"));
         List<Integer> parts = new ArrayList<>(List.of(R.string.remote_ultra_account_leave_question, R.string.remote_ultra_account_leave_access));
         if (member && !hasComputer(devices)) {
             parts.add(R.string.remote_ultra_account_leave_gone);
@@ -312,12 +316,9 @@ final class AccountPage implements Account.Listener {
         else if ((member || seenState.equals("maybe_removed")) && alone) {
             parts.add(R.string.remote_ultra_account_leave_only_client);
         }
-        for (Unconfirmed computer : account.unconfirmed()) {
-            // One that doesn't know this device may have a newer list than this one
-            if (!computer.code().equals("unknown_sender")) {
-                parts.add(R.string.remote_ultra_account_leave_behind);
-                break;
-            }
+        // One that doesn't know this device may have a newer list than this one
+        if (account.unconfirmed().stream().anyMatch(computer -> !computer.code().equals("unknown_sender"))) {
+            parts.add(R.string.remote_ultra_account_leave_behind);
         }
         ask(texts -> {
             List<String> paragraphs = new ArrayList<>();
@@ -381,23 +382,25 @@ final class AccountPage implements Account.Listener {
         return sheet != null;
     }
 
-    /** For a file or paper. Null if there is no sheet any more. */
+    /** For a file or paper. */
     String sheetText(Texts texts, String product, String date) {
-        return sheet == null ? null : texts.get(R.string.remote_ultra_account_sheet_title, product) + "\n" + date + "\n\n" + sheet.code + "\n\n" +
+        return texts.get(R.string.remote_ultra_account_sheet_title, product) + "\n" + date + "\n\n" + sheet.code + "\n\n" +
                 texts.get(R.string.remote_ultra_account_sheet_use) + "\n\n" + texts.get(R.string.remote_ultra_account_sheet_keep) + "\n";
     }
 
     /** name: of the file, null if there is none. */
     void sheetSaved(String name) {
         if (sheet != null) {
-            sheet.savedAs = name == null ? "" : name;
             sheet.notSaved = name == null;
+            if (name != null && !sheet.savedAs.contains(name)) {
+                sheet.savedAs += (sheet.savedAs.isEmpty() ? "" : ", ") + name;
+            }
             changed.run();
         }
     }
 
     private void goSheet(String to) {
-        sheet.wrong = false;
+        sheet.wrong = 0;
         sheet.step = to;
         changed.run();
     }
@@ -408,14 +411,14 @@ final class AccountPage implements Account.Listener {
     }
 
     // New words count only once the person has them
-    private boolean waits() {
-        return sheet.words != null && account.busy();
+    boolean waits() {
+        return sheet != null && sheet.words != null && account.busy();
     }
 
     private void checkSheet() {
         for (int i = 0; i < 2; i++) {
-            if (!typed.getOrDefault("word" + i, "").trim().toLowerCase(Locale.ROOT).equals(sheet.words[sheet.asked[i]])) {
-                sheet.wrong = true;
+            if (!typed("word" + i).trim().toLowerCase(Locale.ROOT).equals(sheet.words[sheet.asked[i]])) {
+                sheet.wrong++;
                 changed.run();
                 return;
             }
@@ -436,6 +439,13 @@ final class AccountPage implements Account.Listener {
         say(texts -> texts.get(R.string.remote_ultra_account_words_cancelled) +
                 (savedAs.isEmpty() ? "" : "\n\n" + texts.get(R.string.remote_ultra_account_delete_file) + "\n" + savedAs));
         account.confirmWords(false);
+    }
+
+    /** After waits(), when Android has ended the app: the person may have the new words on paper. */
+    void newWordsLost() {
+        if (sheet == null && !account.busy()) {
+            say(texts -> texts.get(R.string.remote_ultra_account_words_cancelled));
+        }
     }
 
     // Android ends apps in the background, maybe before the words were on paper. Without another device this account has nothing to lose
@@ -468,13 +478,8 @@ final class AccountPage implements Account.Listener {
                 default -> overview(items);
             }
         }
-        Set<String> fields = new HashSet<>();
-        for (Item item : items.list) {
-            if (item.isField()) {
-                fields.add(item.id);
-            }
-        }
-        typed.keySet().retainAll(fields); // no field keeps what it had
+        // No field keeps what it had
+        typed.keySet().removeIf(id -> items.list.stream().noneMatch(item -> item.isField() && item.id.equals(id)));
         return items.list;
     }
 
@@ -519,11 +524,6 @@ final class AccountPage implements Account.Listener {
         void button(String id, int text, String name, Runnable action) {
             list.add(new Item(Kind.BUTTON, id, texts.get(text), texts.get(text) + " " + name, ready, action, null, null));
         }
-
-        /** Also while something runs. */
-        void cancel(String id, int text, Runnable action) {
-            list.add(new Item(Kind.BUTTON, id, texts.get(text), null, true, action, null, null));
-        }
     }
 
     private String typed(String field) {
@@ -531,12 +531,7 @@ final class AccountPage implements Account.Listener {
     }
 
     private static boolean hasComputer(List<Device> devices) {
-        for (Device device : devices) {
-            if (device.kind().equals("host")) {
-                return true;
-            }
-        }
-        return false;
+        return devices.stream().anyMatch(device -> device.kind().equals("host"));
     }
 
     private void overview(Items items) {
@@ -662,7 +657,7 @@ final class AccountPage implements Account.Listener {
                 long left = Math.max(0, AccountFormat.JOIN_SECONDS - (steady.getAsLong() - codeSince));
                 items.text(R.string.remote_ultra_account_show_code);
                 items.show(Kind.CODE, "code", join.code, spelled(join.code));
-                items.text(R.string.remote_ultra_account_code_valid, left / 60 + (left % 60 < 10 ? ":0" : ":") + left % 60);
+                items.text(R.string.remote_ultra_account_code_valid, String.format(Locale.ROOT, "%d:%02d", left / 60, left % 60));
             }
             case "opening" -> items.text(R.string.remote_ultra_account_code_used);
             case "compare" -> {
@@ -682,15 +677,9 @@ final class AccountPage implements Account.Listener {
                 failure(items, join);
                 items.main("newCode", R.string.remote_ultra_account_new_code, account::showCode);
             }
-            default -> {}
         }
         int text = seenJoin.equals("approved") ? R.string.remote_ultra_account_done : seenJoin.equals("failed") ? R.string.remote_ultra_account_back : R.string.remote_ultra_account_cancel;
-        if (seenJoin.equals("connecting")) {
-            items.cancel("addBack", text, this::leave);
-        }
-        else {
-            items.button("addBack", text, this::leave);
-        }
+        items.list.add(new Item(Kind.BUTTON, "addBack", items.texts.get(text), null, items.ready || seenJoin.equals("connecting"), this::leave, null, null));
     }
 
     /** Adding this device. */
@@ -717,7 +706,6 @@ final class AccountPage implements Account.Listener {
                 failure(items, join);
                 items.main("tryAgain", R.string.remote_ultra_account_other_code, account::cancelJoin);
             }
-            default -> {}
         }
         items.button("joinBack", seenJoin.equals("joined") ? R.string.remote_ultra_account_done : seenJoin.equals("failed") ? R.string.remote_ultra_account_back
                 : R.string.remote_ultra_account_cancel, this::leave);
@@ -851,12 +839,12 @@ final class AccountPage implements Account.Listener {
             default -> {
                 items.heading(R.string.remote_ultra_account_check_paper);
                 items.text(R.string.remote_ultra_account_type_two_words);
+                if (sheet.wrong > 0) {
+                    items.text(R.string.remote_ultra_account_check_wrong);
+                }
                 for (int i = 0; i < 2; i++) {
                     items.list.add(new Item(Kind.FIELD, "word" + i, items.texts.get(R.string.remote_ultra_account_word, sheet.asked[i] + 1), null, true,
                             i == 0 ? null : this::checkSheet, null, null));
-                }
-                if (sheet.wrong) {
-                    items.text(R.string.remote_ultra_account_check_wrong);
                 }
                 items.main("check", R.string.remote_ultra_account_finish, this::checkSheet);
                 items.button("sheetBack", R.string.remote_ultra_account_back, () -> goSheet("code"));

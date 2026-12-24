@@ -246,13 +246,42 @@ public class AccountPageTest {
         create();
         addHost("desk");
         addPhone();
-        press("remove " + keyOf("phone"));
+        press("remove " + keyOf("desk"));
         type("removeWords", words);
         press("removeNow");
         restart();
 
         assertTrue(shows(R.string.remote_ultra_account_sheet_again));
         assertNull(item("startAgain"));
+    }
+
+    @Test
+    public void accountOnARemovedComputer_isNotStartedAgain() {
+        create();
+        FakeMailbox.Host desk = addHost("desk");
+        desk.setOnline(false);
+        press("remove " + desk.key());
+        type("removeWords", words);
+        press("removeNow");
+        restart();
+
+        assertTrue(shows(R.string.remote_ultra_account_sheet_again));
+        assertNull(item("startAgain"));
+    }
+
+    @Test
+    public void appEndedWhileNewWordsWaited_saysThatTheyAreNotValid() {
+        create();
+        press("words");
+        type("oldWords", words);
+        assertFalse(page.waits());
+        press("wordsNow");
+        assertTrue(page.waits());
+        restart();
+
+        page.newWordsLost();
+
+        assertEquals(text(R.string.remote_ultra_account_words_cancelled), message());
     }
 
     @Test
@@ -288,7 +317,9 @@ public class AccountPageTest {
         page.sheetSaved("sheet.txt");
 
         assertFalse(shows(R.string.remote_ultra_account_file_not_saved));
-        assertEquals("Saved: sheet.txt", item("savedAs").text());
+        page.sheetSaved("copy.txt");
+        page.sheetSaved(null);
+        assertEquals("Saved: sheet.txt, copy.txt", item("savedAs").text());
         String sheet = page.sheetText(this::text, "Remote Ultra", "24 December");
         assertTrue(sheet, sheet.startsWith("Remote Ultra: recovery code of your account\n24 December\n\n" + laptop.account.unsavedCode() + "\n\n"));
         assertFalse(sheet.contains(laptop.account.sheet().words()));
@@ -586,8 +617,7 @@ public class AccountPageTest {
     @Test
     public void changedWordsOnTwoDevices_needBoth() {
         create();
-        addHost("desk");
-        FakeMailbox.Host attic = addHost("attic");
+        FakeMailbox.Host desk = addHost("desk"), attic = addHost("attic");
         addPhone();
         attic.setOnline(false);
         String before = words;
@@ -597,11 +627,13 @@ public class AccountPageTest {
         keepSheet();
         mailbox.loop.settle();
         attic.setOnline(true);
+        desk.setOnline(false);
         phone.account.changeWords(before);
         mailbox.loop.settle();
         String theirs = phone.account.sheet().words();
         phone.account.confirmWords(true);
         mailbox.loop.settle();
+        desk.setOnline(true);
         laptop.refresh();
         press("merge");
         assertTrue(shows(R.string.remote_ultra_account_merge_words)); // the list could be made up
@@ -618,7 +650,7 @@ public class AccountPageTest {
 
         assertEquals("", message());
         assertFalse(laptop.account.conflict());
-        assertFalse(words.equals(theirs));
+        assertEquals(theirs, words);
     }
 
     // What comes by itself
@@ -670,6 +702,39 @@ public class AccountPageTest {
         answer(true);
         assertEquals("", message());
         restart();
+        assertEquals("", message());
+    }
+
+    @Test
+    public void removedWhileTheDigitsAreCompared_leavesThePage() {
+        create();
+        FakeMailbox.Host desk = addHost("desk");
+        addPhone();
+        page = new AccountPage(laptop.account, () -> internet, () -> mailbox.loop.nowMs / 1000, this::items); // shows each change at once
+        page.opened(this);
+        press("add");
+        AccountPeer tablet = peer("tablet");
+        tablet.account.enterCode(item("code").text());
+        mailbox.loop.advance(4);
+        assertEquals(Kind.DIGITS, item("digits").kind());
+        phone.account.remove(keyOf("laptop"), words);
+        mailbox.loop.settle();
+        desk.instead = request -> Json.of("code", "ring_ok", "list_version", 99, "list", AccountFormat.base64(desk.list),
+                "signature", AccountFormat.hex(desk.signature));
+
+        laptop.refresh();
+
+        assertTrue(shows(R.string.remote_ultra_account_intro));
+        assertEquals(text(R.string.remote_ultra_account_removed), message());
+    }
+
+    @Test
+    public void questionThatNobodyAnswered_goesWithThePage() {
+        create();
+        press("leave");
+
+        page.closed(this);
+
         assertEquals("", message());
     }
 

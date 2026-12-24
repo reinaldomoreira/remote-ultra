@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Insets;
 import android.graphics.Typeface;
@@ -19,7 +19,6 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.text.format.DateFormat;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -57,7 +56,9 @@ import java.util.Map;
 public final class AccountActivity extends Activity {
     private static final int SAVE = 1;
     private static final int WIDEST_DP = 600;
+    private static final String NEW_WORDS = "new_words"; // that some wait, and not which
 
+    private final Object key = new Object(); // for the page, which outlives this
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable everySecond = this::refresh;
     private final Map<String, View> views = new HashMap<>(); // by the id of the item
@@ -68,7 +69,6 @@ public final class AccountActivity extends Activity {
     private List<Item> items;
     private String place;
     private boolean focusable; // before, a view doesn't know whether the person uses keys
-    private int accent;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -89,8 +89,8 @@ public final class AccountActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             root.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         }
-        int side = Math.max(0, dp(getResources().getConfiguration().screenWidthDp - WIDEST_DP) / 2);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
+            int side = Math.max(0, dp(getResources().getConfiguration().screenWidthDp - WIDEST_DP) / 2);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Insets camera = insets.getInsets(WindowInsets.Type.displayCutout());
                 view.setPadding(Math.max(side, camera.left), 0, Math.max(side, camera.right),
@@ -101,16 +101,32 @@ public final class AccountActivity extends Activity {
             }
             return insets;
         });
-        root.setPadding(side, 0, side, 0);
         busy = findViewById(R.id.remoteUltraAccountBusy);
         scroll = findViewById(R.id.remoteUltraAccountScroll);
         content = findViewById(R.id.remoteUltraAccountContent);
-        TypedValue color = new TypedValue();
-        getTheme().resolveAttribute(android.R.attr.colorAccent, color, true);
-        accent = color.data;
 
-        page.opened(this);
+        page.opened(key);
+        if (saved != null && saved.getBoolean(NEW_WORDS)) {
+            page.newWordsLost();
+        }
         refresh();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean(NEW_WORDS, page != null && page.waits());
+    }
+
+    /** The phone turned. */
+    @Override
+    public void onConfigurationChanged(Configuration changed) {
+        super.onConfigurationChanged(changed);
+        if (page != null) {
+            UiHelper.setLocale(this); // before Android 13 the change brings the language of the phone back
+            findViewById(R.id.remoteUltraAccount).requestApplyInsets();
+            refresh();
+        }
     }
 
     @Override
@@ -139,7 +155,7 @@ public final class AccountActivity extends Activity {
 
     private void leaveIfDone() {
         if (isFinishing() && page != null) {
-            page.closed(this);
+            page.closed(key);
         }
     }
 
@@ -153,7 +169,10 @@ public final class AccountActivity extends Activity {
 
     // What the page has
 
-    /** Also each time it comes to the front, see AccountScreens. Changes only what is different, so that the focus, the keyboard and a screen reader stay where they are. */
+    /**
+     * Also each time it comes to the front, see AccountScreens. Changes only what is different, so that the focus, the keyboard
+     * and a screen reader stay where they are.
+     */
     void refresh() {
         items = page.items(this::getString, this::save, canPrint() ? this::print : null);
         Map<String, Item> now = new HashMap<>();
@@ -171,6 +190,9 @@ public final class AccountActivity extends Activity {
             if (view == null) {
                 view = create(item);
                 views.put(item.id(), view);
+                if (item.kind() == Kind.TEXT && page.place().equals(place)) {
+                    content.announceForAccessibility(item.text());
+                }
             }
             if (content.getChildAt(i) != view) {
                 content.removeView(view);
@@ -178,6 +200,7 @@ public final class AccountActivity extends Activity {
             }
             show(item, view);
         }
+        boolean waited = busy.getVisibility() == View.VISIBLE;
         busy.setVisibility(page.busy() ? View.VISIBLE : View.GONE);
         content.setKeepScreenOn(page.joining()); // the other device takes a while
 
@@ -185,7 +208,7 @@ public final class AccountActivity extends Activity {
             arrive(place == null);
             place = page.place();
         }
-        else if (!page.busy() && content.findFocus() == null) {
+        else if (waited && !page.busy() && content.findFocus() == null) {
             focusFirst(); // the controls were off until now
         }
         handler.removeCallbacks(everySecond);
@@ -206,7 +229,7 @@ public final class AccountActivity extends Activity {
         if (!again) {
             StringBuilder spoken = new StringBuilder();
             for (Item item : items) {
-                if (item.kind() != Kind.HEADING && item.kind() != Kind.TEXT || spoken.length() > 300) {
+                if ((item.kind() != Kind.HEADING && item.kind() != Kind.TEXT) || spoken.length() > 300) {
                     break; // the words are not said aloud unless the person asks for them
                 }
                 spoken.append(item.text()).append('\n');
@@ -218,11 +241,11 @@ public final class AccountActivity extends Activity {
     /** For a remote control or a keyboard. A touch needs no focus, and would open the keyboard of the screen. */
     private void focusFirst() {
         for (Item item : items) {
-            boolean control = item.isField() || item.kind() == Kind.MAIN_BUTTON || item.kind() == Kind.BUTTON;
-            if (control && (page.first() == null || page.first().equals(item.id()))) {
+            boolean button = item.kind() == Kind.MAIN_BUTTON || item.kind() == Kind.BUTTON;
+            if ((button || item.isField() || item.kind() == Kind.QUESTION) && (page.first() == null || page.first().equals(item.id()))) {
                 View view = views.get(item.id());
                 if (!view.isInTouchMode()) {
-                    (item.isField() ? field(view) : view).requestFocus();
+                    (button ? view : ((ViewGroup) view).getChildAt(1)).requestFocus();
                 }
                 return;
             }
@@ -248,14 +271,11 @@ public final class AccountActivity extends Activity {
             case FIELD, CODE_FIELD -> getLayoutInflater().inflate(R.layout.remote_ultra_account_field, content, false);
             case QUESTION -> getLayoutInflater().inflate(R.layout.remote_ultra_account_question, content, false);
             case MAIN_BUTTON -> new Button(this);
-            case BUTTON -> new Button(this, null, android.R.attr.borderlessButtonStyle);
+            case BUTTON -> new Button(this, null, 0, android.R.style.Widget_Material_Button_Borderless_Colored);
         };
-        if (view instanceof Button) {
-            ((Button) view).setAllCaps(false);
-            ((Button) view).setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-            if (item.kind() == Kind.BUTTON) {
-                ((Button) view).setTextColor(new ColorStateList(new int[][] {{-android.R.attr.state_enabled}, {}}, new int[] {accent & 0x61FFFFFF, accent}));
-            }
+        if (view instanceof Button button) {
+            button.setAllCaps(false);
+            button.setTextSize(16);
         }
         if (item.isField()) {
             prepare(item, view);
@@ -263,14 +283,18 @@ public final class AccountActivity extends Activity {
         boolean wide = !(view instanceof Button);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(wide ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        size.topMargin = dp(item.kind() == Kind.HEADING || item.kind() == Kind.NAME ? 20 : item.kind() == Kind.BUTTON ? 0 : 8);
+        size.topMargin = dp(switch (item.kind()) {
+            case HEADING, NAME -> 20;
+            case BUTTON -> 0;
+            default -> 8;
+        });
         view.setLayoutParams(size);
         return view;
     }
 
     private TextView text(int size, boolean bold, boolean centered) {
         TextView text = new TextView(this);
-        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        text.setTextSize(size);
         text.setTypeface(null, bold ? Typeface.BOLD : Typeface.NORMAL);
         text.setGravity(centered ? Gravity.CENTER_HORIZONTAL : Gravity.START);
         return text;
@@ -283,8 +307,9 @@ public final class AccountActivity extends Activity {
         // Nothing that a keyboard learns, suggests or shows in a window of its own
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD |
                 (item.kind() == Kind.CODE_FIELD ? InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS : 0));
-        field.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN | (item.action() == null ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE) |
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING : 0));
+        int enter = item.action() == null ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
+        int noLearning = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING : 0;
+        field.setImeOptions(enter | noLearning | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         field.setText(page.typed.get(item.id()));
         field.setSelection(field.length());
         field.addTextChangedListener(new TextWatcher() {

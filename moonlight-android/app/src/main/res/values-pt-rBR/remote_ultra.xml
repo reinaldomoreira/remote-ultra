@@ -211,6 +211,7 @@
     <string name="remote_ultra_account_leave_only_client">Nenhum outro dispositivo seu pode alterar a conta. Sem este, só o código de recuperação junto com as suas cinco palavras a traz de volta.</string>
     <string name="remote_ultra_account_leave_behind">Alguns dos seus computadores ainda não têm a lista mais nova. Se você sair, este dispositivo deixa de enviá-la a eles. Até que outro dispositivo seu faça isso, eles ainda deixam entrar os dispositivos que você removeu.</string>
     <string name="remote_ultra_account_summary">Os seus computadores aparecem sozinhos na lista, também fora de casa. Sem e-mail nem senha.</string>
+    <string name="remote_ultra_account_summary_member">Seus dispositivos, novas palavras e como sair da conta.</string>
     <string name="remote_ultra_account_open">Abrir Conta</string>
     <string name="remote_ultra_account_sheet_again_alone">O aplicativo foi fechado antes de você dizer que tem este código, então aqui está ele de novo. As cinco palavras não podem ser mostradas de novo. Se você não as tem, comece de novo: nenhum outro dispositivo está na conta ainda, então nada se perde. Este código e as palavras que você anotou deixam de valer.</string>
     <string name="remote_ultra_account_start_again">Começar de novo com novas palavras</string>

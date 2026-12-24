@@ -14,8 +14,7 @@
         android:id="@+id/remoteUltraAccountAnswers"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:saveEnabled="false">
+        android:orientation="horizontal">
 
         <RadioButton
             android:id="@+id/remoteUltraAccountYes"

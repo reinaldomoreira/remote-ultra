@@ -178,6 +178,7 @@
     <string name="remote_ultra_account_leave_only_client">No other device of yours can change the account. Without this one, only the recovery code together with your five words gets it back.</string>
     <string name="remote_ultra_account_leave_behind">Some of your computers don\'t have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.</string>
     <string name="remote_ultra_account_summary">Your computers appear in the list by themselves, also away from home. Without e-mail or password.</string>
+    <string name="remote_ultra_account_summary_member">Your devices, new words, and leaving the account.</string>
     <string name="remote_ultra_account_open">Open Account</string>
     <string name="remote_ultra_account_sheet_again_alone">The app was closed before you said that you have this code, so here it is again. The five words can\'t be shown again. If you don\'t have them, start again: no other device is in the account yet, so nothing is lost. This code and the words that you wrote down are then no longer valid.</string>
     <string name="remote_ultra_account_start_again">Start again with new words</string>
