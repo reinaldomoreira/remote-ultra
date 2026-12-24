@@ -164,6 +164,20 @@ describe('removing a paired device', () => {
     wrapper.unmount()
   })
 
+  it('gives the focus back to the button that asked', async () => {
+    const wrapper = await mountWithClient(kept)
+    document.body.append(wrapper.element)
+    all(wrapper).element.focus()
+    await all(wrapper).trigger('click')
+    expect(document.activeElement.textContent).toBe('remote_ultra.access_remove_all_warning')
+    single(wrapper).element.focus()
+    await single(wrapper).trigger('click')
+    wrapper.get('li .alert .btn-secondary').element.focus()
+    await wrapper.get('li .alert .btn-secondary').trigger('click')
+    expect(document.activeElement).toBe(single(wrapper).element)
+    wrapper.unmount()
+  })
+
   it.each(others)('does not ask when it %s', async (_description, change) => {
     for (const button of [single, all]) {
       const wrapper = await mountWithClient({ ...kept, ...change })
