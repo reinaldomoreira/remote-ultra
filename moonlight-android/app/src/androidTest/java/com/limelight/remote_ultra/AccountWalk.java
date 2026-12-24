@@ -19,6 +19,7 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
@@ -222,12 +223,12 @@ public final class AccountWalk extends Instrumentation {
 
     /** Android's own window for files is another program: this answers in its place. */
     private void save(String code) throws Exception {
-        Uri full = Uri.parse("content://com.limelight.remote_ultra.full/sheet.txt");
-        pick(full);
+        Uri disk = Uri.parse("content://com.limelight.remote_ultra.full");
+        pick(Uri.withAppendedPath(disk, "locked.txt"));
         node(text(R.string.remote_ultra_account_file_not_saved));
-        Bundle disk = getTargetContext().getContentResolver().call(full, "state", null, null);
-        assertTrue(disk.getBoolean("opened"));
-        assertFalse(disk.getBoolean("exists"));
+        assertFalse(deletedOn(disk));
+        pick(Uri.withAppendedPath(disk, "sheet.txt"));
+        await("the file without the sheet is deleted", () -> deletedOn(disk));
 
         File file = new File(getTargetContext().getCacheDir(), "sheet.txt");
         pick(Uri.fromFile(file));
@@ -246,9 +247,13 @@ public final class AccountWalk extends Instrumentation {
         removeMonitor(picker);
     }
 
-    /** A folder where nothing can be written. In the process of the test app. */
+    private boolean deletedOn(Uri disk) {
+        return getTargetContext().getContentResolver().call(disk, "", null, null).getBoolean("deleted");
+    }
+
+    /** A folder where nothing can be written, and locked.txt not even opened. In the process of the test app. */
     public static final class FullDisk extends ContentProvider {
-        private boolean opened;
+        private boolean deleted;
 
         private File file() {
             return new File(getContext().getCacheDir(), "sheet.txt");
@@ -256,18 +261,20 @@ public final class AccountWalk extends Instrumentation {
 
         @Override
         public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-            opened = true;
+            deleted = false;
+            if (uri.getLastPathSegment().equals("locked.txt")) {
+                throw new FileNotFoundException();
+            }
             return ParcelFileDescriptor.open(file(), ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_READ_ONLY);
         }
 
         @Override
         public Bundle call(String method, String argument, Bundle extras) {
             if (method.equals("android:deleteDocument")) {
-                file().delete();
+                deleted = file().delete();
             }
             Bundle state = new Bundle();
-            state.putBoolean("opened", opened);
-            state.putBoolean("exists", file().exists());
+            state.putBoolean("deleted", deleted);
             return state;
         }
 
@@ -676,6 +683,9 @@ public final class AccountWalk extends Instrumentation {
         boolean secret = shown instanceof AccountActivity;
         assertEquals(secret, (shown.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
         assertEquals(secret, shown.getWindow().getDecorView().getFilterTouchesWhenObscured());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            assertEquals(secret, shown.getWindow().getAttributes().toString().contains("HIDE_NON_SYSTEM_OVERLAY_WINDOWS"));
+        }
         if (pictures == null) {
             return;
         }

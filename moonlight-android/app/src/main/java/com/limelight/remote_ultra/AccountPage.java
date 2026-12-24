@@ -439,6 +439,7 @@ final class AccountPage implements Account.Listener {
         closeSheet();
         account.confirmWords(true); // does nothing if none wait for it
         account.confirmSheet();
+        changed.run(); // while the new words are put in place the account tells nothing
     }
 
     private void cancelSheet() {

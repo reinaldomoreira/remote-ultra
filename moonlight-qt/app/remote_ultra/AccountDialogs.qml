@@ -155,7 +155,7 @@ Item {
 
         function onChanged() {
             // The computers answered: another device has replaced this code, and has the newer sheet
-            if (sheetDialog.current && !sheetDialog.waiting && account.unsavedCode !== sheetDialog.code) {
+            if (sheetDialog.current && !sheetDialog.waiting && account.state !== "none" && account.unsavedCode !== sheetDialog.code) {
                 const saved = sheetDialog.path
                 sheetDialog.close()
                 say(qsTr("Another device has made a newer recovery code than the one shown here. Keep the newer sheet, and destroy this one once Account in the settings shows all your computers as up to date.") + (saved ? "\n\n" + saved : ""))

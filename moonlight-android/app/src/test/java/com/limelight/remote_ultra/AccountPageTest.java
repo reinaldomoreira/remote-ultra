@@ -358,6 +358,10 @@ public class AccountPageTest {
     @Test
     public void oldWords_areToBeKeptUntilTheNewOnesAreValid() {
         create();
+        List<Boolean> seen = new ArrayList<>(); // whether the text is there, each time that the screen changes
+        page = new AccountPage(laptop.account, () -> internet, () -> mailbox.loop.nowMs / 1000,
+                () -> seen.add(shows(R.string.remote_ultra_account_keep_old_words)));
+        page.opened(this);
         press("words");
         type("oldWords", words);
         press("wordsNow");
@@ -365,11 +369,12 @@ public class AccountPageTest {
         press("codeNext");
         assertTrue(shows(R.string.remote_ultra_account_keep_old_words));
         typeAsked(laptop.account.sheet().words());
+        seen.clear();
 
         item("check").action().run(); // and the account is at work
 
         assertTrue(page.busy());
-        assertTrue(shows(R.string.remote_ultra_account_keep_old_words));
+        assertEquals(List.of(true), seen);
         mailbox.loop.settle();
         assertTrue(shows(R.string.remote_ultra_account_devices));
         assertFalse(shows(R.string.remote_ultra_account_keep_old_words));
