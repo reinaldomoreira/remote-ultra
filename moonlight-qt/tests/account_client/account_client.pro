@@ -19,7 +19,7 @@ RESOURCES += $$APP/remote_ultra/remote_ultra.qrc
 SHARED = backend/boxartmanager backend/computermanager backend/identitymanager backend/nvaddress backend/nvapp \
     backend/nvcomputer backend/nvhttp backend/nvpairingmanager settings/compatfetcher settings/streamingpreferences \
     remote_ultra/account remote_ultra/accountformat remote_ultra/brand remote_ultra/clipboardworker remote_ultra/connectionpath \
-    remote_ultra/hostlock remote_ultra/hostrequest remote_ultra/internet remote_ultra/launcher remote_ultra/mailboxclient \
+    remote_ultra/hostlock remote_ultra/hostrequest remote_ultra/internet remote_ultra/invite remote_ultra/invitelink remote_ultra/launcher remote_ultra/mailboxclient \
     remote_ultra/microphone remote_ultra/reconnect remote_ultra/recoverysheet remote_ultra/settingsfile
 for(name, SHARED) {
     HEADERS += $$APP/$${name}.h

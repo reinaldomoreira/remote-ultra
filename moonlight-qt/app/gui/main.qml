@@ -505,6 +505,7 @@ ApplicationWindow {
 
     UpdateDialog {}
     AccountDialogs {}
+    InviteDialog { id: inviteDialog }
 
     // This dialog appears when quitting via keyboard or gamepad button
     NavigableMessageDialog {
@@ -540,7 +541,7 @@ ApplicationWindow {
 
     NavigableDialog {
         id: addPcDialog
-        property string label: qsTr("Enter the IP address of your host PC:")
+        property string label: inviteDialog.addPcLabel || qsTr("Enter the IP address of your host PC:")
 
         standardButtons: Dialog.Ok | Dialog.Cancel
 
@@ -554,7 +555,7 @@ ApplicationWindow {
         }
 
         onAccepted: {
-            if (editText.text) {
+            if (editText.text && !inviteDialog.take(editText.text)) {
                 ComputerManager.addNewHostManually(editText.text.trim())
             }
         }

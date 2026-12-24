@@ -177,7 +177,20 @@ connections from the internet* on, and a router that opens the ports, or one of 
 - **Cancelling the link** removes nobody whom you approved. Remove them in *Troubleshooting*, like any other device.
 - **Your friend's app says approved, but nothing arrived here:** they are at another computer, and should close it.
 
-[What the server sees](../PRIVACY.md#invitation-links-not-available-yet).
+### Opening an invitation
+
+In the desktop client:
+
+1. Open the link, or paste it in *Add PC manually*. You will see *their* computer, so go on only if you know who sent it.
+2. Press *Ask* and tell the four digits to the computer's owner, who types them there. Keep the window open: closing it stops the
+   request, and the number is valid for 5 minutes.
+3. Once they let you in, the computer is in your list like any other.
+
+An invitation opens no path through a router. If the app says that the computer let you in but can't be reached, both of you
+need one of the ways above, such as [Tailscale](#tailscale). If the computer sent no address to try, it is not in the list:
+[add it](#add-the-host) by its VPN address; you are already let in.
+
+[What the server and the owner see](../PRIVACY.md#invitation-links-not-available-yet).
 
 ## Gestures on a phone
 

@@ -1476,4 +1476,107 @@ Segure Start para desativar</translation>
         <translation>O macOS não deixou o aplicativo se substituir. Permita o %1 em Gerenciamento de Apps, nos ajustes de Privacidade e Segurança, e tente novamente, ou clique no botão Ajuda para baixar a nova versão.</translation>
     </message>
 </context>
+<context>
+    <name>InviteDialog</name>
+    <message>
+        <source>Enter the IP address of your host PC, or paste an invitation link:</source>
+        <translation>Digite o endereço IP do PC host ou cole um link de convite:</translation>
+    </message>
+    <message>
+        <source>This invitation is for the computer of whoever sent it to you: you will see their computer, not one of yours. Go on only if you know who sent it.</source>
+        <translation>Este convite é para o computador de quem o enviou: você verá o computador dessa pessoa, não um dos seus. Continue somente se souber quem o enviou.</translation>
+    </message>
+    <message>
+        <source>Asking the computer...</source>
+        <translation>Pedindo ao computador...</translation>
+    </message>
+    <message>
+        <source>Tell this number to the computer&apos;s owner, who has to type it there:</source>
+        <translation>Diga este número a quem é dono do computador, que precisa digitá-lo lá:</translation>
+    </message>
+    <message>
+        <source>&quot;%1&quot; let you in. Looking for it...</source>
+        <translation>&quot;%1&quot; liberou o seu acesso. Procurando o computador...</translation>
+    </message>
+    <message>
+        <source>Done: &quot;%1&quot; is in your list of computers.</source>
+        <translation>Pronto: &quot;%1&quot; está na sua lista de computadores.</translation>
+    </message>
+    <message>
+        <source>&quot;%1&quot; let you in and is in your list of computers, but it can&apos;t be reached from here.</source>
+        <translation>&quot;%1&quot; liberou o seu acesso e está na sua lista de computadores, mas não pode ser alcançado daqui.</translation>
+    </message>
+    <message>
+        <source>&quot;%1&quot; let you in, but it has no address that can be reached from here, so it was not added to your list of computers.</source>
+        <translation>&quot;%1&quot; liberou o seu acesso, mas não tem nenhum endereço que possa ser alcançado daqui. Por isso, não foi adicionado à sua lista de computadores.</translation>
+    </message>
+    <message>
+        <source>&quot;%1&quot; let you in, but it could not be added: your list already has this computer with another key, and that was not changed. If you trust the invitation, delete the computer from the list and ask for a new one.</source>
+        <translation>&quot;%1&quot; liberou o seu acesso, mas não pôde ser adicionado: a sua lista já tem este computador com outra chave, e isso não foi alterado. Se você confia no convite, exclua o computador da lista e peça um novo convite.</translation>
+    </message>
+    <message>
+        <source>This invitation link is not complete. Copy the whole link and try again.</source>
+        <translation>Este link de convite não está completo. Copie o link inteiro e tente novamente.</translation>
+    </message>
+    <message>
+        <source>This invitation needs a newer version of the app. Update the app and open the link again.</source>
+        <translation>Este convite precisa de uma versão mais nova do aplicativo. Atualize o aplicativo e abra o link novamente.</translation>
+    </message>
+    <message>
+        <source>Invitations need the internet. In the settings, turn on &quot;Contact servers on the internet&quot; and open the link again.</source>
+        <translation>Os convites precisam da internet. Nas configurações, ative &quot;Acessar servidores na internet&quot; e abra o link novamente.</translation>
+    </message>
+    <message>
+        <source>The computer did not answer. It is off, or the invitation is over: one lasts 24 hours at most. Ask its owner.</source>
+        <translation>O computador não respondeu. Ele está desligado ou o convite acabou: um convite dura no máximo 24 horas. Fale com quem é dono do computador.</translation>
+    </message>
+    <message>
+        <source>You were not let in. The number may have been wrong, or the invitation is over. Ask the computer&apos;s owner.</source>
+        <translation>O seu acesso não foi liberado. O número pode ter sido digitado errado ou o convite acabou. Fale com quem é dono do computador.</translation>
+    </message>
+    <message>
+        <source>Too many people are asking for access to this computer now. Try again in a few minutes.</source>
+        <translation>Há pedidos demais de acesso a este computador agora. Tente novamente em alguns minutos.</translation>
+    </message>
+    <message>
+        <source>Nobody let you in within 5 minutes. Talk to the computer&apos;s owner and try again.</source>
+        <translation>Ninguém liberou o seu acesso em 5 minutos. Fale com quem é dono do computador e tente novamente.</translation>
+    </message>
+    <message>
+        <source>The computer gave an answer that can&apos;t be trusted, so the request was ended. Ask its owner for a new invitation.</source>
+        <translation>O computador deu uma resposta que não é confiável, por isso o pedido foi encerrado. Peça um novo convite a quem é dono dele.</translation>
+    </message>
+    <message>
+        <source>Invitation</source>
+        <translation>Convite</translation>
+    </message>
+    <message>
+        <source>If you ask for access, the computer&apos;s owner sees the name of this device, your internet address and what you type there. If they give you full control, also what you copy.</source>
+        <translation>Se você pedir acesso, quem é dono do computador verá o nome deste dispositivo, o seu endereço de internet e o que você digitar lá. Se receber controle total, também o que você copiar.</translation>
+    </message>
+    <message>
+        <source>Keep this window open until they let you in. The number is valid for 5 minutes.</source>
+        <translation>Mantenha esta janela aberta até o acesso ser liberado. O número vale por 5 minutos.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fechar</translation>
+    </message>
+    <message>
+        <source>How to use a VPN</source>
+        <translation>Como usar uma VPN</translation>
+    </message>
+    <message>
+        <source>Ask</source>
+        <translation>Pedir</translation>
+    </message>
+    <message>
+        <source>Ask again</source>
+        <translation>Pedir novamente</translation>
+    </message>
+</context>
 </TS>

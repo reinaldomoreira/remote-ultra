@@ -54,7 +54,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **4B Optional account**
   - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Partial: server, host and desktop client are built, tested together on one Linux machine, and hidden until the server is published; so is the Android app, with its screens, tested on an emulated phone and not on a real one]*
   - **4B.2** No e-mail and no password: an already trusted device approves each new one, and the person confirms with five words. Someone who loses their only device recovers with a printed code plus the five words ([format](docs/account-format.md)). *[Partial: the same]*
-  - **4B.3** Invitation links over the internet. *[Partial: the host's side is written, not published]*
+  - **4B.3** Invitation links over the internet. *[Partial: the host, the desktop client and the page are built, and hidden until the server and the page are published]*
 
 ## Phase 5: Product
 

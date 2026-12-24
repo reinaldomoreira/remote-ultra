@@ -3,6 +3,7 @@
 #include "runner.h"
 #include "remote_ultra/account.h"
 #include "remote_ultra/brand.h"
+#include "remote_ultra/invite.h"
 #include "settings/streamingpreferences.h"
 
 #include <QDir>
@@ -25,6 +26,7 @@
 namespace
 {
 constexpr const char* WORDS = "river candy oxygen salute jungle";
+constexpr const char* LINK = "remote-ultra:invite/x"; // for the stand-in
 constexpr const char* CODE = "7KQM-4XWT-9RBC-2HNP-VD5E-0123-ABCD";
 
 std::function<QObject*(QQmlEngine*)> s_MakeAccount;
@@ -236,7 +238,7 @@ private:
         QObject::connect(&engine, &QQmlEngine::warnings, [this](const QList<QQmlError>& errors) {
             for (const QQmlError& error : errors) {
                 all.append(error.toString());
-                if (error.url().fileName().startsWith("Account") || error.description().contains("Account")) {
+                if (error.url().fileName().contains(QRegularExpression("^(Account|Invite)")) || error.description().contains("Account")) {
                     warnings.append(error.toString());
                 }
             }
@@ -277,6 +279,31 @@ class TestAccountPages : public QObject
     static void go(App& app, const char* step)
     {
         app.page()->setProperty("step", step);
+        app.settle();
+    }
+
+    // Opens the dialog of an invitation, in this state
+    static void invited(App& app, const char* state = "ready", const char* number = "")
+    {
+        s_StandIns["InviteOpener"]->setProperty("code", LINK);
+        app.settle();
+        s_StandIns["Invite"]->setProperty("name", "DESKTOP-OFFICE");
+        s_StandIns["Invite"]->setProperty("reason", "Its internet provider shares one address among several customers.");
+        s_StandIns["Invite"]->setProperty("number", number);
+        s_StandIns["Invite"]->setProperty("state", state);
+        QTRY_VERIFY(inviteDialog(app)->property("opened").toBool());
+        app.settle();
+    }
+
+    static QObject* inviteDialog(const App& app) { return app.window->findChild<QObject*>("inviteDialog"); }
+    static QStringList inviteCalls() { return QVariant(listOf(s_StandIns["Invite"]->property("calls"))).toStringList(); }
+
+    static void addPc(App& app, const char* text)
+    {
+        app.eval("addPcDialog.open()");
+        app.settle();
+        app.eval(QString("editText.text = '%1'").arg(text));
+        app.eval("addPcDialog.accept()");
         app.settle();
     }
 
@@ -328,6 +355,15 @@ class TestAccountPages : public QObject
             { "sheet-again", [](App& app) { member(app); App::evalIn(app.sheet(), QString("sheetDialog.show('', '%1', true)").arg(CODE)); App::evalIn(app.sheet(), "sheetDialog.saveTo(account.sheetFile())"); QTRY_VERIFY(app.sheet()->property("opened").toBool()); } },
             { "sheet-check", [](App& app) { member(app); app.makeSheet(WORDS); app.press("wordsNext"); app.press("codeNext"); app.press("checkButton"); } },
             { "message", [](App& app) { app.account->setProperty("conflictWith", QStringList("Attic")); app.finish("no_match"); QTRY_VERIFY(App::evalIn(app.sheet(), "messageDialog.opened").toBool()); } },
+            { "invite-ready", [](App& app) { invited(app); } },
+            { "invite-asking", [](App& app) { invited(app, "asking"); } },
+            { "invite-number", [](App& app) { invited(app, "asking", "0429"); } },
+            { "invite-connecting", [](App& app) { invited(app, "connecting"); } },
+            { "invite-connected", [](App& app) { invited(app, "connected"); } },
+            { "invite-unreachable", [](App& app) { invited(app, "unreachable"); } },
+            { "invite-no-address", [](App& app) { invited(app, "no_address"); } },
+            { "invite-other-certificate", [](App& app) { invited(app, "other_certificate"); } },
+            { "invite-refused", [](App& app) { invited(app, "refused"); } },
             { "notice", [](App& app) { app.account->setProperty("notices", QVariantList { notice("used_code", "DESKTOP-OFFICE", "host") }); QTRY_VERIFY(!app.notice().isEmpty()); } },
         };
         return pages;
@@ -359,7 +395,12 @@ private slots:
             return StreamingPreferences::get();
         });
         qmlRegisterType<FakeComputers>("ComputerModel", 1, 0, "ComputerModel");
-        standIn("ComputerManager", "signal computerAddCompleted(var success, var blocked); function startPolling() {} function stopPollingAsync() {}");
+        standIn("ComputerManager", "signal computerAddCompleted(var success, var blocked); function startPolling() {} function stopPollingAsync() {} property string added; "
+                                   "function addNewHostManually(address) { added = address }");
+        standIn("Invite", "property bool available: true; property string state: 'none'; property string number; property string name; property string reason; property var calls: []; "
+                          "signal changed(); function take(text) { if (!text.startsWith('remote-ultra:')) return false; calls.push('take ' + text); state = 'ready'; return true } "
+                          "function ask() { calls.push('ask'); state = 'asking' } function leave() { calls.push('leave'); state = 'none'; number = '' }");
+        standIn("InviteOpener", "property bool available: true; property string code; function clear() { code = '' }");
         standIn("AutoUpdateChecker", "signal updateAvailable(string version, string url)");
         standIn("SdlGamepadKeyNavigation", "property bool uiNavMode: false; function enable() {} function notifyWindowFocus(focus) {} function getConnectedGamepads() { return 0 } "
                                            "function setUiNavMode(on) { uiNavMode = on }");
@@ -452,7 +493,7 @@ private slots:
 
         // Each control in turn, from top to bottom, and in sight
         QObject* dialog = nullptr;
-        for (QObject* popup : { app.sheet(), app.noticeDialog(), app.window->findChild<QObject*>("leaveDialog"), App::evalIn(app.sheet(), "messageDialog").value<QObject*>() }) {
+        for (QObject* popup : { app.sheet(), app.noticeDialog(), app.window->findChild<QObject*>("leaveDialog"), inviteDialog(app), App::evalIn(app.sheet(), "messageDialog").value<QObject*>() }) {
             dialog = popup && popup->property("visible").toBool() ? popup : dialog;
         }
         QQuickItem* within = dialog ? dialog->property("contentItem").value<QQuickItem*>()->parentItem() : qobject_cast<QQuickItem*>(app.page());
@@ -467,7 +508,7 @@ private slots:
             controls = { app.item("openAccount") };
         }
         QVERIFY(name == "busy" || !controls.isEmpty());
-        if (name != "notice" && (dialog || (name != "list" && name != "settings" && name != "busy"))) {
+        if (name != "notice" && !name.startsWith("invite-") && (dialog || (name != "list" && name != "settings" && name != "busy"))) {
             QVERIFY(controls.contains(app.window->activeFocusItem()));
         }
         QList<QQuickItem*> reached;
@@ -1190,6 +1231,120 @@ private slots:
         QTRY_VERIFY(!app.sheet()->property("visible").toBool());
         QCOMPARE(account.unsavedCode(), QString());
         QVERIFY(app.item("add"));
+    }
+
+    void standInHasWhatInviteHas()
+    {
+        App app;
+        const QMetaObject& real = Invite::staticMetaObject;
+        for (int i = real.propertyOffset(); i < real.propertyCount(); i++) {
+            QVERIFY2(s_StandIns["Invite"]->metaObject()->indexOfProperty(real.property(i).name()) >= 0, real.property(i).name());
+        }
+    }
+
+    void openedLinkOnlyShowsTheInvitation()
+    {
+        App app;
+        invited(app);
+        QCOMPARE(inviteCalls(), QStringList { QString("take ") + LINK });
+        QCOMPARE(s_StandIns["InviteOpener"]->property("code").toString(), QString());
+    }
+
+    void keyForSomethingElseAsksForNothing()
+    {
+        App app;
+        invited(app);
+        app.key(Qt::Key_Return);
+        app.key(Qt::Key_Space);
+        QVERIFY(!inviteCalls().contains("ask"));
+    }
+
+    void askButtonAsks()
+    {
+        App app;
+        invited(app);
+        app.press("inviteAsk");
+        QCOMPARE(inviteCalls().last(), "ask");
+    }
+
+    void numberTakesTheFocus()
+    {
+        App app;
+        invited(app, "asking");
+        s_StandIns["Invite"]->setProperty("number", "0429");
+        app.settle();
+        QCOMPARE(app.window->activeFocusItem(), app.item("inviteNumber"));
+        QCOMPARE(app.item("inviteNumber")->property("text").toString(), "0429");
+    }
+
+    void onlyWorkIsShownAsWork()
+    {
+        App app;
+        invited(app);
+        QVERIFY(!app.item("inviteBusy"));
+        app.press("inviteAsk");
+        QVERIFY(app.item("inviteBusy"));
+    }
+
+    void escapeStopsAsking()
+    {
+        App app;
+        invited(app, "asking", "0429");
+        app.key(Qt::Key_Escape);
+        QTRY_VERIFY(!inviteDialog(app)->property("visible").toBool());
+        QTRY_COMPARE(inviteCalls().last(), "leave");
+    }
+
+    void nextLinkWaitsForTheRequest()
+    {
+        App app;
+        invited(app, "asking", "0429");
+        s_StandIns["InviteOpener"]->setProperty("code", "remote-ultra:invite/y");
+        app.settle();
+        QCOMPARE(inviteCalls().size(), 1);
+        app.press("inviteClose");
+        QTRY_COMPARE(inviteCalls().last(), "take remote-ultra:invite/y");
+    }
+
+    void linkWaitsForTheEndOfAStream()
+    {
+        App app;
+        app.eval("toolBar.visible = false");
+        s_StandIns["InviteOpener"]->setProperty("code", LINK);
+        app.settle();
+        QCOMPARE(inviteCalls(), QStringList());
+        app.eval("toolBar.visible = true");
+        app.settle();
+        QCOMPARE(inviteCalls().size(), 1);
+    }
+
+    void pastedLinkIsAnInvitation()
+    {
+        App app;
+        s_StandIns["ComputerManager"]->setProperty("added", QString());
+        addPc(app, LINK);
+        QTRY_VERIFY(inviteDialog(app)->property("opened").toBool());
+        QCOMPARE(s_StandIns["ComputerManager"]->property("added").toString(), QString());
+    }
+
+    void typedAddressIsAComputer()
+    {
+        App app;
+        addPc(app, "192.168.0.10");
+        QCOMPARE(s_StandIns["ComputerManager"]->property("added").toString(), "192.168.0.10");
+        QVERIFY(!inviteDialog(app)->property("visible").toBool());
+    }
+
+    void withoutInvitationsAddingAComputerIsAsBefore()
+    {
+        App app;
+        s_StandIns["Invite"]->setProperty("available", false);
+        app.eval("addPcDialog.open()");
+        app.settle();
+        QCOMPARE(app.eval("addPcDialog.label").toString(), "Enter the IP address of your host PC:");
+        app.eval("addPcDialog.close()");
+        addPc(app, LINK);
+        QCOMPARE(s_StandIns["ComputerManager"]->property("added").toString(), LINK);
     }
 };
 
