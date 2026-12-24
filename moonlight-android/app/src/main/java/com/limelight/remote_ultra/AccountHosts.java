@@ -228,9 +228,11 @@ public final class AccountHosts {
         AtomicInteger left = new AtomicInteger(given.size());
         for (AddressTuple address : given) {
             PROBES.execute(() -> {
-                boolean there = found.get() || known.state == ComputerDetails.State.ONLINE || answers(address, certificate, identity, PROBE_MS);
-                if (there && found.compareAndSet(false, true)) {
-                    running.changeComputer(host, false, computer -> use(computer, address, given)); // nothing while it is online
+                boolean online = found.get() || known.state == ComputerDetails.State.ONLINE;
+                if ((online || answers(address, certificate, identity, PROBE_MS)) && found.compareAndSet(false, true)) {
+                    if (!online) { // otherwise nobody has looked whether it is at this address
+                        running.changeComputer(host, false, computer -> use(computer, address, given));
+                    }
                     reached.accept(true);
                 }
                 if (left.decrementAndGet() == 0 && !found.get()) {

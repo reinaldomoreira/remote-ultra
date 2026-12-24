@@ -9,6 +9,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.limelight.remote_ultra.AccountFormat.Address;
@@ -35,6 +36,16 @@ public class InviteTest {
     @Test
     public void links_matchTheVectors() {
         each("invite", "links", row -> assertArrayEquals(ByteString.decodeBase64(row.text("code")).toByteArray(), AccountFormat.readInvite(row.text("input"))));
+    }
+
+    @Test
+    public void longText_isRefusedAtOnce() {
+        String code = AccountVectors.read("invite").object("keys").text("code"), room = " ".repeat(AccountFormat.MAX_INVITE_LINK - code.length());
+
+        assertEquals(33, AccountFormat.readInvite(room + code).length);
+        for (String text : new String[] {room + " " + code, " ".repeat(500_000) + "x", "https://" + "/invite/".repeat(100_000)}) {
+            assertEquals("bad_code", assertThrows(Refusal.class, () -> AccountFormat.readInvite(text)).code);
+        }
     }
 
     @Test

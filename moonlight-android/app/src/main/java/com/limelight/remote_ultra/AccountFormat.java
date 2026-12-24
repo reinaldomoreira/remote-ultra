@@ -33,6 +33,7 @@ import okio.ByteString;
 final class AccountFormat {
     static final int MAX_ENVELOPE = 196608;
     static final int MAX_INVITE_ENVELOPE = 8192;
+    static final int MAX_INVITE_LINK = 2048; // characters: any website can send one
     static final int MAX_LIST = 131072;
     static final int MAX_CERTIFICATE = 2048;
     static final int MAX_NAME = 64;
@@ -976,7 +977,17 @@ final class AccountFormat {
 
     /** The 33 bytes of the code in a link, or of the code alone. */
     static byte[] readInvite(String text) {
-        Matcher link = INVITE_LINK.matcher(text.replaceAll("^[ \\t\\r\\n]+|[ \\t\\r\\n]+$", ""));
+        if (text.length() > MAX_INVITE_LINK) {
+            throw new Refusal("bad_code");
+        }
+        int start = 0, end = text.length();
+        while (start < end && isLinkSpace(text.charAt(start))) {
+            start++;
+        }
+        while (end > start && isLinkSpace(text.charAt(end - 1))) {
+            end--;
+        }
+        Matcher link = INVITE_LINK.matcher(text.substring(start, end));
         ByteString code = link.matches() ? ByteString.decodeBase64(link.group(1)) : null;
         if (code == null) {
             throw new Refusal("bad_code");
@@ -985,6 +996,10 @@ final class AccountFormat {
             throw new Refusal("unknown_version");
         }
         return code.toByteArray();
+    }
+
+    private static boolean isLinkSpace(char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
     }
 
     static InviteKeys inviteKeys(byte[] code) {

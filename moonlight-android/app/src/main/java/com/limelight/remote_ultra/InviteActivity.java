@@ -63,6 +63,7 @@ public final class InviteActivity extends Activity {
         public void onServiceDisconnected(ComponentName name) {}
     }
 
+    private final Runnable allowMain = () -> findViewById(R.id.remoteUltraInviteMain).setEnabled(true);
     private Request request; // null if the link is not valid
     private String error;
     private View covered;
@@ -184,7 +185,8 @@ public final class InviteActivity extends Activity {
     private void waitForTheEye() {
         Button main = findViewById(R.id.remoteUltraInviteMain);
         main.setEnabled(false);
-        main.postDelayed(() -> main.setEnabled(true), TOO_EARLY_MS);
+        main.removeCallbacks(allowMain); // of the link before
+        main.postDelayed(allowMain, TOO_EARLY_MS);
     }
 
     private void refresh() {
