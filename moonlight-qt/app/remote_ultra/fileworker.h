@@ -37,7 +37,7 @@ namespace FileRules
     // Returns the name it got, empty on failure, or nothing while another program has the part open: worth another try.
     std::optional<QString> publish(const QString& partPath, const QString& directory, const QString& name);
 
-    // What fits the font of the overlay, which has no letters beyond ASCII.
+    // What fits the overlay, whose font has the letters of the languages of Western Europe
     QString displayName(const QString& name);
 }
 

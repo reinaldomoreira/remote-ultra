@@ -1,8 +1,10 @@
 #include "runner.h"
 #include "remote_ultra/brand.h"
+#include "remote_ultra/streamtext.h"
 
 #include <QDir>
 #include <QDirIterator>
+#include <QRawFont>
 #include <QSettings>
 #include <QXmlStreamReader>
 
@@ -159,7 +161,7 @@ private slots:
 
         static const QRegularExpression comment("^\\s*//.*$", QRegularExpression::MultilineOption);
         // Not raw strings: moc then loses the class
-        static const QRegularExpression call("(?:(\\w+)::)?\\b(qsTr|tr|translate|qsTranslate)\\(\\s*(?:\"(\\w+)\",\\s*)?(\"(?:[^\"\\\\]|\\\\.)*\"(?:\\s*\\+?\\s*\"(?:[^\"\\\\]|\\\\.)*\")*)");
+        static const QRegularExpression call("(?:(\\w+)::)?\\b(qsTr|tr|translate|qsTranslate|QT_TRANSLATE_NOOP)\\(\\s*(?:\"(\\w+)\",\\s*)?(\"(?:[^\"\\\\]|\\\\.)*\"(?:\\s*\\+?\\s*\"(?:[^\"\\\\]|\\\\.)*\")*)");
         static const QRegularExpression method("^(?:(?:\\w[^;=\\n]*?\\b)?(\\w+)::~?\\w+\\(|class (\\w+)[^;\\n]*$)",
                                                QRegularExpression::MultilineOption);
         static const QRegularExpression join("\"\\s*\\+?\\s*\"");
@@ -201,6 +203,103 @@ private slots:
         }
         QVERIFY(found > 300);
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
+    }
+
+    // everyTextHasPortuguese() can't see a text that never goes through StreamText. Finds those of two words or more.
+    void everyTextOverTheStreamGoesThroughStreamText()
+    {
+        static const QRegularExpression comment("^\\s*//.*$", QRegularExpression::MultilineOption);
+        static const QRegularExpression notShown("\\b(SDL_Log\\w*|qWarning|qInfo|attemptFailed)\\([^;]*;");
+        static const QRegularExpression translated("\\b(tr|QT_TRANSLATE_NOOP)\\([^)]*?\"([^\"\\\\]|\\\\.)*\"\\)");
+        static const QRegularExpression words("\"(?:\\\\n|[ (%\\d])*[A-Za-z][^\"\\n]* [a-z][^\"\\n]*\"");
+
+        QStringList left;
+        QDirIterator files(APP_DIR "/remote_ultra", { "clipboard*", "file*", "menu*", "microphone*", "session_hooks*" }, QDir::Files);
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QString code = QString::fromUtf8(file.readAll()).remove(comment).remove(notShown).remove(translated);
+            auto texts = words.globalMatch(code);
+            while (texts.hasNext()) {
+                left << texts.next().captured();
+            }
+        }
+        QCOMPARE(left, QStringList("\"text/plain; charset=utf-8\""));
+    }
+
+    // The client shows them over the stream. By their form: whole sentences.
+    void everyMicrophoneAnswerOfTheHostHasPortuguese()
+    {
+        QTranslator own;
+        QVERIFY(own.load(":/remote_ultra/qml_pt_BR"));
+
+        static const QRegularExpression answer("\"([A-Z][^\"]+\\.)\"");
+        QStringList missing;
+        int found = 0;
+        QDirIterator files(APP_DIR "/../../sunshine/src/remote_ultra", { "microphone*.cpp", "microphone*.mm" }, QDir::Files,
+                           QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            auto answers = answer.globalMatch(QString::fromUtf8(file.readAll()));
+            while (answers.hasNext()) {
+                const QString text = answers.next().captured(1);
+                found++;
+                if (own.translate("StreamText", qPrintable(text)).isEmpty()) {
+                    missing << text;
+                }
+            }
+        }
+        QVERIFY(found >= 14);
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
+    }
+
+    // A letter that it lacks would be an empty box over the stream
+    void overlayFontHasEveryLetter()
+    {
+        const QRawFont font(QString(":/data/bedstead.otf"), 36);
+        QVERIFY(font.isValid());
+
+        for (ushort c = ' '; c <= 0xFF; c++) {
+            const QChar letter(c); // what FileRules::displayName() lets through
+            if (c <= '~' || (c > 0xA0 && c != QChar::SoftHyphen)) {
+                QVERIFY2(font.supportsCharacter(letter), qPrintable(letter));
+            }
+        }
+
+        QFile ts(APP_DIR "/remote_ultra/qml_pt_BR.ts");
+        QVERIFY(ts.open(QIODevice::ReadOnly));
+        QString context;
+        int found = 0;
+        QXmlStreamReader xml(&ts);
+        while (!xml.atEnd()) {
+            if (xml.readNext() != QXmlStreamReader::StartElement) {
+                continue;
+            }
+            if (xml.name() == QLatin1String("name")) {
+                context = xml.readElementText();
+            }
+            else if (context == "StreamText" && xml.name() == QLatin1String("translation")) {
+                const QString text = xml.readElementText();
+                found++;
+                for (const QChar c : text) {
+                    QVERIFY2(c == '\n' || font.supportsCharacter(c), qPrintable(text));
+                }
+            }
+        }
+        QVERIFY(!xml.hasError());
+        QVERIFY(found > 80);
+    }
+
+    void overlayTextsAreTranslated()
+    {
+        BrandTranslator translator;
+        QVERIFY(translator.load(":/languages/qml_pt_BR"));
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+
+        const QString text = StreamText::tr("Quality");
+        QCoreApplication::removeTranslator(&translator);
+        QCOMPARE(text, "Qualidade");
     }
 
     void ourPortugueseIsCompiledAndKeepsThePlaceholders()

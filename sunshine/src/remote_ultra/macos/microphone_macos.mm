@@ -175,7 +175,8 @@ namespace remote_ultra::microphone {
     if (const auto *found = choose(devices, wanted, taken)) {
       auto device = std::make_unique<queue_device_t>();
       if (!device->open(found->id)) {
-        return std::unexpected {"The host couldn't open " + found->name + ". Restart the host and try again."};
+        BOOST_LOG(warning) << "Couldn't open the virtual microphone "sv << found->name;
+        return std::unexpected {"The host couldn't open its virtual microphone. Restart the host and try again."s};
       }
       device->microphone = found->name;
       return device;

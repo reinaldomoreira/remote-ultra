@@ -1,4 +1,5 @@
 #include "menu.h"
+#include "streamtext.h"
 
 #include <iterator>
 
@@ -11,9 +12,9 @@ namespace
     };
 
     constexpr Quality QUALITIES[] = {
-        { "Low (10 Mbps)", 10000 },
-        { "Medium (30 Mbps)", 30000 },
-        { "High (80 Mbps)", 80000 },
+        { QT_TRANSLATE_NOOP("StreamText", "Low (10 Mbps)"), 10000 },
+        { QT_TRANSLATE_NOOP("StreamText", "Medium (30 Mbps)"), 30000 },
+        { QT_TRANSLATE_NOOP("StreamText", "High (80 Mbps)"), 80000 },
     };
 
     // The options of `stream` (cli/commandlineparser.cpp) that take their value from the next argument
@@ -22,27 +23,27 @@ namespace
         "capture-system-keys", "video-codec", "video-decoder",
     };
 
-    const char* mainItem(StreamMenu::Action action, bool microphoneOff)
+    QString mainItem(StreamMenu::Action action, bool microphoneOff)
     {
         switch (action) {
         case StreamMenu::Action::SwitchMonitor:
-            return "Monitor";
+            return StreamText::tr("Monitor");
         case StreamMenu::Action::SetBitrate:
-            return "Quality";
+            return StreamText::tr("Quality");
         case StreamMenu::Action::SetMicrophone:
-            return microphoneOff ? "Turn microphone on" : "Turn microphone off";
+            return microphoneOff ? StreamText::tr("Turn microphone on") : StreamText::tr("Turn microphone off");
         case StreamMenu::Action::SendFiles:
-            return "Send copied files";
+            return StreamText::tr("Send copied files");
         case StreamMenu::Action::SaveFiles:
-            return "Save copied files";
+            return StreamText::tr("Save copied files");
         case StreamMenu::Action::CancelFiles:
-            return "Cancel file transfer";
+            return StreamText::tr("Cancel file transfer");
         case StreamMenu::Action::Quit:
-            return "Quit";
+            return StreamText::tr("Quit");
         case StreamMenu::Action::None:
             break;
         }
-        return "";
+        return QString();
     }
 
     bool isMenuCombo(const SDL_Keysym& key)
@@ -251,7 +252,7 @@ QStringList StreamMenu::items() const
         break;
     case Page::Quality:
         for (const Quality& quality : QUALITIES) {
-            items << quality.name;
+            items << StreamText::tr(quality.name);
         }
         break;
     }
