@@ -68,6 +68,8 @@ namespace remote_ultra::mailbox_client {
      * @brief Ask Windows who issued a certificate, for OpenSSL, which then checks the whole chain itself.
      * @details The certificates in the store of Windows are not enough: it downloads an authority that it trusts only when a
      * program first asks for a chain that needs it.
+     * shortcut: that download stops the thread of the mailbox, and the end of the host waits for it; move it to a thread of its
+     * own if hosts are seen to hang there.
      *
      * @param issuer Receives the issuer, if Windows trusts it for servers.
      * @param x509 The certificate.
@@ -75,9 +77,6 @@ namespace remote_ultra::mailbox_client {
      */
     int get_issuer(X509 **issuer, X509_STORE_CTX *, const X509 *x509) {
       *issuer = nullptr;
-      if (!X509_check_ca(x509)) {
-        return 0;  // the mailbox sends the issuer of its own certificate
-      }
       const auto der = account_format::to_der(x509);
       const auto *const certificate = CertCreateCertificateContext(X509_ASN_ENCODING, reinterpret_cast<const BYTE *>(der.data()), static_cast<DWORD>(der.size()));
       if (!certificate) {
@@ -88,7 +87,9 @@ namespace remote_ultra::mailbox_client {
       CERT_CHAIN_PARA wanted {};
       wanted.cbSize = sizeof(wanted);
       wanted.RequestedUsage.Usage = {1, usages};
-      if (PCCERT_CHAIN_CONTEXT found = nullptr; CertGetCertificateChain(nullptr, certificate, nullptr, nullptr, &wanted, CERT_CHAIN_DISABLE_AIA, nullptr, &found)) {
+      // The mailbox sends the issuer of its own certificate, so there is nothing to download for that one
+      const DWORD flags = CERT_CHAIN_DISABLE_AIA | (X509_check_ca(x509) ? 0 : CERT_CHAIN_DISABLE_AUTH_ROOT_AUTO_UPDATE);
+      if (PCCERT_CHAIN_CONTEXT found = nullptr; CertGetCertificateChain(nullptr, certificate, nullptr, nullptr, &wanted, flags, nullptr, &found)) {
         if (found->TrustStatus.dwErrorStatus == CERT_TRUST_NO_ERROR) {
           const auto &chain = *found->rgpChain[0];
           const auto *const next = chain.rgpElement[chain.cElement > 1 ? 1 : 0]->pCertContext;  // an authority issued itself
