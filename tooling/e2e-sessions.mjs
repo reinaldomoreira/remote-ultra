@@ -258,7 +258,8 @@ async function reconnectTest(rig, { codec }) {
   const apps = requestedApps(hostLog());
   console.log('reconnect:', { secondsAfterTheOutage: backAfter, startFps, fps, apps });
   if (!(fps >= MIN_FPS)) problems.push(`the reopened stream has ${fps} frames per second`);
-  if (count(hostLog(), 'Ping Timeout') !== 1) problems.push('the host lost the client again');
+  // Not by how the host lost it: its own limit and the one of its network code both end after 10 s, and either may be first
+  if (started() !== 2) problems.push('the host lost the client again');
   if (new Set(apps.map(({ id }) => id)).size !== 1) problems.push('it came back with another app');
 
   survivor.launcher.kill();
