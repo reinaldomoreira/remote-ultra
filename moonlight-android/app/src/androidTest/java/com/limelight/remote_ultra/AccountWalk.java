@@ -424,6 +424,7 @@ public final class AccountWalk extends Instrumentation {
         runOnMainSync(() -> {
             if (AccountScreens.instance != null) {
                 before.getApplication().unregisterActivityLifecycleCallbacks(AccountScreens.instance);
+                AccountScreens.instance.shown = before; // the screens below still know it, and it must do nothing more
                 AccountScreens.instance = null;
             }
             try {

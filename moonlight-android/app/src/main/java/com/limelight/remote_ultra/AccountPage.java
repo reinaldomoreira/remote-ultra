@@ -12,9 +12,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -57,7 +59,7 @@ final class AccountPage implements Account.Listener {
         final boolean again; // after a restart
         final int[] asked = new int[2]; // which of the words
         String step;
-        String savedAs = ""; // the names of the files
+        final Set<String> files = new LinkedHashSet<>(); // the names of the saved ones
         boolean notSaved;
         int wrong; // tries
 
@@ -68,6 +70,10 @@ final class AccountPage implements Account.Listener {
             step = this.words == null ? "code" : "words";
             asked[0] = ThreadLocalRandom.current().nextInt(4);
             asked[1] = ThreadLocalRandom.current().nextInt(asked[0] + 1, 5);
+        }
+
+        String savedAs() {
+            return String.join(", ", files);
         }
     }
 
@@ -215,6 +221,11 @@ final class AccountPage implements Account.Listener {
                 step = ""; // the time to answer the new device is over
             }
         }
+        Sheet made = account.sheet();
+        if (made != null && made != seenSheet) {
+            sheet = new SheetSteps(made.words(), made.recoveryCode(), false);
+        }
+        seenSheet = made;
     }
 
     @Override
@@ -222,15 +233,10 @@ final class AccountPage implements Account.Listener {
         look();
         if (sheet != null && sheet.again && !seenState.equals("none") && !account.unsavedCode().equals(sheet.code)) {
             // The computers answered after the start: another device has replaced this code, and has the newer sheet
-            String savedAs = sheet.savedAs;
+            String savedAs = sheet.savedAs();
             closeSheet();
             say(texts -> texts.get(R.string.remote_ultra_account_sheet_outdated) + (savedAs.isEmpty() ? "" : "\n\n" + savedAs));
         }
-        Sheet made = account.sheet();
-        if (made != null && made != seenSheet) {
-            sheet = new SheetSteps(made.words(), made.recoveryCode(), false);
-        }
-        seenSheet = made;
         changed.run();
     }
 
@@ -288,11 +294,13 @@ final class AccountPage implements Account.Listener {
     }
 
     private void ask(Function<Texts, String> text, boolean question, Consumer<Boolean> closed) {
-        messages.add(new Message(text, question, yes -> {
-            messages.remove(); // it was the first, see message()
+        Message[] message = new Message[1];
+        message[0] = new Message(text, question, yes -> {
+            messages.remove(message[0]);
             closed.accept(yes);
             changed.run();
-        }));
+        });
+        messages.add(message[0]);
     }
 
     private static String noticeText(Texts texts, Notice notice) {
@@ -392,8 +400,8 @@ final class AccountPage implements Account.Listener {
     void sheetSaved(String name) {
         if (sheet != null) {
             sheet.notSaved = name == null;
-            if (name != null && !sheet.savedAs.contains(name)) {
-                sheet.savedAs += (sheet.savedAs.isEmpty() ? "" : ", ") + name;
+            if (name != null) {
+                sheet.files.add(name);
             }
             changed.run();
         }
@@ -434,7 +442,7 @@ final class AccountPage implements Account.Listener {
     }
 
     private void cancelSheet() {
-        String savedAs = sheet.savedAs;
+        String savedAs = sheet.savedAs();
         closeSheet();
         say(texts -> texts.get(R.string.remote_ultra_account_words_cancelled) +
                 (savedAs.isEmpty() ? "" : "\n\n" + texts.get(R.string.remote_ultra_account_delete_file) + "\n" + savedAs));
@@ -810,8 +818,8 @@ final class AccountPage implements Account.Listener {
                 if (account.devices().size() > 1 || !account.unconfirmed().isEmpty()) {
                     items.text(R.string.remote_ultra_account_code_replaces);
                 }
-                if (!sheet.savedAs.isEmpty()) {
-                    items.show(Kind.TEXT, "savedAs", items.texts.get(R.string.remote_ultra_account_saved) + " " + sheet.savedAs, null);
+                if (!sheet.files.isEmpty()) {
+                    items.show(Kind.TEXT, "savedAs", items.texts.get(R.string.remote_ultra_account_saved) + " " + sheet.savedAs(), null);
                     items.text(R.string.remote_ultra_account_saved_what_next);
                 }
                 if (sheet.notSaved) {

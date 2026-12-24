@@ -195,6 +195,17 @@ public class AccountPageTest {
     }
 
     @Test
+    public void newAccount_showsNothingBeforeTheWords() {
+        List<String> places = new ArrayList<>();
+        page = new AccountPage(laptop.account, () -> internet, () -> mailbox.loop.nowMs / 1000, () -> places.add(page.place()));
+
+        press("create");
+
+        assertEquals(List.of(), places.stream().filter(place -> place.contains("member")).toList());
+        assertTrue(page.hasSheet());
+    }
+
+    @Test
     public void wrongWordOnThePaper_keepsTheSheet() {
         press("create");
         press("wordsNext");
@@ -317,9 +328,9 @@ public class AccountPageTest {
         page.sheetSaved("sheet.txt");
 
         assertFalse(shows(R.string.remote_ultra_account_file_not_saved));
-        page.sheetSaved("copy.txt");
+        page.sheetSaved("et.txt");
         page.sheetSaved(null);
-        assertEquals("Saved: sheet.txt, copy.txt", item("savedAs").text());
+        assertEquals("Saved: sheet.txt, et.txt", item("savedAs").text());
         String sheet = page.sheetText(this::text, "Remote Ultra", "24 December");
         assertTrue(sheet, sheet.startsWith("Remote Ultra: recovery code of your account\n24 December\n\n" + laptop.account.unsavedCode() + "\n\n"));
         assertFalse(sheet.contains(laptop.account.sheet().words()));

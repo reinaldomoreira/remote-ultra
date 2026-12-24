@@ -23,7 +23,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
     static AccountScreens instance; // main thread; null until there is an account
 
     final AccountPage page;
-    private Activity shown; // null while the app is in the background or streams
+    Activity shown; // null while the app is in the background or streams
     private AlertDialog dialog;
     private Preference entry; // while the settings are there
 
@@ -44,7 +44,12 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         return instance;
     }
 
-    // The first screen may be in front already
+    // The first screen may be in front already, or about to be
+    private void watch(Activity activity) {
+        focused(activity);
+        activity.getWindow().getDecorView().getViewTreeObserver().addOnWindowFocusChangeListener(focus -> focused(activity));
+    }
+
     private void focused(Activity activity) {
         if (shown == null && activity.hasWindowFocus()) {
             onActivityResumed(activity);
@@ -67,7 +72,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         open.setIntent(new Intent(activity, AccountActivity.class));
         category.addPreference(open);
         screens.entry = open;
-        screens.focused(activity);
+        screens.watch(activity);
     }
 
     /** Below "Searching for hosts", which goes when there is a computer. */
@@ -81,7 +86,6 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
             public void onWindowFocusChanged(boolean hasWindowFocus) {
                 super.onWindowFocusChanged(hasWindowFocus);
                 setText(screens.page.invitation()); // the person may come from the account
-                screens.focused(activity);
             }
         };
         line.setText(screens.page.invitation());
@@ -96,7 +100,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         place.addRule(RelativeLayout.CENTER_HORIZONTAL);
         emptyList.addView(line, place);
         emptyList.setTranslationZ(1); // the list, which is empty, would get the touches
-        screens.focused(activity);
+        screens.watch(activity);
     }
 
     private void refresh() {
