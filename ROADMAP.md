@@ -63,7 +63,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 6: Own mobile app
 
-- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon; monitors have their own section in the app list, and a menu over the stream switches between them, shows the quality, opens the keyboard and disconnects, the clipboard is shared, fingers have work gestures and a local zoom, hardware and on-screen keyboards type with a bar of extra keys, and a lost stream comes back, also on return to the app; tested on emulated Android 11 and 15 against a Linux host, not on a real phone; the bundle for Google Play is built, [not published](docs/releasing.md#google-play); the account's screens open]*
+- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon; monitors have their own section in the app list, and a menu over the stream switches between them, shows the quality, opens the keyboard and disconnects, the clipboard is shared, fingers have work gestures and a local zoom, hardware and on-screen keyboards type with a bar of extra keys, and a lost stream comes back, also on return to the app; the question for access to the local network, due once it targets Android 17, is built and [off](moonlight-android/app/remote_ultra.gradle); tested on emulated Android 11, 15 and 17 against a Linux host, not on a real phone; the bundle for Google Play is built, [not published](docs/releasing.md#google-play); the account's screens, as 4B.1]*
 - **6.2** The same for iOS. *[Open]*
 
 Until then the stock apps work with PIN pairing and an address or VPN, without the account.

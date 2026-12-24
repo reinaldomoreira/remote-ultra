@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { stream, until } from './e2e-stream.mjs';
+import { look, stream, until } from './e2e-stream.mjs';
 
 const RATE = 48000;
 const HZ = 400;
@@ -95,7 +95,7 @@ function linux() {
       if (amplitude > 0.001) throw new Error(`the host streams the microphone back: amplitude ${amplitude}`);
     },
     async press(keys) {
-      const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
+      const windows = look('xwininfo', '-root', '-tree').toString();
       const window = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}"`).exec(windows);
       if (!window) throw new Error(`the stream has no window:\n${windows}`);
       await press(window[1], ...keys.map((key) => (key === 'menu' ? 'ctrl+alt+shift+o' : key)));

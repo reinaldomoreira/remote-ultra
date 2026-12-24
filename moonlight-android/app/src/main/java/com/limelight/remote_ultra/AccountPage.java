@@ -12,16 +12,16 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
 
 /**
  * What the screens of the account show, and what the person does there, without the views. As in the desktop client
@@ -59,7 +59,7 @@ final class AccountPage implements Account.Listener {
         final boolean again; // after a restart
         final int[] asked = new int[2]; // which of the words
         String step;
-        final Set<String> files = new LinkedHashSet<>(); // the names of the saved ones
+        final Map<String, String> files = new LinkedHashMap<>(); // the names of the saved ones, by address: two folders may have the same name
         boolean notSaved;
         int wrong; // tries
 
@@ -73,7 +73,7 @@ final class AccountPage implements Account.Listener {
         }
 
         String savedAs() {
-            return String.join(", ", files);
+            return String.join(", ", files.values());
         }
     }
 
@@ -231,8 +231,8 @@ final class AccountPage implements Account.Listener {
     @Override
     public void changed() {
         look();
-        if (sheet != null && sheet.again && !seenState.equals("none") && !account.unsavedCode().equals(sheet.code)) {
-            // The computers answered after the start: another device has replaced this code, and has the newer sheet
+        if (sheet != null && !waits() && !seenState.equals("none") && !account.unsavedCode().equals(sheet.code)) {
+            // The computers answered: another device has replaced this code, and has the newer sheet
             String savedAs = sheet.savedAs();
             closeSheet();
             say(texts -> texts.get(R.string.remote_ultra_account_sheet_outdated) + (savedAs.isEmpty() ? "" : "\n\n" + savedAs));
@@ -325,7 +325,7 @@ final class AccountPage implements Account.Listener {
             parts.add(R.string.remote_ultra_account_leave_only_client);
         }
         // One that doesn't know this device may have a newer list than this one
-        if (account.unconfirmed().stream().anyMatch(computer -> !computer.code().equals("unknown_sender"))) {
+        if (account.hiddenUnconfirmed() || account.unconfirmed().stream().anyMatch(computer -> !computer.code().equals("unknown_sender"))) {
             parts.add(R.string.remote_ultra_account_leave_behind);
         }
         ask(texts -> {
@@ -344,8 +344,11 @@ final class AccountPage implements Account.Listener {
 
     private Function<Texts, String> problem(String code) {
         if (code.equals("no_match")) {
-            String computers = String.join(", ", account.conflictWith());
-            return texts -> texts.get(R.string.remote_ultra_account_no_match, computers);
+            // conflictWith() also names computers that are removed already
+            String computers = account.unconfirmed().stream().filter(computer -> computer.code().equals("conflict") && !computer.removed())
+                    .map(Account.Unconfirmed::name).collect(Collectors.joining(", "));
+            return texts -> texts.get(R.string.remote_ultra_account_no_match) +
+                    (computers.isEmpty() ? "" : " " + texts.get(R.string.remote_ultra_account_no_match_sender, computers));
         }
         boolean none = account.state().equals("none");
         int id = switch (code) {
@@ -396,13 +399,19 @@ final class AccountPage implements Account.Listener {
                 texts.get(R.string.remote_ultra_account_sheet_use) + "\n\n" + texts.get(R.string.remote_ultra_account_sheet_keep) + "\n";
     }
 
-    /** name: of the file, null if there is none. */
-    void sheetSaved(String name) {
+    void sheetSaved(String address, String name) {
         if (sheet != null) {
-            sheet.notSaved = name == null;
-            if (name != null) {
-                sheet.files.add(name);
-            }
+            sheet.notSaved = false;
+            sheet.files.put(address, name);
+            changed.run();
+        }
+    }
+
+    /** lost: the address of the file that is gone, maybe with an older copy of the sheet. Null if there is none. */
+    void sheetNotSaved(String lost) {
+        if (sheet != null) {
+            sheet.notSaved = true;
+            sheet.files.remove(lost);
             changed.run();
         }
     }
@@ -439,6 +448,7 @@ final class AccountPage implements Account.Listener {
         closeSheet();
         account.confirmWords(true); // does nothing if none wait for it
         account.confirmSheet();
+        changed.run(); // while the new words are put in place the account tells nothing
     }
 
     private void cancelSheet() {
@@ -476,6 +486,9 @@ final class AccountPage implements Account.Listener {
             addSheet(items, save, print);
         }
         else {
+            if (!newWordsInUse) {
+                items.text(R.string.remote_ultra_account_old_words_valid);
+            }
             switch (step) {
                 case "add" -> add(items);
                 case "join" -> join(items);
@@ -849,6 +862,9 @@ final class AccountPage implements Account.Listener {
                 items.text(R.string.remote_ultra_account_type_two_words);
                 if (sheet.wrong > 0) {
                     items.text(R.string.remote_ultra_account_check_wrong);
+                }
+                if (waits()) {
+                    items.text(R.string.remote_ultra_account_old_words_valid);
                 }
                 for (int i = 0; i < 2; i++) {
                     items.list.add(new Item(Kind.FIELD, "word" + i, items.texts.get(R.string.remote_ultra_account_word, sheet.asked[i] + 1), null, true,

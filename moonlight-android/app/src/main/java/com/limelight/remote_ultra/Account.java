@@ -336,6 +336,11 @@ final class Account {
         return hosts;
     }
 
+    /** Whether one that unconfirmed() leaves out doesn't have the newest list yet either, as far as this device knows. */
+    boolean hiddenUnconfirmed() {
+        return state.leaving.stream().anyMatch(host -> host.flag("dismissed") && !codeOf(host.text("key")).equals("unknown_sender"));
+    }
+
     private Unconfirmed unconfirmed(Json host, boolean removed) {
         String key = host.text("key");
         // Whatever it said

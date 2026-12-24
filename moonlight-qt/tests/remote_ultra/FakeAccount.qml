@@ -7,6 +7,7 @@ QtObject {
     property string state: "none"
     property var devices: []
     property var unconfirmed: []
+    property bool hiddenUnconfirmed: false
     property var join: ({})
     property bool conflict: false
     property var conflictWith: []

@@ -4,8 +4,14 @@ def ourVersion = rootProject.file('../moonlight-qt/app/version.txt').text.trim()
 def (major, minor, patch) = ourVersion.tokenize('.')*.toInteger()
 def brand = new groovy.json.JsonSlurper().parse(rootProject.file('../packaging/brand.json')) // the only place that holds the product's name
 
+// `-Ptarget37` targets Android 17, with the question of remote_ultra/LocalNetwork. Make it the default once Google Play
+// requires it and a phone that shipped with Android 17 has shown a picture: there such an app shares another kind of
+// memory (memfd) with the video decoder, and the phone's own security policy must allow that.
+def target37 = project.hasProperty('target37')
+
 android {
     defaultConfig {
+        if (target37) targetSdk 37
         buildConfigField "String", "HOMEPAGE", "\"${brand.homepage}\""
         buildConfigField "String", "MAILBOX", "\"${brand.mailbox}\"" // empty while there is none: then the account is hidden
         versionName ourVersion
@@ -123,6 +129,7 @@ androidComponents {
             productName.set(brand.name)
             strings.from(fileTree('src/main/res') { include 'values*/strings.xml', 'values*/remote_ultra*.xml' })
         }
+        if (target37) variant.sources.manifests.addStaticManifestFile('src/target37/AndroidManifest.xml')
         variant.sources.res.addGeneratedSourceDirectory(renameStrings, { it.outputDir })
         def accountWords = tasks.register("${variant.name}AccountWords", AccountWordsTask) {
             words.from(fileTree('../../packaging') { include 'account-words*.txt' })

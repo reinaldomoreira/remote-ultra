@@ -35,6 +35,8 @@ class Account : public QObject
     Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
     // Computers that don't have the newest list yet: { key, name, removed, code }. Without those of dismiss()
     Q_PROPERTY(QVariantList unconfirmed READ unconfirmed NOTIFY changed)
+    // Whether one that `unconfirmed` leaves out doesn't have the newest list yet either, as far as this device knows
+    Q_PROPERTY(bool hiddenUnconfirmed READ hiddenUnconfirmed NOTIFY changed)
     // With "maybe_removed": the name of that computer
     Q_PROPERTY(QString doubtedBy READ doubtedBy NOTIFY changed)
     // Joining. After showCode(): "connecting", "code" (with code), "opening", "compare" (digits, name, kind, replaces),
@@ -53,7 +55,7 @@ class Account : public QObject
     // The recovery code of the last sheet, until confirmSheet(). Also after a restart, but never the words. Empty otherwise
     Q_PROPERTY(QString unsavedCode READ unsavedCode NOTIFY changed)
     // What the person has to know, also after a restart, until noticed(): { what, name, kind }. "added": another device added
-    // this one. "used_code": after this one was added, another device used the same code
+    // this one. "used_code": after this one was added, another device used the same code. "removed", without the others: another device removed this one
     Q_PROPERTY(QVariantList notices READ notices NOTIFY changed)
 
 public:
@@ -82,6 +84,7 @@ public:
     QString state() const;
     QVariantList devices() const;
     QVariantList unconfirmed() const;
+    bool hiddenUnconfirmed() const;
     QVariantMap join() const { return m_Join; }
     bool conflict() const { return !conflictWith().isEmpty(); }
     QStringList conflictWith() const;
@@ -131,7 +134,7 @@ signals:
     // For paper, once: nothing keeps the words, and the code can be had again only until confirmSheet(). words: empty if
     // those that the person typed are still right. Before new words replace others it waits for confirmWords(), as losing them would lock the account
     void sheetMade(const QString& words, const QString& recoveryCode);
-    // Another device removed this one: the account is gone from here
+    // Another device removed this one: the account is gone from here. `notices` has it until the person has read it
     void removed();
 
 private:

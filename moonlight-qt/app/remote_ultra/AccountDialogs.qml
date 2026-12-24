@@ -51,6 +51,9 @@ Item {
     }
 
     function noticeText(notice) {
+        if (notice.what === "removed") {
+            return qsTr("This device was removed from your account on another device. Your computers don't let it in any more, unless you pair it with them again.")
+        }
         if (notice.what === "used_code") {
             return qsTr("After you added \"%1\", another device used the same code. Check that \"%1\" works. If it doesn't, or you don't know it, open Account in the settings, remove it and get new words.").arg(notice.name || "")
         }
@@ -139,7 +142,10 @@ Item {
         case "nothing_to_merge":
             return qsTr("There is nothing to compare now. If the notice stays, turn on all your computers and try again.")
         case "no_match":
-            return qsTr("The words don't fit the other list. If you changed the words, type the old and the new ones. If they are right, a computer sent a list that isn't yours. Remove it: %1").arg(account.conflictWith.join(", "))
+            // conflictWith also names computers that are removed already
+            const senders = account.unconfirmed.filter(computer => computer.code === "conflict" && !computer.removed).map(computer => computer.name)
+            return qsTr("The words don't fit the other list. If you changed the words, type the old and the new ones.") +
+                (senders.length > 0 ? " " + qsTr("If they are right, a computer sent a list that isn't yours. Remove it: %1").arg(senders.join(", ")) : "")
         case "undecided":
             return qsTr("The account was changed on another device. Answer the questions, then type the words again.")
         case "refused":
@@ -154,8 +160,8 @@ Item {
         target: account
 
         function onChanged() {
-            // The computers answered after the start: another device has replaced this code, and has the newer sheet
-            if (sheetDialog.visible && sheetDialog.again && account.unsavedCode !== sheetDialog.code) {
+            // The computers answered: another device has replaced this code, and has the newer sheet
+            if (sheetDialog.current && !sheetDialog.waiting && account.state !== "none" && account.unsavedCode !== sheetDialog.code) {
                 const saved = sheetDialog.path
                 sheetDialog.close()
                 say(qsTr("Another device has made a newer recovery code than the one shown here. Keep the newer sheet, and destroy this one once Account in the settings shows all your computers as up to date.") + (saved ? "\n\n" + saved : ""))
@@ -165,7 +171,7 @@ Item {
             const lost = !newWordsInUse
             newWordsInUse = true
             if (!code || code === "cancelled" || code === "removed") {
-                return // the person did it, or onRemoved() tells
+                return // the person did it, or `notices` tells
             }
             say(problem(code) + (lost ? "\n\n" + qsTr("The new words and the new recovery code are not valid: destroy them. The old ones still are.") : ""))
         }
@@ -173,8 +179,7 @@ Item {
             sheetDialog.show(words, recoveryCode, false)
         }
         function onRemoved() {
-            sheetDialog.close()
-            say(qsTr("This device was removed from your account on another device. Your computers don't let it in any more, unless you pair it with them again."))
+            sheetDialog.close() // `notices` tells the person
         }
     }
 
@@ -273,6 +278,7 @@ Item {
         property string words
         property string code
         property bool again: false // after a restart
+        property bool current: false // it is visible until it has faded out, and onChanged() may come before that
         property string path // of the saved file
         property url file
         property bool notSaved: false
@@ -287,6 +293,7 @@ Item {
             words = newWords
             code = newCode
             again = afterRestart
+            current = true
             path = ""
             notSaved = false
             const first = Math.floor(Math.random() * 4)
@@ -353,7 +360,7 @@ Item {
         title: step === "words" ? qsTr("Your five words") : step === "code" ? qsTr("Your recovery code") : qsTr("Check your paper")
 
         onOpened: focusStep()
-        onAboutToHide: again = false // it is visible until it has faded out, and onChanged() may come before that
+        onAboutToHide: current = false
         onClosed: {
             words = ""
             code = ""
@@ -381,7 +388,7 @@ Item {
             }
             Paragraph {
                 visible: sheetDialog.step === "words" && sheetDialog.waiting
-                text: qsTr("Until you finish these steps, the old words stay valid.")
+                text: qsTr("Keep the old words until the app has finished and shows the list of devices: only then are the new ones valid.")
             }
 
             // The code

@@ -8,20 +8,28 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.ContentProvider;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.preference.PreferenceManager;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
@@ -32,11 +40,13 @@ import com.limelight.preferences.StreamSettings;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -189,7 +199,14 @@ public final class AccountWalk extends Instrumentation {
         turn(false);
         press(KeyEvent.KEYCODE_BACK); // the only copy of the words doesn't go away
         node("1.  " + each[0]);
-        click(R.string.remote_ultra_account_wrote_them_down);
+        String next = text(R.string.remote_ultra_account_wrote_them_down);
+        touch(next, MotionEvent.FLAG_WINDOW_IS_OBSCURED);
+        node(text(R.string.remote_ultra_account_covered));
+        node(next);
+        shoot("covered");
+        touch(next, 0);
+        node(text(R.string.remote_ultra_account_code_use));
+        await("no word about another app", () -> find(text(R.string.remote_ultra_account_covered)) == null);
         save(mine.account.unsavedCode());
         shoot("code");
         click(R.string.remote_ultra_account_have_code);
@@ -216,17 +233,97 @@ public final class AccountWalk extends Instrumentation {
 
     /** Android's own window for files is another program: this answers in its place. */
     private void save(String code) throws Exception {
+        Uri disk = Uri.parse("content://com.limelight.remote_ultra.full");
+        pick(Uri.withAppendedPath(disk, "locked.txt"));
+        node(text(R.string.remote_ultra_account_file_not_saved));
+        assertFalse(deletedOn(disk));
+        String saved = text(R.string.remote_ultra_account_saved) + " sheet.txt";
+        pick(Uri.withAppendedPath(disk, "sheet.txt"));
+        node(saved);
+        pick(Uri.withAppendedPath(disk, "sheet.txt"));
+        await("the file without the sheet is deleted", () -> deletedOn(disk));
+        await("it is not called saved", () -> find(saved) == null);
+
         File file = new File(getTargetContext().getCacheDir(), "sheet.txt");
+        pick(Uri.fromFile(file));
+        node(saved);
+        String written = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        assertTrue(written, written.contains("\n" + code + "\n"));
+        assertTrue(file.delete());
+    }
+
+    private void pick(Uri file) throws Exception {
         IntentFilter asks = new IntentFilter(Intent.ACTION_CREATE_DOCUMENT, "text/plain");
         asks.addCategory(Intent.CATEGORY_OPENABLE);
-        ActivityMonitor picker = addMonitor(asks, new ActivityResult(Activity.RESULT_OK, new Intent().setData(Uri.fromFile(file))), true);
+        ActivityMonitor picker = addMonitor(asks, new ActivityResult(Activity.RESULT_OK, new Intent().setData(file)), true);
         click(R.string.remote_ultra_account_save_file);
-        node(text(R.string.remote_ultra_account_saved) + " sheet.txt");
-        assertEquals(1, picker.getHits());
+        await("the window for files", () -> picker.getHits() == 1);
         removeMonitor(picker);
-        String saved = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-        assertTrue(saved, saved.contains("\n" + code + "\n"));
-        assertTrue(file.delete());
+    }
+
+    private boolean deletedOn(Uri disk) {
+        return getTargetContext().getContentResolver().call(disk, "", null, null).getBoolean("deleted");
+    }
+
+    /** A folder where a file can be written only once, and locked.txt not at all. In the process of the test app. */
+    public static final class FullDisk extends ContentProvider {
+        private boolean deleted;
+
+        private File file() {
+            return new File(getContext().getCacheDir(), "sheet.txt");
+        }
+
+        @Override
+        public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+            if (uri.getLastPathSegment().equals("locked.txt")) {
+                deleted = false; // the walk starts with it
+                file().delete();
+                throw new FileNotFoundException();
+            }
+            return ParcelFileDescriptor.open(file(), file().exists() ? ParcelFileDescriptor.MODE_READ_ONLY
+                    : ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_WRITE_ONLY);
+        }
+
+        @Override
+        public Bundle call(String method, String argument, Bundle extras) {
+            if (method.equals("android:deleteDocument")) {
+                deleted = true; // or asked to be
+                file().delete();
+            }
+            Bundle state = new Bundle();
+            state.putBoolean("deleted", deleted);
+            return state;
+        }
+
+        @Override
+        public boolean onCreate() {
+            return true;
+        }
+
+        @Override
+        public String getType(Uri uri) {
+            return "text/plain";
+        }
+
+        @Override
+        public Cursor query(Uri uri, String[] columns, String selection, String[] values, String order) {
+            return null;
+        }
+
+        @Override
+        public Uri insert(Uri uri, ContentValues values) {
+            return null;
+        }
+
+        @Override
+        public int update(Uri uri, ContentValues values, String selection, String[] arguments) {
+            return 0;
+        }
+
+        @Override
+        public int delete(Uri uri, String selection, String[] arguments) {
+            return 0;
+        }
     }
 
     private void addDevices() throws Exception {
@@ -309,6 +406,7 @@ public final class AccountWalk extends Instrumentation {
         String code = AccountFormat.recoveryCode(AccountFormat.raw(Json.parse(mine.read()).text("seed")));
         click(R.string.remote_ultra_account_leave);
         node(leaveQuestion());
+        assertUncovered(AccountScreens.instance.dialog.getWindow(), true);
         shoot("leave");
         turn(true);
         node(leaveQuestion());
@@ -383,6 +481,7 @@ public final class AccountWalk extends Instrumentation {
     private void notices() throws Exception {
         runOnMainSync(shown::finish);
         await("the settings", () -> shown instanceof StreamSettings);
+        boolean[] early = new boolean[1];
         runOnMainSync(() -> { // on the other device
             AccountPeer tablet = peer("tablet");
             phone.account.showCode();
@@ -392,7 +491,10 @@ public final class AccountWalk extends Instrumentation {
             phone.account.approve(words);
             mailbox.loop.settle();
             mine.refresh();
+            early[0] = AccountScreens.instance.dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled();
         });
+        assertFalse(early[0]);
+        assertUncovered(AccountScreens.instance.dialog.getWindow(), false);
         String notice = text(R.string.remote_ultra_account_notice_device, "tablet") + "\n\n" + text(R.string.remote_ultra_account_notice_not_you);
         node(notice);
         await("the focus on the text, and not on the button", () -> {
@@ -591,11 +693,47 @@ public final class AccountWalk extends Instrumentation {
         });
     }
 
-    /** First it checks that nobody else can take a picture of a screen of the account. */
+    /** filters: also ignores touches through a window of another app. */
+    private static void assertUncovered(Window window, boolean filters) {
+        assertEquals(filters, window.getDecorView().getFilterTouchesWhenObscured());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            assertTrue(window.getAttributes().toString().contains("HIDE_NON_SYSTEM_OVERLAY_WINDOWS"));
+        }
+    }
+
+    /** With a finger, on the middle of a button. flags: as Android gives them with the touch. */
+    private void touch(String button, int flags) {
+        runOnMainSync(() -> {
+            ArrayList<View> found = new ArrayList<>();
+            View window = shown.getWindow().getDecorView();
+            window.findViewsWithText(found, button, View.FIND_VIEWS_WITH_TEXT);
+            View view = found.get(0);
+            view.requestRectangleOnScreen(new Rect(0, 0, view.getWidth(), view.getHeight()), true);
+            int[] place = new int[2];
+            view.getLocationInWindow(place);
+            MotionEvent.PointerProperties finger = new MotionEvent.PointerProperties();
+            finger.id = 0; // by default it is invalid, and Android 15 ends the app
+            finger.toolType = MotionEvent.TOOL_TYPE_FINGER;
+            MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+            at.x = place[0] + view.getWidth() / 2f;
+            at.y = place[1] + view.getHeight() / 2f;
+            long now = SystemClock.uptimeMillis();
+            for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                window.dispatchTouchEvent(MotionEvent.obtain(now, now, action, 1, new MotionEvent.PointerProperties[] {finger},
+                        new MotionEvent.PointerCoords[] {at}, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, flags));
+            }
+        });
+        drain();
+    }
+
+    /** First it checks that nobody else can take a picture of a screen of the account, or lie over it. */
     private void shoot(String name) throws Exception {
         drain();
         boolean secret = shown instanceof AccountActivity;
         assertEquals(secret, (shown.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
+        if (secret) {
+            assertUncovered(shown.getWindow(), true);
+        }
         if (pictures == null) {
             return;
         }

@@ -160,8 +160,12 @@
         <translation>Não há nada para comparar agora. Se o aviso continuar, ligue todos os seus computadores e tente novamente.</translation>
     </message>
     <message>
-        <source>The words don&apos;t fit the other list. If you changed the words, type the old and the new ones. If they are right, a computer sent a list that isn&apos;t yours. Remove it: %1</source>
-        <translation>As palavras não combinam com a outra lista. Se você trocou as palavras, digite as antigas e as novas. Se elas estão certas, um computador enviou uma lista que não é sua. Remova-o: %1</translation>
+        <source>The words don&apos;t fit the other list. If you changed the words, type the old and the new ones.</source>
+        <translation>As palavras não combinam com a outra lista. Se você trocou as palavras, digite as antigas e as novas.</translation>
+    </message>
+    <message>
+        <source>If they are right, a computer sent a list that isn&apos;t yours. Remove it: %1</source>
+        <translation>Se elas estão certas, um computador enviou uma lista que não é sua. Remova-o: %1</translation>
     </message>
     <message>
         <source>The account was changed on another device. Answer the questions, then type the words again.</source>
@@ -228,8 +232,8 @@
         <translation>Escreva agora estas cinco palavras em um papel, nesta ordem. Você precisa delas para cada alteração na conta. Elas só são mostradas agora, e ninguém pode dá-las a você de novo.</translation>
     </message>
     <message>
-        <source>Until you finish these steps, the old words stay valid.</source>
-        <translation>Até você concluir estes passos, as palavras antigas continuam valendo.</translation>
+        <source>Keep the old words until the app has finished and shows the list of devices: only then are the new ones valid.</source>
+        <translation>Guarde as palavras antigas até o aplicativo terminar e mostrar a lista de dispositivos: só então as novas passam a valer.</translation>
     </message>
     <message>
         <source>The app was closed before you said that you have this code, so here it is again. The five words can&apos;t be shown again. If you don&apos;t have them, leave the account and create a new one.</source>
@@ -766,8 +770,8 @@
         <translation>Nenhum outro dispositivo seu pode alterar a conta. Sem este, só o código de recuperação junto com as suas cinco palavras a traz de volta.</translation>
     </message>
     <message>
-        <source>Some of your computers don&apos;t have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.</source>
-        <translation>Alguns dos seus computadores ainda não têm a lista mais nova. Se você sair, este dispositivo deixa de enviá-la a eles. Até que outro dispositivo seu faça isso, eles ainda deixam entrar os dispositivos que você removeu.</translation>
+        <source>Some of your computers may not have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.</source>
+        <translation>Alguns dos seus computadores podem ainda não ter a lista mais nova. Se você sair, este dispositivo deixa de enviá-la a eles. Até que outro dispositivo seu faça isso, eles ainda deixam entrar os dispositivos que você removeu.</translation>
     </message>
 </context>
 <context>

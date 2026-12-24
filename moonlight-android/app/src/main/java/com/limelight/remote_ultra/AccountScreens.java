@@ -5,12 +5,14 @@ import android.app.AlertDialog;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.preference.Preference;
 import android.preference.PreferenceCategory;
 import android.preference.PreferenceScreen;
 import android.view.View;
+import android.view.Window;
 import android.widget.Button;
 import android.widget.RelativeLayout;
 
@@ -24,7 +26,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
 
     final AccountPage page;
     Activity shown; // null while the app is in the background or streams
-    private AlertDialog dialog;
+    AlertDialog dialog;
     private Preference entry; // while the settings are there
 
     private AccountScreens(Activity activity, Account account) {
@@ -128,10 +130,23 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
             builder.setNegativeButton(R.string.no, (closed, button) -> close(message, false));
         }
         dialog = builder.show();
-        // It may come at any moment: a key that was meant for something else must not answer it
+        hideOtherApps(dialog.getWindow());
+        // Not on a notice: before Android 12 an app that dims the screen would make it impossible to close
+        dialog.getWindow().getDecorView().setFilterTouchesWhenObscured(message.question());
+        // It may come at any moment: a tap or a key that was meant for something else must not answer it
+        Button answer = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        answer.setEnabled(false);
+        answer.postDelayed(() -> answer.setEnabled(true), 500);
         View first = message.question() ? dialog.getButton(AlertDialog.BUTTON_NEGATIVE) : dialog.findViewById(android.R.id.message);
         first.setFocusable(true);
         first.post(first::requestFocus); // before it has a size it can't get it
+    }
+
+    /** Before Android 12 their windows still show. */
+    static void hideOtherApps(Window window) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            window.setHideOverlayWindows(true);
+        }
     }
 
     private void close(AccountPage.Message message, boolean yes) {

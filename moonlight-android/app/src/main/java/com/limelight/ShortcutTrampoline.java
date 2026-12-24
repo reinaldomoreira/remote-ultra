@@ -16,6 +16,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.wol.WakeOnLanSender;
+import com.limelight.remote_ultra.LocalNetwork;
 import com.limelight.remote_ultra.Monitors;
 import com.limelight.remote_ultra.PairingRefusal;
 import com.limelight.utils.CacheHelper;
@@ -192,7 +193,7 @@ public class ShortcutTrampoline extends Activity {
                                             // Computer offline - display an error dialog
                                             Dialog.displayDialog(ShortcutTrampoline.this,
                                                     getResources().getString(R.string.conn_error_title),
-                                                    getResources().getString(R.string.error_pc_offline),
+                                                    LocalNetwork.offlineMessage(ShortcutTrampoline.this),
                                                     true);
                                         } else if (details.pairState != PairingManager.PairState.PAIRED) {
                                             // Computer not paired - display an error dialog

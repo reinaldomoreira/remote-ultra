@@ -26,6 +26,15 @@
     <string name="remote_ultra_unnamed_app">O aplicativo</string>
     <string name="remote_ultra_other_app">Outro aplicativo está em execução em %1$s.</string>
     <string name="remote_ultra_quality_lowered">Qualidade reduzida: rede lenta</string>
+    <string name="remote_ultra_local_network_title">Acesso à sua rede local</string>
+    <string name="remote_ultra_local_network_reason">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. O Android vai perguntar sobre dispositivos por perto. Sem ele, só funcionam computadores com um endereço na internet.</string>
+    <string name="remote_ultra_local_network_settings">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. Nas configurações do aplicativo, abra Permissões, depois Dispositivos por perto, e permita.</string>
+    <string name="remote_ultra_local_network_allow">Permitir acesso à sua rede local</string>
+    <string name="remote_ultra_local_network_blocked">O aplicativo não tem acesso à sua rede local, por isso não pode procurar computadores.</string>
+    <string name="remote_ultra_no_answer">O computador não respondeu.</string>
+    <string name="remote_ultra_local_network_offline">O computador não respondeu. O aplicativo não tem acesso à sua rede local: você pode permitir abaixo da sua lista de computadores.</string>
+    <string name="remote_ultra_continue">Continuar</string>
+    <string name="remote_ultra_open_settings">Abrir configurações</string>
     <string name="remote_ultra_show_keys">Mostrar teclas extras</string>
     <string name="remote_ultra_hide_keys">Ocultar teclas extras</string>
     <string name="remote_ultra_key_left_arrow">Seta para a esquerda</string>
@@ -66,7 +75,8 @@
     <string name="remote_ultra_account_no_memory">Não há memória livre suficiente. Feche outros aplicativos e tente novamente.</string>
     <string name="remote_ultra_account_join_ended">Esse código não vale mais. Obtenha um código novo e comece de novo.</string>
     <string name="remote_ultra_account_nothing_to_merge">Não há nada para comparar agora. Se o aviso continuar, ligue todos os seus computadores e tente novamente.</string>
-    <string name="remote_ultra_account_no_match">As palavras não combinam com a outra lista. Se você trocou as palavras, digite as antigas e as novas. Se elas estão certas, um computador enviou uma lista que não é sua. Remova-o: %1$s</string>
+    <string name="remote_ultra_account_no_match">As palavras não combinam com a outra lista. Se você trocou as palavras, digite as antigas e as novas.</string>
+    <string name="remote_ultra_account_no_match_sender">Se elas estão certas, um computador enviou uma lista que não é sua. Remova-o: %1$s</string>
     <string name="remote_ultra_account_undecided">A conta foi alterada em outro dispositivo. Responda às perguntas e depois digite as palavras de novo.</string>
     <string name="remote_ultra_account_refused">Não foi possível fazer a alteração. Feche o aplicativo, abra-o de novo e tente mais uma vez.</string>
     <string name="remote_ultra_account_other_problem">Não deu certo (%1$s). Tente novamente.</string>
@@ -82,7 +92,7 @@
     <string name="remote_ultra_account_your_recovery_code">Seu código de recuperação</string>
     <string name="remote_ultra_account_check_paper">Confira o seu papel</string>
     <string name="remote_ultra_account_write_words">Escreva agora estas cinco palavras em um papel, nesta ordem. Você precisa delas para cada alteração na conta. Elas só são mostradas agora, e ninguém pode dá-las a você de novo.</string>
-    <string name="remote_ultra_account_old_words_valid">Até você concluir estes passos, as palavras antigas continuam valendo.</string>
+    <string name="remote_ultra_account_old_words_valid">Guarde as palavras antigas até o aplicativo terminar e mostrar a lista de dispositivos: só então as novas passam a valer.</string>
     <string name="remote_ultra_account_sheet_again">O aplicativo foi fechado antes de você dizer que tem este código, então aqui está ele de novo. As cinco palavras não podem ser mostradas de novo. Se você não as tem, saia da conta e crie uma nova.</string>
     <string name="remote_ultra_account_code_use">Com este código e as suas cinco palavras, você recupera a conta se perder todos os seus dispositivos. Anote-o, imprima-o ou salve-o como arquivo.</string>
     <string name="remote_ultra_account_code_keep">Guarde-o longe deste dispositivo e as palavras em outro lugar: quem tiver as duas coisas pode controlar os seus computadores.</string>
@@ -126,6 +136,7 @@
     <string name="remote_ultra_account_host_leave_too">Se isso continuar, saia da conta também nesse computador.</string>
     <string name="remote_ultra_account_host_add_again">Se isso continuar, saia da conta nesse computador e adicione-o de novo.</string>
     <string name="remote_ultra_account_one_moment">Um momento…</string>
+    <string name="remote_ultra_account_covered">Outro aplicativo está desenhando sobre esta tela, e por isso os toques não funcionam aqui. Feche esse aplicativo e tente de novo.</string>
     <string name="remote_ultra_account_internet_is_off">\"Acessar servidores na internet\" está desativado nas configurações. Enquanto isso, a conta não consegue falar com os seus dispositivos.</string>
     <string name="remote_ultra_account_intro_heading">Seus computadores, onde você estiver</string>
     <string name="remote_ultra_account_intro">Com uma conta, os seus computadores aparecem na lista em todos os seus dispositivos, também fora de casa, sem digitar endereços nem PINs. Não há e-mail nem senha: cinco palavras em um papel a protegem.</string>
@@ -209,7 +220,7 @@
     <string name="remote_ultra_account_leave_access">Os seus computadores ainda deixam este dispositivo entrar. Para impedir isso, remova-o em outro dispositivo em vez de sair aqui.</string>
     <string name="remote_ultra_account_leave_gone">Se nenhum outro dispositivo tem a conta, ela deixa de existir.</string>
     <string name="remote_ultra_account_leave_only_client">Nenhum outro dispositivo seu pode alterar a conta. Sem este, só o código de recuperação junto com as suas cinco palavras a traz de volta.</string>
-    <string name="remote_ultra_account_leave_behind">Alguns dos seus computadores ainda não têm a lista mais nova. Se você sair, este dispositivo deixa de enviá-la a eles. Até que outro dispositivo seu faça isso, eles ainda deixam entrar os dispositivos que você removeu.</string>
+    <string name="remote_ultra_account_leave_behind">Alguns dos seus computadores podem ainda não ter a lista mais nova. Se você sair, este dispositivo deixa de enviá-la a eles. Até que outro dispositivo seu faça isso, eles ainda deixam entrar os dispositivos que você removeu.</string>
     <string name="remote_ultra_account_summary">Os seus computadores aparecem sozinhos na lista, também fora de casa. Sem e-mail nem senha.</string>
     <string name="remote_ultra_account_summary_member">Seus dispositivos, novas palavras e como sair da conta.</string>
     <string name="remote_ultra_account_open">Abrir Conta</string>

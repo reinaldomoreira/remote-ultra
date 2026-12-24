@@ -305,7 +305,7 @@ public class AccountPageTest {
         type("removeWords", words);
         press("removeNow");
         restart(); // with the sheet on the screen
-        page.sheetSaved("sheet.txt");
+        page.sheetSaved("a", "sheet.txt");
         phone.refresh();
         phone.account.changeWords(words);
         mailbox.loop.settle();
@@ -319,21 +319,98 @@ public class AccountPageTest {
     }
 
     @Test
+    public void newCodeReplacedByAnotherDevice_isTakenAway() {
+        create();
+        addHost("desk");
+        FakeMailbox.Host attic = addHost("attic");
+        addPhone();
+        press("remove " + attic.key());
+        type("removeWords", words);
+        press("removeNow");
+        laptop.refresh();
+        assertTrue(page.hasSheet());
+        phone.refresh();
+        phone.account.changeWords(words);
+        mailbox.loop.settle();
+        phone.account.confirmWords(true);
+        mailbox.loop.settle();
+
+        laptop.refresh();
+
+        assertFalse(page.hasSheet());
+        assertEquals(text(R.string.remote_ultra_account_sheet_outdated), message());
+    }
+
+    @Test
+    public void newWordsThatWait_stayOnTheScreen() {
+        create();
+        addHost("desk");
+        press("words");
+        type("oldWords", words);
+        press("wordsNow");
+
+        laptop.refresh();
+
+        assertTrue(page.waits());
+        assertEquals("", message());
+    }
+
+    @Test
+    public void oldWords_areToBeKeptUntilTheNewOnesAreValid() {
+        create();
+        List<Boolean> seen = new ArrayList<>(); // whether the text is there, each time that the screen changes
+        page = new AccountPage(laptop.account, () -> internet, () -> mailbox.loop.nowMs / 1000,
+                () -> seen.add(shows(R.string.remote_ultra_account_old_words_valid)));
+        page.opened(this);
+        press("words");
+        type("oldWords", words);
+        press("wordsNow");
+        press("wordsNext");
+        press("codeNext");
+        assertTrue(shows(R.string.remote_ultra_account_old_words_valid));
+        typeAsked(laptop.account.sheet().words());
+        seen.clear();
+
+        item("check").action().run(); // and the account is at work
+
+        assertTrue(page.busy());
+        assertEquals(List.of(true), seen);
+        mailbox.loop.settle();
+        assertTrue(shows(R.string.remote_ultra_account_devices));
+        assertFalse(shows(R.string.remote_ultra_account_old_words_valid));
+    }
+
+    @Test
     public void savedSheet_saysWhereItIs() {
         press("create");
         press("wordsNext");
 
-        page.sheetSaved(null);
+        page.sheetNotSaved(null);
         assertTrue(shows(R.string.remote_ultra_account_file_not_saved));
-        page.sheetSaved("sheet.txt");
+        page.sheetSaved("a", "sheet.txt");
 
         assertFalse(shows(R.string.remote_ultra_account_file_not_saved));
-        page.sheetSaved("et.txt");
-        page.sheetSaved(null);
+        page.sheetSaved("b", "et.txt");
+        page.sheetNotSaved(null);
         assertEquals("Saved: sheet.txt, et.txt", item("savedAs").text());
         String sheet = page.sheetText(this::text, "Remote Ultra", "24 December");
         assertTrue(sheet, sheet.startsWith("Remote Ultra: recovery code of your account\n24 December\n\n" + laptop.account.unsavedCode() + "\n\n"));
         assertFalse(sheet.contains(laptop.account.sheet().words()));
+    }
+
+    @Test
+    public void savedSheetThatIsLost_isNotCalledSaved() {
+        press("create");
+        press("wordsNext");
+        page.sheetSaved("a", "sheet.txt");
+        page.sheetSaved("b", "sheet.txt");
+
+        page.sheetNotSaved("a"); // the second time over the same file
+
+        assertTrue(shows(R.string.remote_ultra_account_file_not_saved));
+        assertEquals("Saved: sheet.txt", item("savedAs").text());
+        page.sheetNotSaved("b");
+        assertNull(item("savedAs"));
     }
 
     // Adding
@@ -523,7 +600,7 @@ public class AccountPageTest {
         press("wordsNow");
         assertTrue(shows(R.string.remote_ultra_account_old_words_valid));
         press("wordsNext");
-        page.sheetSaved("sheet.txt");
+        page.sheetSaved("a", "sheet.txt");
         press("sheetBack");
 
         press("sheetCancel");
@@ -650,7 +727,7 @@ public class AccountPageTest {
         assertTrue(shows(R.string.remote_ultra_account_merge_words)); // the list could be made up
         type("mergeWords", words);
         press("mergeNow");
-        assertEquals(text(R.string.remote_ultra_account_no_match, "attic"), message());
+        assertEquals(text(R.string.remote_ultra_account_no_match) + " " + text(R.string.remote_ultra_account_no_match_sender, "attic"), message());
         answer(true);
 
         type("mergeWords", words);
@@ -663,6 +740,37 @@ public class AccountPageTest {
         assertFalse(laptop.account.conflict());
         assertNotEquals(mine, words); // third ones
         assertNotEquals(theirs, words);
+    }
+
+    @Test
+    public void wordsThatDontFitTheListOfARemovedComputer_dontAskToRemoveIt() {
+        create();
+        FakeMailbox.Host desk = addHost("desk"), attic = addHost("attic");
+        addPhone();
+        attic.setOnline(false);
+        String before = words;
+        press("words");
+        type("oldWords", words);
+        press("wordsNow");
+        keepSheet();
+        mailbox.loop.settle();
+        attic.setOnline(true);
+        desk.setOnline(false);
+        phone.account.changeWords(before);
+        mailbox.loop.settle();
+        phone.account.confirmWords(true);
+        mailbox.loop.settle();
+        press("remove " + attic.key());
+        type("removeWords", words);
+        press("removeNow");
+        keepSheet();
+        assertEquals(List.of("attic"), laptop.account.conflictWith());
+
+        press("merge");
+        type("mergeWords", words);
+        press("mergeNow");
+
+        assertEquals(text(R.string.remote_ultra_account_no_match), message());
     }
 
     // What comes by itself
@@ -796,6 +904,23 @@ public class AccountPageTest {
 
         desk.setOnline(false);
         addPhone();
+        press("leave");
+
+        assertTrue(message(), message().endsWith(text(R.string.remote_ultra_account_leave_behind)));
+    }
+
+    @Test
+    public void leavingWithAHiddenNotice_warnsToo() {
+        create();
+        FakeMailbox.Host desk = addHost("desk");
+        desk.setOnline(false);
+        press("remove " + desk.key());
+        type("removeWords", words);
+        press("removeNow");
+        keepSheet();
+        laptop.account.dismiss(desk.key());
+        assertTrue(laptop.account.unconfirmed().isEmpty());
+
         press("leave");
 
         assertTrue(message(), message().endsWith(text(R.string.remote_ultra_account_leave_behind)));

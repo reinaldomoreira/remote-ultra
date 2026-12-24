@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.print.PrintManager;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.InputType;
@@ -21,6 +22,7 @@ import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -63,7 +65,7 @@ public final class AccountActivity extends Activity {
     private final Runnable everySecond = this::refresh;
     private final Map<String, View> views = new HashMap<>(); // by the id of the item
     private AccountPage page; // null while there is no account
-    private View busy;
+    private View covered, busy;
     private ScrollView scroll;
     private LinearLayout content;
     private List<Item> items;
@@ -80,6 +82,8 @@ public final class AccountActivity extends Activity {
         }
         page = screens.page;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        AccountScreens.hideOtherApps(getWindow());
+        getWindow().getDecorView().setFilterTouchesWhenObscured(true); // see dispatchTouchEvent()
         UiHelper.setLocale(this);
         setTitle(R.string.remote_ultra_account_title);
         setContentView(R.layout.remote_ultra_account);
@@ -101,6 +105,7 @@ public final class AccountActivity extends Activity {
             }
             return insets;
         });
+        covered = findViewById(R.id.remoteUltraAccountCovered);
         busy = findViewById(R.id.remoteUltraAccountBusy);
         scroll = findViewById(R.id.remoteUltraAccountScroll);
         content = findViewById(R.id.remoteUltraAccountContent);
@@ -165,6 +170,19 @@ public final class AccountActivity extends Activity {
         if (page == null || !page.back()) {
             super.onBackPressed();
         }
+    }
+
+    /** The window ignores touches through one of another app, and this says why. A toast could lie over a button itself. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent touch) {
+        boolean handled = super.dispatchTouchEvent(touch);
+        if ((touch.getFlags() & MotionEvent.FLAG_WINDOW_IS_OBSCURED) != 0) {
+            covered.setVisibility(View.VISIBLE);
+        }
+        else if (touch.getActionMasked() == MotionEvent.ACTION_UP) { // not before, as it moves what is under the finger
+            covered.setVisibility(View.GONE);
+        }
+        return handled;
     }
 
     // What the page has
@@ -402,7 +420,7 @@ public final class AccountActivity extends Activity {
         try {
             startActivityForResult(ask, SAVE);
         } catch (ActivityNotFoundException e) { // some televisions
-            page.sheetSaved(null);
+            page.sheetNotSaved(null);
         }
     }
 
@@ -412,13 +430,26 @@ public final class AccountActivity extends Activity {
             return;
         }
         Uri file = data.getData();
+        boolean emptied = false; // until then it may be an older file of the person, still whole
         try (OutputStream to = getContentResolver().openOutputStream(file, "wt")) {
+            emptied = to != null;
             to.write(sheetText().getBytes(StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException e) { // whatever the program behind that folder throws
-            page.sheetSaved(null);
+            if (emptied) {
+                delete(file);
+            }
+            page.sheetNotSaved(emptied ? file.toString() : null);
             return;
         }
-        page.sheetSaved(nameOf(file));
+        page.sheetSaved(file.toString(), nameOf(file));
+    }
+
+    private void delete(Uri file) {
+        try {
+            DocumentsContract.deleteDocument(getContentResolver(), file);
+        } catch (IOException | RuntimeException e) {
+            // not every folder can, and the page says that nothing was saved
+        }
     }
 
     private String nameOf(Uri file) {

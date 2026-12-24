@@ -164,6 +164,7 @@ class TestAccount : public QObject
     QTemporaryDir m_Dir;
     QString m_Name;
     std::unique_ptr<FakeMailbox> m_Mailbox;
+    const QByteArray REMOVED = "{\"notices\":[{\"what\":\"removed\"}]}";
     static constexpr const char* OTHER_WORDS = "river candy oxygen salute jungle";
 
     std::unique_ptr<Client> create(const QString& name)
@@ -183,12 +184,16 @@ class TestAccount : public QObject
         const QString digits = joiner.send(joiner.opening()).check;
         QCOMPARE(digits, client.join()["digits"].toString());
         QCOMPARE(client.run([&]() { client.approve(client.words); }), QString());
+        // Asked now, so that the timer doesn't ask again before s_Steady moves
+        client.hostUnreachable(QSslCertificate(QByteArray::fromBase64(host.certificate.toLatin1()), QSsl::Der));
         const JoinStep joined = joiner.send(joiner.opening());
         QCOMPARE(joined.code, QString("accepted"));
         host.list = joined.list.list;
         host.signature = joined.list.signature;
         host.account = keyOf(host.list);
         client.cancelJoin();
+        // The new list and that question. If they came by only once it listens, it would confirm the list before it is asked where it is
+        QTRY_VERIFY(m_Mailbox->missed[host.topic()] >= 2);
         if (listens) {
             host.setOnline(true);
         }
@@ -197,8 +202,9 @@ class TestAccount : public QObject
     void addHost(Client& client, AccountHost& host)
     {
         joinHost(client, host);
+        const qsizetype answers = client.added.size() + devicesOf(readList(client.list()), "host").size();
         refresh(client);
-        QTRY_VERIFY(client.unconfirmed().isEmpty());
+        QTRY_VERIFY(client.added.size() == answers && client.unconfirmed().isEmpty()); // nothing is on its way any more
     }
 
     void addClient(Client& trusted, Client& added)
@@ -444,8 +450,6 @@ private slots:
         const auto client = create("laptop");
         AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
         joinHost(*client, host, false);
-        m_Mailbox->missed.clear();
-        QTRY_VERIFY(m_Mailbox->missed[host.topic()] >= 1);
         host.setOnline(true);
         s_Steady += 5;
 
@@ -919,9 +923,17 @@ private slots:
         QCOMPARE(client->list(), before);
     }
 
+    void accountIsErasedWhenThisDeviceWasRemoved_data()
+    {
+        QTest::addColumn<bool>("replaced");
+        QTest::newRow("the only window") << false;
+        QTest::newRow("another window has a newer account") << true;
+    }
+
     // No host of ours sends a list to a device that isn't in it, but one may
     void accountIsErasedWhenThisDeviceWasRemoved()
     {
+        QFETCH(bool, replaced);
         const auto laptop = create("laptop");
         AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
         addHost(*laptop, host);
@@ -933,12 +945,57 @@ private slots:
             return QJsonObject { { "code", "ring_ok" }, { "list_version", 99 }, { "list", QString::fromLatin1(host.list.toBase64()) }, { "signature", hex(host.signature) } };
         };
         QSignalSpy removed(&phone, &Account::removed);
+        const QByteArray newer = QSettings().value("account-laptop").toByteArray();
 
         refresh(phone);
+        if (replaced) {
+            QSettings().setValue("account-phone", newer);
+        }
 
         QTRY_COMPARE(removed.count(), 1);
         QCOMPARE(phone.state(), QString("none"));
+        if (replaced) {
+            QCOMPARE(QSettings().value("account-phone").toByteArray(), newer);
+        }
+        else {
+            QCOMPARE(phone.saved().keys(), QStringList("notices")); // no key is left
+        }
+    }
+
+    void removalOfThisDeviceIsToldUntilThePersonHasReadIt()
+    {
+        const QVariantMap removed { { "what", "removed" } };
+        QSettings().setValue("account-phone", REMOVED);
+        Client phone(m_Mailbox->url(), "phone");
+        QCOMPARE(phone.state(), QString("none"));
+        QCOMPARE(phone.notices(), QVariantList { removed });
+
+        phone.noticed(removed);
+
+        QVERIFY(phone.notices().isEmpty());
         QVERIFY(!QSettings().contains("account-phone"));
+    }
+
+    void nextAccountKeepsTheNoticeThatTheLastOneIsGone()
+    {
+        const QVariantList removed { QVariantMap { { "what", "removed" } } };
+        QSettings().setValue("account-laptop", REMOVED);
+        QSettings().setValue("account-phone", REMOVED);
+        const auto laptop = create("laptop");
+        Client phone(m_Mailbox->url(), "phone");
+
+        addClient(*laptop, phone);
+
+        QCOMPARE(laptop->notices(), removed);
+        QCOMPARE(phone.notices(), removed);
+        QCOMPARE(Client(m_Mailbox->url(), "phone").notices(), removed);
+    }
+
+    void deviceKeyWithoutAListIsDamage()
+    {
+        QSettings().setValue("account-laptop", QByteArray("{\"device\":\"00\",\"notices\":[]}"));
+
+        QCOMPARE(Client(m_Mailbox->url(), "laptop").state(), QString("damaged")); // it may have the only seed
     }
 
     void hostThatWasOfflineIsToldLater()
@@ -968,20 +1025,25 @@ private slots:
         addHost(*laptop, attic);
         laptop->dismiss(attic.key()); // only a removed one
         attic.setOnline(false);
+        m_Mailbox->missed.clear();
         QCOMPARE(laptop->run([&]() { laptop->remove(attic.key(), laptop->words); }), QString());
         QCOMPARE(laptop->unconfirmed().size(), 1);
 
         laptop->dismiss(attic.key());
 
         QVERIFY(laptop->unconfirmed().isEmpty());
+        QVERIFY(laptop->hiddenUnconfirmed());
         QCOMPARE(laptop->run([&]() { laptop->changeWords(laptop->words); }), QString());
         QVERIFY(laptop->unconfirmed().isEmpty()); // also after another change
         Client again(m_Mailbox->url(), "laptop");
         QVERIFY(again.unconfirmed().isEmpty());
+        // Asked once and sent two lists. One still on its way would tell it in place of the restarted client
+        QTRY_VERIFY(m_Mailbox->missed[attic.topic()] >= 3);
         attic.setOnline(true);
         refresh(again);
         QTRY_COMPARE(attic.list, again.list());
         QTRY_VERIFY(again.saved()["leaving"].toArray().isEmpty());
+        QVERIFY(!again.hiddenUnconfirmed());
     }
 
     void sheetComesBackUntilItIsConfirmed()

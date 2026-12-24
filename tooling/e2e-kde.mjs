@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { count, sentFrames } from './e2e-sessions.mjs';
-import { stream, until } from './e2e-stream.mjs';
+import { look, stream, until } from './e2e-stream.mjs';
 
 // Unlike the machine's monitor (1024x768 at 60 Hz) and KWin's start value (60 Hz)
 const MODE = { width: 1280, height: 720, hz: 75 };
@@ -86,7 +86,7 @@ function tools(rig, session, checks) {
   };
   const window = () => {
     // Ends in WxH, the place in its parent and the one on the screen
-    const line = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}".* (\\d+)x(\\d+)\\S+ +\\+(-?\\d+)\\+(-?\\d+)$`, 'm').exec(run('xwininfo', ['-root', '-tree']));
+    const line = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${CLIENT_NAME}".* (\\d+)x(\\d+)\\S+ +\\+(-?\\d+)\\+(-?\\d+)$`, 'm').exec(look('xwininfo', '-root', '-tree'));
     if (!line) return null;
     const [width, height, x, y] = line.slice(2).map(Number);
     return { id: line[1], x, y, width, height };
