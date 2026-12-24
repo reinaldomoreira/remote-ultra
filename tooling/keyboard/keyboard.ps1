@@ -149,7 +149,7 @@ public static class Keyboard {
                 Thread.Sleep(500);
                 Click(middle.X, middle.Y); // makes the client capture the system's keys
                 Thread.Sleep(500);
-                if (GetForegroundWindow() != window) Console.WriteLine("the client is not in front");
+                if (GetForegroundWindow() != window) throw new Exception("the client is not in front");
             }
             else if (words[0] == "leave") {
                 other = new Form();

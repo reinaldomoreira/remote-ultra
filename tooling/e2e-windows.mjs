@@ -395,6 +395,7 @@ async function useWindowsInput(rig, clients) {
     await sleep(2000); // SDL replaces the window when the renderer starts
     const width = Math.floor(last.width / 2);
     const placed = window(monitor, '-X', last.x + width * (monitor - 1), '-Y', last.y, '-Width', width, '-Height', Math.floor(last.height / 2));
+    if (!placed.window) throw new Error(`${what}: its window is gone`);
     console.log(`${what}:`, placed.window);
     pids.push(placed.process);
     keyboards[monitor]?.close();
