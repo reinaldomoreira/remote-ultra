@@ -45,6 +45,19 @@ Its server is not published, so the programs hide the account and contact nobody
 - **Without it:** the client's *Contact servers on the internet* turns it off too; on the host, leave the account. Computers you
   already have in the list keep working.
 
+### Invitation links (not available yet)
+
+They use the same server as the account, without needing one. Once it and the page of the links are published:
+
+- **When the desktop client contacts it:** only after you press *Ask* on an invitation, then about every 5 seconds until the
+  computer's owner decides, you close the window or 5 and a half minutes have passed. Opening or pasting a link contacts nobody
+  by itself, but a link that opens in the browser loads our page.
+- **What the server sees:** your internet address, the times, the size of the messages, and which invitation they are for. Not
+  the messages.
+- **What the computer's owner gets:** the name of your device, its certificate and your internet address, and what you type or
+  copy there once you are in.
+- **Without it:** *Contact servers on the internet* turns it off too. Being added with a PIN needs no server.
+
 ### Host
 
 The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for the account. The other contacts are made by the
