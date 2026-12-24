@@ -41,8 +41,8 @@
           </span>
           <input v-model="name" type="text" :placeholder="`${$t('pin.device_name')}`" id="name-input" class="form-control" required />
         </div>
-        <div v-if="selectedPairing?.paired_as" class="alert alert-warning" id="invite-paired-as">
-          {{ $t('remote_ultra.invite_paired_as') }} <bdi>{{ selectedPairing.paired_as }}</bdi>
+        <div v-if="typeof selectedPairing?.paired_as === 'string'" class="alert alert-warning" id="invite-paired-as">
+          {{ $t('remote_ultra.invite_paired_as') }} <bdi>{{ selectedPairing.paired_as || $t('pin.unknown_device') }}</bdi>
         </div>
         <AccessChoice v-model="access" :guest-only="selectedPairing?.invitation"></AccessChoice>
         <button type="submit" class="btn btn-primary" :disabled="!access">

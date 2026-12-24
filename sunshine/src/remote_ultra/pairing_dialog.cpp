@@ -72,12 +72,9 @@ namespace remote_ultra::pairing {
         // Closing the last window would otherwise end the tray's event loop, and the host with it.
         setAttribute(Qt::WA_QuitOnClose, false);
 
-        auto *help = new QLabel(text(
-          "Start pairing on the other device, choose it here and type the PIN it shows.\n"
-          "Any device on the network can send a request under any name: check the address."
-        ));
-        help->setTextFormat(Qt::PlainText);
-        help->setWordWrap(true);
+        help_->setObjectName(QStringLiteral("help"));
+        help_->setTextFormat(Qt::PlainText);
+        help_->setWordWrap(true);
 
         requests_->setObjectName(QStringLiteral("requests"));
         requests_->setAccessibleName(text("Devices asking to pair"));
@@ -140,7 +137,7 @@ namespace remote_ultra::pairing {
         choice->addWidget(duration_);
         auto *layout = new QVBoxLayout(this);
         layout->addWidget(addresses_);
-        layout->addWidget(help);
+        layout->addWidget(help_);
         layout->addWidget(requests_);
         layout->addWidget(paired_as_);
         layout->addLayout(choice);
@@ -287,9 +284,13 @@ namespace remote_ultra::pairing {
         const bool is_guest = who_->currentIndex() == guest;
         const auto *const invited = invitation();
         who_->setEnabled(can_act && !streaming_ && !invited);
-        paired_as_->setVisible(invited && !invited->paired_as.empty());
-        if (invited) {
-          paired_as_->setText(text("This device is already paired as \"%1\". Approving replaces its name, its access and the end.").arg(QString::fromStdString(display_name(invited->paired_as))));
+        help_->setText(
+          invited ? text("Type the four digits that your friend tells you, best in a call: their app shows them.\nAnyone who has the link can send a request under any name.") :
+                    text("Start pairing on the other device, choose it here and type the PIN it shows.\nAny device on the network can send a request under any name: check the address.")
+        );
+        paired_as_->setVisible(invited && invited->paired_as);
+        if (invited && invited->paired_as) {
+          paired_as_->setText(text("This device is already paired as \"%1\". Approving replaces its name, what it may do and until when.").arg(QString::fromStdString(display_name(*invited->paired_as))));
         }
         level_->setVisible(is_guest);
         duration_->setVisible(is_guest);
@@ -418,6 +419,7 @@ namespace remote_ultra::pairing {
       QComboBox *level_ = new QComboBox;  ///< What the guest may do.
       QComboBox *duration_ = new QComboBox;  ///< How long the guest has access.
       QLabel *warning_ = new QLabel;  ///< What the chosen level also allows.
+      QLabel *help_ = new QLabel;  ///< What to do, and what to check.
       QLabel *paired_as_ = new QLabel;  ///< Which paired device the approval replaces.
       QTreeWidget *requests_ = new QTreeWidget;  ///< Requests waiting for approval.
       QLineEdit *pin_ = new QLineEdit;  ///< PIN shown by the device.

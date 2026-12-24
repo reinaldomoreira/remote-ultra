@@ -50,7 +50,7 @@ Its server is not published, so the programs hide the account and contact nobody
 They use the same server as the account, without needing one, and stay hidden until it and the page of the links are published.
 Once they are:
 
-- **When the host contacts it:** only while a link you made is live, which is 24 hours at most, and for 2 minutes after it
+- **When the host contacts it:** only while a link you made is live, which is 24 hours at most, and for up to 2 minutes after it
   ends if you had just approved someone, so that their app gets the answer.
 - **When the desktop client contacts it:** only after you press *Ask* on an invitation, then about every 5 seconds until the
   computer's owner decides, you close the window or 5 and a half minutes have passed.

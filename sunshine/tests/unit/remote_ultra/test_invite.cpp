@@ -108,6 +108,22 @@ namespace {
       ASSERT_EQ(open(guest), "waiting");
     }
 
+    /**
+     * @brief Let a friend ask and open. Again with another one if this link already gave the number, one time in 10,000.
+     */
+    friend_t arrived(const std::string &link) {
+      for (int i = 0; i < 2; ++i) {
+        friend_t guest {link, phone()};
+        EXPECT_EQ(ask(guest), "waiting");
+        if (open(guest) == "waiting") {
+          return guest;
+        }
+      }
+      friend_t last {link, phone()};
+      arrive(last);
+      return last;
+    }
+
     static bool approve(const friend_t &guest, level_e level = level_e::view, std::int64_t seconds = 7200) {
       return nvhttp::pin(guest.id, guest.number(), "Ana", make_grant(level, seconds));
     }
@@ -188,7 +204,7 @@ namespace {
     EXPECT_EQ(pending.front().id, guest.id);
     EXPECT_EQ(pending.front().name, "Phone of Ana");
     EXPECT_TRUE(pending.front().invitation);
-    EXPECT_EQ(pending.front().paired_as, "");
+    EXPECT_FALSE(pending.front().paired_as);
   }
 
   TEST_F(InviteTest, CertificateOfTheHostComesOnlyWithTheApproval) {
@@ -224,10 +240,8 @@ namespace {
 
   TEST_F(InviteTest, WrongNumberEndsOnlyThatRequest) {
     const auto link = make_link();
-    friend_t guest {link, phone()};
-    friend_t other {link, phone()};
-    ASSERT_NO_FATAL_FAILURE(arrive(guest));
-    ASSERT_NO_FATAL_FAILURE(arrive(other));
+    auto guest = arrived(link);
+    auto other = arrived(link);
     EXPECT_FALSE(nvhttp::pin(guest.id, wrong(guest), "Ana", make_grant(level_e::view, 0)));
     EXPECT_FALSE(approve(guest)) << "the right one is too late";
     EXPECT_EQ(open(guest), "refused");
@@ -310,8 +324,7 @@ namespace {
     ASSERT_NO_FATAL_FAILURE(arrive(guest));
     ASSERT_TRUE(approve(guest));
     pass(120s);
-    friend_t waiting {link, phone()};
-    ASSERT_NO_FATAL_FAILURE(arrive(waiting));
+    const auto waiting = arrived(link);
     host->cancel();
     EXPECT_EQ(mailbox.count(), 0);
     EXPECT_FALSE(host->status().contains("link"));
@@ -354,8 +367,7 @@ namespace {
     ASSERT_TRUE(approve(guest));
     ASSERT_TRUE(nvhttp::unpair_client(nvhttp::find_client(phone().x509)->uuid));
     EXPECT_FALSE(nvhttp::is_client_allowed(phone().x509));
-    friend_t again {link, phone()};
-    ASSERT_NO_FATAL_FAILURE(arrive(again));
+    const auto again = arrived(link);
     EXPECT_FALSE(nvhttp::is_client_allowed(phone().x509)) << "asking gives nothing";
     EXPECT_TRUE(approve(again));
     EXPECT_TRUE(nvhttp::is_client_allowed(phone().x509));
@@ -370,6 +382,13 @@ namespace {
     EXPECT_EQ(nvhttp::get_all_clients().size(), 1);
     EXPECT_EQ(nvhttp::find_client(phone().x509)->name, "Ana");
     EXPECT_EQ(nvhttp::find_client(phone().x509)->grant.level, level_e::view);
+  }
+
+  TEST_F(InviteTest, PairedDeviceWithoutANameIsAnnouncedToo) {
+    nvhttp::test_support::add_client("", phone().x509, true);
+    friend_t guest {make_link(), phone()};
+    ASSERT_NO_FATAL_FAILURE(arrive(guest));
+    EXPECT_EQ(nvhttp::get_pending_pairings().at(0).paired_as, "");
   }
 
   TEST_F(InviteTest, ApprovalThatCannotBeSavedChangesNothing) {

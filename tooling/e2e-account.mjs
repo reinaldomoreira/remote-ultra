@@ -185,7 +185,7 @@ async function inviteTest({ api, dir }, streams, friend) {
 
   await opens();
   await asks(); // still waits when the link ends
-  await api('DELETE', 'invite', {});
+  await api('DELETE', 'invite'); // Node sends a body of DELETE without its length, and the host would read it as the next request
   assert.equal((await api('GET', 'invite')).link, undefined);
   assert.deepEqual(await requests(), [], 'the requests after the link');
   // The client asks only once whether anybody is there, so not before the mailbox knows

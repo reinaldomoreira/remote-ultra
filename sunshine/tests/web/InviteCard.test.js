@@ -13,7 +13,7 @@ const translate = key => key.split('.').reduce((node, part) => node?.[part], en)
 const link = `https://example.com/invite/#A${'b'.repeat(43)}`
 const none = { status: true, available: true }
 const live = { ...none, link, expires_in: 23 * 3600 + 5 * 60 + 59, connected: true }
-const invited = (id, more = {}) => ({ id, name: 'Phone of Ana', address: '', invitation: true, paired_as: '', ...more })
+const invited = (id, more = {}) => ({ id, name: 'Phone of Ana', address: '', invitation: true, paired_as: null, ...more })
 
 let invite
 let network
@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.spyOn(console, 'error').mockImplementation(() => {})
   invite = none
-  network = { v4: 'mapped', external_ip: '203.0.113.7', v6: 'none', double_nat: false }
+  network = { v4: 'mapped', external_ip: '203.0.113.7', v6: 'none', double_nat: false, conflicts: ['TCP 47989'] }
   pairings = []
   refusal = null
   vi.stubGlobal('fetch', vi.fn(async (url, options) => {
@@ -113,7 +113,7 @@ describe('InviteCard', () => {
   })
 
   it('says that connections from the internet are off', async () => {
-    network = { v4: 'off', v6: 'none', double_nat: false }
+    network = { v4: 'off', v6: 'none', double_nat: false, conflicts: [] }
     await show()
     expect(wrapper.get('#invite-network').text()).toBe(texts.invite_off)
   })
@@ -122,6 +122,7 @@ describe('InviteCard', () => {
     await show()
     expect(wrapper.get('#invite-network').text()).toContain(texts.network_v4_mapped)
     expect(wrapper.get('#invite-network').text()).toContain('203.0.113.7')
+    expect(wrapper.get('#invite-network').text()).toContain('TCP 47989')
     expect(wrapper.text()).not.toContain('missing:')
   })
 
@@ -184,6 +185,12 @@ describe('A request through a link on the pairing page', () => {
     pairings = [invited('a', { paired_as: 'Laptop of Ana' })]
     await show(Pin)
     expect(wrapper.get('#invite-paired-as').text()).toContain('Laptop of Ana')
+  })
+
+  it('announces a paired device that has no name', async () => {
+    pairings = [invited('a', { paired_as: '' })]
+    await show(Pin)
+    expect(wrapper.get('#invite-paired-as').text()).toContain(en.pin.unknown_device)
   })
 
   it('says after a wrong number what to tell the friend', async () => {

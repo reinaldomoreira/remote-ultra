@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import Checkbox from '../Checkbox.vue'
+import NetworkStatus from './NetworkStatus.vue'
 
 const props = defineProps({
   config: {
@@ -31,7 +32,6 @@ const upnp = computed({
 })
 
 const status = ref(null)
-const addressFor = { v4: 'external_ip', v6: 'ipv6' }
 
 onMounted(async () => {
   try {
@@ -51,16 +51,7 @@ onMounted(async () => {
 
     <div class="card mt-2" id="network_status" v-if="status && status.v4 !== 'off'">
       <div class="card-body">
-        <div v-for="family in ['v4', 'v6']" :key="family">
-          <strong>{{ $t(`remote_ultra.network_${family}`) }}:</strong>
-          {{ $t(`remote_ultra.network_${family}_${status[family]}`) }}
-          <code v-if="status[addressFor[family]]">{{ status[addressFor[family]] }}</code>
-        </div>
-        <div v-if="status.double_nat">{{ $t('remote_ultra.network_double_nat') }}</div>
-        <div v-if="status.conflicts.length">
-          {{ $t('remote_ultra.network_conflict') }} {{ status.conflicts.join(', ') }}
-        </div>
-        <div class="form-text">{{ $t('remote_ultra.network_note') }}</div>
+        <NetworkStatus :status="status"></NetworkStatus>
       </div>
     </div>
 

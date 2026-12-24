@@ -2095,7 +2095,7 @@ namespace confighttp {
         {"name", pairing.name},
         {"address", pairing.address},
         {"invitation", pairing.invitation},
-        {"paired_as", pairing.paired_as},
+        {"paired_as", pairing.paired_as ? nlohmann::json(*pairing.paired_as) : nlohmann::json()},
       });
     }
     send_response(response, output_tree);

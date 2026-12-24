@@ -664,6 +664,21 @@ namespace remote_ultra::account {
             }};
   }
 
+  void change(const confighttp::resp_https_t &response, const confighttp::req_https_t &request, const std::function<void()> &act) {
+    if (!confighttp::check_content_type(response, request, "application/json") || !confighttp::authenticate(response, request) || !confighttp::validate_csrf_token(response, request, confighttp::get_client_id(request))) {
+      return;
+    }
+    try {
+      act();
+      confighttp::send_response(response, {{"status", true}});
+    } catch (const refusal_t &refusal) {
+      confighttp::bad_request(response, refusal.what());
+    } catch (const std::exception &e) {
+      BOOST_LOG(error) << request->path << ": "sv << e.what();
+      confighttp::bad_request(response, "failed");
+    }
+  }
+
   void add_routes(confighttp::https_server_t &server) {
     using confighttp::req_https_t;
     using confighttp::resp_https_t;
@@ -677,22 +692,13 @@ namespace remote_ultra::account {
 
     const auto add = [&server](std::string_view path, void (*act)(account_t &account, const std::string &body)) {
       server.resource[confighttp::web_ui_route("^/api/account/"s.append(path).append("$"))]["POST"] = [act](const resp_https_t &response, const req_https_t &request) {
-        if (!confighttp::check_content_type(response, request, "application/json") || !confighttp::authenticate(response, request) || !confighttp::validate_csrf_token(response, request, confighttp::get_client_id(request))) {
-          return;
-        }
-        try {
+        change(response, request, [&]() {
           const auto account = get_current();
           if (!account) {
             throw refusal_t {"unavailable"};
           }
           act(*account, request->content.string());
-          confighttp::send_response(response, {{"status", true}});
-        } catch (const refusal_t &refusal) {
-          confighttp::bad_request(response, refusal.what());
-        } catch (const std::exception &e) {
-          BOOST_LOG(error) << "Account: "sv << e.what();
-          confighttp::bad_request(response, "failed");
-        }
+        });
       };
     };
     add("join", [](account_t &account, const std::string &body) {
