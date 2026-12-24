@@ -49,7 +49,8 @@ moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6
                 Sunshine fetches the same library through CPM (sunshine/package-lock.cmake).
 moonlight-android/  fork of moonlight-stream/moonlight-android (Android client, not released yet). Java, Gradle.
                 It pins its own copy of moonlight-common-c.
-docs/           remote-access.md (user guide), account-format.md (the bytes of the optional account), releasing.md (how the owner makes a release), signing.md (code signing policy)
+docs/           remote-access.md (user guide), account-format.md (the bytes of the optional account), releasing.md (how the owner makes a release), signing.md (code signing policy),
+                invite/index.html (the page an invitation link opens, not published)
 PRIVACY.md      every server the programs contact, and the switches
 packaging/      brand.json: the product's name, ids and URLs, the only place that holds them, except for the URL in `sunshine-setup.ps1`;
                 account-words*.txt (the words that confirm a device); updates.json (feed and public keys of the updater); release.sh (collects and signs); macos/ (one app with client and host, and its test);
