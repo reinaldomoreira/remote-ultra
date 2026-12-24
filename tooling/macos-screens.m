@@ -92,6 +92,7 @@ static SCContentFilter *filter_of(BOOL of_window, uint32_t number, NSString **pr
   // The client titles its stream with the name of the host, and its other window without it
   char host[256] = {0};
   gethostname(host, sizeof(host) - 1);
+  host[64] = 0;  // the client shows no more of a name, and those of GitHub's Macs are longer
   NSString *title = @(host);
   [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *content, NSError *error) {
     if (error) {
