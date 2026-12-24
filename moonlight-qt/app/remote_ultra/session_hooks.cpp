@@ -116,6 +116,7 @@ bool Session::acquireLaunchLocks()
         // Since the last stream the host may have restarted, or something else may have been copied there
         SentRecord(hostFilePath(m_Computer->uuid, "clipboard")).set({});
     }
+    m_AccessChecked = !first; // one window tells it
     if (m_LaunchLock && !m_LaunchLock->tryLock(LAUNCH_LOCK_TIMEOUT_MS)) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "Another launch is taking too long; launching anyway");

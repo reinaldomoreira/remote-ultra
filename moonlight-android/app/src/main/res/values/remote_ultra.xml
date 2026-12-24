@@ -29,7 +29,7 @@
     <string name="remote_ultra_other_app">Another app is running on %1$s.</string>
     <string name="remote_ultra_quality_lowered">Quality lowered: slow network</string>
     <string name="remote_ultra_view_only">View only: touch, keyboard and controllers do nothing here.</string>
-    <string name="remote_ultra_gamepad_only">Controllers only: touch, mouse and keyboard do nothing here.</string>
+    <string name="remote_ultra_gamepad_only">Controllers only: mouse and keyboard do nothing here.</string>
     <string name="remote_ultra_local_network_title">Access to your local network</string>
     <string name="remote_ultra_local_network_reason">The app needs it to find your computers and stream from them. Android will ask about nearby devices. Without it, only computers with an address on the internet work.</string>
     <string name="remote_ultra_local_network_settings">The app needs it to find your computers and stream from them. In the settings of the app, open Permissions, then Nearby devices, and allow it.</string>

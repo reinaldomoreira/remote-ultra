@@ -611,6 +611,8 @@ namespace {
     plain.start([&plain_port](unsigned short assigned) {
       plain_port = assigned;
     });
+    plain.io_service->poll();
+    ASSERT_NE(plain_port, 0);
     std::string answer;
     SimpleWeb::Client<SimpleWeb::HTTP> client {std::format("127.0.0.1:{}", plain_port)};
     client.io_service = plain.io_service;
