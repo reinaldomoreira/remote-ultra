@@ -51,8 +51,8 @@ final class Invite {
 
     /**
      * Empty before ask(), then "asking", "number" and "adding". It ends with a result of Hosts, "no_address": approved, but there is
-     * nothing to save, "refused", "busy", "nobody": the link is over or the computer is off, "timed_out", "internet_off", or
-     * "ended": an answer that can't be used.
+     * nothing to save, "refused", "busy", "nobody": the link is over or the computer is off, "timed_out": nobody decided,
+     * "no_server": no answer of the computer ever came, "internet_off", or "ended": an answer that can't be used.
      */
     String state() {
         return state;
@@ -110,7 +110,7 @@ final class Invite {
         set("asking");
         config.loop.post(() -> {
             if (asked == now) {
-                end("timed_out");
+                timeOut();
             }
         }, LIMIT_SECONDS * 1000L);
         send(now, ask, true);
@@ -132,7 +132,7 @@ final class Invite {
             return;
         }
         if (config.steady.getAsLong() - since >= LIMIT_SECONDS) { // the phone slept, and the timer with it
-            end("timed_out");
+            timeOut();
             return;
         }
         config.mailbox.post(sender.keys.topic(), AccountFormat.sealShared(AccountFormat.INVITE, sender.keys.request(), text), new Account.Mailbox.Reply() {
@@ -193,6 +193,10 @@ final class Invite {
         }
         end("adding");
         config.hosts.add(AccountFormat.readBase64(answer.get("certificate"), AccountFormat.MAX_CERTIFICATE), computer, addresses, this::set);
+    }
+
+    private void timeOut() {
+        end(state.equals("number") ? "timed_out" : "no_server");
     }
 
     private void end(String how) {

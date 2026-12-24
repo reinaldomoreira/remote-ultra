@@ -166,7 +166,8 @@ Hidden in the Android app until their page and the server of the account are pub
 manually*, press *Ask* and tell the computer's owner the number that the app shows. You may switch to another app to send it,
 but closing the screen ends the request, and Android may pause it while the app is in the background. Once the owner lets you
 in, the computer is in your list. An invitation opens no path through a router: if the app says that the computer can't be
-reached, one of the ways above is still needed.
+reached, one of the ways above is still needed. If the computer had no address to give, the app adds nothing to the list: with a
+VPN on both, add the computer by its VPN address and pair with a PIN.
 
 ## Gestures on a phone
 

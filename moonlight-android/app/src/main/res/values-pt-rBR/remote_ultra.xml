@@ -248,6 +248,8 @@
     <string name="remote_ultra_invite_refused">O acesso não foi liberado. O número pode estar errado ou o convite acabou. Fale com o dono do computador.</string>
     <string name="remote_ultra_invite_busy">Há muitas pessoas pedindo acesso a este computador agora. Tente de novo em alguns minutos.</string>
     <string name="remote_ultra_invite_timed_out">Ninguém liberou o acesso em 5 minutos. Fale com o dono do computador e tente de novo.</string>
+    <string name="remote_ultra_invite_no_server">Não é possível acessar o servidor dos convites. Verifique a conexão deste dispositivo com a internet e peça de novo.</string>
+    <string name="remote_ultra_invite_add_by_hand">Com uma VPN nos dois dispositivos, adicione o computador pelo endereço dele na VPN e emparelhe com um PIN.</string>
     <string name="remote_ultra_invite_ended">O computador deu uma resposta que não é confiável, e por isso o pedido foi encerrado. Peça um convite novo ao dono.</string>
     <string name="remote_ultra_invite_network_mapped">O endereço público dele pode ter mudado, ou esta rede o bloqueia. Use outra rede ou uma VPN.</string>
     <string name="remote_ultra_invite_network_ipv6">Ele só aceita conexões da internet por IPv6, que esta rede talvez não tenha. Use outra rede ou uma VPN.</string>

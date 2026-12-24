@@ -390,6 +390,17 @@ public class InviteTest {
     }
 
     @Test
+    public void withoutAnyAnswer_theServerIsToBlame() {
+        ask();
+        decide("refused");
+        mailbox.onAnswer = answer -> null;
+        ask(); // the number of the request before doesn't count
+        mailbox.loop.advance(330);
+
+        assertEquals("no_server", invite.state());
+    }
+
+    @Test
     public void askingAgain_isANewRequest() {
         ask();
         decide("refused");

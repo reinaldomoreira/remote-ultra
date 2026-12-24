@@ -244,13 +244,15 @@ public final class InviteActivity extends Activity {
             case "adding" -> getString(R.string.remote_ultra_invite_adding, invite.computer());
             case "reached" -> getString(R.string.remote_ultra_invite_reached, invite.computer());
             case "unreachable" -> getString(R.string.remote_ultra_invite_unreachable, invite.computer()) + "\n\n" + reason(invite);
-            case "no_address" -> getString(R.string.remote_ultra_invite_no_address, invite.computer()) + "\n\n" + reason(invite);
+            case "no_address" -> getString(R.string.remote_ultra_invite_no_address, invite.computer()) + "\n\n" + reason(invite) + "\n\n" +
+                    getString(R.string.remote_ultra_invite_add_by_hand);
             case "other_certificate" -> getString(R.string.remote_ultra_invite_other_certificate, invite.computer());
             case "not_saved" -> getString(R.string.remote_ultra_invite_not_saved, invite.computer());
             case "refused" -> getString(R.string.remote_ultra_invite_refused);
             case "busy" -> getString(R.string.remote_ultra_invite_busy);
             case "nobody" -> getString(R.string.remote_ultra_invite_nobody);
             case "timed_out" -> getString(R.string.remote_ultra_invite_timed_out);
+            case "no_server" -> getString(R.string.remote_ultra_invite_no_server);
             case "internet_off" -> getString(R.string.remote_ultra_invite_internet_off);
             default -> getString(R.string.remote_ultra_invite_ended);
         };

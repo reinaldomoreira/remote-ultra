@@ -23,6 +23,8 @@
     <string name="remote_ultra_invite_refused">You were not let in. The number may have been wrong, or the invitation is over. Ask the computer\'s owner.</string>
     <string name="remote_ultra_invite_busy">Too many people are asking for access to this computer now. Try again in a few minutes.</string>
     <string name="remote_ultra_invite_timed_out">Nobody let you in within 5 minutes. Talk to the computer\'s owner and try again.</string>
+    <string name="remote_ultra_invite_no_server">The invitations\' server can\'t be reached. Check this device\'s internet connection and ask again.</string>
+    <string name="remote_ultra_invite_add_by_hand">With a VPN on both devices, add the computer by its VPN address and pair with a PIN.</string>
     <string name="remote_ultra_invite_ended">The computer gave an answer that can\'t be trusted, so the request was ended. Ask its owner for a new invitation.</string>
     <string name="remote_ultra_invite_network_mapped">Its public address may have changed, or this network blocks it. Use another network or a VPN.</string>
     <string name="remote_ultra_invite_network_ipv6">It accepts connections from the internet over IPv6 only, which this network may not have. Use another network or a VPN.</string>
