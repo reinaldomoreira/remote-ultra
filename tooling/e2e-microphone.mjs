@@ -54,7 +54,7 @@ export function toneProblems({ amplitude, share, missingPercent }) {
 }
 
 // 16-bit samples of a recording, one array per channel, without its start
-function samples({ stdout, stderr }, seconds, channels = 1) {
+export function samples({ stdout, stderr }, seconds, channels = 1) {
   const all = new Int16Array(stdout.buffer.slice(stdout.byteOffset, stdout.byteOffset + (stdout.length & ~1)));
   if (all.length < (RATE * channels * seconds) / 2) throw new Error(`recorded only ${all.length} samples: ${stderr}`);
   return Array.from({ length: channels }, (_, channel) => all.filter((_, i) => i % channels === channel).subarray(RATE / 2));
@@ -103,9 +103,15 @@ function linux() {
   };
 }
 
-async function macos() {
+// macos-sound.swift, compiled
+export function buildSound() {
   const sound = join(mkdtempSync(join(tmpdir(), 'remote-ultra-sound-')), 'sound');
   execFileSync('swiftc', ['-O', '-o', sound, fileURLToPath(new URL('macos-sound.swift', import.meta.url))], { stdio: 'inherit' });
+  return sound;
+}
+
+async function macos() {
+  const sound = buildSound();
   const record = (device, seconds, channels) => samples(
     spawnSync(sound, ['record', device, String(seconds)], { maxBuffer: 2 ** 28, timeout: 60_000 }), seconds, channels,
   );

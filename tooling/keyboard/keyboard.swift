@@ -1,8 +1,8 @@
-// The two ends of e2e-keyboard.mjs on macOS.
-//   field <input source> <process id>: takes the keys that the program posts before any app gets them. Prints as JSON
-//     what they type with that layout, with shortcuts as <cmd c>, and the keys that are down
+// The two ends of e2e-keyboard.mjs and e2e-windows-macos.mjs on macOS.
+//   field <input source> <process id>: takes the keys and the mouse that the program posts before any app gets them. Prints
+//     as JSON what the keys type with that layout, with shortcuts as <cmd c>, the keys that are down, and each mouse event
 //   press <process id>: presses keys as a keyboard does, with that program in front. Reads lines:
-//     front | leave | layout <input source> | keys as macOS key codes in hex: 38+ 0+ 0- 38-
+//     front | click <x> <y> | leave | layout <input source> | keys as macOS key codes in hex: 38+ 0+ 0- 38-
 import AppKit
 import Carbon
 
@@ -41,7 +41,13 @@ func characters(_ event: CGEvent, _ code: CGKeyCode, _ flags: CGEventFlags) -> S
   return String(utf16CodeUnits: typed, count: length)
 }
 
+let mouse: [CGEventType: String] = [.mouseMoved: "move", .leftMouseDragged: "move", .leftMouseDown: "down", .leftMouseUp: "up"]
+
 func take(_ type: CGEventType, _ event: CGEvent) {
+  if let kind = mouse[type] {
+    say(["mouse": kind, "x": event.location.x, "y": event.location.y])
+    return
+  }
   let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
   let flags = event.flags
   let down = type == .flagsChanged ? flags.rawValue & (modifiers[code] ?? 0) & 0x1f0000 != 0 : type == .keyDown
@@ -65,7 +71,7 @@ func take(_ type: CGEventType, _ event: CGEvent) {
 func field(_ id: String, of pid: Int64) {
   layout = Unmanaged<CFData>.fromOpaque(TISGetInputSourceProperty(inputSource(id), kTISPropertyUnicodeKeyLayoutData)!).takeUnretainedValue() as Data
   program = pid
-  let kinds: [CGEventType] = [.keyDown, .keyUp, .flagsChanged]
+  let kinds: [CGEventType] = [.keyDown, .keyUp, .flagsChanged] + mouse.keys
   let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
     eventsOfInterest: kinds.reduce(0) { $0 | 1 << $1.rawValue }, callback: { _, type, event, _ in
       if event.getIntegerValueField(.eventSourceUnixProcessID) != program { return Unmanaged.passUnretained(event) }
@@ -86,16 +92,20 @@ func front(_ app: NSRunningApplication?) {
   }
 }
 
+func click(_ point: CGPoint) {
+  for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+    CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left)!.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.2)
+  }
+}
+
 // In the program's window, which makes the client capture the system's keys. Low in it: the prompts of macOS, such as the
 // one for the host's sound, lie over its middle
 func click(_ pid: pid_t) {
   let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
   guard let window = windows.first(where: { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }),
     let area = CGRect(dictionaryRepresentation: window[kCGWindowBounds as String] as! CFDictionary) else { fatalError("the program has no window") }
-  for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-    CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: CGPoint(x: area.midX, y: area.maxY - 40), mouseButton: .left)!.post(tap: .cghidEventTap)
-    Thread.sleep(forTimeInterval: 0.2)
-  }
+  click(CGPoint(x: area.midX, y: area.maxY - 40))
 }
 
 func press(into pid: pid_t) {
@@ -107,6 +117,7 @@ func press(into pid: pid_t) {
     case "front":
       front(NSRunningApplication(processIdentifier: pid))
       click(pid)
+    case "click": click(CGPoint(x: Double(words[1])!, y: Double(words[2])!))
     case "leave": front(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
     case "layout":
       let layout = inputSource(String(words[1]))

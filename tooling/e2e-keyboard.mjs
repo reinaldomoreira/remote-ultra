@@ -29,6 +29,7 @@ const OS = process.platform === 'win32' ? 'windows' : process.platform === 'darw
 const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 const SWIFT = join(process.env.RUNNER_TEMP ?? '/tmp', 'keyboard'); // keyboard.swift, compiled
 const tool = (name) => fileURLToPath(new URL(`keyboard/${name}`, import.meta.url));
+export const buildSwift = () => execFileSync('swiftc', ['-o', SWIFT, tool('keyboard.swift')], { stdio: 'inherit' });
 
 // Keys by position: evdev code, Windows scan code (0x100: extended), macOS key code
 const KEYS = {
@@ -92,8 +93,10 @@ function sway(...args) {
   execFileSync('swaymsg', ['-s', join(process.env.XDG_RUNTIME_DIR, socket), ...args]);
 }
 
-// Where the host types. `text()`: what it has typed there; `held()`: the keys that are down there
-async function openField(layout, hostPid) {
+// Where the host types. `text()`: what it has typed there; `held()`: the keys that are down there; `mouse()`: the events of
+// its mouse, only on macOS: [{ mouse: 'move', 'down' or 'up', x, y }]
+export async function openField(layout, hostPid) {
+  const mouse = [];
   let text = '';
   let held = '';
   let ready = false;
@@ -107,6 +110,7 @@ async function openField(layout, hostPid) {
     const said = JSON.parse(line);
     text = said.text ?? text;
     held = said.held ?? held;
+    if (said.mouse) mouse.push(said);
     ready ||= said.ready;
     if (process.env.KEYBOARD_LOG) console.log('  field:', line);
   });
@@ -114,7 +118,7 @@ async function openField(layout, hostPid) {
     if (child.failure || child.exitCode !== null) throw new Error(`the text field stopped: ${child.failure ?? child.exitCode}`);
     return ready;
   });
-  return { text: () => text, held: () => held, close: () => child.kill() };
+  return { text: () => text, held: () => held, mouse: () => mouse, close: () => child.kill() };
 }
 
 // Presses keys in the client. `posted`: on Windows, to its window on the hidden desktop. `send` takes [key, down] pairs
@@ -150,9 +154,10 @@ export async function openKeyboard(pid, posted) {
   };
   if (!posted) await ask('front');
   return {
-    front: () => ask('front'),
     layout: (name) => ask(`layout ${LAYOUTS[name]}`),
     send: (list) => ask(list.map(([key, down]) => `${code(key).toString(16)}${down ? '+' : '-'}`).join(' ')),
+    front: () => ask('front'),
+    click: (x, y) => ask(`click ${x} ${y}`), // macOS
     leave: () => ask('leave'),
     close: () => child.stdin.end(),
   };
@@ -373,7 +378,7 @@ async function pressingTest(rig) {
 
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string', default: HOST }, client: { type: 'string', default: CLIENT } } });
-  if (OS === 'macos') execFileSync('swiftc', ['-o', SWIFT, tool('keyboard.swift')], { stdio: 'inherit' });
+  if (OS === 'macos') buildSwift();
   const options = {
     ...values, encoder: 'software',
     // The host's screen may be a Wayland session; the client's window belongs on another one

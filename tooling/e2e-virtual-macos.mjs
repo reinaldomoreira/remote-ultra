@@ -44,11 +44,11 @@ export function lockProblems(seen) {
   ];
 }
 
-async function main() {
-  const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: { host: { type: 'string' }, client: { type: 'string' } } });
+// macos-screens.m, compiled: `ask` runs one of its commands, `keep` one that goes on until `drop` or `close` ends it.
+export function openScreens() {
   const dir = mkdtempSync(join(tmpdir(), 'remote-ultra-screens-'));
   const tool = join(dir, 'screens');
-  const built = spawnSync('clang', ['-fobjc-arc', '-Wno-deprecated-declarations', ...['AppKit', 'ScreenCaptureKit'].flatMap((name) => ['-framework', name]),
+  const built = spawnSync('clang', ['-fobjc-arc', '-Wno-deprecated-declarations', ...['AppKit', 'ApplicationServices', 'ScreenCaptureKit'].flatMap((name) => ['-framework', name]),
     fileURLToPath(new URL('macos-screens.m', import.meta.url)), '-o', tool], { encoding: 'utf8' });
   if (built.status !== 0) throw new Error(built.stderr);
 
@@ -64,6 +64,14 @@ async function main() {
     return child;
   };
   const drop = (child) => { child.kill(); helpers.delete(child); };
+  const dropAll = () => { for (const child of helpers) drop(child); };
+  const close = () => { dropAll(); rmSync(dir, { recursive: true, force: true }); };
+  return { ask, keep, drop, dropAll, close };
+}
+
+async function main() {
+  const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: { host: { type: 'string' }, client: { type: 'string' } } });
+  const { ask, keep, drop, dropAll, close } = openScreens();
   const state = () => ask('state');
   const color = (what, id) => { try { return ask('color', what, id); } catch (error) { return console.log(error.message), null; } };
 
@@ -221,11 +229,10 @@ async function main() {
     for (const name of positionals.length ? positionals : Object.keys(tests)) {
       console.log(`== ${name}`);
       await tests[name]().catch((error) => problems.push(`${name}: ${error.message}`));
-      for (const child of helpers) drop(child);
+      dropAll();
     }
   } finally {
-    for (const child of helpers) drop(child);
-    rmSync(dir, { recursive: true, force: true });
+    close();
   }
   if (problems.length) throw new Error(`\n${problems.join('\n')}`);
   console.log('PASS');

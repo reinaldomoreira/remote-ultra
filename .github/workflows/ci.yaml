@@ -252,7 +252,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true'
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true' || needs.changes.outputs.client-windows == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -295,9 +295,11 @@ jobs:
         name: Allow system audio recording
         if: runner.environment == 'github-hosted' # never change the permissions of someone's own Mac
         run: |
+          # An earlier host may have made macOS ask, and until that is answered no program hears anything. Closed, it is a no
+          if killall UserNotificationCenter 2> /dev/null; then sleep 3; fi
           for app in /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh \
             /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh; do
-            sql="INSERT OR IGNORE INTO access VALUES('kTCCServiceAudioCapture','$app',1,2,4,1,NULL,NULL,NULL,'UNUSED',NULL,0,0,NULL,NULL,'UNUSED',0);"
+            sql="INSERT OR REPLACE INTO access VALUES('kTCCServiceAudioCapture','$app',1,2,4,1,NULL,NULL,NULL,'UNUSED',NULL,0,0,NULL,NULL,'UNUSED',0);"
             sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
             sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$sql"
           done
@@ -1154,8 +1156,22 @@ jobs:
           path: app.dmg
           retention-days: 7
           if-no-files-found: error
-      # Installs drivers and changes the default input, so after everything that others compare or publish.
+      # Not before the comparison: with sound the stock host loses frames on these machines
       - *allow-system-audio
+      - name: Use the client's windows
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted'
+        timeout-minutes: 8
+        env:
+          VULKAN_IS_SLOW: '1' # as above
+        run: node tooling/e2e-windows-macos.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: stream-macos
+          path: ${{ runner.temp }}/screen-*.png
+          retention-days: 7
+          if-no-files-found: ignore
+      # Installs drivers and changes the default input, so after everything that others compare or publish.
       - name: Stream with the microphone
         if: needs.changes.outputs.microphone == 'true' && runner.environment == 'github-hosted'
         timeout-minutes: 6
