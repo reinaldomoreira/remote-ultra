@@ -183,12 +183,16 @@ class TestAccount : public QObject
         const QString digits = joiner.send(joiner.opening()).check;
         QCOMPARE(digits, client.join()["digits"].toString());
         QCOMPARE(client.run([&]() { client.approve(client.words); }), QString());
+        // Asked now, so that the timer doesn't ask again before s_Steady moves
+        client.hostUnreachable(QSslCertificate(QByteArray::fromBase64(host.certificate.toLatin1()), QSsl::Der));
         const JoinStep joined = joiner.send(joiner.opening());
         QCOMPARE(joined.code, QString("accepted"));
         host.list = joined.list.list;
         host.signature = joined.list.signature;
         host.account = keyOf(host.list);
         client.cancelJoin();
+        // The new list and that question. If they came by only once it listens, it would confirm the list before it is asked where it is
+        QTRY_VERIFY(m_Mailbox->missed[host.topic()] >= 2);
         if (listens) {
             host.setOnline(true);
         }
@@ -197,8 +201,9 @@ class TestAccount : public QObject
     void addHost(Client& client, AccountHost& host)
     {
         joinHost(client, host);
+        const qsizetype answers = client.added.size() + devicesOf(readList(client.list()), "host").size();
         refresh(client);
-        QTRY_VERIFY(client.unconfirmed().isEmpty());
+        QTRY_VERIFY(client.added.size() == answers && client.unconfirmed().isEmpty()); // nothing is on its way any more
     }
 
     void addClient(Client& trusted, Client& added)
@@ -444,8 +449,6 @@ private slots:
         const auto client = create("laptop");
         AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
         joinHost(*client, host, false);
-        m_Mailbox->missed.clear();
-        QTRY_VERIFY(m_Mailbox->missed[host.topic()] >= 1);
         host.setOnline(true);
         s_Steady += 5;
 
