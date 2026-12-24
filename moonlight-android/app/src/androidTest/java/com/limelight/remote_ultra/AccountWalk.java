@@ -238,7 +238,7 @@ public final class AccountWalk extends Instrumentation {
         assertTrue(file.delete());
     }
 
-    private void pick(Uri file) {
+    private void pick(Uri file) throws Exception {
         IntentFilter asks = new IntentFilter(Intent.ACTION_CREATE_DOCUMENT, "text/plain");
         asks.addCategory(Intent.CATEGORY_OPENABLE);
         ActivityMonitor picker = addMonitor(asks, new ActivityResult(Activity.RESULT_OK, new Intent().setData(file)), true);
