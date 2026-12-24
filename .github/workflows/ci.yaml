@@ -1534,7 +1534,7 @@ jobs:
           adb install app/*.apk
           adb install test-app/*.apk
           walk() {
-            adb shell am instrument -w "$@" "$id.debug.test/com.limelight.remote_ultra.AccountWalk" | tee walk.txt
+            timeout 300 adb shell am instrument -w "$@" "$id.debug.test/com.limelight.remote_ultra.AccountWalk" | tee walk.txt
             grep -q 'INSTRUMENTATION_CODE: -1' walk.txt # adb itself always ends well
           }
           walk -e language en

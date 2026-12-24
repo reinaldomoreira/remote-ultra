@@ -53,6 +53,7 @@ public final class AccountWalk extends Instrumentation {
     private final FakeMailbox mailbox = new FakeMailbox();
     private Json lists;
     private AccountPeer mine, phone;
+    private FakeMailbox.Host desk; // the newest one
     private String language, pictures, words;
     private int picture;
     private volatile Activity shown;
@@ -128,7 +129,7 @@ public final class AccountWalk extends Instrumentation {
         assertNull(find(text(R.string.remote_ultra_account_open)));
         Activity settings = shown;
         settings.startActivity(new Intent(settings, AccountActivity.class));
-        waitForIdleSync();
+        drain();
         await("the settings again", () -> shown == settings && settings.hasWindowFocus());
         runOnMainSync(settings::finish);
         await("the list of computers", () -> shown instanceof PcView);
@@ -149,7 +150,7 @@ public final class AccountWalk extends Instrumentation {
             click(R.string.remote_ultra_account_line_none);
         }
         node(text(R.string.remote_ultra_account_intro));
-        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        press(KeyEvent.KEYCODE_BACK);
         await("the list of computers", () -> shown == list && list.hasWindowFocus());
         open(StreamSettings.class);
         node(text(R.string.remote_ultra_account_summary));
@@ -186,7 +187,7 @@ public final class AccountWalk extends Instrumentation {
         node("1.  " + each[0]);
         shoot("words-turned");
         turn(false);
-        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); // the only copy of the words doesn't go away
+        press(KeyEvent.KEYCODE_BACK); // the only copy of the words doesn't go away
         node("1.  " + each[0]);
         click(R.string.remote_ultra_account_wrote_them_down);
         save(mine.account.unsavedCode());
@@ -300,7 +301,7 @@ public final class AccountWalk extends Instrumentation {
         settle();
         node(text(R.string.remote_ultra_account_words_cancelled));
         click(android.R.string.ok);
-        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+        press(KeyEvent.KEYCODE_BACK);
         node(text(R.string.remote_ultra_account_devices));
     }
 
@@ -315,6 +316,7 @@ public final class AccountWalk extends Instrumentation {
         click(R.string.yes);
         node(text(R.string.remote_ultra_account_intro));
 
+        runOnMainSync(() -> desk.setOnline(true)); // now at the topic of the newest recovery code
         click(R.string.remote_ultra_account_lost_devices);
         type(text(R.string.remote_ultra_account_recovery_code), code);
         turn(true);
@@ -367,14 +369,14 @@ public final class AccountWalk extends Instrumentation {
         assertFocus(R.string.remote_ultra_account_cancel);
         turn(false);
         shoot("digits");
-        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+        press(KeyEvent.KEYCODE_DPAD_UP);
         assertFocus(R.string.remote_ultra_account_same);
-        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        press(KeyEvent.KEYCODE_DPAD_CENTER);
         node(text(R.string.remote_ultra_account_type_on_other));
         onMain(() -> phone.account.approve(words), 4);
         node(text(R.string.remote_ultra_account_joined));
         assertFocus(R.string.remote_ultra_account_done);
-        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        press(KeyEvent.KEYCODE_DPAD_CENTER);
         node(text(R.string.remote_ultra_account_devices));
     }
 
@@ -409,7 +411,7 @@ public final class AccountWalk extends Instrumentation {
     }
 
     private FakeMailbox.Host computer() {
-        return mailbox.new Host("desk", AccountPeer.certificateOf(lists, "desk"));
+        return desk = mailbox.new Host("desk", AccountPeer.certificateOf(lists, "desk"));
     }
 
     /** As after a start of the app, on the screen that is there. */
@@ -432,6 +434,11 @@ public final class AccountWalk extends Instrumentation {
         await("the new activity", () -> shown != before);
     }
 
+    /** What the main thread has to do by now. waitForIdleSync() would wait for as long as something on the screen turns. */
+    private void drain() {
+        runOnMainSync(() -> {});
+    }
+
     private void onMain(Runnable work, int seconds) {
         runOnMainSync(() -> {
             work.run();
@@ -441,7 +448,7 @@ public final class AccountWalk extends Instrumentation {
 
     /** What the account does in the background. */
     private void settle() {
-        waitForIdleSync();
+        drain();
         runOnMainSync(mailbox.loop::settle);
     }
 
@@ -458,7 +465,7 @@ public final class AccountWalk extends Instrumentation {
         await("the turn", () -> before.getResources().getConfiguration().orientation != orientation);
         runOnMainSync(before::recreate); // as Android does for other changes
         await("another activity", () -> shown != before);
-        waitForIdleSync();
+        drain();
         assertEquals(title, text(R.string.remote_ultra_account_title)); // the language stays
     }
 
@@ -509,7 +516,7 @@ public final class AccountWalk extends Instrumentation {
             AccessibilityNodeInfo node = findButton(getUiAutomation().getRootInActiveWindow(), text);
             return node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         });
-        waitForIdleSync();
+        drain();
     }
 
     /** With a heading of the same text the button is meant. */
@@ -558,11 +565,17 @@ public final class AccountWalk extends Instrumentation {
         return null;
     }
 
+    /** Not to a dialog that is closing. */
+    private void press(int key) {
+        await("the focus of the window", () -> shown.hasWindowFocus());
+        sendKeyDownUpSync(key);
+    }
+
     private void type(String label, String text) {
         Bundle value = new Bundle();
         value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
         assertTrue(field(label).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value));
-        waitForIdleSync();
+        drain();
     }
 
     private void assertFocus(int text) {
@@ -575,7 +588,7 @@ public final class AccountWalk extends Instrumentation {
 
     /** First it checks that nobody else can take a picture of a screen of the account. */
     private void shoot(String name) throws Exception {
-        waitForIdleSync();
+        drain();
         boolean secret = shown instanceof AccountActivity;
         assertEquals(secret, (shown.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
         if (pictures == null) {

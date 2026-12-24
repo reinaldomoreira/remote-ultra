@@ -276,6 +276,7 @@ public final class AccountActivity extends Activity {
         if (view instanceof Button button) {
             button.setAllCaps(false);
             button.setTextSize(16);
+            button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL); // short ones in line with the others
         }
         if (item.isField()) {
             prepare(item, view);
@@ -307,6 +308,7 @@ public final class AccountActivity extends Activity {
         // Nothing that a keyboard learns, suggests or shows in a window of its own
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD |
                 (item.kind() == Kind.CODE_FIELD ? InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS : 0));
+        field.setTypeface(Typeface.DEFAULT); // the one for passwords is wide, and the words don't fit
         int enter = item.action() == null ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
         int noLearning = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING : 0;
         field.setImeOptions(enter | noLearning | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
@@ -341,8 +343,9 @@ public final class AccountActivity extends Activity {
 
     private void show(Item item, View view) {
         TextView text = (TextView) (view instanceof TextView ? view : ((ViewGroup) view).getChildAt(0));
-        if (!item.text().contentEquals(text.getText())) {
-            text.setText(item.text());
+        String shown = item.kind() == Kind.CODE ? item.text().replace("-", "-\u200B") : item.text(); // a new line only after a group
+        if (!shown.contentEquals(text.getText())) {
+            text.setText(shown);
         }
         view.setEnabled(item.enabled());
         if (item.kind() == Kind.QUESTION) {
