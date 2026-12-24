@@ -26,9 +26,8 @@ public class DiscoveryService extends Service {
         }
 
         public void startDiscovery(int queryIntervalMs) {
-            if (!LocalNetwork.blocked(DiscoveryService.this)) {
-                discoveryAgent.startDiscovery(queryIntervalMs);
-            }
+            if (LocalNetwork.blocked(DiscoveryService.this)) return;
+            discoveryAgent.startDiscovery(queryIntervalMs);
         }
 
         public void stopDiscovery() {

@@ -30,5 +30,3 @@ runs:
           tail -n 50 "$RUNNER_TEMP/emulator.log"
           exit 1
         }
-        # The image's policy lacks the rule that lets its video decoder read the memory of an app that targets 37 (memfd): no picture
-        case "$API" in 37*) adb shell su 0 setenforce 0 ;; esac

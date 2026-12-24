@@ -24,8 +24,9 @@ import com.limelight.R;
 import com.limelight.utils.UiHelper;
 
 /**
- * From Android 17 on, the user decides whether an app may reach the local network. Without it only the search for
- * computers stops: those with an address on the internet still work.
+ * From Android 17 on, the user decides whether an app that targets it may reach the local network. Without it only the
+ * search for computers stops: those with an address on the internet still work. Our app does not target it yet, see
+ * remote_ultra.gradle.
  */
 public final class LocalNetwork {
     private static final String EXPLAINED = "remote_ultra_local_network_explained";
@@ -35,6 +36,7 @@ public final class LocalNetwork {
 
     public static boolean blocked(Context context) {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+                && context.getApplicationInfo().targetSdkVersion >= Build.VERSION_CODES.CINNAMON_BUN
                 && context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED;
     }
 
