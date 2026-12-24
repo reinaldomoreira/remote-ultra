@@ -44,13 +44,17 @@ class Account : public QObject
     // A computer has a list that doesn't follow from ours: merge() makes one of both. Until merge() has
     // checked it with the words, it may also be one that the computer made up, and has no questions
     Q_PROPERTY(bool conflict READ conflict NOTIFY changed)
-    // The names of the computers with such a list
+    // The names of the computers with such a list. Not a removed one with a list that
+    // it may have made up: nothing would end that
     Q_PROPERTY(QStringList conflictWith READ conflictWith NOTIFY changed)
     // What merge() needs to know: { key, name, kind, added, replaces, stays }. added: only the other list has it; otherwise
     // the other list removed it. replaces: the name of the device that goes if this one stays. stays: undefined without an answer
     Q_PROPERTY(QVariantList questions READ questions NOTIFY changed)
     // The recovery code of the last sheet, until confirmSheet(). Also after a restart, but never the words. Empty otherwise
     Q_PROPERTY(QString unsavedCode READ unsavedCode NOTIFY changed)
+    // What the person has to know, also after a restart, until noticed(): { what, name, kind }. "added": another device added
+    // this one. "used_code": after this one was added, another device used the same code
+    Q_PROPERTY(QVariantList notices READ notices NOTIFY changed)
 
 public:
     struct Config
@@ -79,11 +83,12 @@ public:
     QVariantList devices() const;
     QVariantList unconfirmed() const;
     QVariantMap join() const { return m_Join; }
-    bool conflict() const { return !m_Others.isEmpty(); }
+    bool conflict() const { return !conflictWith().isEmpty(); }
     QStringList conflictWith() const;
     QString doubtedBy() const;
     QVariantList questions() const;
     QString unsavedCode() const;
+    QVariantList notices() const { return m_State.notices.toVariantList(); }
 
     // Call it when the list of computers opens. Asks the computers where they are, once a minute at most
     Q_INVOKABLE void refresh();
@@ -104,6 +109,8 @@ public:
     Q_INVOKABLE void confirmWords(bool kept);
     // The person has the last sheet
     Q_INVOKABLE void confirmSheet();
+    // The person has read this one of `notices`
+    Q_INVOKABLE void noticed(const QVariantMap& notice);
     // Writes a sheet to a file that only its owner can read, where the drive has permissions, in place of one with that name, and returns its path.
     // Empty if that failed
     Q_INVOKABLE QString saveSheet(const QUrl& file, const QString& text) const;
@@ -124,7 +131,6 @@ signals:
     // For paper, once: nothing keeps the words, and the code can be had again only until confirmSheet(). words: empty if
     // those that the person typed are still right. Before new words replace others it waits for confirmWords(), as losing them would lock the account
     void sheetMade(const QString& words, const QString& recoveryCode);
-    void deviceAdded(const QString& name, const QString& kind);
     // Another device removed this one: the account is gone from here
     void removed();
 
@@ -142,6 +148,7 @@ private:
         QJsonArray leaving; // removed hosts that don't know it yet, with `dismissed` if the person doesn't want to hear of one
         bool sheetUnsaved = false; // the person has not confirmed the sheet of this seed
         QStringList merged; // SHA-256 of lists that are part of ours: who still has one is only behind
+        QJsonArray notices;
     };
     struct Watch
     {
@@ -171,6 +178,7 @@ private:
         AccountFormat::Signed list;
         bool trusted; // somebody with the words of this account made it
         QString name; // of the host, which may be in no list of ours any more
+        bool related; // its key follows from one that ours had too, which no host can make up
     };
     // What scrypt gives for an edit or a merge
     struct Keys
@@ -204,6 +212,9 @@ private:
     void ask(const QJsonObject& host, QJsonObject request, std::function<void(const QJsonObject&)> done, std::optional<qint64> hostTime = {});
     void ring(const QJsonObject& host);
     void sendList(const QJsonObject& host);
+    void heard(const QString& host, const QString& code);
+    void unconfirm(const QString& host);
+    bool conflicts(const QString& host) const;
     void takeAnswer(const QJsonObject& host, const QJsonObject& answer);
     void consider(const QJsonObject& host, const AccountFormat::Signed& theirs);
     void takeOver(const AccountFormat::Signed& theirs);

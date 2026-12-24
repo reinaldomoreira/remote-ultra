@@ -15,7 +15,7 @@ Item {
     property bool started: false
     property bool newWordsInUse: true // false from the person's yes until they are
     property var messages: []
-    readonly property string joinReason: account ? account.join.reason || "" : ""
+    readonly property var notices: account ? account.notices : []
 
     onListOpenChanged: {
         if (!listOpen || !account.available) {
@@ -26,14 +26,10 @@ Item {
             sheetDialog.show("", account.unsavedCode, true)
         }
         started = true
+        next()
     }
 
-    // It can happen up to two minutes after the page said that all is done
-    onJoinReasonChanged: {
-        if (joinReason === "check_device") {
-            say(qsTr("After you added \"%1\", another device used the same code. Check that \"%1\" works. If it doesn't, or you don't know it, open Account in the settings, remove it and get new words.").arg(account.join.name))
-        }
-    }
+    onNoticesChanged: next()
 
     function say(message) {
         messages.push(message)
@@ -41,10 +37,26 @@ Item {
     }
 
     function next() {
-        if (messages.length > 0 && !messageDialog.visible && !sheetDialog.visible) {
+        if (!started || messageDialog.visible || noticeDialog.visible || sheetDialog.visible) {
+            return
+        }
+        if (messages.length > 0) {
             messageDialog.text = messages.shift()
             messageDialog.open()
         }
+        else if (notices.length > 0) {
+            noticeDialog.notice = notices[0]
+            noticeDialog.open()
+        }
+    }
+
+    function noticeText(notice) {
+        if (notice.what === "used_code") {
+            return qsTr("After you added \"%1\", another device used the same code. Check that \"%1\" works. If it doesn't, or you don't know it, open Account in the settings, remove it and get new words.").arg(notice.name || "")
+        }
+        return (notice.kind === "host" ? qsTr("The computer \"%1\" was added to your account on another device.") :
+                                         qsTr("The device \"%1\" was added to your account on another device. It can now control your computers.")).arg(notice.name || "") +
+            "\n\n" + qsTr("If that was not you, open Account in the settings, remove it and then get new words.")
     }
 
     // A dialog that closes over one of these gives the keys to the page behind both
@@ -54,6 +66,9 @@ Item {
         }
         else if (stackView.activeFocus && messageDialog.opened) {
             messageDialog.footer.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
+        }
+        else if (stackView.activeFocus && noticeDialog.opened) {
+            noticeLabel.forceActiveFocus(Qt.TabFocusReason)
         }
     }
 
@@ -157,11 +172,6 @@ Item {
         function onSheetMade(words, recoveryCode) {
             sheetDialog.show(words, recoveryCode, false)
         }
-        function onDeviceAdded(name, kind) {
-            say((kind === "host" ? qsTr("The computer \"%1\" was added to your account on another device.") :
-                                   qsTr("The device \"%1\" was added to your account on another device. It can now control your computers.")).arg(name) +
-                "\n\n" + qsTr("If that was not you, open Account in the settings, remove it and then get new words."))
-        }
         function onRemoved() {
             sheetDialog.close()
             say(qsTr("This device was removed from your account on another device. Your computers don't let it in any more, unless you pair it with them again."))
@@ -201,6 +211,44 @@ Item {
         Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.TabFocusReason)
         Keys.onReturnPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
         Keys.onEnterPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+    }
+
+    // It comes at any moment, so a key or click that was meant for something else must not close it
+    NavigableDialog {
+        id: noticeDialog
+        objectName: "noticeDialog"
+
+        property var notice: ({})
+
+        closePolicy: Popup.NoAutoClose
+        onOpened: noticeLabel.forceActiveFocus(Qt.TabFocusReason)
+        onAboutToHide: noticeLabel.forceActiveFocus() // the next one starts with what had the keys last, until it has faded in
+        onClosed: Qt.callLater(next)
+
+        ColumnLayout {
+            spacing: 12
+
+            Paragraph {
+                id: noticeLabel
+                text: noticeText(noticeDialog.notice)
+                Keys.onPressed: (event) => {
+                    if ([Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Down, Qt.Key_Up, Qt.Key_Right, Qt.Key_Left].includes(event.key)) {
+                        event.accepted = true
+                        noticeButton.forceActiveFocus(Qt.TabFocusReason)
+                    }
+                }
+            }
+            DialogButton {
+                id: noticeButton
+                objectName: "noticeButton"
+                Layout.alignment: Qt.AlignRight
+                text: qsTr("OK")
+                onClicked: {
+                    noticeDialog.close()
+                    account.noticed(noticeDialog.notice)
+                }
+            }
+        }
     }
 
     Loader {

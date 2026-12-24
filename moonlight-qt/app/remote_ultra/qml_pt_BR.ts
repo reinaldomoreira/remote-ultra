@@ -36,6 +36,18 @@
         <translation>Depois que você adicionou &quot;%1&quot;, outro dispositivo usou o mesmo código. Verifique se &quot;%1&quot; funciona. Se não funcionar, ou se você não o conhece, abra Conta nas configurações, remova-o e obtenha novas palavras.</translation>
     </message>
     <message>
+        <source>The computer &quot;%1&quot; was added to your account on another device.</source>
+        <translation>O computador &quot;%1&quot; foi adicionado à sua conta em outro dispositivo.</translation>
+    </message>
+    <message>
+        <source>The device &quot;%1&quot; was added to your account on another device. It can now control your computers.</source>
+        <translation>O dispositivo &quot;%1&quot; foi adicionado à sua conta em outro dispositivo. Agora ele pode controlar os seus computadores.</translation>
+    </message>
+    <message>
+        <source>If that was not you, open Account in the settings, remove it and then get new words.</source>
+        <translation>Se não foi você, abra Conta nas configurações, remova-o e depois obtenha novas palavras.</translation>
+    </message>
+    <message>
         <source>These are not five words of an account. Check the spelling, and leave a space between the words.</source>
         <translation>Estas não são cinco palavras de uma conta. Confira a ortografia e deixe um espaço entre as palavras.</translation>
     </message>
@@ -172,20 +184,12 @@
         <translation>As novas palavras e o novo código de recuperação não valem: destrua-os. Os antigos continuam valendo.</translation>
     </message>
     <message>
-        <source>The computer &quot;%1&quot; was added to your account on another device.</source>
-        <translation>O computador &quot;%1&quot; foi adicionado à sua conta em outro dispositivo.</translation>
-    </message>
-    <message>
-        <source>The device &quot;%1&quot; was added to your account on another device. It can now control your computers.</source>
-        <translation>O dispositivo &quot;%1&quot; foi adicionado à sua conta em outro dispositivo. Agora ele pode controlar os seus computadores.</translation>
-    </message>
-    <message>
-        <source>If that was not you, open Account in the settings, remove it and then get new words.</source>
-        <translation>Se não foi você, abra Conta nas configurações, remova-o e depois obtenha novas palavras.</translation>
-    </message>
-    <message>
         <source>This device was removed from your account on another device. Your computers don&apos;t let it in any more, unless you pair it with them again.</source>
         <translation>Este dispositivo foi removido da sua conta em outro dispositivo. Os seus computadores não o deixam mais entrar, a menos que você o emparelhe com eles de novo.</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
     </message>
     <message>
         <source>Nothing was changed. The old words are still valid.</source>
@@ -362,8 +366,8 @@
         <translation>Não deu certo (%1). Comece de novo com um código novo.</translation>
     </message>
     <message>
-        <source>The app is telling it.</source>
-        <translation>O aplicativo está avisando esse computador.</translation>
+        <source>The app tries again each time you open the list of computers.</source>
+        <translation>O aplicativo tenta de novo cada vez que você abre a lista de computadores.</translation>
     </message>
     <message>
         <source>It is off or not connected to the internet.</source>
@@ -396,6 +400,10 @@
     <message>
         <source>It has other changes. Choose &quot;Compare the changes&quot;.</source>
         <translation>Ele tem outras alterações. Escolha &quot;Comparar as alterações&quot;.</translation>
+    </message>
+    <message>
+        <source>If this stays, leave the account at that computer too.</source>
+        <translation>Se isso continuar, saia da conta também nesse computador.</translation>
     </message>
     <message>
         <source>If this stays, leave the account at that computer and add it again.</source>
@@ -538,8 +546,8 @@
         <translation>Ainda não atualizados</translation>
     </message>
     <message>
-        <source>&quot;%1&quot; was removed, but doesn&apos;t know it yet. Until it is on and has the new list, it still lets in the devices it knew, also removed ones. The app keeps trying to tell it, even if you hide this notice.</source>
-        <translation>&quot;%1&quot; foi removido, mas ainda não sabe disso. Até estar ligado e ter a nova lista, ele ainda deixa entrar os dispositivos que conhecia, também os removidos. O aplicativo continua tentando avisá-lo, mesmo que você oculte este aviso.</translation>
+        <source>&quot;%1&quot; was removed, but doesn&apos;t know it yet. Until it is on and has the new list, it still lets in the devices it knew, also removed ones. The app tries to tell it each time you open the list of computers, even if you hide this notice.</source>
+        <translation>&quot;%1&quot; foi removido, mas ainda não sabe disso. Até estar ligado e ter a nova lista, ele ainda deixa entrar os dispositivos que conhecia, também os removidos. O aplicativo tenta avisá-lo cada vez que você abre a lista de computadores, mesmo que você oculte este aviso.</translation>
     </message>
     <message>
         <source>&quot;%1&quot; doesn&apos;t have the newest list of devices yet. Until it is on and has it, it still lets in devices that you removed.</source>
@@ -756,6 +764,10 @@
     <message>
         <source>No other device of yours can change the account. Without this one, only the recovery code together with your five words gets it back.</source>
         <translation>Nenhum outro dispositivo seu pode alterar a conta. Sem este, só o código de recuperação junto com as suas cinco palavras a traz de volta.</translation>
+    </message>
+    <message>
+        <source>Some of your computers don&apos;t have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.</source>
+        <translation>Alguns dos seus computadores ainda não têm a lista mais nova. Se você sair, este dispositivo deixa de enviá-la a eles. Até que outro dispositivo seu faça isso, eles ainda deixam entrar os dispositivos que você removeu.</translation>
     </message>
 </context>
 <context>
