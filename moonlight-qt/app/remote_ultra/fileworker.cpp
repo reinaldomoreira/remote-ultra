@@ -171,8 +171,10 @@ int FilePacing::pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 bu
     if (rttMs > m_BaselineMs + MAX_RTT_GROWTH_MS) {
         // Only once until the round trip can show the effect, or one growth would take the speed down to the minimum
         if (m_SettleMs <= 0) {
-            // What remains when the file hardly sends anything is not its doing: another route, or a worse Wi-Fi
-            if (m_Rate == MIN_BITS_PER_SECOND && ++m_SlowestSettles == SLOWEST_SETTLES) {
+            // What remains when the file hardly sends anything is not its doing: another route, or a worse Wi-Fi.
+            // Unless even that takes long to pass: then the file still fills the network.
+            const bool passesQuickly = elapsedMs - rttMs <= chunkMs() / 2;
+            if (m_Rate == MIN_BITS_PER_SECOND && passesQuickly && ++m_SlowestSettles == SLOWEST_SETTLES) {
                 m_BaselineMs = rttMs;
                 m_SlowestSettles = 0;
             }

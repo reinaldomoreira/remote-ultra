@@ -188,7 +188,7 @@ struct SimulatedLink
 
 // A link that only the file and the stream's measurement use, without a clock: one chunk after another, and an average of
 // the round trip like ENet's, from a packet every 97 ms, not 100, so that it doesn't keep step with the chunks.
-static SimulatedLink transfer(int mbps, const std::function<int(qint64 ms)>& rttAt, int seconds, bool upload)
+static SimulatedLink transfer(double mbps, const std::function<int(qint64 ms)>& rttAt, int seconds, bool upload)
 {
     FilePacing pacing;
     int average = rttAt(0);
@@ -197,7 +197,7 @@ static SimulatedLink transfer(int mbps, const std::function<int(qint64 ms)>& rtt
     qint64 sent = 0, now = 0, nextPacket = 0, rttSum = 0, chunks = 0;
     while (now < seconds * 1000) {
         const qint64 chunk = pacing.chunkBytes();
-        const qint64 burst = chunk * 8 / (mbps * 1000);
+        const qint64 burst = qint64(chunk * 8 / (mbps * 1000));
         const qint64 arrives = now + rttAt(now) / 2; // at the slowest part of the link
         const qint64 answered = now + rttAt(now) + burst + 5;
         const auto measure = [&](qint64 until) {
@@ -355,7 +355,7 @@ private slots:
     {
         FilePacing pacing;
         pacing.prepare(10);
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 20; i++) {
             pacing.pauseMs(0, 1000, 50);
         }
         QCOMPARE(pacing.bitsPerSecond(), qint64(2000000));
@@ -368,11 +368,23 @@ private slots:
         QVERIFY2(link.mbps > 15, qPrintable(QString::number(link.mbps)));
     }
 
+    // Links that the minimum speed fills
+    void pacingNeverTakesItsOwnQueueForTheNetwork_data()
+    {
+        QTest::addColumn<double>("mbps");
+        QTest::addColumn<int>("rtt");
+        QTest::addColumn<double>("atMost");
+        QTest::newRow("2.5 Mbit/s, 2 ms") << 2.5 << 2 << 11.0;
+        QTest::newRow("1 Mbit/s, 50 ms") << 1.0 << 50 << 90.0;
+    }
+
     void pacingNeverTakesItsOwnQueueForTheNetwork()
     {
-        // So slow that the minimum speed fills most of it
-        const SimulatedLink link = transfer(3, [](qint64) { return 2; }, 60, true);
-        QVERIFY2(link.rttMs < 11, qPrintable(QString::number(link.rttMs)));
+        QFETCH(double, mbps);
+        QFETCH(int, rtt);
+        QFETCH(double, atMost);
+        const SimulatedLink link = transfer(mbps, [rtt](qint64) { return rtt; }, 120, true);
+        QVERIFY2(link.rttMs < atMost, qPrintable(QString::number(link.rttMs)));
     }
 
     // atLeast: what the first version of the pacing, with chunks of 50 ms and up to 256 KB, reached on the same link
