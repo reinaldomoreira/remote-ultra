@@ -2,7 +2,7 @@
 # { "window": { "x", "y", "width", "height" }, "process", "screens": [{ "x", "y", "width", "height", "scale" }] }
 #   powershell -File tooling/window-hidden.ps1 <process id of hidden-desktop.ps1> [<x> <y> <width> <height>]
 # With a rectangle, first moves the window there, frame included. `window`, its content, is null while none is visible.
-#   powershell -File tooling/window-hidden.ps1 -Title <text> [<x> <y> <width> <height>]
+#   powershell -File tooling/window-hidden.ps1 -Title <text> [-X <x> -Y <y> -Width <width> -Height <height>]
 # the same for the stream's window on this desktop whose title begins with that text. `process` is the client's id.
 #   powershell -File tooling/window-hidden.ps1 -Virtual 2
 # first sets the number of screens that our virtual display driver, already installed, adds. It needs an administrator.

@@ -50,7 +50,7 @@ public static class Keyboard {
         Console.WriteLine("{\"" + name + "\":\"" + string.Concat(value.Select(c => "\\u" + ((int)c).ToString("x4"))) + "\"}");
     }
 
-    // There, down and up in one event: a host on this computer moves the pointer away as soon as the client tells it of the first
+    // Moves, presses and releases in one event: a host on this computer moves the pointer away as soon as the client tells it of the first
     static void Click(int x, int y) {
         Rectangle all = SystemInformation.VirtualScreen;
         mouse_event(0xC007, (uint)Math.Ceiling((x - all.X) * 65536.0 / all.Width), (uint)Math.Ceiling((y - all.Y) * 65536.0 / all.Height), 0, UIntPtr.Zero);
