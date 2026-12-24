@@ -10,8 +10,6 @@ name: CI
 # moonlight-android/.github/workflows/ci.yml). Re-check them after an upstream sync.
 # release.yaml calls this workflow. The `installer-*` artifacts are the installers: no certificate, the macOS apps signed ad hoc.
 on:
-  push:
-    branches: [wt/stream-texts]
   # Host and client together: a PR may build only one of them. It also fills main's caches, the only ones a new PR can
   # read: a merge by GITHUB_TOKEN starts no run
   schedule:
@@ -93,7 +91,7 @@ jobs:
 
   sunshine-windows:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true'
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }} # ViGEmBus refuses Windows Server 2022
     timeout-minutes: 90
     defaults:
@@ -254,7 +252,7 @@ jobs:
 
   sunshine-macos:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.virtual-macos == 'true'
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 90
     env:
@@ -335,7 +333,7 @@ jobs:
 
   sunshine-linux:
     needs: changes
-    if: false
+    if: needs.changes.outputs.sunshine == 'true' || needs.changes.outputs.stream-android == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.nat-lab == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true' || needs.changes.outputs.account == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     defaults:
@@ -403,7 +401,7 @@ jobs:
 
   moonlight:
     needs: changes
-    if: true
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.packaging-windows == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.virtual-macos == 'true' || needs.changes.outputs.client-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -478,7 +476,7 @@ jobs:
           retention-days: 7
       # One installer carries both architectures; upstream's bundle needs the two of them.
       - name: Build the installer (Windows x64 and ARM64)
-        if: false
+        if: runner.os == 'Windows'
         shell: cmd
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin
@@ -503,23 +501,6 @@ jobs:
       - name: Test (macOS)
         if: runner.os == 'macOS'
         run: bash tests/remote_ultra/run.sh
-      - name: SDL_ttf opens the overlay's font
-        if: runner.os != 'Windows'
-        shell: python
-        run: |
-          import ctypes as C, glob, sys
-          names = glob.glob('libs/mac/lib/libSDL2_ttf*.dylib') or ['libSDL2_ttf-2.0.so.0']
-          if sys.platform == 'darwin': [C.CDLL(p, C.RTLD_GLOBAL) for p in glob.glob('libs/mac/lib/libSDL*.dylib') if 'ttf' not in p]
-          t = C.CDLL(names[0])
-          t.TTF_OpenFont.restype = C.c_void_p
-          assert t.TTF_Init() == 0
-          f = t.TTF_OpenFont(b'app/remote_ultra/bedstead.otf', 36)
-          assert f, 'not opened'
-          w = C.c_int()
-          assert t.TTF_SizeUTF8(C.c_void_p(f), 'ã'.encode(), C.byref(w), None) == 0
-          assert all(t.TTF_GlyphIsProvided(C.c_void_p(f), C.c_uint16(ord(c))) for c in 'ãõçáéíóúâêôàÃÇÉ')
-          print(names[0], 'width', w.value)
-          assert w.value == 22
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() && runner.os == 'macOS' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -527,7 +508,7 @@ jobs:
           name: installer-moonlight-${{ matrix.os }}
           path: moonlight-qt/build/${{ matrix.os == 'windows' && 'installer-release/*.exe' || 'installer-Release/*.dmg' }}
           retention-days: 7
-          if-no-files-found: ignore
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'macOS'
         with:
@@ -552,7 +533,7 @@ jobs:
 
   moonlight-linux:
     needs: changes
-    if: true
+    if: needs.changes.outputs.moonlight == 'true' || needs.changes.outputs.microphone == 'true' || needs.changes.outputs.kde == 'true' || needs.changes.outputs.packaging == 'true' || needs.changes.outputs.keyboard == 'true' || needs.changes.outputs.cross-os == 'true' || needs.changes.outputs.client-windows == 'true' || needs.changes.outputs.account == 'true'
     runs-on: ubuntu-22.04 # not LINUX_RUNNER: the AppImage runs only on distributions at least as new as its build system
     timeout-minutes: 90
     defaults:
@@ -673,29 +654,23 @@ jobs:
         env:
           REMOTE_ULTRA_TEST_X11: '1' # the X server below is for the tests alone, so they may use its clipboard
         run: xvfb-run -a bash tests/remote_ultra/run.sh
-      - name: SDL_ttf opens the overlay's font
-        if: runner.os != 'Windows'
-        shell: python
+      - name: Build the client's part of the account test
         run: |
-          import ctypes as C, glob, sys
-          names = glob.glob('libs/mac/lib/libSDL2_ttf*.dylib') or ['libSDL2_ttf-2.0.so.0']
-          if sys.platform == 'darwin': [C.CDLL(p, C.RTLD_GLOBAL) for p in glob.glob('libs/mac/lib/libSDL*.dylib') if 'ttf' not in p]
-          t = C.CDLL(names[0])
-          t.TTF_OpenFont.restype = C.c_void_p
-          assert t.TTF_Init() == 0
-          f = t.TTF_OpenFont(b'app/remote_ultra/bedstead.otf', 36)
-          assert f, 'not opened'
-          w = C.c_int()
-          assert t.TTF_SizeUTF8(C.c_void_p(f), 'ã'.encode(), C.byref(w), None) == 0
-          assert all(t.TTF_GlyphIsProvided(C.c_void_p(f), C.c_uint16(ord(c))) for c in 'ãõçáéíóúâêôàÃÇÉ')
-          print(names[0], 'width', w.value)
-          assert w.value == 22
+          mkdir build/account-client
+          cd build/account-client
+          PKG_CONFIG_PATH=/usr/local/lib/pkgconfig qmake6 ../../tests/account_client/account_client.pro
+          make -j "$(nproc)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: account-client-linux
+          path: moonlight-qt/build/account-client/account-client
+          retention-days: 7
+          if-no-files-found: error
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
 
   # One .deb with host and client, for a PR that builds both.
   package-linux:
-    if: false
     needs: [changes, sunshine-linux, moonlight-linux]
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: it installs the package
     timeout-minutes: 30
@@ -742,7 +717,7 @@ jobs:
   # packages and for a release.
   package-linux-other:
     needs: [changes, moonlight-linux]
-    if: false
+    if: needs.changes.outputs.packaging == 'true' || inputs.release
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
     timeout-minutes: 120
     strategy:
@@ -791,7 +766,7 @@ jobs:
 
   android:
     needs: changes
-    if: false
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.stream-android == 'true'
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     defaults:
@@ -872,7 +847,7 @@ jobs:
   stream-windows:
     needs: [changes, sunshine-windows, moonlight]
     # A fork the PR doesn't touch has no build here: its job is skipped, which must not skip this one
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.packaging-windows == 'true') }}
     runs-on: ${{ !inputs.release && vars.WINDOWS_RUNNER || 'windows-2025' }}
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
@@ -1070,7 +1045,7 @@ jobs:
   # The same on macOS.
   stream-macos:
     needs: [changes, sunshine-macos, moonlight]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.stream == 'true' }}
     runs-on: ${{ !inputs.release && vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 55 # the speed comparison takes about 11, and 21 when it has to confirm a slowdown
     steps:
@@ -1195,7 +1170,7 @@ jobs:
   # The same on Linux, from the installers, on an X server without a screen.
   stream-linux:
     needs: [changes, sunshine-linux, moonlight-linux]
-    if: false
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.changes.outputs.stream == 'true' || needs.changes.outputs.account == 'true') }}
     runs-on: ${{ !inputs.release && vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
