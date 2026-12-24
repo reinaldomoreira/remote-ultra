@@ -26,6 +26,15 @@
     <string name="remote_ultra_unnamed_app">O aplicativo</string>
     <string name="remote_ultra_other_app">Outro aplicativo está em execução em %1$s.</string>
     <string name="remote_ultra_quality_lowered">Qualidade reduzida: rede lenta</string>
+    <string name="remote_ultra_local_network_title">Acesso à sua rede local</string>
+    <string name="remote_ultra_local_network_reason">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. O Android vai perguntar sobre dispositivos por perto. Sem ele, só funcionam computadores com um endereço na internet.</string>
+    <string name="remote_ultra_local_network_settings">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. Nas configurações do aplicativo, abra Permissões, depois Dispositivos por perto, e permita.</string>
+    <string name="remote_ultra_local_network_allow">Permitir acesso à sua rede local</string>
+    <string name="remote_ultra_local_network_blocked">O aplicativo não tem acesso à sua rede local, por isso não pode procurar computadores.</string>
+    <string name="remote_ultra_no_answer">O computador não respondeu.</string>
+    <string name="remote_ultra_local_network_offline">O computador não respondeu. O aplicativo não tem acesso à sua rede local: você pode permitir abaixo da sua lista de computadores.</string>
+    <string name="remote_ultra_continue">Continuar</string>
+    <string name="remote_ultra_open_settings">Abrir configurações</string>
     <string name="remote_ultra_show_keys">Mostrar teclas extras</string>
     <string name="remote_ultra_hide_keys">Ocultar teclas extras</string>
     <string name="remote_ultra_key_left_arrow">Seta para a esquerda</string>
@@ -126,6 +135,7 @@
     <string name="remote_ultra_account_host_leave_too">Se isso continuar, saia da conta também nesse computador.</string>
     <string name="remote_ultra_account_host_add_again">Se isso continuar, saia da conta nesse computador e adicione-o de novo.</string>
     <string name="remote_ultra_account_one_moment">Um momento…</string>
+    <string name="remote_ultra_account_covered">Outro aplicativo está desenhando sobre esta tela, e por isso os toques não funcionam aqui. Feche esse aplicativo e tente de novo.</string>
     <string name="remote_ultra_account_internet_is_off">\"Acessar servidores na internet\" está desativado nas configurações. Enquanto isso, a conta não consegue falar com os seus dispositivos.</string>
     <string name="remote_ultra_account_intro_heading">Seus computadores, onde você estiver</string>
     <string name="remote_ultra_account_intro">Com uma conta, os seus computadores aparecem na lista em todos os seus dispositivos, também fora de casa, sem digitar endereços nem PINs. Não há e-mail nem senha: cinco palavras em um papel a protegem.</string>

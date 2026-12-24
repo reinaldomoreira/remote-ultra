@@ -22,7 +22,10 @@ runs:
         echo no | avdmanager create avd --name phone --package "$image"
         # A small screen: every pixel is drawn by the CPU
         printf '%s\n' hw.lcd.width=720 hw.lcd.height=1280 hw.lcd.density=240 hw.keyboard=yes >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
-        nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+        # Android 17 ends its system process at the first screenshot unless the emulator offers both, which it leaves off without a GPU
+        features=()
+        case "$API" in 37*) features=(-feature GLDirectMem,HasSharedSlotsHostMemoryAllocator) ;; esac
+        nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 "${features[@]}" > "$RUNNER_TEMP/emulator.log" 2>&1 &
         timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done' || {
           tail -n 50 "$RUNNER_TEMP/emulator.log"
           exit 1

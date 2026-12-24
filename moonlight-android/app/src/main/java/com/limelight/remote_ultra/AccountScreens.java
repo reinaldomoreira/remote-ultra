@@ -130,7 +130,9 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
             builder.setNegativeButton(R.string.no, (closed, button) -> close(message, false));
         }
         dialog = builder.show();
-        keepUncovered(dialog.getWindow());
+        hideOtherApps(dialog.getWindow());
+        // Not on a notice: before Android 12 an app that dims the screen would make it impossible to close
+        dialog.getWindow().getDecorView().setFilterTouchesWhenObscured(message.question());
         // It may come at any moment: a tap or a key that was meant for something else must not answer it
         Button answer = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         answer.setEnabled(false);
@@ -140,12 +142,11 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         first.post(first::requestFocus); // before it has a size it can't get it
     }
 
-    /** From other apps. Before Android 12 their windows still show, and only a tap through one is ignored. */
-    static void keepUncovered(Window window) {
+    /** Before Android 12 their windows still show. */
+    static void hideOtherApps(Window window) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             window.setHideOverlayWindows(true);
         }
-        window.getDecorView().setFilterTouchesWhenObscured(true);
     }
 
     private void close(AccountPage.Message message, boolean yes) {

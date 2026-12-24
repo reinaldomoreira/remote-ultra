@@ -70,6 +70,7 @@ December 2026.
 | Privacy policy | `https://github.com/reinaldomoreira/remote-ultra/blob/main/PRIVACY.md`. The app links it in *Settings > About*. The contact it gives is the issue page; if Google wants an e-mail address, it is the one from step 1 |
 | Ads | None |
 | Sign-in details (app access) | No account, but the app does nothing without a computer: tell the reviewers that they need the host, where to download it, and how to pair |
+| Local network permission | None while the app targets Android 16. Once it targets Android 17 ([when](../moonlight-android/app/remote_ultra.gradle)), [required](https://support.google.com/googleplay/android-developer/answer/16909972) from 25 August 2027. Core function: it finds the user's own computers and streams from them. Android's device picker is not enough, as the app also connects again by itself, takes an address typed by hand and wakes computers |
 | Target audience | 18 and over is the simplest: groups with children bring the rules for families |
 | Content rating | The questionnaire asks for an e-mail address and the kind of app. A tool; no content of its own, no purchases, no contact between strangers. What it shows comes from the user's own computer. Answer again when a feature changes this |
 | Data safety | See below |

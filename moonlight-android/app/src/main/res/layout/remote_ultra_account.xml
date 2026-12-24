@@ -5,7 +5,20 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <!-- Always in sight, also while the page is scrolled -->
+    <!-- Both always in sight, also while the page is scrolled -->
+    <TextView
+        android:id="@+id/remoteUltraAccountCovered"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:paddingLeft="@dimen/activity_horizontal_margin"
+        android:paddingTop="@dimen/activity_vertical_margin"
+        android:paddingRight="@dimen/activity_horizontal_margin"
+        android:text="@string/remote_ultra_account_covered"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/remoteUltraAccountBusy"
         android:layout_width="match_parent"

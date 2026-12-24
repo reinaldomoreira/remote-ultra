@@ -1,10 +1,13 @@
 // Moonlight for Android in an emulator against a host on this machine: pairs, checks the app list, streams, counts the
 // frames Android showed and compares the colour of the picture. For CI (Linux with KVM); starts neither emulator nor screen.
-//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--test-app <file>] [--reopen]
+//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--test-app <file>] [--reopen] [--target37]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
 // With our own app it also changes the display's density and size during the stream, which must go on, and opens the privacy
 // policy from the settings.
+// `--target37`, for our own app built with `-Ptarget37`, on Android 17: first refuses the access to the local network,
+// allows it when the address of the host does not answer, and at the end takes it away for good, which leaves only the
+// settings. Without this option our app must search there without a question.
 // `--switch-to`, for our own app: `--entry` and it are monitors. Opens the first beside a running Desktop, changes to the
 // other from the stream menu and tries the rest of the menu.
 // `--test-app`, for our own app, with the app of the androidTest folder: also tries the clipboard, gestures and keyboards;
@@ -96,6 +99,7 @@ async function main() {
       'switch-color': { type: 'string' },
       'test-app': { type: 'string' },
       reopen: { type: 'boolean', default: false },
+      target37: { type: 'boolean', default: false },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -297,6 +301,51 @@ async function main() {
   // As a tap on the app's icon does: the first time opens the list of hosts, later whatever was in front
   const launcher = () => shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
 
+  const localNetwork = {
+    why: is('Access to your local network'),
+    blocked: starts('The app has no access to your local network'),
+    button: is('Allow access to your local network'),
+    async answer(button) {
+      await tap('Continue', 60, ({ text }) => /^continue$/i.test(text));
+      await tap(`Android's ${button}`, 30, ({ id }) => id.endsWith(`:id/${button}`));
+    },
+    searches: () => shell('logcat -d -s com.limelight.LimeLog').split('NSD: Service discovery started').length - 1,
+    async refuse() {
+      launcher();
+      await this.answer('permission_deny_button');
+      await find('that there is no access', 30, this.blocked);
+      shell(`am force-stop ${opt.package}`);
+      launcher();
+      await find('the same when opened again', 30, this.blocked);
+      await sleep(5000);
+      const all = await screen('the button', 10, this.button);
+      if (all.some(this.why)) throw new Error('the app asks again by itself');
+      if (/NSD: Service discovery start/.test(shell('logcat -d -s com.limelight.LimeLog'))) throw new Error('the app searches without access');
+      console.log('phone: refused, the app does not search and does not ask again');
+    },
+    neverAsked() {
+      if (!this.searches()) throw new Error('the app does not search');
+      if (/remote_ultra_local_network/.test(shell(`cat /data/data/${opt.package}/shared_prefs/*.xml`))) throw new Error('the app asked for the local network');
+      console.log('phone: searches without asking for the local network');
+    },
+    async openSettings() {
+      if (!this.searches()) throw new Error('the app does not search although it has access');
+      const permission = `${opt.package} android.permission.ACCESS_LOCAL_NETWORK`;
+      shell(`pm revoke ${permission}; pm set-permission-flags ${permission} user-set user-fixed`); // this ends the app
+      shell(`am start -W --activity-clear-task -n ${opt.package}/com.limelight.PcView`); // not the settings, which were in front
+      await tap('the button', 60, this.button);
+      await tap('Open settings', 30, ({ text }) => /^open settings$/i.test(text));
+      await until("the app's settings open", 20, () => /ResumedActivity.*com\.android\.settings/.test(shell('dumpsys activity activities')));
+      shell(`pm grant ${permission}`);
+      const before = this.searches();
+      shell('input keyevent BACK');
+      await until('the app searches again', 30, () => this.searches() > before);
+      const all = await screen('the host', 30, isHost);
+      if (all.some(this.button)) throw new Error('the button stays although there is access');
+      console.log('phone: allowed in the settings, the app searches again');
+    },
+  };
+
   // Our app, from its list of hosts
   const reopening = async (hostLog, api, port, checkClipboardAgain) => {
     const started = () => sessions(hostLog());
@@ -458,6 +507,7 @@ async function main() {
       ...(opt['test-app'] && { keyboard: 'enabled', mouse: 'enabled' }), // no clipboard for clients that may not type
     },
     run: keepingEvidence(async ({ address, api, hostLog }) => {
+      if (opt.target37) await localNetwork.refuse();
       shell(`am start -W -n ${opt.package}/com.limelight.preferences.AddComputerManually`);
       const hostAddress = `10.0.2.2:${address.split(':')[1]}`; // this machine, seen from the emulator
       const { x, y } = await find('the address field', 60, ({ id }) => id.endsWith('/hostTextView'));
@@ -468,6 +518,11 @@ async function main() {
         return false;
       });
       shell('input keyevent ENTER');
+      if (opt.target37) {
+        await localNetwork.answer('permission_allow_button');
+        await tap('the button that adds the host', 30, ({ id }) => id.endsWith('/addPcButton'));
+        console.log('phone: allowed, the app reaches the host');
+      }
       // Leaving this screen earlier would drop the new host
       await until('the phone adds the host', 60, () => !/ResumedActivity.*AddComputerManually/.test(shell('dumpsys activity activities')));
       launcher();
@@ -557,6 +612,8 @@ async function main() {
         await guestEnds(api);
       }
       if (ours) await openPrivacyPolicy();
+      if (opt.target37) await localNetwork.openSettings();
+      else if (ours && Number(shell('getprop ro.build.version.sdk')) >= 37) localNetwork.neverAsked();
       // Android shows the screen below a crashed one, which looks like a stream that ended
       const crashes = shell('logcat -d -b crash');
       if (crashes.includes(`Process: ${opt.package},`) || crashes.includes(`>>> ${opt.package} <<<`)) throw new Error(`the app crashed:\n${crashes}`);
