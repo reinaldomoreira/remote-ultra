@@ -100,6 +100,81 @@ describe('paired devices', () => {
   })
 })
 
+describe('removing a paired device', () => {
+  const kept = { uuid: 'kept', name: 'Kept', enabled: false, access: 'view', expires_at: 0, before_leaving: true }
+  const others = [
+    ['was never kept', { before_leaving: undefined }],
+    ['has full access', { enabled: true, access: 'full' }],
+  ]
+
+  /**
+   * @brief Mount the page with one paired device.
+   *
+   * @param {object} client The device.
+   * @return {Promise<object>} Wrapper, whose `removed` lists the removals that the host got.
+   */
+  async function mountWithClient(client) {
+    const wrapper = await mountTroubleshooting()
+    const host = fetch.getMockImplementation()
+    wrapper.removed = []
+    fetch.mockImplementation(async (url, options) => {
+      if (url === './api/clients/list') {
+        return { json: async () => ({ status: true, named_certs: [client] }) }
+      }
+      if (options?.method === 'POST') {
+        wrapper.removed.push([url, options.body])
+        return { ok: true, json: async () => ({ status: true }) }
+      }
+      return host(url)
+    })
+    wrapper.vm.refreshClients()
+    await flushPromises()
+    return wrapper
+  }
+
+  const single = wrapper => wrapper.get('li button.btn-danger')
+  const all = wrapper => wrapper.get('#unpair + button')
+
+  it.each([
+    ['one', single, 'access_remove_warning', ['./api/clients/unpair', '{"uuid":"kept"}']],
+    ['all', all, 'access_remove_all_warning', ['./api/clients/unpair-all', undefined]],
+  ])('that loses its limits asks before removing %s', async (_description, button, text, request) => {
+    const wrapper = await mountWithClient(kept)
+    await button(wrapper).trigger('click')
+    expect(wrapper.text()).toContain(`remote_ultra.${text}`)
+    await wrapper.get('.alert-warning .btn-secondary').trigger('click')
+    expect(wrapper.text()).not.toContain(`remote_ultra.${text}`)
+    expect(wrapper.removed).toEqual([])
+
+    await button(wrapper).trigger('click')
+    await wrapper.get('.alert-warning .btn-danger').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(`remote_ultra.${text}`)
+    expect(wrapper.removed).toEqual([request])
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['has an end', { access: 'full', expires_at: 1 }],
+    ['was switched off by the owner', { access: 'full', before_leaving: false }],
+  ])('also asks when a device with full access %s', async (_description, change) => {
+    const wrapper = await mountWithClient({ ...kept, ...change })
+    await single(wrapper).trigger('click')
+    expect(wrapper.text()).toContain('remote_ultra.access_remove_warning')
+    wrapper.unmount()
+  })
+
+  it.each(others)('does not ask when it %s', async (_description, change) => {
+    for (const button of [single, all]) {
+      const wrapper = await mountWithClient({ ...kept, ...change })
+      await button(wrapper).trigger('click')
+      await flushPromises()
+      expect(wrapper.removed).toHaveLength(1)
+      wrapper.unmount()
+    }
+  })
+})
+
 describe('virtual input troubleshooting', () => {
   it.each([
     ['valid', false],

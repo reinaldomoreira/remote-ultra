@@ -432,12 +432,13 @@
       <div class="card-body">
         <div class="d-flex justify-content-between align-items-center mb-3">
           <h2 id="unpair" class="mb-0">{{ $t('troubleshooting.unpair_title') }}</h2>
-          <button class="btn btn-danger" :disabled="unpairAllPressed" @click="unpairAll">
+          <button class="btn btn-danger" :disabled="unpairAllPressed" @click="clients.some(losesLimits) ? removing = 'all' : unpairAll()">
             <trash-2 :size="18" class="icon"></trash-2>
             {{ $t('troubleshooting.unpair_all') }}
           </button>
         </div>
         <p>{{ $t('troubleshooting.unpair_desc') }}</p>
+        <RemovalWarning v-if="removing === 'all'" all class="mb-3" @cancel="removing = null" @confirm="removing = null; unpairAll()"></RemovalWarning>
         <div class="alert alert-success d-flex align-items-center" v-if="showApplyMessage">
           <check-circle :size="18" class="icon"></check-circle>
           <div><b>{{ $t('_common.success') }}</b> {{ $t('troubleshooting.unpair_single_success') }}</div>
@@ -461,6 +462,7 @@
           <div class="flex-grow-1">
             {{ client.name !== "" ? client.name : $t('troubleshooting.unpair_single_unknown') }}
             <DeviceAccess :client="client" :platform="platform" @changed="refreshClients"></DeviceAccess>
+            <RemovalWarning v-if="removing === client.uuid" @cancel="removing = null" @confirm="removing = null; unpairSingle(client.uuid)"></RemovalWarning>
           </div>
           <div class="form-check form-switch ms-2 mb-0">
             <input class="form-check-input" type="checkbox" role="switch"
@@ -469,7 +471,7 @@
                    :aria-checked="client.enabled.toString()"
                    @change="toggleClient(client.uuid, !client.enabled)">
           </div>
-          <button class="btn btn-danger btn-sm ms-2" @click="unpairSingle(client.uuid)">
+          <button class="btn btn-danger btn-sm ms-2" @click="losesLimits(client) ? removing = client.uuid : unpairSingle(client.uuid)">
             <trash-2 :size="18" class="icon"></trash-2>
           </button>
         </li>
@@ -533,6 +535,8 @@
     import AccountCard from './remote_ultra/AccountCard.vue'
     import ConnectionLog from './remote_ultra/ConnectionLog.vue'
     import DeviceAccess from './remote_ultra/DeviceAccess.vue'
+    import RemovalWarning from './remote_ultra/RemovalWarning.vue'
+    import { losesLimits } from './remote_ultra/access.js'
     import { apiFetch } from './fetch_utils'
     import {
       AlertCircle,
@@ -566,6 +570,7 @@
         AccountCard,
         ConnectionLog,
         DeviceAccess,
+        RemovalWarning,
         Navbar,
         AlertCircle,
         AlertTriangle,
@@ -593,6 +598,7 @@
       data() {
         return {
           clients: [],
+          removing: null,
           closeAppPressed: false,
           closeAppStatus: null,
           ddResetPressed: false,
@@ -904,6 +910,7 @@
               }, 5000);
             });
         },
+        losesLimits,
         unpairAll() {
           this.unpairAllPressed = true;
           apiFetch("./api/clients/unpair-all", {

@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { apiFetch } from '../fetch_utils'
-import { durations, offeredLevels } from './access.js'
+import { durations, isKept, offeredLevels } from './access.js'
 
 const props = defineProps({
   client: {
@@ -69,6 +69,7 @@ function renew() {
             :disabled="newEnd === ''"
             @click="renew">{{ $t('_common.apply') }}</button>
     <small v-if="client.access === 'gamepad' || (client.access === 'full' && client.expires_at)">{{ $t(`remote_ultra.access_${client.access}_warning`) }}</small>
+    <small class="w-100" v-if="isKept(client) && !client.enabled">{{ $t(`remote_ultra.access_left${client.before_leaving ? '' : '_off'}`) }}</small>
     <small class="text-danger" role="alert" v-if="failed">{{ $t('remote_ultra.access_failed') }}</small>
   </div>
 </template>

@@ -157,7 +157,8 @@ If two clients removed each other at once, each host keeps the first, and the pe
   they can't be stored, streams still end, but the list isn't stored and the answer isn't `accepted`: the host sends none.
 - If the list has no `host` with its own key, it has left: it unpairs the devices the account added and erases the
   account. Those that its owner limited or switched off stay paired but switched off: joining an account that lists them
-  gives them back that switch, with the same limits. One that somebody deletes by hand in between comes back without them.
+  gives them back that switch, with the same limits. One that somebody deletes by hand in between comes back without them;
+  the host's page warns of that.
 
 A client that is no longer in an accepted list erases seed and account. Hosts don't send it that list (section 4), so it
 usually only sees `unknown_sender` from a host that had confirmed a list with it. That may mean a removal, or a bad host:

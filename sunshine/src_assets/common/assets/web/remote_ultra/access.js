@@ -12,6 +12,26 @@ export function offeredLevels(platform, current) {
   return accessLevels.filter(level => level !== 'gamepad' || platform !== 'macos' || current === level)
 }
 
+/**
+ * @brief Tell whether the host keeps a device only since it left its account, which switched the device off.
+ *
+ * @param {object} client Paired device.
+ * @return {boolean} Whether it does. `before_leaving` is the switch that joining again restores.
+ */
+export function isKept(client) {
+  return client.before_leaving !== undefined
+}
+
+/**
+ * @brief Tell whether removing a device lets it come back with more access than it has.
+ *
+ * @param {object} client Paired device.
+ * @return {boolean} Whether only its entry keeps it limited when the host joins its account again.
+ */
+export function losesLimits(client) {
+  return isKept(client) && (!client.before_leaving || client.access !== 'full' || client.expires_at !== 0)
+}
+
 /** How long access can last. No end is 0, as in the API. */
 export const durations = [
   { name: '2_hours', seconds: 2 * 60 * 60 },
