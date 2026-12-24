@@ -1,6 +1,7 @@
 #include "invitelink.h"
 #include "brand.h"
 #include "launcher.h"
+#include "mailboxclient.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -46,14 +47,16 @@ static QString settingsId()
 
 QString InviteOpener::page()
 {
-    return page(Brand::optional("invitePage"), qEnvironmentVariable("REMOTE_ULTRA_INVITE_PAGE"));
+    return page(Brand::optional("invitePage"), MailboxClient::address().scheme() == "http");
 }
 
-QString InviteOpener::page(const QString& ours, const QString& forTests)
+QString InviteOpener::page(const QString& ours, bool hasTestMailbox)
 {
-    static const QRegularExpression loopback("\\Ahttp://127\\.0\\.0\\.1:[0-9]{1,5}/invite/\\z");
+    if (ours.isEmpty() && hasTestMailbox) {
+        return "https://remote-ultra.test/invite/"; // as on the host. Nobody opens it
+    }
     static const QRegularExpression address("\\Ahttps://[a-z0-9.-]+(:[0-9]{1,5})?/([A-Za-z0-9._-]+/)*\\z");
-    return loopback.match(forTests).hasMatch() ? forTests : address.match(ours).hasMatch() ? ours : QString();
+    return address.match(ours).hasMatch() ? ours : QString();
 }
 
 QString InviteOpener::parse(const QString& text)
@@ -120,7 +123,7 @@ void InviteOpener::registerType()
 
 bool InviteOpener::start(bool mainWindow, int timeoutMs)
 {
-    if (!available()) {
+    if (m_Page.isEmpty()) {
         return true;
     }
     // macOS gives a link to any process of the app that runs, also to one that streams
@@ -266,11 +269,6 @@ bool InviteOpener::eventFilter(QObject* watched, QEvent* event)
         }
     }
     return QObject::eventFilter(watched, event);
-}
-
-bool InviteOpener::available() const
-{
-    return !m_Page.isEmpty();
 }
 
 QString InviteOpener::code() const

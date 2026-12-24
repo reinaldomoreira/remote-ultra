@@ -12,19 +12,18 @@
 class InviteOpener : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(bool available READ available CONSTANT) // false hides all about invitations
     Q_PROPERTY(QString code READ code NOTIFY codeChanged)
 
 public:
     // The address that is followed by #<code>, empty if this build has none
     static QString page();
-    static QString page(const QString& ours, const QString& forTests);
+    static QString page(const QString& ours, bool hasTestMailbox);
 
     // Takes `invite <link or code>` out of the arguments, before anything else reads them. False: refused, end the program
     static bool takeArguments(int& argc, char** argv, const QString& page, QString& code);
 
     // The code in one of the texts of docs/account-format.md, section 10. Empty for anything else
-    Q_INVOKABLE static QString parse(const QString& text);
+    static QString parse(const QString& text);
 
     // code: from takeArguments()
     explicit InviteOpener(const QString& page, const QString& code = QString(), QObject* parent = nullptr);
@@ -37,7 +36,6 @@ public:
     // It waits longer than a process that closes may take to end, 30 s for its tasks in main.cpp, so that the link opens after it.
     bool start(bool mainWindow, int timeoutMs = 40000);
 
-    bool available() const;
     QString code() const;
 
     Q_INVOKABLE void clear();

@@ -373,8 +373,7 @@ async function accountTest(rig, program, clients) {
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, 'account-client': { type: 'string' } } });
   const { server, url } = await startMailbox();
-  process.env.REMOTE_ULTRA_MAILBOX = url; // the host and every client inherit it
-  process.env.REMOTE_ULTRA_INVITE_PAGE = 'http://127.0.0.1:1/invite/'; // turns invitations on in the client, which takes the host's link too; nobody opens it
+  process.env.REMOTE_ULTRA_MAILBOX = url; // the host and every client inherit it, and it turns on the invitations of both
   const clients = [];
   try {
     await stream({

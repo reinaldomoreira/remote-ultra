@@ -79,18 +79,17 @@ private slots:
         QCOMPARE(argc, 1);
 
         InviteOpener opener { QString() };
-        QVERIFY(!opener.available());
         QVERIFY(opener.start(true));
         QVERIFY(HostLock(settingsId(), HostLock::Purpose::Invitations).tryLock());
     }
 
-    void pageIsOursOrALocalTest()
+    void pageIsOursOrThatOfATestMailbox()
     {
-        QCOMPARE(InviteOpener::page(PAGE, QString()), PAGE);
-        QCOMPARE(InviteOpener::page(PAGE, "http://127.0.0.1:8080/invite/"), "http://127.0.0.1:8080/invite/");
-        QCOMPARE(InviteOpener::page(PAGE, "http://example.com/invite/"), PAGE);
-        QCOMPARE(InviteOpener::page("https://example.org/invite", QString()), QString());
-        QCOMPARE(InviteOpener::page(QString(), QString()), QString());
+        QCOMPARE(InviteOpener::page(PAGE, false), PAGE);
+        QCOMPARE(InviteOpener::page(PAGE, true), PAGE);
+        QCOMPARE(InviteOpener::page(QString(), true), "https://remote-ultra.test/invite/");
+        QCOMPARE(InviteOpener::page(QString(), false), QString());
+        QCOMPARE(InviteOpener::page("https://example.org/invite", true), QString());
     }
 
     void argumentsOfAnInvitationNeverReachQt_data()
