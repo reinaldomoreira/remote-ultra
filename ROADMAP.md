@@ -42,7 +42,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 - **3.2** Two-way clipboard, text and images. Linux limits: the host needs X11, or a Wayland session with a data-control protocol (KDE Plasma, Sway, Hyprland) or with GNOME's clipboard portal (tested with GNOME 46 and 51); the client needs SDL3, which our AppImage has and a build on the original SDL2 lacks. *[Built]*
 - **3.3** Temporary invitations with expiry, approval and removal, on the local network or VPN; a local record of who connected. *[Built: our desktop client and Android app tell a guest that their time ended, the app tested on emulated Android 11 and 15; other clients show the host as unpaired]*
 - **3.4** Correct shortcuts and keyboard layouts between macOS, Windows and Linux, including ABNT2. *[Tested: in CI, with host and client on one machine and simulated key presses; ABNT2, German and US on Windows, macOS and Linux; shortcuts between a Mac and the others in two halves, not between two machines. Gap: typing by character on Linux hosts, accepted for this version]*
-- **3.5** File transfer, without folders; Wayland hosts receive files but do not offer them. *[Built, not yet measured during a stream on real hardware]*
+- **3.5** File transfer, without folders; Wayland hosts receive files but do not offer them. *[Tested: in CI on Windows, macOS and Linux, in software; and on one Windows PC (host and client together, RX 7900 XTX), 1440p in HEVC and H.264: the stream kept its 60 fps and its quality, without a lost frame, while a 2 GB file was on its way, also on a link limited to 140 Mbit/s. Not between two machines]*
 - **3.6** Client microphone on the host. *[Tested: from client to host on Linux and macOS; on Windows only the host's sound output, with a stand-in for the closed drivers. Not tried with a real microphone or call app yet]*
 
 ## Phase 4: Away from home
@@ -52,7 +52,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
   - **4A.2** Automatic reconnection and quality adaptation on bad networks. *[Tested: on one Windows PC with a simulated bad network. Changing the quality takes under 0.2 s and cost no frame in 212 changes at 1440p60 on an RX 7900 XTX (H.264, HEVC and AV1). When the network falls from 60 to 10 Mbps, 1440p60 averages 59 fps over the minute, at 6 to 9 Mbps while the network is slow, and full quality is back 6 to 12 s after the network recovers]*
   - **4A.3** VPN guide and detection. The app shows whether the connection is direct, through a VPN, or impossible. *[Built]*
 - **4B Optional account**
-  - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Partial: server, host and desktop client are built, tested against stand-ins, and hidden until the server is published; phone open]*
+  - **4B.1** List of your computers and help for them to find each other. Everything keeps working without an account, and video never passes through our server. *[Partial: server, host and desktop client are built, tested together on one Linux machine, and hidden until the server is published; so is the Android app, with its screens, tested on an emulated phone and not on a real one]*
   - **4B.2** No e-mail and no password: an already trusted device approves each new one, and the person confirms with five words. Someone who loses their only device recovers with a printed code plus the five words ([format](docs/account-format.md)). *[Partial: the same]*
   - **4B.3** Invitation links over the internet. *[Open]*
 
@@ -63,7 +63,7 @@ What we build and in which order. Approved by the owner on 2026-12-22. Each phas
 
 ## Phase 6: Own mobile app
 
-- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon; monitors have their own section in the app list, and a menu over the stream switches between them, shows the quality, opens the keyboard and disconnects, the clipboard is shared, fingers have work gestures and a local zoom, hardware and on-screen keyboards type with a bar of extra keys, and a lost stream comes back, also on return to the app; tested on emulated Android 11 and 15 against a Linux host, not on a real phone; the bundle for Google Play is built, [not published](docs/releasing.md#google-play); login open]*
+- **6.1** Fork of Moonlight for Android, with login and work gestures. *[Partial: the app builds under our own id, name and icon; monitors have their own section in the app list, and a menu over the stream switches between them, shows the quality, opens the keyboard and disconnects, the clipboard is shared, fingers have work gestures and a local zoom, hardware and on-screen keyboards type with a bar of extra keys, and a lost stream comes back, also on return to the app; tested on emulated Android 11 and 15 against a Linux host, not on a real phone; the bundle for Google Play is built, [not published](docs/releasing.md#google-play); the account's screens open]*
 - **6.2** The same for iOS. *[Open]*
 
 Until then the stock apps work with PIN pairing and an address or VPN, without the account.

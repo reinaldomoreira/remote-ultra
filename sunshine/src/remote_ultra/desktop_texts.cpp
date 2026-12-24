@@ -1,6 +1,6 @@
 /**
  * @file src/remote_ultra/desktop_texts.cpp
- * @brief Translations of the tray menu, its notifications and the pairing window.
+ * @brief Translations of the tray menu, its notifications, the pairing window and the warning at the start.
  */
 // local includes
 #include "desktop_texts.h"
@@ -80,6 +80,13 @@ namespace remote_ultra::desktop_texts {
       {"Pair", "Emparelhar"},
       {"Reject", "Recusar"},
       {"Unnamed device", "Dispositivo sem nome"},
+      // Warning at the start about an installed Sunshine
+      {"Sunshine is running on this computer or starts with Windows, and " PROJECT_NAME " can't run at the same time. In the Windows Services app, stop \"Sunshine Service\" and set its startup type to Disabled. Then open " PROJECT_NAME " again.",
+       "O Sunshine está em execução neste computador ou inicia com o Windows, e o " PROJECT_NAME " não pode ser executado ao mesmo tempo. No aplicativo Serviços do Windows, pare o \"Sunshine Service\" e mude o tipo de inicialização dele para Desativado. Depois, abra o " PROJECT_NAME " de novo."},
+      {"Sunshine or another copy of " PROJECT_NAME " is running on this computer and uses the same ports. Close it, then open " PROJECT_NAME " again.",
+       "O Sunshine ou outra cópia do " PROJECT_NAME " está em execução neste computador e usa as mesmas portas. Feche o programa e depois abra o " PROJECT_NAME " de novo."},
+      {"Sunshine or another copy of " PROJECT_NAME " is running on this Mac, and only one of them can. Quit it, then turn " PROJECT_NAME " on again.",
+       "O Sunshine ou outra cópia do " PROJECT_NAME " está em execução neste Mac, e só um deles pode ficar aberto. Encerre o programa e depois ative o " PROJECT_NAME " de novo."},
     });
   }  // namespace
 

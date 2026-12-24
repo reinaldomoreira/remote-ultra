@@ -38,6 +38,9 @@ android:
   - 'moonlight-android/**'
   - 'packaging/brand.json'
   - *version
+  - 'mailbox/*.mjs' # its tests join through it
+  - *account
+  - 'packaging/account-words*.txt'
 stream: # the unattended stream between host and client
   - *shared
   - *files
@@ -81,6 +84,7 @@ client-windows: # the client's windows, one per monitor, which only host and cli
   - 'moonlight-qt/app/remote_ultra/hostlock.*'
   - 'moonlight-qt/app/remote_ultra/menu.*'
   - 'moonlight-qt/app/remote_ultra/session_hooks.cpp'
+  - 'moonlight-qt/app/remote_ultra/x11keypad*' # short clicks
   - 'moonlight-qt/app/streaming/session.cpp'
   - 'moonlight-qt/app/gui/*View.qml'
   - 'moonlight-qt/app/gui/main.qml'

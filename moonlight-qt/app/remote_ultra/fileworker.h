@@ -19,6 +19,7 @@
 namespace FileRules
 {
     constexpr qint64 CHUNK_BYTES = 256 * 1024; // at most, of one request
+    constexpr qint64 MIN_CHUNK_BYTES = 16 * 1024; // smaller ones tell nothing about the network's speed
     constexpr qint64 RESERVED_BYTES = 1024 * 1024 * 1024; // left free on the disk
 
     // The name to use for a file from the host, or nothing if it is refused.
@@ -45,10 +46,12 @@ class FilePacing
 {
 public:
     // Before a file starts, while the network is as quiet as it gets.
-    void prepare(quint32 rttMs);
+    void prepare(quint32 rttMs, bool upload = false);
 
     // How long to wait before the next chunk. rttMs: 0 if unknown, here and above.
-    int pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs);
+    // burstMs: how long the chunk kept the network busy, 0 if unknown or too short to tell.
+    // shortcut: always unknown for uploads, which leave in long bursts; measure them if input suffers.
+    int pauseMs(qint64 bytes, qint64 elapsedMs, quint32 rttMs, qint64 burstMs = 0);
 
     // A chunk leaves as one burst, which must stay short next to the stream.
     qint64 chunkBytes() const;
@@ -56,8 +59,17 @@ public:
     qint64 bitsPerSecond() const { return m_Rate; }
 
 private:
+    static constexpr qint64 FIRST_CHUNK_BYTES = 64 * 1024; // at most, of a download
+
+    void follow(quint32 rttMs); // the shortest round trip
+    qint64 chunkMs() const; // how much of the speed goes in one chunk
+
     qint64 m_Rate = 20 * 1000 * 1000;
     quint32 m_BaselineMs = 0;
+    int m_SlowestSettles = 0; // that changed nothing at the minimum speed, since the round trip was last normal
+    qint64 m_SettleMs = 0; // left until the round trip shows the last slowdown
+    qint64 m_PauseMs = 0; // the last one
+    qint64 m_MaxChunk = FIRST_CHUNK_BYTES; // what the stream can wait for, as far as is known
 };
 
 // Exchanges files with the host over its paired HTTPS server, one request at a time. Lives on its own thread.
@@ -140,6 +152,9 @@ private:
     QTimer* m_Timer = nullptr; // for the next step
     void (FileWorker::*m_Step)() = nullptr;
     QElapsedTimer m_RequestTime;
+    qint64 m_FirstBytes = 0; // of the answer, that came in one piece at m_FirstNs
+    qint64 m_FirstNs = 0;
+    qint64 m_AnsweredNs = 0;
     FilePacing m_Pacing;
     bool m_Ready = false;
     bool m_Stopped = false;

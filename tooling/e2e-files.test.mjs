@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { framesSent, savedPem, sessionToken, transferProblems } from './e2e-files.mjs';
 
-const moment = (fps, lostPercent = 0, transferMbps = 50) => ({ fps, lostPercent, transferMbps });
+const moment = (fps, lostPercent = 0, transferMbps = 50, waitMs = 1) => ({ fps, lostPercent, transferMbps, waitMs });
 
 test('transferProblems accepts a stream as good as at its worse moment without a transfer', () => {
   assert.deepEqual(transferProblems('a', { before: moment(30), during: moment(24), after: moment(28) }, 30), []);
@@ -14,6 +14,10 @@ test('transferProblems reports a stream that slows down', () => {
 
 test('transferProblems reports lost frames', () => {
   assert.match(transferProblems('a', { before: moment(30), during: moment(30, 5), after: moment(30, 1) }, 30).join(), /^a: 5% of the frames lost/);
+});
+
+test('transferProblems reports a stream that waits', () => {
+  assert.match(transferProblems('a', { before: moment(30), during: moment(30, 0, 50, 7), after: moment(30) }, 30).join(), /^a: the stream's packets took 7 ms/);
 });
 
 const KEY = `-----BEGIN ${'PRIVATE KEY'}-----`; // not in one piece, for the secret scan

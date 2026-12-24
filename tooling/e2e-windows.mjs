@@ -78,9 +78,8 @@ const tree = () => look('xwininfo', '-root', '-tree').toString();
 const windows = () => streamWindows(tree());
 const place = (id) => geometry(run('xwininfo', '-id', id));
 
-// As slow as a hand. In one jump, the window that the mouse leaves may report its edge after the other its position, and a
-// press shorter than the window manager takes to change the focus reaches SDL twice.
-const click = (x, y) => run('xdotool', 'mousemove', x - 30, y, 'sleep', '0.1', 'mousemove', x, y, 'sleep', '0.1', 'mousedown', '1', 'sleep', '0.1', 'mouseup', '1');
+// The mouse as slow as a hand: in one jump, the window that it leaves may report its edge after the other its position
+const click = (x, y, seconds = '0.1') => run('xdotool', 'mousemove', x - 30, y, 'sleep', '0.1', 'mousemove', x, y, 'sleep', '0.1', 'mousedown', '1', 'sleep', seconds, 'mouseup', '1');
 
 // A window in the middle of a monitor of the host, which tells the input that arrives there
 async function startProbe(probes, monitor) {
@@ -130,12 +129,17 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   const use = async (monitor, id) => {
     for (const probe of Object.values(probes)) probe.log = '';
     const { x, y, width, height } = place(id);
-    click(x + width / 2, y + height / 2);
+    const packets = () => hostLog().split('--begin mouse button packet--').length;
+    const before = packets();
+    click(x + width / 2, y + height / 2, '0'); // shorter than the window manager's answer, which SDL3 makes two clicks of
     await sleep(500);
     run('xdotool', 'key', 'a');
     await sleep(1000);
     const got = Object.fromEntries(Object.entries(probes).map(([name, { log }]) => [name, { ...pointer(log), keys: keyboard(log).pressed }]));
     console.log(`input in the window of monitor ${monitor}:`, JSON.stringify(got));
+    // Not what wev shows: the host's desktop makes one click of two that follow each other this fast
+    const sent = packets() - before;
+    if (sent !== 2) throw new Error(`the client sent ${sent} mouse button events for one click`);
     const { at, buttons, keys } = got[monitor];
     const other = got[3 - monitor];
     // wev repeats an event for each virtual mouse of the host; a second click would come after the releases

@@ -180,6 +180,44 @@ namespace
     };
 }
 
+struct SimulatedLink
+{
+    double mbps; // that the file reached
+    double rttMs; // on average, as the pacing saw it
+};
+
+// A link that only the file and the stream's measurement use, without a clock: one chunk after another, and an average of
+// the round trip like ENet's, from a packet every 97 ms, not 100, so that it doesn't keep step with the chunks.
+static SimulatedLink transfer(double mbps, const std::function<int(qint64 ms)>& rttAt, int seconds, bool upload)
+{
+    FilePacing pacing;
+    int average = rttAt(0);
+    pacing.prepare(average, upload);
+
+    qint64 sent = 0, now = 0, nextPacket = 0, rttSum = 0, chunks = 0;
+    while (now < seconds * 1000) {
+        const qint64 chunk = pacing.chunkBytes();
+        const qint64 burst = qint64(chunk * 8 / (mbps * 1000));
+        const qint64 arrives = now + rttAt(now) / 2; // at the slowest part of the link
+        const qint64 answered = now + rttAt(now) + burst + 5;
+        const auto measure = [&](qint64 until) {
+            for (; nextPacket <= until; nextPacket += 97) {
+                const bool waits = nextPacket >= arrives && nextPacket < arrives + burst;
+                const int rtt = rttAt(nextPacket) + int(waits ? arrives + burst - nextPacket : 0);
+                average += rtt >= average ? (rtt - average + 7) / 8 : -((average - rtt + 7) / 8);
+            }
+        };
+        measure(answered);
+        const int pause = pacing.pauseMs(chunk, answered - now, quint32(average), upload ? 0 : burst);
+        sent += chunk;
+        now = answered + pause;
+        measure(now);
+        rttSum += average;
+        chunks++;
+    }
+    return { sent * 8 / 1000.0 / now, double(rttSum) / chunks };
+}
+
 class TestFiles : public QObject
 {
     Q_OBJECT
@@ -272,11 +310,37 @@ private slots:
     void chunksFollowTheSpeed()
     {
         FilePacing pacing;
-        QCOMPARE(pacing.chunkBytes(), qint64(125000)); // 50 ms at 20 Mbit/s
-        for (int i = 0; i < 20; i++) {
-            pacing.pauseMs(0, 0, 10);
+        QCOMPARE(pacing.chunkBytes(), qint64(62500)); // 25 ms at 20 Mbit/s
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(pacing.chunkBytes(), 0, 10);
         }
         QCOMPARE(pacing.chunkBytes(), FileRules::CHUNK_BYTES);
+    }
+
+    void eachFileStartsWithSmallChunks()
+    {
+        FilePacing pacing;
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(pacing.chunkBytes(), 0, 10);
+        }
+        pacing.prepare(10);
+        QCOMPARE(pacing.chunkBytes(), qint64(64 * 1024));
+    }
+
+    void chunksGrowWithTheRoundTrip()
+    {
+        FilePacing pacing;
+        pacing.prepare(26);
+        QCOMPARE(pacing.chunkBytes(), qint64(65000));
+    }
+
+    void tinyFilesTellNothingAboutTheNetwork()
+    {
+        FilePacing pacing;
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(1000, 5, 10);
+        }
+        QCOMPARE(pacing.chunkBytes(), qint64(64 * 1024));
     }
 
     void downloads()
@@ -292,9 +356,99 @@ private slots:
         FilePacing pacing;
         pacing.prepare(10);
         for (int i = 0; i < 20; i++) {
-            pacing.pauseMs(0, 0, 50);
+            pacing.pauseMs(0, 1000, 50);
         }
         QCOMPARE(pacing.bitsPerSecond(), qint64(2000000));
+    }
+
+    void pacingRecoversWhenTheRoundTripStaysLonger()
+    {
+        // From 20 to 50 ms after 10 seconds
+        const SimulatedLink link = transfer(100, [](qint64 ms) { return ms < 10000 ? 20 : 50; }, 60, false);
+        QVERIFY2(link.mbps > 15, qPrintable(QString::number(link.mbps)));
+    }
+
+    // Links that the minimum speed fills
+    void pacingNeverTakesItsOwnQueueForTheNetwork_data()
+    {
+        QTest::addColumn<double>("mbps");
+        QTest::addColumn<int>("rtt");
+        QTest::addColumn<double>("atMost");
+        QTest::newRow("2.5 Mbit/s, 2 ms") << 2.5 << 2 << 11.0;
+        QTest::newRow("1 Mbit/s, 50 ms") << 1.0 << 50 << 90.0;
+    }
+
+    void pacingNeverTakesItsOwnQueueForTheNetwork()
+    {
+        QFETCH(double, mbps);
+        QFETCH(int, rtt);
+        QFETCH(double, atMost);
+        const SimulatedLink link = transfer(mbps, [rtt](qint64) { return rtt; }, 120, true);
+        QVERIFY2(link.rttMs < atMost, qPrintable(QString::number(link.rttMs)));
+    }
+
+    // atLeast: what the first version of the pacing, with chunks of 50 ms and up to 256 KB, reached on the same link
+    void uploadsStartFastOverALongRoundTrip_data()
+    {
+        QTest::addColumn<int>("rtt");
+        QTest::addColumn<double>("atLeast");
+        QTest::newRow("50 ms") << 50 << 27.2;
+        QTest::newRow("100 ms") << 100 << 15.9;
+        QTest::newRow("200 ms") << 200 << 8.4;
+    }
+
+    void uploadsStartFastOverALongRoundTrip()
+    {
+        QFETCH(int, rtt);
+        QFETCH(double, atLeast);
+        const SimulatedLink link = transfer(100, [rtt](qint64) { return rtt; }, 5, true);
+        QVERIFY2(link.mbps >= atLeast, qPrintable(QString::number(link.mbps)));
+    }
+
+    void pacingSlowsDownOnceUntilTheRoundTripShowsIt()
+    {
+        FilePacing pacing;
+        pacing.prepare(10);
+        for (int i = 0; i < 10; i++) {
+            pacing.pauseMs(0, 100, 50);
+        }
+        QCOMPARE(pacing.bitsPerSecond(), qint64(10000000));
+        pacing.pauseMs(0, 100, 50);
+        QCOMPARE(pacing.bitsPerSecond(), qint64(5000000));
+    }
+
+    void pacingSlowsDownFromTheSpeedItReached()
+    {
+        FilePacing pacing;
+        pacing.prepare(10);
+        pacing.pauseMs(100000, 100, 50); // 8 Mbit/s, of the 20 allowed
+        QCOMPARE(pacing.bitsPerSecond(), qint64(4000000));
+    }
+
+    void chunksFitWhatTheStreamCanWaitFor()
+    {
+        FilePacing pacing;
+        // A network of 100 Mbit/s that takes 10 ms more for each request
+        for (int i = 0; i < 100; i++) {
+            const qint64 burst = pacing.chunkBytes() / 12500;
+            pacing.pauseMs(pacing.chunkBytes(), burst + 10, 10, burst);
+        }
+        const double burst = pacing.chunkBytes() / 12500.0;
+        const double wait = burst * burst / (2 * (burst + 10));
+        QVERIFY2(wait > 1.5 && wait < 2.5, qPrintable(QString::number(wait)));
+    }
+
+    void chunksGrowBackOnAFastNetwork()
+    {
+        FilePacing pacing;
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(250000, 30, 10, 20);
+        }
+        QVERIFY(pacing.chunkBytes() < FileRules::CHUNK_BYTES);
+        for (int i = 0; i < 100; i++) {
+            pacing.pauseMs(250000, 5, 10); // too fast to tell how long the network was busy
+        }
+        QCOMPARE(pacing.chunkBytes(), FileRules::CHUNK_BYTES);
     }
 
     void stockHostRefusesFilesThatWereDropped_data()

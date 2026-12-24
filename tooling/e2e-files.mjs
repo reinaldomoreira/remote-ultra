@@ -4,7 +4,8 @@
 // --encoder: `encoder` in the host's settings, such as amdvce. --kbps: limit of the link, or Infinity. A file must take
 // well over 10 s, and one of 2000 MB does at the 1 Gbit/s that a transfer never exceeds.
 // Not on a machine in use: it replaces the clipboard, shows the host's tray icon and puts files in Downloads, which it
-// removes at the end. Host and client share that folder. Linux needs xclip and a system tray; macOS first `sudo ifconfig lo0 alias 127.0.0.2`.
+// removes at the end. Host and client share that folder. Linux needs xclip, a system tray and
+// `sudo ip link set lo mtu 1500`; macOS first `sudo ifconfig lo0 alias 127.0.0.2`.
 // The host's files come from the real clipboard. On Windows the large file is really dropped on the client's window;
 // everything else starts from the record that a stream leaves for the one that continues it, so neither the drop on macOS
 // and Linux nor the menu's *Send copied files* and *Save copied files* are tested.
@@ -22,6 +23,8 @@ import { CLIENT, HOST, settingsFile, stream, until, videoStats } from './e2e-str
 
 const OUTAGE_SECONDS = 15;
 const SAMPLE_SECONDS = 8;
+const STALL_SECONDS = 90; // without a byte more: the interruption, the stream's return and the host's answer fit in twice
+const MAX_WAIT_MS = 5; // that a transfer may add to a packet of the stream, on average: MAX_RTT_GROWTH_MS in fileworker.cpp
 const PART = /^\.[0-9a-f]{64}\.ru-part$/;
 
 const windows = process.platform === 'win32';
@@ -33,11 +36,13 @@ const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.
 export function transferProblems(name, { before, during, after }, asked) {
   const fps = Math.min(before.fps, after.fps);
   const lost = Math.max(before.lostPercent, after.lostPercent);
+  const wait = Math.max(before.waitMs, after.waitMs);
   return [
     ...(fps >= asked / 3 ? [] : [`${name}: only ${fps} frames per second without the transfer, too few to compare with`]),
     ...(during.transferMbps >= 5 ? [] : [`${name}: the transfer ran at ${during.transferMbps} Mbit/s, too slow to weigh on the stream`]),
     ...(during.fps >= 0.85 * fps ? [] : [`${name}: ${during.fps} frames per second during the transfer, ${fps} without`]),
     ...(during.lostPercent <= lost + 2 ? [] : [`${name}: ${during.lostPercent}% of the frames lost during the transfer, ${lost}% without`]),
+    ...(during.waitMs <= wait + MAX_WAIT_MS ? [] : [`${name}: the stream's packets took ${during.waitMs} ms during the transfer, ${wait} ms without`]),
   ];
 }
 
@@ -173,17 +178,22 @@ async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
     });
   };
   const sample = async (seconds = SAMPLE_SECONDS) => {
-    const [logged, lost, bytes] = [hostLog().length, lostFrames(clientLog()), arrived() ?? 0];
+    const [logged, lost, bytes, packets] = [hostLog().length, lostFrames(clientLog()), arrived() ?? 0, proxy.udpFromHost.length];
     const start = performance.now();
     await sleep(seconds * 1000);
     const elapsed = (performance.now() - start) / 1000;
+    const waits = proxy.udpFromHost.slice(packets).filter(Number.isFinite).sort((a, b) => a - b);
     const frames = framesSent(hostLog().slice(logged));
     return {
       fps: Number((frames / elapsed).toFixed(1)),
       lostPercent: Number(((lostFrames(clientLog()) - lost) / Math.max(1, frames) * 100).toFixed(1)),
+      waitMs: Number((waits.reduce((sum, wait) => sum + wait, 0) / Math.max(1, waits.length)).toFixed(1)),
+      longWaitMs: Number((waits[Math.floor(waits.length * 0.99)] ?? 0).toFixed(1)),
       transferMbps: Math.round(Math.max(0, (arrived() ?? 0) - bytes) * 8 / elapsed / 1e6),
     };
   };
+  // On Linux and macOS an empty file takes the name first, and then the part replaces it
+  const finished = (what) => until(`${what} leaves no unfinished file`, 10, () => arrived() === undefined).catch((error) => problems.push(error.message));
   const compare = async (original, name) => {
     if (!received().includes(name)) problems.push(`${name} did not arrive`);
     else check(await hash(original) === await hash(join(folder, readdirSync(folder).find((file) => file.normalize() === name))), `${name} arrived changed`);
@@ -217,13 +227,17 @@ async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
     const sessions = started();
     proxy.outage(OUTAGE_SECONDS * 1000);
     let least = kept ?? 0;
-    await until(`${name} arrives after the interruption`, Math.max(240, megabytes / 5), () => {
+    let most = least;
+    let grew = performance.now();
+    await until(`${name} arrives after the interruption`, Math.max(240, megabytes * 0.8), () => {
       const size = arrived();
       if (size !== undefined) least = Math.min(least, size);
+      if (size > most) [most, grew] = [size, performance.now()];
+      if (performance.now() - grew > STALL_SECONDS * 1000) throw new Error(`${name} stopped at ${most} bytes after the interruption`);
       return received().includes(name);
     });
     check(started() > sessions, `${name}: the stream never ended`);
-    check(arrived() === undefined, `${name} left an unfinished file`);
+    await finished(name);
     check(least >= (kept ?? 0), `${name} started over after the interruption`);
     await compare(original, name);
     await sleep(2000);
@@ -254,6 +268,7 @@ async function filesTest(rig, { megabytes, resolution, fps, codec, decoder }) {
     copy(offered);
     await open([...sent.map((path) => `send:${path}`), 'list']);
     await until('the small files arrive', 60, () => received().length >= 8).catch(() => {});
+    await finished('the last small file');
     for (const path of [...sent, ...offered]) {
       const name = path.slice(path.indexOf(tag));
       await compare(path, name.includes('taken') ? name.replace('.txt', ' (1).txt') : name);
@@ -334,6 +349,11 @@ async function main() {
       client: { type: 'string', default: CLIENT },
     },
   });
+  // Linux's own packets of 64 KB are larger than what the client writes at once, so the end of each chunk would wait 40 ms
+  // for the receiver to confirm the rest. The packets of a real network are smaller.
+  if (process.platform === 'linux' && Number(readFileSync('/sys/class/net/lo/mtu', 'utf8')) > 1500) {
+    throw new Error('sending would look slower than it is: sudo ip link set lo mtu 1500');
+  }
   await stream({
     host: opt.host,
     client: opt.client,

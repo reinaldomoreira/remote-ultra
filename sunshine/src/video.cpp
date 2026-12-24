@@ -2124,7 +2124,11 @@ namespace video {
         }
 
         while (capture_ctx_queue->peek()) {
-          capture_ctxs.emplace_back(std::move(*capture_ctx_queue->pop()));
+          auto capture_ctx = capture_ctx_queue->pop();
+          if (!capture_ctx) {
+            return false;
+          }
+          capture_ctxs.emplace_back(std::move(*capture_ctx));
           if (latest_img) {
             capture_ctxs.back().images->raise(latest_img);
           }

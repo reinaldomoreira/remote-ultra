@@ -117,6 +117,17 @@ describe('access of a paired device', () => {
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toBe(en.remote_ultra.access_failed)
   })
+
+  it.each([
+    ['that leaving the account switched it off', { enabled: false, before_leaving: true }, en.remote_ultra.access_left],
+    ['that it stays off after joining again', { enabled: false, before_leaving: false }, en.remote_ultra.access_left_off],
+    ['nothing of the account once it is on', { enabled: true, before_leaving: true }, null],
+    ['nothing of the account if it never kept the device', { enabled: false }, null],
+  ])('says %s', async (_description, state, expected) => {
+    const wrapper = await mountWith(DeviceAccess, () => ({}), { client: { ...client, ...state } })
+    const shown = [en.remote_ultra.access_left, en.remote_ultra.access_left_off].filter(text => wrapper.text().includes(text))
+    expect(shown).toEqual(expected ? [expected] : [])
+  })
 })
 
 describe('levels of a Mac host, which has no gamepads', () => {

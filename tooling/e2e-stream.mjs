@@ -462,7 +462,7 @@ export async function stream({
       ...problems(stats, { badNetwork }),
       ...(record ? recordProblems(record) : []),
       ...(proxy ? networkProblems(conditions, { bitrates: after.bitrates, bitrateKbps: Number(bitrateKbps), seconds: Number(seconds) }) : []),
-      ...(proxy && proxy.udpFromHost() < after.sent ? ['the stream went around the bad network'] : []),
+      ...(proxy && proxy.udpFromHost.length < after.sent ? ['the stream went around the bad network'] : []),
       ...hostProblems(after, after.sent - before.sent, {
         codec,
         software: encoder === 'software',

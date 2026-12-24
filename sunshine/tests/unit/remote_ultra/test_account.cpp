@@ -536,6 +536,24 @@ namespace {
     ASSERT_NO_FATAL_FAILURE(expect_closed());
   }
 
+  TEST_F(AccountTest, ListOfPairedDevicesTellsWhatJoiningAgainRestores) {
+    const auto restored = [](const crypto::creds_t &credentials) {
+      for (const auto &client : nvhttp::get_all_clients()) {
+        if (client["uuid"] == uuid_of(credentials)) {
+          return client.value("before_leaving", nlohmann::json {});
+        }
+      }
+      return nlohmann::json {"not paired"};
+    };
+    ASSERT_NO_FATAL_FAILURE(join_and_limit());
+    EXPECT_TRUE(restored(laptop()).is_null());
+    account->leave();
+    EXPECT_EQ(restored(laptop()), true);
+    EXPECT_EQ(restored(owner.credentials), false);
+    ASSERT_NO_FATAL_FAILURE(join_again());
+    EXPECT_TRUE(restored(laptop()).is_null());
+  }
+
   TEST_F(AccountTest, LimitsSurviveTheAccountRemovingTheHost) {
     ASSERT_NO_FATAL_FAILURE(join_and_limit());
     owner.remove("Office");

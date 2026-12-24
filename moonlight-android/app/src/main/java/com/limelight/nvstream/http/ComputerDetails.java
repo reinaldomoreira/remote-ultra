@@ -74,6 +74,7 @@ public class ComputerDetails {
     // Transient attributes
     public State state;
     public AddressTuple activeAddress;
+    public AddressTuple accountAddress; // remote_ultra: where the account found it, when no other place is free
     public int httpsPort;
     public int externalPort;
     public PairingManager.PairState pairState;

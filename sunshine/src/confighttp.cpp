@@ -1489,6 +1489,7 @@ namespace confighttp {
 
   /**
    * @brief Get the list of paired clients.
+   * `before_leaving` is there only for one that was switched off when the host left its account: the switch it gets back on joining again.
    * @param response The HTTP response object.
    * @param request The HTTP request object.
    *
