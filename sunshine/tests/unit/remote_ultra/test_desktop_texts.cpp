@@ -63,6 +63,7 @@ namespace {
     int found = 0;
     for (std::sregex_iterator match {code.begin(), code.end(), text}, end; match != end; ++match, ++found) {
       auto english = std::regex_replace((*match)[1].str(), std::regex {R"("\s*")"}, "");
+      english = std::regex_replace(english, std::regex {R"(" PROJECT_NAME ")"}, PROJECT_NAME);
       english = std::regex_replace(english, std::regex {R"(\\n)"}, "\n");
       english = std::regex_replace(english, std::regex {R"(\\")"}, "\"");
       const std::string portuguese = translated(english.c_str());
@@ -94,6 +95,13 @@ TEST_F(DesktopTextsTest, EveryTextOfThePairingWindowHasPortuguese) {
   expect_portuguese("src/remote_ultra/pairing_dialog.cpp", std::regex {R"re(\b(?:text|translated)\(\s*"((?:[^"\\]|\\.|"\s*")*)")re"}, 30);
   // Object names are in lower case, and PIN is PIN
   EXPECT_EQ(count(source("src/remote_ultra/pairing_dialog.cpp"), R"re(QStringLiteral\("(?:[A-Z][a-z ]|%))re"), 0);
+}
+
+TEST_F(DesktopTextsTest, EveryWarningAtTheStartHasPortuguese) {
+  config::sunshine.locale = "pt_BR";
+  const std::regex text {R"re((?:\bconstexpr auto \w+ =|#define REASON) "((?:[^"\\]|\\.|" PROJECT_NAME ")*)";?\n)re"};
+  expect_portuguese("src/remote_ultra/windows/stock.cpp", text, 2);
+  expect_portuguese("src/remote_ultra/macos/stock.mm", text, 1);
 }
 
 TEST_F(DesktopTextsTest, EveryNotificationHasPortuguese) {

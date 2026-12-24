@@ -256,8 +256,8 @@ when you are done, and its logs name your computers and their addresses, so do n
 ## More
 
 The texts we added are in English and Brazilian Portuguese; in other languages they appear in English. The host's tray
-menu, notifications and *Pair a Device* window follow the language chosen in its settings page; its warning at the start
-about an installed Sunshine is in English only.
+menu, notifications, *Pair a Device* window and warning at the start about an installed Sunshine follow the language chosen
+in its settings page.
 
 An optional account, without e-mail or password, that puts your computers in the list on all your devices is being built. It is
 [not available yet](docs/remote-access.md#account-not-available-yet), and everything works without it.
