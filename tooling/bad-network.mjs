@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 
 export const LISTEN = '127.0.0.2';
 const HOST = '127.0.0.1';
+const PIECE = 16 << 10; // TCP arrives bit by bit, not in the large blocks that this proxy reads
 const QUEUE_MS = 200; // a UDP packet that would wait longer for its turn is dropped, as a full router queue does
 
 // Offsets from the base port, as in the host's nvhttp.h, rtsp.h and stream.h
@@ -51,7 +52,7 @@ export function link(conditions, seed) {
   };
 }
 
-// Delivers in order what a link lets through. Timers can be a system tick late (16 ms on Windows).
+// Delivers in order what a link lets through; `send` returns how many ms the packet takes, Infinity when it is lost. Timers can be a system tick late (16 ms on Windows).
 function pipe(way) {
   const waiting = [];
   let timer;
@@ -62,10 +63,12 @@ function pipe(way) {
   };
   return {
     send(bytes, deliver, options) {
-      const at = way.admit(bytes, performance.now(), options);
-      if (at === null) return;
+      const now = performance.now();
+      const at = way.admit(bytes, now, options);
+      if (at === null) return Infinity;
       waiting.push({ at, deliver });
       if (!timer) pump();
+      return at - now;
     },
     stop() {
       clearTimeout(timer);
@@ -76,22 +79,28 @@ function pipe(way) {
 
 // Starts the proxy. `conditions` ({ loss, kbps, delay }) may be changed while it runs.
 // `outages`: [{ after, length }] and `changes`: [{ after, kbps }], in ms from the first UDP packet, when a stream starts.
-// The result's `udpFromHost()` counts the UDP packets the host has sent through the proxy.
+// The result's `udpFromHost` has the ms that each UDP packet of the host took through the proxy, Infinity for a lost one.
 export async function startProxy({ tcp, udp, conditions = {}, outages = [], changes = [], seed = 1 }) {
   const links = [link(conditions, seed), link(conditions, seed + 1)];
   const [toHost, toClient] = links.map(pipe);
   const outage = (ms) => links.forEach((way) => way.outage(performance.now(), ms));
   const closers = [toHost.stop, toClient.stop];
   let timers;
-  let udpFromHost = 0;
+  const udpFromHost = [];
 
   const listenTcp = async (port) => {
     const sockets = new Set();
-    const server = createServer({ allowHalfOpen: true }, (client) => {
-      const host = connect({ host: HOST, port, allowHalfOpen: true });
+    // Without noDelay a small piece can wait 40 ms on Linux for the receiver to confirm the one before
+    const server = createServer({ allowHalfOpen: true, noDelay: true }, (client) => {
+      const host = connect({ host: HOST, port, allowHalfOpen: true, noDelay: true });
       const join = (from, to, way) => {
         sockets.add(from);
-        from.on('data', (data) => way.send(data.length, () => to.destroyed || to.write(data), { reliable: true }));
+        from.on('data', (data) => {
+          for (let i = 0; i < data.length; i += PIECE) {
+            const piece = data.subarray(i, i + PIECE);
+            way.send(piece.length, () => to.destroyed || to.write(piece), { reliable: true });
+          }
+        });
         from.on('end', () => way.send(0, () => to.end(), { reliable: true }));
         from.on('error', () => to.destroy());
         from.on('close', () => sockets.delete(from));
@@ -124,8 +133,7 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
       let flow = flows.get(key);
       if (!flow) {
         flow = socket((reply) => {
-          udpFromHost++;
-          toClient.send(reply.length, () => server.send(reply, from.port, from.address));
+          udpFromHost.push(toClient.send(reply.length, () => server.send(reply, from.port, from.address)));
         });
         flow.on('error', () => {}); // the host is not listening yet: the packet is lost, as on a real network
         flow.bind(0, HOST);
@@ -148,7 +156,7 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
     close();
     throw error;
   }
-  return { conditions, outage, close, udpFromHost: () => udpFromHost };
+  return { conditions, outage, close, udpFromHost };
 }
 
 // The options of startProxy from the command line.
