@@ -123,7 +123,7 @@ public class ReopenActivity extends Activity {
         long delay = attempt.delay(now);
         search = new Search();
         handler.postDelayed(search::start, delay);
-        handler.postDelayed(() -> fail(getString(R.string.error_pc_offline)), delay + attempt.seekTimeout(now));
+        handler.postDelayed(() -> fail(LocalNetwork.offlineMessage(this)), delay + attempt.seekTimeout(now));
     }
 
     @Override

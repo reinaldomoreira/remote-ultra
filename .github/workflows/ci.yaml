@@ -1431,7 +1431,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35]
+        api: [30, 35, '37.0'] # the last one only for the permission for the local network, and in a short run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1468,6 +1468,7 @@ jobs:
         with:
           api: ${{ matrix.api }}
       - name: The screens of the account # the test has the other devices and the mailbox in itself
+        if: matrix.api != '37.0'
         run: |
           id=$(jq -r .id packaging/brand.json)
           adb install app/*.apk
@@ -1506,9 +1507,13 @@ jobs:
             node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
               --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
           }
+          id=$(jq -r .id packaging/brand.json)
+          if [ ${{ matrix.api }} = 37.0 ]; then
+            phone app/*.apk --package "$id.debug"
+            exit
+          fi
           phone moonlight.apk
           adb uninstall com.limelight
-          id=$(jq -r .id packaging/brand.json)
           phone app/*.apk --package "$id.debug" --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
           if [ -d app-release ]; then # what users get: shrinking may have removed code that is still needed
             keytool -genkeypair -keystore throwaway.jks -storepass throwaway -alias test -keyalg RSA -dname CN=test

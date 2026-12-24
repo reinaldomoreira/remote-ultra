@@ -10,6 +10,7 @@ android {
         buildConfigField "String", "MAILBOX", "\"${brand.mailbox}\"" // empty while there is none: then the account is hidden
         versionName ourVersion
         versionCode major * 1000000 + minor * 1000 + patch // must grow with every version, or phones refuse the update
+        targetSdk 37 // needs remote_ultra/LocalNetwork
         testInstrumentationRunner 'com.limelight.remote_ultra.AccountWalk'
     }
     sourceSets {

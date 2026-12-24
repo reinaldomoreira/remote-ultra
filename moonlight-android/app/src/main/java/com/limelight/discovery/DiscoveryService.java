@@ -7,6 +7,7 @@ import com.limelight.nvstream.mdns.JmDNSDiscoveryAgent;
 import com.limelight.nvstream.mdns.MdnsDiscoveryAgent;
 import com.limelight.nvstream.mdns.MdnsDiscoveryListener;
 import com.limelight.nvstream.mdns.NsdManagerDiscoveryAgent;
+import com.limelight.remote_ultra.LocalNetwork;
 
 import android.app.Service;
 import android.content.Intent;
@@ -25,7 +26,9 @@ public class DiscoveryService extends Service {
         }
 
         public void startDiscovery(int queryIntervalMs) {
-            discoveryAgent.startDiscovery(queryIntervalMs);
+            if (!LocalNetwork.blocked(DiscoveryService.this)) {
+                discoveryAgent.startDiscovery(queryIntervalMs);
+            }
         }
 
         public void stopDiscovery() {
