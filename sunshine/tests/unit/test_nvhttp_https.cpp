@@ -24,7 +24,9 @@
 #ifdef _WIN32
   #include <boost/process/v1/windows.hpp>
 #endif
+#include <Simple-Web-Server/client_http.hpp>
 #include <Simple-Web-Server/client_https.hpp>
+#include <Simple-Web-Server/server_http.hpp>
 
 #ifdef _WIN32
   // lib includes
@@ -575,6 +577,51 @@ namespace {
     const auto answer = connection_t {port, guest}.get("/whoami");
     EXPECT_TRUE(answer.contains("status_code=\"401\"")) << answer;
     EXPECT_TRUE(answer.contains("Your access to this computer has ended")) << answer;
+  }
+
+  /**
+   * @brief A client with limited access learns its current level, and one with full access gets no such field.
+   */
+  TEST_F(ClientIdentityTest, ServerInfoNamesLimitedAccess) {
+    using enum remote_ultra::access::level_e;
+    for (const auto &[level, field] : {std::pair {view, "<RemoteUltraAccess>view</RemoteUltraAccess>"}, std::pair {gamepad, "<RemoteUltraAccess>gamepad</RemoteUltraAccess>"}}) {
+      ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, level, std::nullopt));
+      const auto answer = connection_t {port, guest}.get("/serverinfo?uniqueid=1");
+      EXPECT_TRUE(answer.contains(field)) << answer;
+    }
+    ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, full, std::nullopt));
+    const auto answer = connection_t {port, guest}.get("/serverinfo?uniqueid=1");
+    EXPECT_TRUE(answer.contains("status_code=\"200\"")) << answer;
+    EXPECT_FALSE(answer.contains("RemoteUltraAccess")) << answer;
+  }
+
+  /**
+   * @brief Plain HTTP, which knows no client, tells no level, even right after a limited guest asked over HTTPS.
+   */
+  TEST_F(ClientIdentityTest, PlainHttpServerInfoNamesNoAccess) {
+    ASSERT_TRUE(nvhttp::set_client_access(guest_uuid, remote_ultra::access::level_e::view, std::nullopt));
+    ASSERT_TRUE((connection_t {port, guest}.get("/serverinfo?uniqueid=1").contains("RemoteUltraAccess")));
+
+    SimpleWeb::Server<SimpleWeb::HTTP> plain;
+    plain.io_service = std::make_shared<boost::asio::io_context>();
+    plain.config.address = "127.0.0.1";
+    plain.config.port = 0;
+    plain.resource["^/serverinfo$"]["GET"] = nvhttp::test_support::serverinfo_http;
+    unsigned short plain_port = 0;
+    plain.start([&plain_port](unsigned short assigned) {
+      plain_port = assigned;
+    });
+    std::string answer;
+    SimpleWeb::Client<SimpleWeb::HTTP> client {std::format("127.0.0.1:{}", plain_port)};
+    client.io_service = plain.io_service;
+    client.request("GET", "/serverinfo?uniqueid=1", {}, [&](auto response, const auto &) {
+      answer = response->content.string();
+      plain.io_service->stop();
+    });
+    plain.io_service->run_for(5s);
+
+    EXPECT_TRUE(answer.contains("status_code=\"200\"")) << answer;
+    EXPECT_FALSE(answer.contains("RemoteUltraAccess")) << answer;
   }
 
   /**
