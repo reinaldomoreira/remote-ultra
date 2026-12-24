@@ -54,7 +54,7 @@ final class Invite {
     /**
      * Empty before ask(), then "asking", "number" and "adding". It ends with a result of Hosts, "no_address": approved, but there is
      * nothing to save, "refused", "busy", "nobody": the link is over or the computer is off, "timed_out": nobody decided,
-     * "no_server": no answer of the computer ever came, "internet_off", or "ended": an answer that can't be used.
+     * "no_server": it never answered, "internet_off", or "ended": an answer that can't be used.
      */
     String state() {
         return state;
@@ -217,7 +217,7 @@ final class Invite {
     }
 
     private void timeOut() {
-        end(state.equals("number") ? "timed_out" : "no_server");
+        end(state.equals("number") ? "timed_out" : serverAnswered ? "nobody" : "no_server");
     }
 
     private void end(String how) {

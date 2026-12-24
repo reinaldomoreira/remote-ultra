@@ -420,14 +420,23 @@ public class InviteTest {
     }
 
     @Test
-    public void withoutAnyAnswer_theServerIsToBlame() {
+    public void withoutAnyConnection_theServerIsNotReached() {
+        status = -1;
+        ask();
+        mailbox.loop.advance(330);
+
+        assertEquals("no_server", invite.state());
+    }
+
+    @Test
+    public void serverWithoutTheComputersAnswer_meansNobodyIsThere() {
         ask();
         decide("refused");
         mailbox.onAnswer = answer -> null;
         ask(); // the number of the request before doesn't count
         mailbox.loop.advance(330);
 
-        assertEquals("no_server", invite.state());
+        assertEquals("nobody", invite.state());
     }
 
     @Test
