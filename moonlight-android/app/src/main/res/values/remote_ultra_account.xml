@@ -93,6 +93,7 @@
     <string name="remote_ultra_account_host_leave_too">If this stays, leave the account at that computer too.</string>
     <string name="remote_ultra_account_host_add_again">If this stays, leave the account at that computer and add it again.</string>
     <string name="remote_ultra_account_one_moment">One moment…</string>
+    <string name="remote_ultra_account_covered">Another app is drawing over this screen, so touches don\'t work here. Close that app and try again.</string>
     <string name="remote_ultra_account_internet_is_off">\"Contact servers on the internet\" is turned off in the settings. While it is off, the account can\'t reach your devices.</string>
     <string name="remote_ultra_account_intro_heading">Your computers, wherever you are</string>
     <string name="remote_ultra_account_intro">With an account, your computers appear in the list on all your devices, also away from home, without typing addresses or PINs. There is no e-mail and no password: five words on paper protect it.</string>

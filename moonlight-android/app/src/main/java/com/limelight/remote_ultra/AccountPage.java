@@ -12,11 +12,10 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -59,7 +58,7 @@ final class AccountPage implements Account.Listener {
         final boolean again; // after a restart
         final int[] asked = new int[2]; // which of the words
         String step;
-        final Set<String> files = new LinkedHashSet<>(); // the names of the saved ones
+        final Map<String, String> files = new LinkedHashMap<>(); // the names of the saved ones, by address: two folders may have the same name
         boolean notSaved;
         int wrong; // tries
 
@@ -73,7 +72,7 @@ final class AccountPage implements Account.Listener {
         }
 
         String savedAs() {
-            return String.join(", ", files);
+            return String.join(", ", files.values());
         }
     }
 
@@ -396,13 +395,19 @@ final class AccountPage implements Account.Listener {
                 texts.get(R.string.remote_ultra_account_sheet_use) + "\n\n" + texts.get(R.string.remote_ultra_account_sheet_keep) + "\n";
     }
 
-    /** name: of the file, null if there is none. */
-    void sheetSaved(String name) {
+    void sheetSaved(String address, String name) {
         if (sheet != null) {
-            sheet.notSaved = name == null;
-            if (name != null) {
-                sheet.files.add(name);
-            }
+            sheet.notSaved = false;
+            sheet.files.put(address, name);
+            changed.run();
+        }
+    }
+
+    /** lost: the address of the file that is gone, maybe with an older copy of the sheet. Null if there is none. */
+    void sheetNotSaved(String lost) {
+        if (sheet != null) {
+            sheet.notSaved = true;
+            sheet.files.remove(lost);
             changed.run();
         }
     }
