@@ -27,6 +27,7 @@ namespace remote_ultra::account_format {
   constexpr std::size_t max_certificate = 2048;  ///< Bytes of a certificate in DER.
   constexpr std::size_t max_name = 64;  ///< Bytes of a device name.
   constexpr std::size_t max_addresses = 16;  ///< Addresses in an answer.
+  constexpr std::size_t max_invite = 8192;  ///< Bytes of an envelope of an invitation.
 
   /**
    * @brief A message or list that is not used. Its text is the code of the format.
@@ -179,6 +180,7 @@ namespace remote_ultra::account_format {
 
   constexpr char join_envelope = 2;  ///< First byte of the envelopes of a join.
   constexpr char recovery_envelope = 3;  ///< First byte of a recovery request.
+  constexpr char invite_envelope = 4;  ///< First byte of the envelopes of an invitation.
 
   /**
    * @brief Seal a message with a key that both sides derived.
@@ -442,4 +444,87 @@ namespace remote_ultra::account_format {
    * @throws refusal_t When it means nothing, because it is not for this device.
    */
   progress_t judge_join_answer(joining_t &joining, std::string_view envelope);
+
+  /**
+   * @brief Make the code of an invitation link.
+   *
+   * @param secret Address secret of the host.
+   * @param key 16 random bytes.
+   * @return The 33 bytes that the link holds.
+   */
+  std::string invite_code(std::string_view secret, std::string_view key);
+
+  /**
+   * @brief Write the code of an invitation link as text.
+   *
+   * @param code Code from invite_code().
+   * @return 44 characters.
+   */
+  std::string invite_text(std::string_view code);
+
+  /**
+   * @brief Keys behind an invitation link.
+   */
+  struct invite_keys_t {
+    std::string request;  ///< From the friend to the host.
+    std::string answer;  ///< From the host to the friend.
+  };
+
+  /**
+   * @brief Derive the keys behind an invitation link.
+   *
+   * @param code Code from invite_code().
+   * @return The keys.
+   */
+  invite_keys_t invite_keys(std::string_view code);
+
+  /**
+   * @brief Get the promise that a friend makes about their random bytes.
+   *
+   * @param nonce The 32 random bytes.
+   * @return 32 bytes.
+   */
+  std::string invite_commit(std::string_view nonce);
+
+  /**
+   * @brief Get the promise that the host makes about its certificate, which only an approval reveals.
+   *
+   * @param salt 32 random bytes.
+   * @param certificate Certificate in DER.
+   * @return 32 bytes.
+   */
+  std::string invite_host(std::string_view salt, std::string_view certificate);
+
+  /**
+   * @brief Get the number that the friend tells to the owner of the host.
+   *
+   * @param ask First message of the friend.
+   * @param waiting First answer of the host.
+   * @param nonce Random bytes of the friend.
+   * @return Four digits.
+   */
+  std::string invite_check(std::string_view ask, std::string_view waiting, std::string_view nonce);
+
+  /**
+   * @brief A message of a friend. What is missing or wrong is empty.
+   */
+  struct invite_message_t {
+    std::string text;  ///< The message as received.
+    std::string type {};  ///< `ask`, `open` or something else.
+    std::string id {};  ///< Identifier of the request, in hexadecimal. Never empty.
+    std::string commit {};  ///< Of `ask`, the promise.
+    std::string nonce {};  ///< Of `open`, the random bytes.
+    std::string name {};  ///< Of `ask`, the name of the device, to be shown as plain text.
+    std::string certificate {};  ///< Of `ask`, the certificate of the device in DER.
+  };
+
+  /**
+   * @brief Open and read a message of a friend.
+   *
+   * @param key Key from the friend to the host.
+   * @param envelope Envelope.
+   * @return The message.
+   * @throws refusal_t `too_large`, `unreadable` or `malformed`, when it gets no answer.
+   */
+  invite_message_t read_invite_message(std::string_view key, std::string_view envelope);
 }  // namespace remote_ultra::account_format

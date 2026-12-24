@@ -61,6 +61,7 @@
 #include "remote_ultra/account.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/first_run.h"
+#include "remote_ultra/invite.h"
 #include "remote_ultra/linux/clipboard_portal.h"
 #include "remote_ultra/reachability.h"
 #include "rtsp.h"
@@ -2093,6 +2094,8 @@ namespace confighttp {
         {"id", pairing.id},
         {"name", pairing.name},
         {"address", pairing.address},
+        {"invitation", pairing.invitation},
+        {"paired_as", pairing.paired_as},
       });
     }
     send_response(response, output_tree);
@@ -2160,7 +2163,8 @@ namespace confighttp {
    * }
    * @endcode
    * `access` (`view`, `gamepad` or `full`) and `expires_in` (seconds from now, 0 for no end) are optional: without both,
-   * a client that was paired before keeps its access and a new one gets full access with no end.
+   * a client that was paired before keeps its access and a new one gets full access with no end. A request that came
+   * through an invitation link needs both.
    *
    * @api_examples{/api/pin|:| POST|:| {"pairing_id":"0123456789abcdef0123456789abcdef","pin":"1234","name":"My PC"}}
    */
@@ -2201,6 +2205,10 @@ namespace confighttp {
       }
 
       const auto choice = remote_ultra::access::read_choice(input_tree);
+      if ((!choice.level || !choice.expires_in) && remote_ultra::invite::has_request(pairing_id)) {
+        bad_request(response, "An invitation needs access and expires_in");
+        return;
+      }
       std::optional<remote_ultra::access::grant_t> grant;
       if (choice.level || choice.expires_in) {
         grant = remote_ultra::access::make_grant(choice.level.value_or(remote_ultra::access::level_e::full), choice.expires_in.value_or(0));
@@ -2819,6 +2827,7 @@ namespace confighttp {
       }
     };
     remote_ultra::account::add_routes(server);
+    remote_ultra::invite::add_routes(server);
 
     // static/dynamic resources
     server.resource[web_ui_route("^/images/sunshine.ico$")]["GET"] = getFaviconImage;

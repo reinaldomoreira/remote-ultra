@@ -147,6 +147,22 @@ namespace remote_ultra::account {
   };
 
   /**
+   * @brief Get the certificate of this host in the form that other devices keep.
+   *
+   * @param pem Certificate in PEM.
+   * @return Certificate in DER.
+   * @throws account_format::refusal_t `certificate` when they would not take it, as when an authority issued it, which changes it often.
+   */
+  std::string own_certificate(const std::string &pem);
+
+  /**
+   * @brief Add to an answer how clients reach this host.
+   *
+   * @param answer Answer to fill.
+   */
+  void add_addresses(nlohmann::json &answer);
+
+  /**
    * @brief Load the account of this host. Does nothing while there is no mailbox.
    *
    * @return Guard that ends it.
