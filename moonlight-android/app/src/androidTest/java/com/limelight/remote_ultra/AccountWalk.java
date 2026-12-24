@@ -712,6 +712,7 @@ public final class AccountWalk extends Instrumentation {
             int[] place = new int[2];
             view.getLocationInWindow(place);
             MotionEvent.PointerProperties finger = new MotionEvent.PointerProperties();
+            finger.id = 0; // by default it is invalid, and Android 15 ends the app
             finger.toolType = MotionEvent.TOOL_TYPE_FINGER;
             MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
             at.x = place[0] + view.getWidth() / 2f;
