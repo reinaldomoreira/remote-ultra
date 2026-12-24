@@ -983,3 +983,74 @@ JoinStep AccountFormat::recoveryAnswer(const Secret& mine, const QString& key, c
     }
     return { "recovered", {}, *list };
 }
+
+Secret AccountFormat::readInvite(const QString& code)
+{
+    const auto decoded = QByteArray::fromBase64Encoding(code.toLatin1(), QByteArray::Base64UrlEncoding | QByteArray::AbortOnBase64DecodingErrors);
+    if (code.size() != 44 || !decoded || decoded.decoded.size() != 33) {
+        refuse("bad_code");
+    }
+    return decoded.decoded[0] == 1 ? Secret(decoded.decoded) : throw Refusal { "unknown_version" };
+}
+
+InviteKeys AccountFormat::inviteKeys(const Secret& code)
+{
+    return { hex(code.mid(1, 16)), derive(code, "invite-request"), derive(code, "invite-answer") };
+}
+
+QByteArray AccountFormat::openInvite(const Secret& key, const QByteArray& envelope)
+{
+    if (envelope.size() > MAX_INVITE_ENVELOPE) {
+        refuse("too_large");
+    }
+    return openShared(INVITE, key, envelope);
+}
+
+QString AccountFormat::inviteCommit(const QByteArray& nonce)
+{
+    return hex(sha256(label("invite-commit") + nonce));
+}
+
+QString AccountFormat::inviteHost(const QByteArray& salt, const QByteArray& certificate)
+{
+    return hex(sha256(label("invite-host") + salt + certificate));
+}
+
+QString AccountFormat::inviteCheck(const QByteArray& ask, const QByteArray& waiting, const QByteArray& nonce)
+{
+    const QByteArray hash = sha256(label("invite-check") + sha256(ask) + sha256(waiting) + nonce);
+    return QString::number(hash.left(4).toHex().toUInt(nullptr, 16) % 10000).rightJustified(4, '0');
+}
+
+InviteStep InviteAsked::receive(const QByteArray& envelope)
+{
+    const QByteArray bytes = openInvite(inviteKeys(code).answer, envelope);
+    const QJsonObject answer = parse(bytes);
+    if (answer["reply_to"] != parse(ask)["id"]) {
+        refuse("wrong_answer");
+    }
+    if (over) {
+        return { "ended" };
+    }
+    if (answer["code"] == "waiting" && isHex(answer["nonce"], 32) && isHex(answer["host"], 32)) {
+        if (waiting.isEmpty()) {
+            waiting = bytes; // only the first: a second one could be made to give any number
+        }
+        if (waiting == bytes) {
+            return { "waiting", inviteCheck(ask, waiting, nonce) };
+        }
+    }
+    over = true;
+    if (answer["code"] == "refused" || answer["code"] == "busy") {
+        return { answer["code"].toString() };
+    }
+    if (answer["code"] == "approved" && !waiting.isEmpty() && isName(answer["name"]) && isHex(answer["salt"], 32)) {
+        const auto certificate = readBase64(answer["certificate"], MAX_CERTIFICATE);
+        if (certificate && isCertificate(answer["certificate"].toString()) &&
+                inviteHost(raw(answer["salt"].toString()), *certificate) == parse(waiting)["host"].toString()) {
+            return { "approved", {}, answer["name"].toString(), answer["certificate"].toString(), answer["network"].toString(),
+                     usableAddresses(answer["addresses"]) };
+        }
+    }
+    return { "ended" };
+}

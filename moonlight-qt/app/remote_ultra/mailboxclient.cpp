@@ -70,7 +70,7 @@ void MailboxClient::post(const QString& topic, const QByteArray& envelope, std::
             done(complete ? 200 : 0, complete ? reply->readAll() : QByteArray());
         }
         else {
-            done(status, {});
+            done(status, status == 429 ? reply->rawHeader("Retry-After") : QByteArray());
         }
     });
 }

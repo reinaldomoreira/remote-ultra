@@ -16,6 +16,7 @@
 namespace AccountFormat
 {
     constexpr int MAX_ENVELOPE = 196608;
+    constexpr int MAX_INVITE_ENVELOPE = 8192;
     constexpr int MAX_LIST = 131072;
     constexpr int MAX_CERTIFICATE = 2048;
     constexpr int MAX_NAME = 64;
@@ -96,7 +97,7 @@ namespace AccountFormat
     };
     QByteArray sealDevice(const Secret& from, const QByteArray& to, const QByteArray& text, const QByteArray& nonce = randomBytes(12));
     Opened openDevice(const Secret& mine, const QByteArray& envelope);
-    enum Kind : char { JOIN = 2, RECOVERY = 3 };
+    enum Kind : char { JOIN = 2, RECOVERY = 3, INVITE = 4 };
     QByteArray sealShared(Kind kind, const Secret& key, const QByteArray& text, const QByteArray& nonce = randomBytes(12));
     QByteArray openShared(Kind kind, const Secret& key, const QByteArray& envelope);
     // A secret in the list: the seed for a client ("seed"), the recovery key for a host ("host-recovery")
@@ -197,5 +198,38 @@ namespace AccountFormat
     // Recovery
     QJsonObject recoveryRequest(const Secret& accountKey, const QByteArray& device);
     JoinStep recoveryAnswer(const Secret& mine, const QString& key, const QString& id, const QByteArray& envelope);
+
+    // Invitations. code: the 33 bytes of a link
+    Secret readInvite(const QString& code);
+    struct InviteKeys
+    {
+        QString topic;
+        Secret request, answer;
+    };
+    InviteKeys inviteKeys(const Secret& code);
+    QByteArray openInvite(const Secret& key, const QByteArray& envelope);
+    QString inviteCommit(const QByteArray& nonce);
+    // certificate: DER
+    QString inviteHost(const QByteArray& salt, const QByteArray& certificate);
+    QString inviteCheck(const QByteArray& ask, const QByteArray& waiting, const QByteArray& nonce);
+    struct InviteStep
+    {
+        QString code;
+        QString check {}; // the four digits
+        QString name {}, certificate {}, network {}; // of the computer that approved
+        QList<Address> addresses {};
+    };
+    // The friend who opened the link
+    struct InviteAsked
+    {
+        Secret code;
+        QByteArray ask;
+        Secret nonce;
+        QByteArray waiting;
+        bool over = false;
+
+        InviteStep receive(const QByteArray& envelope);
+    };
+
     bool verify(const QByteArray& key, const QByteArray& signature, const char* name, const QByteArray& bytes);
 }
