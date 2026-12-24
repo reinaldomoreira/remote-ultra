@@ -478,14 +478,15 @@ export function inviteAnswer(session, envelope) {
   const answer = parse(bytes);
   if (answer.reply_to !== parse(session.ask).id) refuse('wrong_answer');
   if (session.over) return { code: 'ended' };
-  if (answer.code === 'waiting' && isHex(answer.nonce, 32)) {
+  if (answer.code === 'waiting' && isHex(answer.nonce, 32) && isCertificate(answer.certificate)) {
     session.waiting ??= bytes; // only the first: a second one could be made to give any number
     if (session.waiting.equals(bytes)) return { code: 'waiting', check: inviteCheck(session.ask, bytes, session.nonce) };
   }
   session.over = true;
   if (answer.code === 'refused' || answer.code === 'busy') return { code: answer.code };
-  if (answer.code === 'approved' && session.waiting && isName(answer.name) && isCertificate(answer.certificate)) {
-    return { code: 'approved', name: answer.name, certificate: answer.certificate, addresses: usableAddresses(answer.addresses) };
+  if (answer.code === 'approved' && session.waiting && isName(answer.name)) {
+    // Only the certificate that the number covers: one in this answer could be another computer's
+    return { code: 'approved', name: answer.name, certificate: parse(session.waiting).certificate, addresses: usableAddresses(answer.addresses) };
   }
   return { code: 'ended' };
 }
