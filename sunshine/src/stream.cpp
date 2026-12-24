@@ -542,6 +542,7 @@ namespace stream {
       std::unique_ptr<platf::deinit_t> qos;  ///< Lifetime guard for video-socket QoS configuration.
 
       std::optional<remote_ultra::adaptive_bitrate::stream_t> adaptive_bitrate;  ///< Bitrate controller; empty when disabled.
+      std::chrono::steady_clock::time_point next_ping;  ///< When the bitrate controller needs a new round trip time.
       safe::mail_raw_t::event_t<int> bitrate_events;  ///< Event carrying the bitrate the encoder must switch to, in kbps.
     } video;  ///< Video worker thread state for the active stream.
 
@@ -580,6 +581,7 @@ namespace stream {
     std::uint32_t launch_session_id;  ///< RTSP launch-session ID associated with this stream.
     std::string client_cert;  ///< PEM certificate for the paired client owning the stream.
     bool is_monitor {};  ///< Whether the session shows a monitor and outlives the app.
+    int appid {};  ///< Application id it was launched with.
     std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive, or its real one in the client's app list.
     std::shared_ptr<const remote_ultra::access::handle_t> permission;  ///< What the client may do, updated while it streams.
     remote_ultra::access::level_e access_level {};  ///< Access last applied; used only by the control thread once started.
@@ -1320,7 +1322,22 @@ namespace stream {
       input::release(session->input);
       input::terminate_gamepads(session->client_cert);
     } else if (level < previous) {
-      input::release(session->input);
+      input::release(session->input, level < remote_ultra::access::level_e::gamepad);
+    }
+    if (session->state == session::state_e::RUNNING && remote_ultra::virtual_display::privacy_lost()) {
+      BOOST_LOG(info) << "Ending a stream: privacy mode is on and the last virtual monitor is gone"sv;
+      session::end(*session);
+    }
+  }
+
+  /**
+   * @brief Unplug the gamepads kept from an earlier stream of a client that may not use them any more.
+   *
+   * @param session Session that starts; the control stream must not know it yet.
+   */
+  void unplug_refused_gamepads(const session_t &session) {
+    if (session.access_level < remote_ultra::access::level_e::gamepad) {
+      input::release(session.input, true);
     }
   }
 
@@ -1382,6 +1399,9 @@ namespace stream {
       BOOST_LOG(debug) << "type [IDX_REQUEST_IDR_FRAME]"sv;
 
       session->video.idr_events->raise(true);
+      if (session->video.adaptive_bitrate) {
+        session->video.adaptive_bitrate->on_keyframe_request();
+      }
     });
 
     server->map(packetTypes[IDX_INVALIDATE_REF_FRAMES], [&](session_t *session, const std::string_view &payload) {
@@ -1395,6 +1415,9 @@ namespace stream {
         << "lastFrame [" << lastFrame << ']';
 
       session->video.invalidate_ref_frames_events->raise(std::make_pair(firstFrame, lastFrame));
+      if (session->video.adaptive_bitrate) {
+        session->video.adaptive_bitrate->on_invalidation();
+      }
     });
 
     server->map(packetTypes[IDX_INPUT_DATA], [&](session_t *session, const std::string_view &payload) {
@@ -1553,6 +1576,11 @@ namespace stream {
             }
 
             if (session->control.peer && session->video.adaptive_bitrate) {
+              // ENet pings only a silent peer, so its smoothed round trip time would show a queue many seconds late
+              if (now >= session->video.next_ping) {
+                enet_peer_ping(session->control.peer);
+                session->video.next_ping = now + 100ms;
+              }
               const std::chrono::milliseconds rtt {session->control.peer->roundTripTime};
               if (const auto bitrate = session->video.adaptive_bitrate->update(now, rtt)) {
                 BOOST_LOG(debug) << "Adaptive bitrate: "sv << *bitrate << " kbps, round trip "sv << rtt.count() << " ms"sv;
@@ -2594,12 +2622,11 @@ namespace stream {
 #endif
 
     bool virtual_monitor_streamed() {
+      bool exists = remote_ultra::virtual_display::in_use();
 #ifdef SUNSHINE_TESTS
-      if (pretend_virtual_monitor) {
-        return any_running();
-      }
+      exists = exists || pretend_virtual_monitor;
 #endif
-      return any_running() && remote_ultra::virtual_display::in_use();
+      return exists && (any_running() || rtsp_stream::launch_pending());
     }
 
     /**
@@ -2625,6 +2652,14 @@ namespace stream {
      */
     const std::string &client_cert(session_t &session) {
       return session.client_cert;
+    }
+
+    bool is_monitor(const session_t &session) {
+      return session.is_monitor;
+    }
+
+    int appid(const session_t &session) {
+      return session.appid;
     }
 
     /**
@@ -2698,7 +2733,7 @@ namespace stream {
 #endif
         } else if (app != proc::proc_t::state_e::busy) {
           // We have no app running and also no clients anymore.
-          revert_display_config = true;
+          revert_display_config = !virtual_monitor_streamed();
           input::terminate_gamepads();
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
           // No app exit resets the tray after a monitor session.
@@ -2731,6 +2766,7 @@ namespace stream {
 
       const auto addr = boost::asio::ip::make_address(addr_string);
       session.input = input::alloc(session.mail, session.input_session_id, session.is_monitor ? session.config.monitor.output_name : std::string {}, session.access_level == remote_ultra::access::level_e::full || !any_running());
+      unplug_refused_gamepads(session);
       session.control.expected_peer_address = addr_string;
       BOOST_LOG(debug) << "Expecting incoming session connections from "sv << addr_string;
 
@@ -2757,6 +2793,7 @@ namespace stream {
       if (!session.is_monitor) {
         ++running_app_sessions;
       }
+      remote_ultra::virtual_display::started(session.display_lease);
 
       // If this is the first session, invoke the platform callbacks
       if (++running_sessions == 1) {
@@ -2781,6 +2818,7 @@ namespace stream {
       session->launch_session_id = launch_session.id;
       session->client_cert = launch_session.client_cert;
       session->is_monitor = launch_session.is_monitor;
+      session->appid = launch_session.appid;
       session->display_lease = launch_session.display_lease;
       session->permission = remote_ultra::access::handle(launch_session.client_cert);
       session->access_level = session->permission->level();
@@ -2881,6 +2919,7 @@ namespace stream {
     session->access_level = session->permission->level();
     session->is_monitor = true;
     session->input = input::alloc(session->mail, cert, "monitor");
+    unplug_refused_gamepads(*session);
     session->videoThread = std::jthread {[]() {
     }};
     session->audioThread = std::jthread {[]() {
@@ -2888,6 +2927,20 @@ namespace stream {
     session->controlEnd.raise(true);
     session->state = session::state_e::RUNNING;
     return session;
+  }
+
+  /**
+   * @brief Turn a session of test_monitor_session() into another one.
+   *
+   * @param session Session to change.
+   * @param appid Application id it was launched with.
+   * @param is_monitor Whether it still shows a monitor.
+   */
+  void test_describe_session(session_t &session, int appid, bool is_monitor) {
+    session.appid = appid;
+    if (std::exchange(session.is_monitor, is_monitor) && !is_monitor) {
+      ++session::running_app_sessions;
+    }
   }
 
   void test_apply_access(session_t &session) {

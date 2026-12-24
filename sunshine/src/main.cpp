@@ -14,6 +14,7 @@
 // platform includes
 #ifdef __APPLE__
   #include "platform/macos/misc.h"
+  #include "remote_ultra/macos/gamepads.h"
   #include "remote_ultra/macos/host_hooks.h"
   #include "remote_ultra/macos/stock.h"
 
@@ -29,9 +30,6 @@
 
 // lib includes
 #include <rs.h>
-#ifdef _WIN32
-  #include <libvirtualhid/license.hpp>
-#endif
 
 // local includes
 #include "confighttp.h"
@@ -46,6 +44,7 @@
 #include "process.h"
 #include "remote_ultra/tls_settings.h"
 #include "remote_ultra/virtual_display_manager.h"
+#include "remote_ultra/windows/gamepads.h"
 #include "remote_ultra/windows/stock.h"
 #include "system_tray.h"
 #include "updates.h"
@@ -309,13 +308,15 @@ int main(int argc, char *argv[]) {
     return exit_code;
   }
 
-  config::select_all_gamepad_drivers_if_licensed(lvh::get_license_status().license.licensed());
+  remote_ultra::gamepads::use_available_driver();
 #endif
 
 #ifdef __APPLE__
   if (remote_ultra::stock::blocks_start()) {
     return 0;  // not a failure, or launchd would start us again and again
   }
+
+  remote_ultra::gamepads::turn_off();
 #endif
 
   // Adding guard here first as it also performs recovery after crash,
@@ -531,10 +532,6 @@ int main(int argc, char *argv[]) {
 
   if (tray_is_enabled && config::sunshine.system_tray) {
     BOOST_LOG(info) << "Starting system tray"sv;
-#if defined(_WIN32) || defined(__APPLE__)
-    system_tray::prepare_tray_virtualhid_license();
-    system_tray::prepare_tray_virtualhid_driver();
-#endif
 #ifdef _WIN32
     // TODO: Windows has a weird bug where when running as a service and on the first Windows boot,
     // the tray icon would not appear even though Sunshine is running correctly otherwise.
@@ -596,9 +593,12 @@ int main(int argc, char *argv[]) {
   if (update_worker.joinable()) {
     update_worker.join();
   }
+  // The virtual monitors go as soon as no session runs: a request that the other threads still handle can take longer
+  // than the forced shutdown allows.
+  rtspThread.join();
+  remote_ultra::virtual_display::shutdown();
   httpThread.join();
   configThread.join();
-  rtspThread.join();
 
   task_pool.stop();
   task_pool.join();

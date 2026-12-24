@@ -54,6 +54,14 @@ namespace remote_ultra::stream_access {
   const std::list<stream_t> &streams();
 
   /**
+   * @brief Hash a text.
+   *
+   * @param text Text to hash.
+   * @return Lowercase hexadecimal SHA-256.
+   */
+  std::string sha256(std::string_view text);
+
+  /**
    * @brief Derive the token that ties a request to one live stream.
    *
    * @param key Raw `rikey` bytes of the stream.
@@ -75,7 +83,7 @@ namespace remote_ultra::stream_access {
    * @brief Check whether a stream may use the features beside it. mutex() must be locked.
    *
    * @param stream Stream to check.
-   * @return True while it is running and its client has full access: these features are no less than typing.
+   * @return True while it is running and its client has full access, on a host that lets clients type: these features are no less than that.
    */
   bool may_use(const stream_t &stream);
 

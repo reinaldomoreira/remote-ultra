@@ -16,7 +16,6 @@
 
 // local includes
 #include "clipboard.h"
-#include "src/config.h"
 #include "stream_access.h"
 
 using namespace std::literals;
@@ -120,16 +119,6 @@ namespace remote_ultra::clipboard {
     }
 
     /**
-     * @brief Check whether a stream may use the clipboard. The state must be locked.
-     *
-     * @param stream Stream to check.
-     * @return True while it may use the features beside it, on a host that lets clients type: reading and pasting are no less than that.
-     */
-    bool has_access(const stream_t &stream) {
-      return config::input.keyboard && stream_access::may_use(stream);
-    }
-
-    /**
      * @brief Make an item the latest one and send it to the clients waiting for it. The state must be locked.
      *
      * @param content Validated item.
@@ -146,7 +135,7 @@ namespace remote_ultra::clipboard {
       for (auto &[stream, session] : state().sessions) {
         if (session.waiter && stream->cert != latest->origin) {
           const auto waiter = std::exchange(session.waiter, nullptr);
-          if (has_access(*stream)) {
+          if (stream_access::may_use(*stream)) {
             reply(waiter, status_e::success_ok, &latest->content);
           } else {
             reply(waiter, status_e::client_error_forbidden);
@@ -161,7 +150,7 @@ namespace remote_ultra::clipboard {
      * @return True while the clipboard is in use.
      */
     bool any_access() {
-      return std::ranges::any_of(stream_access::streams(), has_access);
+      return std::ranges::any_of(stream_access::streams(), stream_access::may_use);
     }
 
     /**
@@ -240,29 +229,35 @@ namespace remote_ultra::clipboard {
     server.config.max_request_streambuf_size = max_body_size;
 
     auto &resource = server.resource["^/remote-ultra/clipboard$"];
-    resource["GET"] = resource["POST"] = [desktop = std::move(desktop), started = std::make_shared<bool>(false)](const response_t &response, const request_t &request) {
-      // The tray creates the Qt application after this server starts, so ask again until it is there.
-      // Not under the lock: the desktop thread needs it to answer.
-      if (!*started) {
-        *started = desktop.start(
-          [](content_t content) {
-            const std::scoped_lock lock {stream_access::mutex()};
-            if (any_access() && validate(content) == status_e::success_no_content) {
-              publish(std::move(content), std::nullopt);
-            }
-          },
-          []() {
-            const std::scoped_lock lock {stream_access::mutex()};
-            return any_access();
-          }
-        );
+    resource["GET"] = resource["POST"] = [desktop = std::move(desktop)](const response_t &response, const request_t &request) {
+      const auto authorize = [&request]() {
+        return stream_access::authorize(request->header, nvhttp::client_cert(*request));
+      };
+      bool is_wanted;
+      {
+        const std::scoped_lock lock {stream_access::mutex()};
+        is_wanted = authorize() != nullptr;
       }
+      // Not under the lock: the desktop thread needs it to answer.
+      // Every time: the tray creates the Qt application after this server starts, and GNOME shares only while it is used.
+      const bool is_started = is_wanted && desktop.start(
+        [](content_t content) {
+          const std::scoped_lock lock {stream_access::mutex()};
+          if (any_access() && validate(content) == status_e::success_no_content) {
+            publish(std::move(content), std::nullopt);
+          }
+        },
+        []() {
+          const std::scoped_lock lock {stream_access::mutex()};
+          return any_access();
+        }
+      );
 
       const std::scoped_lock lock {stream_access::mutex()};
-      const auto *const stream = stream_access::authorize(request->header, nvhttp::client_cert(*request));
-      if (!stream || !config::input.keyboard) {
+      const auto *const stream = authorize();
+      if (!stream) {
         reply(response, status_e::client_error_forbidden);
-      } else if (!*started) {
+      } else if (!is_started) {
         reply(response, status_e::server_error_not_implemented);
       } else if (request->method == "GET") {
         get(response, request, *stream);

@@ -1,4 +1,21 @@
 #include "keymap.h"
+#include "x11keypad.h"
+
+#ifdef Q_OS_WIN32
+#include <windows.h>
+
+namespace {
+    // For the characters that Windows makes from the next keys
+    void holdAltGr(bool down)
+    {
+        BYTE keys[256];
+        if (GetKeyboardState(keys)) {
+            keys[VK_CONTROL] = keys[VK_MENU] = keys[VK_RMENU] = down ? 0x80 : 0;
+            SetKeyboardState(keys);
+        }
+    }
+}
+#endif
 
 KeyMap::Os KeyMap::clientOs()
 {
@@ -29,9 +46,21 @@ KeyMap::KeyMap(Os client, Os host, bool matchShortcuts, bool characters)
     : m_Client(client),
       m_CommandToCtrl(matchShortcuts && client == Os::MacOS && (host == Os::Windows || host == Os::Linux)),
       m_CtrlToCommand(matchShortcuts && client != Os::MacOS && host == Os::MacOS),
+      // A Mac's own shortcuts are Cmd too: without it Cmd+C would type a c on a Mac host. Elsewhere the right one is the Win key.
+      m_LocalGui(client == Os::MacOS && host == Os::MacOS ? KMOD_NONE : m_CommandToCtrl ? KMOD_RGUI : KMOD_GUI),
       // Linux hosts type text as Ctrl+Shift+U codes, which many apps ignore
       m_Characters(characters && (host == Os::Windows || host == Os::MacOS))
 {
+    X11Keypad::watch(); // before the gamepads are looked for: SDL2 drops the events that wait
+}
+
+KeyMap::~KeyMap()
+{
+#ifdef Q_OS_WIN32
+    if (m_AltGrHeld) {
+        holdAltGr(false); // or the next windows of this thread see Ctrl down
+    }
+#endif
 }
 
 bool KeyMap::sendsCharacters() const
@@ -98,10 +127,10 @@ bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, b
 
     // Without capture, this computer handles the GUI keys itself
     if (!systemKeysCaptured) {
-        if (!wasSent && (key.scancode == SDL_SCANCODE_RGUI || (key.scancode == SDL_SCANCODE_LGUI && !m_CommandToCtrl))) {
+        if (gui && !wasSent && (m_LocalGui & (key.scancode == SDL_SCANCODE_LGUI ? KMOD_LGUI : KMOD_RGUI))) {
             return false;
         }
-        key.mod &= m_CommandToCtrl ? ~KMOD_RGUI : ~KMOD_GUI;
+        key.mod &= ~m_LocalGui;
     }
     if (gui && pressed) {
         m_HeldGui.insert(key.scancode);
@@ -142,6 +171,13 @@ bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, b
     // it as MODIFIER_ALT.
     if (physical.scancode == SDL_SCANCODE_RALT ||
             (m_Client == Os::MacOS && physical.scancode == SDL_SCANCODE_LALT)) {
+#ifdef Q_OS_WIN32
+        // SDL takes the captured keys away from Windows, which then makes characters without AltGr: 'q' instead of '/'
+        if (pressed ? systemKeysCaptured : m_AltGrHeld) {
+            m_AltGrHeld = pressed;
+            holdAltGr(pressed);
+        }
+#endif
         return false;
     }
     if (physical.mod & KMOD_MODE) {

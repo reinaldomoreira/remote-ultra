@@ -77,6 +77,19 @@ private slots:
         QCOMPARE(spy.count(), found ? 1 : 0);
     }
 
+    void messagesNameTheHost()
+    {
+        qputenv("REMOTE_ULTRA_LAUNCHED", "1");
+        const auto host = QSharedPointer<NvComputer>::create();
+        host->uuid = "id-1";
+        host->name = "desk";
+        ComputerManager manager;
+        manager.hosts = { host };
+
+        QCOMPARE(ComputerSeeker(&manager, "id-1").computerName(), "desk");
+        QCOMPARE(ComputerSeeker(&manager, "unknown").computerName(), "unknown");
+    }
+
     void onlyWhatTheUserTypedIsLookedUp_data()
     {
         QTest::addColumn<bool>("launched");

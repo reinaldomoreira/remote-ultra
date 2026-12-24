@@ -6,6 +6,7 @@
 
 // standard includes
 #include <atomic>
+#include <functional>
 #include <memory>
 
 // local includes
@@ -25,4 +26,11 @@ namespace remote_ultra::virtual_display {
    * @param shutdown_event Event raised when the host should exit.
    */
   void run_main_event_loop(std::shared_ptr<safe::event_t<bool>> shutdown_event);
+
+  /**
+   * @brief Run a task while the main thread keeps serving events; without it, removed monitors never seem to go.
+   *
+   * @param task Runs on another thread. Call this on the main thread, after its event loop ended.
+   */
+  void serve_events_during(const std::function<void()> &task);
 }  // namespace remote_ultra::virtual_display

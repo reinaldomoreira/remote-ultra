@@ -69,6 +69,7 @@ final class KeyBar extends HorizontalScrollView {
         }
     }
 
+    // shortcut: keeps its size when the stream moves to a display of another density; build it anew if that is too small or large
     private TextView add(String label) {
         final float density = getResources().getDisplayMetrics().density;
         final TextView view = new TextView(getContext());

@@ -153,7 +153,7 @@ public class HostTrustTest {
         assertRefused(selfSigned, null);
     }
 
-    private static class NoClientCertificate implements LimelightCryptoProvider {
+    static class NoClientCertificate implements LimelightCryptoProvider {
         @Override
         public X509Certificate getClientCertificate() {
             return null;

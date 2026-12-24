@@ -13,6 +13,7 @@
 // local includes
 #include "pipewire.cpp"
 #include "src/globals.h"
+#include "src/remote_ultra/linux/clipboard_portal.h"
 
 namespace {
   // Portal configuration constants
@@ -592,6 +593,7 @@ namespace portal {
     GDBusProxy *screencast_proxy = nullptr;
     GDBusProxy *remote_desktop_proxy = nullptr;
     std::string session_handle;
+    remote_ultra::clipboard::portal::loan_t clipboard;
 
     /**
      * @brief Close the portal session created for the current connection.
@@ -784,6 +786,9 @@ namespace portal {
     portal_start_e start_portal_session(GMainLoop *loop, const gchar *session_path, std::vector<pipewire_streaminfo_t> &out_pipewire_streams, bool use_screencast, bool allow_start_timeout) {
       GDBusProxy *proxy = use_screencast ? screencast_proxy : remote_desktop_proxy;
       const char *session_type = use_screencast ? "ScreenCast" : "RemoteDesktop";
+      if (!use_screencast) {
+        clipboard.request(conn, session_path);
+      }
 
       dbus_response_t response {};
       g_autofree gchar *request_token = nullptr;
@@ -830,6 +835,7 @@ namespace portal {
         BOOST_LOG(error) << "[portalgrab] " << session_type << " Start: no streams in response"sv;
         return portal_start_e::no_streams;
       }
+      clipboard.started(dict, !restore_token_t::empty());
 
       if (const gchar *new_token = nullptr; g_variant_lookup(dict, "restore_token", "s", &new_token) && new_token && new_token[0] != '\0' && restore_token_t::get() != new_token) {
         restore_token_t::set(new_token);
@@ -1158,7 +1164,7 @@ namespace portal {
       pipewire.set_negotiate_maxframerate(negotiate_maxframerate.load());
 
       // Return values for pipewire init
-      out_pipewire_fd = dbus.pipewire_fd;
+      out_pipewire_fd = std::exchange(dbus.pipewire_fd, -1);  // PipeWire closes it
       out_pipewire_node = stream.pipewire_node;
       out_pipewire_object_serial = stream.pipewire_object_serial;
       // Set/update basic stream parameters on display_t

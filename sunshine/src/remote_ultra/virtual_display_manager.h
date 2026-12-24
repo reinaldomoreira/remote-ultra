@@ -40,6 +40,9 @@ namespace remote_ultra::virtual_display {
     std::function<settings_t()> settings;  ///< Returns the current settings.
     std::function<void(std::chrono::milliseconds, std::function<void()>)> later;  ///< Runs a function after a delay, never inline.
     std::function<bool()> settle_displays;  ///< Finishes display changes that would later undo a new monitor; returns whether there were any.
+    std::function<std::string()> blocker = []() {
+      return std::string {};
+    };  ///< Explains a missing backend to the client, if a setting is the reason.
   };
 
   /**
@@ -72,6 +75,36 @@ namespace remote_ultra::virtual_display {
     std::shared_ptr<void> startup(bool headless_monitor);
 
     /**
+     * @brief Decide about a session that may not have a virtual monitor of its own.
+     *
+     * @param appid Application id it asked for.
+     * @return Why the session must be refused, or nothing.
+     */
+    std::optional<std::string> admit_limited(int appid) const;
+
+    /**
+     * @brief Implementation of virtual_display::privacy_lost().
+     *
+     * @return Whether it is.
+     */
+    bool privacy_lost() const;
+
+    /**
+     * @brief Implementation of virtual_display::is_lease().
+     *
+     * @param lease What keeps a session's monitor alive, if anything.
+     * @return Whether it is one of ours.
+     */
+    bool is_lease(const std::shared_ptr<void> &lease) const;
+
+    /**
+     * @brief Implementation of virtual_display::started().
+     *
+     * @param lease What keeps the session's monitor alive, if anything.
+     */
+    void started(const std::shared_ptr<void> &lease);
+
+    /**
      * @brief Check whether this host can create virtual monitors right now.
      *
      * @return Whether there is a backend.
@@ -100,7 +133,7 @@ namespace remote_ultra::virtual_display {
     std::vector<std::string> selectors();
 
     /**
-     * @brief Remove every monitor and the backend.
+     * @brief Remove every monitor and the backend, for good: later sessions get none.
      */
     void shutdown();
 
@@ -136,7 +169,8 @@ namespace remote_ultra::virtual_display {
     std::uint64_t last_lease_ = 0;
     bool dark_ = false;  // the physical monitors may be off
     bool watching_ = false;  // a check of the physical monitors is scheduled
-    bool used_ = false;  // a client had a monitor since the last lock
+    std::atomic_bool used_ = false;  // a client saw a monitor since the last lock
+    bool stopped_ = false;  // shutdown() ran
   };
 
   /**
@@ -177,6 +211,28 @@ namespace remote_ultra::virtual_display {
   bool leased();
 
   /**
+   * @brief Check whether privacy mode is on without a virtual monitor, so that the host's screens show what is streamed.
+   *
+   * @return Whether that is so. Never waits.
+   */
+  bool privacy_lost();
+
+  /**
+   * @brief Check whether what keeps a session's monitor alive keeps a virtual one. Never waits.
+   *
+   * @param lease The session's `display_lease`.
+   * @return Whether it does.
+   */
+  bool is_lease(const std::shared_ptr<void> &lease);
+
+  /**
+   * @brief Note that a session started. Only then does the host lock once its virtual monitor is gone. Never waits.
+   *
+   * @param lease The session's `display_lease`.
+   */
+  void started(const std::shared_ptr<void> &lease);
+
+  /**
    * @brief List the live virtual monitors. Waits for one that is being created.
    *
    * @return Their selectors, which name them on the capture side.
@@ -184,7 +240,7 @@ namespace remote_ultra::virtual_display {
   std::vector<std::string> selectors();
 
   /**
-   * @brief Remove every monitor; call it on exit, once nothing else runs.
+   * @brief Remove every monitor; call it on exit, once no session runs. A launch that is still being handled gets none.
    */
   void shutdown();
 }  // namespace remote_ultra::virtual_display

@@ -35,6 +35,7 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "remote_ultra/account.h"
 #include "remote_ultra/clipboard.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/files.h"
@@ -43,6 +44,7 @@
 #include "remote_ultra/monitors.h"
 #include "remote_ultra/pairing_source.h"
 #include "remote_ultra/reachability.h"
+#include "remote_ultra/state_file.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
 #include "stream.h"
@@ -229,6 +231,7 @@ namespace nvhttp {
     std::string cert;  ///< Certificate PEM string or path.
     bool enabled = true;  ///< Whether this persisted client entry may connect.
     remote_ultra::access::grant_t grant = {};  ///< What the client may do, and until when.
+    std::optional<bool> before_leaving = {};  ///< See `remote_ultra::access::device_t`.
   };
 
   /**
@@ -313,15 +316,16 @@ namespace nvhttp {
    * @return True when it was written.
    */
   bool save_state() {
+    const std::scoped_lock lock {remote_ultra::state_file::mutex};
     pt::ptree root;
 
-    if (fs::exists(config::nvhttp.file_state)) {
-      try {
+    try {
+      if (fs::exists(config::nvhttp.file_state)) {
         pt::read_json(config::nvhttp.file_state, root);
-      } catch (std::exception &e) {
-        BOOST_LOG(error) << "Couldn't read "sv << config::nvhttp.file_state << ": "sv << e.what();
-        return false;
       }
+    } catch (std::exception &e) {
+      BOOST_LOG(error) << "Couldn't read "sv << config::nvhttp.file_state << ": "sv << e.what();
+      return false;
     }
 
     root.erase("root"s);
@@ -340,18 +344,21 @@ namespace nvhttp {
       const bool limited = grant.level != remote_ultra::access::level_e::full || grant.expires_at != 0;
       // Upstream, which would give full control to a limited client, sees it as disabled.
       named_cert_node.put("enabled"s, named_cert.enabled && !limited);
-      if (limited) {
+      if (limited || named_cert.before_leaving) {
         named_cert_node.put("remote_ultra.enabled"s, named_cert.enabled);
         named_cert_node.put("remote_ultra.access"s, std::string {remote_ultra::access::to_string(grant.level)});
         named_cert_node.put("remote_ultra.granted_at"s, grant.granted_at);
         named_cert_node.put("remote_ultra.expires_at"s, grant.expires_at);
+        if (named_cert.before_leaving) {
+          named_cert_node.put("remote_ultra.before_leaving"s, *named_cert.before_leaving);
+        }
       }
       named_cert_nodes.push_back(std::make_pair(""s, named_cert_node));
     }
     root.add_child("root.named_devices"s, named_cert_nodes);
 
     try {
-      pt::write_json(config::nvhttp.file_state, root);
+      remote_ultra::state_file::write(config::nvhttp.file_state, root);
     } catch (std::exception &e) {
       BOOST_LOG(error) << "Couldn't write "sv << config::nvhttp.file_state << ": "sv << e.what();
       return false;
@@ -377,7 +384,7 @@ namespace nvhttp {
    * @return The same client.
    */
   remote_ultra::access::device_t to_device(const named_cert_t &client) {
-    return {client.cert, client.uuid, client.name, client.enabled, client.grant};
+    return {client.cert, client.uuid, client.name, client.enabled, client.grant, client.before_leaving};
   }
 
   /**
@@ -393,7 +400,9 @@ namespace nvhttp {
     }
     const auto now = remote_ultra::access::now().utc;
     const auto &grant = client.grant;
-    remote_ultra::connection_log::add(config::nvhttp.file_state, {now, event, client.name, client.uuid, address, grant.level, grant.expires_at == 0 ? 0 : grant.expires_at - now});
+    const auto level = client.enabled ? grant.level : remote_ultra::access::level_e::none;
+    const auto left = grant.expires_at > now ? grant.expires_at - now : remote_ultra::connection_log::access_over;
+    remote_ultra::connection_log::add(config::nvhttp.file_state, {now, event, client.name, client.uuid, address, level, client.enabled && grant.expires_at != 0 ? left : 0});
   }
 
   /**
@@ -519,6 +528,9 @@ namespace nvhttp {
           named_cert.grant.granted_at = access->get<std::int64_t>("granted_at", 0);
           // Unreadable means already over, not endless
           named_cert.grant.expires_at = access->get<std::int64_t>("expires_at", 1);
+          if (const auto before_leaving = access->get_optional<bool>("before_leaving")) {
+            named_cert.before_leaving = *before_leaving;
+          }
         }
         client.named_devices.emplace_back(named_cert);
       }
@@ -1540,6 +1552,20 @@ namespace nvhttp {
   }
 
   /**
+   * @brief Hand a session to the RTSP server and keep the display settings it applied.
+   *
+   * @param session Session about to start.
+   * @param configured Whether it applied them.
+   */
+  void raise_launch(const std::shared_ptr<rtsp_stream::launch_session_t> &session, bool configured) {
+    rtsp_stream::launch_session_raise(session);
+    // The timer of an earlier launch may have scheduled a revert since, which would undo them
+    if (configured && config::video.dd.configuration_option != config::video_t::dd_t::config_option_e::disabled) {
+      display_device::cancel_pending_revert();
+    }
+  }
+
+  /**
    * @brief Launch the requested application for a GameStream session.
    *
    * @param host_audio Host audio.
@@ -1602,6 +1628,21 @@ namespace nvhttp {
       return;
     }
 
+    if (rtsp_stream::launch_pending_by_another(last_verified_client_cert)) {
+      tree.put("root.gamesession", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", "Another device is connecting. Try again in a moment.");
+
+      return;
+    }
+
+    // The host may not have noticed yet that the client lost its connection. The old session would keep its virtual
+    // monitor, with the windows on it, and the client would get another one.
+    if (is_monitor && rtsp_stream::terminate_monitor_session(last_verified_client_cert, (int) appid) && remote_ultra::virtual_display::in_use()) {
+      // Its end scheduled a revert, which would drop that monitor. This session, or its failure, brings another.
+      revert_display_configuration = display_device::cancel_pending_revert();
+    }
+
     const bool no_active_sessions {rtsp_stream::session_count() == 0};
     const bool full_access = access == remote_ultra::access::level_e::full;
     if (no_active_sessions && full_access) {
@@ -1623,7 +1664,8 @@ namespace nvhttp {
       return;
     }
 
-    if (may_configure_display(*launch_session)) {
+    const bool configures_display = may_configure_display(*launch_session);
+    if (configures_display) {
       // The display should be restored in case something fails as there are no other app sessions.
       revert_display_configuration = true;
 
@@ -1681,7 +1723,7 @@ namespace nvhttp {
     );
     tree.put("root.gamesession", 1);
 
-    rtsp_stream::launch_session_raise(launch_session);
+    raise_launch(launch_session, configures_display);
 
     // Stream was started successfully, we will revert the config when the app or session terminates
     revert_display_configuration = false;
@@ -1731,6 +1773,14 @@ namespace nvhttp {
       return;
     }
 
+    if (rtsp_stream::launch_pending_by_another(last_verified_client_cert)) {
+      tree.put("root.resume", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", "Another device is connecting. Try again in a moment.");
+
+      return;
+    }
+
     // Newer Moonlight clients send localAudioPlayMode on /resume too,
     // so we should use it if it's present in the args and there are
     // no active sessions we could be interfering with.
@@ -1758,7 +1808,8 @@ namespace nvhttp {
     // We want to prepare display only if there are no active app sessions at
     // the moment. This should be done before probing encoders as it could
     // change the active displays.
-    if (may_configure_display(*launch_session)) {
+    const bool configures_display = may_configure_display(*launch_session);
+    if (configures_display) {
       display_device::configure_display(config::video, *launch_session);
     }
 
@@ -1799,7 +1850,7 @@ namespace nvhttp {
     );
     tree.put("root.resume", 1);
 
-    rtsp_stream::launch_session_raise(launch_session);
+    raise_launch(launch_session, configures_display);
   }
 
   /**
@@ -1825,8 +1876,9 @@ namespace nvhttp {
 
     const auto access = client_access();
     const bool full_access = access == remote_ultra::access::level_e::full;
-    if (full_access && proc::proc.running() > 0) {
-      rtsp_stream::terminate_sessions();
+    if (proc::proc.running() > 0) {
+      // As when the app ends by itself, the monitor sessions go on. A stock client closed its own before it asks.
+      rtsp_stream::terminate_app_sessions(full_access ? std::string_view {} : last_verified_client_cert);
     } else {
       // Only monitor sessions run without an app, and other clients may have theirs open.
       rtsp_stream::terminate_sessions_by_cert(last_verified_client_cert);
@@ -1834,12 +1886,12 @@ namespace nvhttp {
 
     // A guest may close what they could have opened, once nobody uses it.
     const auto running_app = proc::proc.running();
-    if (running_app > 0 && (full_access || (rtsp_stream::session_count() == 0 && !rtsp_stream::launch_pending() && remote_ultra::access::may_launch(access, proc::proc.get_apps(), running_app)))) {
+    if (running_app > 0 && (full_access || (rtsp_stream::app_session_count() == 0 && !rtsp_stream::launch_pending() && remote_ultra::access::may_launch(access, proc::proc.get_apps(), running_app)))) {
       proc::proc.terminate();
     }
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
-    if (rtsp_stream::session_count() == 0 && (full_access || proc::proc.running() == 0)) {
+    if (rtsp_stream::session_count() == 0 && (full_access || proc::proc.running() == 0) && !stream::session::virtual_monitor_streamed()) {
       display_device::revert_configuration();
     }
   }
@@ -2050,6 +2102,7 @@ namespace nvhttp {
     const auto clipboard = remote_ultra::clipboard::mount(https_server);
     const auto microphone = remote_ultra::microphone::mount(https_server);
     const auto files = remote_ultra::files::mount(https_server);
+    const auto account = remote_ultra::account::start();
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);
@@ -2128,8 +2181,14 @@ namespace nvhttp {
     std::lock_guard lock {client_auth_mutex()};
     for (auto &named_cert : client_root.named_devices) {
       if (named_cert.uuid == uuid) {
-        named_cert.enabled = enabled;
+        const bool switched = std::exchange(named_cert.enabled, enabled) != enabled;
+        if (named_cert.before_leaving) {
+          named_cert.before_leaving = enabled;
+        }
         rebuild_client_cert_chain();
+        if (switched) {
+          record_access(remote_ultra::connection_log::event_e::changed, named_cert);
+        }
         return save_state();
       }
     }
@@ -2159,6 +2218,55 @@ namespace nvhttp {
       return std::nullopt;
     }
     return to_device(*client);
+  }
+
+  bool update_account_clients(const std::vector<remote_ultra::access::device_t> &pair, const std::function<bool(remote_ultra::access::device_t &)> &unpair) {
+    using remote_ultra::connection_log::event_e;
+    std::lock_guard lock {client_auth_mutex()};
+    auto &clients = client_root.named_devices;
+    std::vector<named_cert_t> kept;
+    for (auto &client : clients) {
+      auto device = to_device(client);
+      if (unpair(device)) {
+        record_access(event_e::removed, client);
+        continue;
+      }
+      client.before_leaving = device.before_leaving;
+      if (std::exchange(client.enabled, device.enabled) != device.enabled) {
+        record_access(event_e::changed, client);
+      }
+      kept.push_back(client);
+    }
+    clients = kept;
+    rebuild_client_cert_chain();  // before saving, which can take long
+
+    std::vector<std::pair<event_e, named_cert_t>> opened;
+    for (const auto &device : pair) {
+      const auto certificate = crypto::x509(device.cert);
+      const auto known = std::ranges::find_if(clients, [&certificate](const named_cert_t &client) {
+        const auto existing = crypto::x509(client.cert);
+        return existing && X509_cmp(existing.get(), certificate.get()) == 0;
+      });
+      if (known == clients.end()) {
+        opened.emplace_back(event_e::approved, clients.emplace_back(named_cert_t {device.name, device.uuid, device.cert, device.enabled, device.grant}));
+      } else if (const auto before_leaving = std::exchange(known->before_leaving, std::nullopt)) {
+        if (std::exchange(known->enabled, *before_leaving) != *before_leaving) {
+          opened.emplace_back(event_e::changed, *known);
+        }
+      }
+    }
+
+    // Also when nothing changed here: an earlier change may not be in the file yet.
+    const bool saved = save_state();
+    if (saved) {
+      for (const auto &[event, client] : opened) {
+        record_access(event, client);
+      }
+    } else {
+      clients = std::move(kept);
+    }
+    rebuild_client_cert_chain();
+    return saved;
   }
 
   /**

@@ -67,6 +67,7 @@
 #include "streaming/session.h"
 #include "settings/streamingpreferences.h"
 #include "gui/sdlgamepadkeynavigation.h"
+#include "remote_ultra/account.h"
 #include "remote_ultra/brand.h"
 #include "remote_ultra/product.h"
 #include "remote_ultra/settingsimport.h"
@@ -917,10 +918,19 @@ int main(int argc, char *argv[])
 #endif
     }
 
-    SettingsImport::run();
+    const bool settingsReady = SettingsImport::run();
 
     // Apply the initial translation based on user preference
     StreamingPreferences::get()->retranslate();
+
+    if (!settingsReady) {
+        const QString text = QCoreApplication::translate("SettingsImport", "Another Moonlight process is still preparing the settings and does not answer. Close it, or restart this computer, and try again.");
+        qCritical().noquote() << text;
+        if (commandLineParserResult != GlobalCommandLineParser::ListRequested) {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, qPrintable(QCoreApplication::applicationName()), text.toUtf8().constData(), nullptr);
+        }
+        return 1;
+    }
 
     // Trickily declare the translation for dialog buttons
     QCoreApplication::translate("QPlatformTheme", "&Yes");
@@ -1019,6 +1029,7 @@ int main(int argc, char *argv[])
                                                        return StreamingPreferences::get(qmlEngine);
                                                    });
 
+    Account::registerType();
     Product::registerType();
     Updater::registerType();
 

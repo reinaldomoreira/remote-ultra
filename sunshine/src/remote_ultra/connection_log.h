@@ -21,6 +21,8 @@ namespace remote_ultra::connection_log {
   constexpr std::int64_t max_age = 90 * 24 * 60 * 60;  ///< Seconds an entry is shown. It is erased from the file up to a day of use later.
   constexpr std::size_t max_entries_per_device = 200;  ///< Connections kept per device. What the owner did is not counted, so a device cannot push it out.
 
+  constexpr std::int64_t access_over = -1;  ///< Duration of a grant whose time had passed when it was recorded.
+
   /**
    * @brief What happened.
    */
@@ -42,7 +44,7 @@ namespace remote_ultra::connection_log {
     std::string id;  ///< Identifier of the device.
     std::string address;  ///< Address it connected from, if known.
     access::level_e level;  ///< Its access.
-    std::int64_t duration = 0;  ///< Seconds the stream lasted or, for a grant, that the access lasts; 0 for no limit.
+    std::int64_t duration = 0;  ///< Seconds the stream lasted or, for a grant, that the access lasts; 0 for no limit, negative when it is over.
   };
 
   /**

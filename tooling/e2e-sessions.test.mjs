@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { captureErrors, displays, joinProblems, joinReport, lostFrames, monitors, pinnedSessions, requestedApps, wrongDisplay } from './e2e-sessions.mjs';
+import {
+  captureErrors, captures, displays, joinProblems, joinReport, lostFrames, monitors, pinnedSessions, requestedApps, virtualProblems, wrongDisplay,
+} from './e2e-sessions.mjs';
 
 const device = (id, name, x, y) => `  {
     "device_id": "${id}",
@@ -94,4 +96,41 @@ test('joinProblems rejects a new picture that the guest got before the first cli
 test('joinProblems reports a break of the first client', () => {
   const after = sent(9.5, 1, 60, ' Dupe') + sent(11.5, 101, 1, ' Dupe');
   assert.deepEqual(joinProblems(joinReport(still, after)), ['the first client had a break of 2.5 s']);
+});
+
+const real = { monitor: 'MONITOR\\MSH062E\\{4d36}\\0001', x: -1024, y: 0, width: 1024, height: 768, hz: 64 };
+const added = { monitor: 'MONITOR\\MTT1337\\{4d36}\\0002', x: 0, y: 0, width: 1920, height: 1080, hz: 60 };
+const asked = { width: 1920, height: 1080, hz: 60 };
+
+test('captures reads size and place', () => {
+  const log = 'Capture size       : 1024x768\nOffset             : 0x0\nVirtual Desktop    : 1x1\nCapture size       : 1920x1080\r\nOffset             : 1024x0\r\n';
+  assert.deepEqual(captures(log), [{ width: 1024, height: 768, x: 0, y: 0 }, { width: 1920, height: 1080, x: 1024, y: 0 }]);
+});
+
+const captured = (...places) => places.map(([size, offset]) => `Capture size : ${size}\nOffset : ${offset}\n`).join('');
+const own = captured(['1920x1080', '1024x0']);
+const session = 'Session pinned to monitor [{b}]\n';
+
+test('virtualProblems accepts the monitor asked for when the host captured it', () => {
+  assert.deepEqual(virtualProblems([asked], [real, added], session + own), []);
+});
+
+test('virtualProblems rejects another refresh rate', () => {
+  assert.match(virtualProblems([{ ...asked, hz: 120 }], [real, added], session + own)[0], /asked for 1920x1080@120, Windows has 1920x1080@60/);
+});
+
+test('virtualProblems rejects a screen that is not virtual', () => {
+  assert.match(virtualProblems([asked], [{ ...real, ...asked }], '')[0], /no virtual monitor/);
+});
+
+test('virtualProblems rejects a session that captured another screen, whatever the encoder tests captured before', () => {
+  assert.match(virtualProblems([asked], [real, added], own + session + captured(['1024x768', '0x0']))[0], /never captured the virtual monitor of 1920x1080 at 1024x0/);
+});
+
+test('virtualProblems rejects another client whose monitor is not captured again', () => {
+  const second = { ...added, x: 1920, width: 1600, height: 900 };
+  const both = [asked, { width: 1600, height: 900, hz: 60 }];
+  const log = session + captured(['1600x900', '2944x0']);
+  assert.deepEqual(virtualProblems(both, [real, added, second], own + log), []);
+  assert.match(virtualProblems(both, [real, added, second], log)[0], /never captured the virtual monitor of 1920x1080 at 1024x0/);
 });

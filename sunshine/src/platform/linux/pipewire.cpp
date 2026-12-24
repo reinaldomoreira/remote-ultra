@@ -549,6 +549,13 @@ namespace pipewire {
   public:
     pipewire_t():
         loop(pw_thread_loop_new("Pipewire thread", nullptr)) {
+      if (!loop) {
+        // Every encoder that is probed gets here
+        if (static std::atomic_bool logged; !logged.exchange(true)) {
+          BOOST_LOG(error) << "[pipewire] Cannot capture through PipeWire, its thread loop could not be created: "sv << strerror(errno) << ". Its SPA plugins may be missing (package libspa-0.2-modules on Debian and Ubuntu)."sv;
+        }
+        return;
+      }
       stream_data.loop = loop;
       BOOST_LOG(debug) << "[pipewire] Start PW thread loop"sv;
       pw_thread_loop_start(loop);
@@ -556,6 +563,9 @@ namespace pipewire {
 
     ~pipewire_t() {
       BOOST_LOG(debug) << "[pipewire] Destroying pipewire_t"sv;
+      if (!loop) {
+        return;
+      }
       pw_thread_loop_lock(loop);
 
       // Lock the frame mutex to stop fill_img
@@ -684,6 +694,13 @@ namespace pipewire {
       stream_data.shared->has_streamed.store(false);
       stream_data.shared->buffer_type.store(SPA_ID_INVALID);
 
+      if (!loop) {
+        if (stream_fd >= 0) {
+          close(stream_fd);
+        }
+        return -1;
+      }
+
       pw_thread_loop_lock(loop);
       BOOST_LOG(debug) << "[pipewire] Setup PW context"sv;
       context = pw_context_new(pw_thread_loop_get_loop(loop), nullptr, 0);
@@ -732,6 +749,10 @@ namespace pipewire {
      * @return 0 when the PipeWire stream is configured; nonzero on negotiation failure.
      */
     int ensure_stream(const platf::mem_type_e mem_type, const uint32_t width, const uint32_t height, const AVRational target_framerate, const struct dmabuf_format_info_t *dmabuf_infos, const int n_dmabuf_infos, const bool display_is_nvidia) {
+      if (!loop) {
+        return -1;
+      }
+
       pw_thread_loop_lock(loop);
       int result = 0;
       if (!stream_data.stream) {
@@ -1084,6 +1105,10 @@ namespace pipewire {
      * @return Capture status, including reinit if the buffer storage changed.
      */
     platf::capture_e fill_img(platf::img_t *img, uint32_t buffer_type) {
+      if (!loop) {
+        return platf::capture_e::capture_error;
+      }
+
       pw_thread_loop_lock(loop);
       std::scoped_lock lock(stream_data.frame_mutex);
 
@@ -1627,7 +1652,8 @@ namespace pipewire {
       platf::desktop_geometry_t desktop;
       for (const auto &monitor : wl::monitors()) {
         desktop.add(monitor->viewport);
-        if (monitor->viewport.offset_x == offset_x && monitor->viewport.offset_y == offset_y && ((monitor->viewport.width == width && monitor->viewport.height == height) || (monitor->viewport.logical_width == width && monitor->viewport.logical_height == height))) {
+        // The picture of a rotated and scaled monitor has neither its mode's size nor its logical one, only its name tells
+        if ((!output_name.empty() && monitor->name == output_name) || (monitor->viewport.offset_x == offset_x && monitor->viewport.offset_y == offset_y && ((monitor->viewport.width == width && monitor->viewport.height == height) || (monitor->viewport.logical_width == width && monitor->viewport.logical_height == height)))) {
           if (logical_width <= 0 || logical_height <= 0) {
             logical_width = monitor->viewport.logical_width;
             logical_height = monitor->viewport.logical_height;

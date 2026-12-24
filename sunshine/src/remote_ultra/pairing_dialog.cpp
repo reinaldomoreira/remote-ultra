@@ -92,7 +92,9 @@ namespace remote_ultra::pairing {
         level_->setObjectName(QStringLiteral("level"));
         level_->setAccessibleName(QStringLiteral("What the guest may do"));
         level_->addItem(QStringLiteral("View only"), QVariant::fromValue(static_cast<int>(access::level_e::view)));
+  #ifndef __APPLE__  // no gamepads there
         level_->addItem(QStringLiteral("Gamepad only"), QVariant::fromValue(static_cast<int>(access::level_e::gamepad)));
+  #endif
         level_->addItem(QStringLiteral("Full control"), QVariant::fromValue(static_cast<int>(access::level_e::full)));
         duration_->setObjectName(QStringLiteral("duration"));
         duration_->setAccessibleName(QStringLiteral("How long the guest has access"));

@@ -43,4 +43,27 @@ namespace remote_ultra::desktop_layout {
    * @param port Touch port of a stream; left alone while the layout is unknown.
    */
   void follow(input::touch_port_t &port);
+
+  /**
+   * @brief Check whether a capture must start again to take the layout, for a capture whose picture does not show it.
+   *
+   * @param monitor Its monitor when it started; without a logical size if no compositor was reachable.
+   * @param since revision() before the capture asked for the layout.
+   * @return `true` once a compositor sends the missing layout, or when the monitor was turned.
+   */
+  bool outdated(const platf::touch_port_t &monitor, unsigned since);
+
+  /**
+   * @brief Set the current layout and count it, unless it is empty.
+   *
+   * @param layout The new layout; an empty one while no compositor runs.
+   */
+  void publish(layout_t layout);
+
+  /**
+   * @brief Count the layouts seen so far.
+   *
+   * @return A number that only a compositor can change, so a capture that waits for it does not restart without one.
+   */
+  unsigned revision();
 }  // namespace remote_ultra::desktop_layout

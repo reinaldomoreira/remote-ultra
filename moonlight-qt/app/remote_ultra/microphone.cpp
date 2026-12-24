@@ -1,6 +1,8 @@
 #include "microphone.h"
+#include "audiosubsystem.h"
 #include "backend/nvhttp.h"
 #include "clipboardworker.h"
+#include "hostrequest.h"
 
 #include "SDL_compat.h"
 
@@ -109,14 +111,14 @@ MicrophoneSource MicrophoneData::systemSource()
     MicrophoneSource source;
     source.close = [capture]() {
         SDL_CloseAudioDevice(capture->device); // no callback runs after this
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        AudioSubsystem::quit();
     };
     source.open = [capture](std::function<void(const QByteArray&)> deliver) -> QString {
         const QString problem = microphoneProblem();
         if (!problem.isEmpty()) {
             return problem;
         }
-        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+        if (AudioSubsystem::init() != 0) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_InitSubSystem(SDL_INIT_AUDIO) failed: %s", SDL_GetError());
             return "The sound of this computer does not work.";
         }
@@ -134,7 +136,7 @@ MicrophoneSource MicrophoneData::systemSource()
         capture->device = SDL_OpenAudioDevice(nullptr, 1, &spec, nullptr, 0);
         if (capture->device == 0) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Failed to open the microphone: %s", SDL_GetError());
-            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            AudioSubsystem::quit();
             return "This computer has no microphone, or blocks it in its privacy settings.";
         }
         SDL_PauseAudioDevice(capture->device, 0);
@@ -383,25 +385,7 @@ QNetworkReply* MicrophoneWorker::post(int timeoutMs)
 
 QNetworkReply* MicrophoneWorker::request(const QByteArray& verb, int timeoutMs)
 {
-    QNetworkRequest request(m_Url);
-    request.setSslConfiguration(m_SslConfig);
-    request.setRawHeader("X-Remote-Ultra-Session", m_Token);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual); // as in NvHTTP
-#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    request.setTransferTimeout(timeoutMs);
-#endif
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-#endif
-
-    // No idle connections, as in ClipboardWorker
-#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, -1);
-#elif QT_VERSION >= QT_VERSION_CHECK(6, 3, 0)
-    request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute, 0);
-#endif
-
+    const QNetworkRequest request = HostRequest::create(m_Url, m_SslConfig, m_Token, timeoutMs);
     // Not post(), which wants a content type. An empty body still sends its length.
     QNetworkReply* reply = m_Nam->sendCustomRequest(request, verb, QByteArray());
     NvHTTP::pinServerCert(reply, m_ServerCert);

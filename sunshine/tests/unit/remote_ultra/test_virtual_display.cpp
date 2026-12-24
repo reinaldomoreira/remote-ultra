@@ -31,6 +31,7 @@ namespace {
    */
   struct host_t {
     bool supported {true};
+    std::string blocker;
     bool physical {true};
     bool leftovers {false};
     bool can_create {true};
@@ -169,6 +170,9 @@ namespace {
         host.settled = true;
         return std::exchange(host.pending_revert, false);
       },
+      .blocker = [this]() {
+        return host.blocker;
+      },
     })};
   };
 }  // namespace
@@ -276,7 +280,18 @@ TEST_F(VirtualDisplayTest, UnsupportedHostRefusesTheVirtualEntry) {
   host.supported = false;
   auto asked = session("a");
 
-  EXPECT_TRUE(manager->attach(asked, false));
+  EXPECT_EQ(manager->attach(asked, false), "This host can't create virtual monitors.");
+}
+
+TEST_F(VirtualDisplayTest, SettingThatPreventsVirtualMonitorsIsNamedToTheClient) {
+  host.supported = false;
+  host.blocker = "Wrong setting.";
+  auto asked = session("a");
+  EXPECT_EQ(manager->attach(asked, false), "This host can't create virtual monitors. Wrong setting.");
+
+  settings.privacy_mode = true;
+  auto desktop = session("a", 1);
+  EXPECT_EQ(manager->attach(desktop, false), "Privacy mode is on, but this host can't create virtual monitors. Wrong setting.");
 }
 
 TEST_F(VirtualDisplayTest, SessionsOfOneClientGetDifferentIds) {
@@ -449,6 +464,7 @@ TEST_F(VirtualDisplayTest, LastDisconnectLocksThenRemovesThenRelights) {
   auto second = session("b");
   EXPECT_FALSE(manager->attach(first, false));
   EXPECT_FALSE(manager->attach(second, true));
+  manager->started(first.display_lease);
   host.events.clear();
 
   first.display_lease.reset();
@@ -460,9 +476,73 @@ TEST_F(VirtualDisplayTest, LastDisconnectLocksThenRemovesThenRelights) {
   EXPECT_EQ(host.events, (events_t {"remove v1", "primary v2", "lock", "remove v2", "relight"}));
 }
 
+TEST_F(VirtualDisplayTest, OnlyItsOwnLeasesKeepAVirtualMonitor) {
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  EXPECT_TRUE(manager->is_lease(asked.display_lease));
+  EXPECT_FALSE(manager->is_lease(nullptr));
+  EXPECT_FALSE(manager->is_lease(std::make_shared<int>()));
+}
+
+TEST_F(VirtualDisplayTest, LaunchThatNeverStartedDoesNotLock) {
+  settings.lock_on_disconnect = true;
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  asked.display_lease.reset();
+  expire();
+
+  EXPECT_EQ(host.events, (events_t {"create v1", "remove v1"}));
+}
+
+TEST_F(VirtualDisplayTest, SessionWithoutAVirtualMonitorDoesNotLock) {
+  settings.lock_on_disconnect = true;
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  manager->started(nullptr);
+  manager->started(std::make_shared<int>());
+  asked.display_lease.reset();
+  expire();
+
+  EXPECT_EQ(std::ranges::count(host.events, "lock"), 0);
+}
+
+TEST_F(VirtualDisplayTest, LimitedAccessCreatesNoVirtualMonitor) {
+  EXPECT_FALSE(manager->admit_limited(1));
+  EXPECT_TRUE(manager->admit_limited(VIRTUAL_APPID));
+}
+
+TEST_F(VirtualDisplayTest, PrivacyModeAdmitsLimitedAccessOnlyBesideAVirtualMonitor) {
+  settings.privacy_mode = true;
+  EXPECT_TRUE(manager->admit_limited(1));
+
+  auto owner = session("a");
+  EXPECT_FALSE(manager->attach(owner, false));
+  EXPECT_FALSE(manager->admit_limited(1));
+}
+
+TEST_F(VirtualDisplayTest, BlockedPrivacyModeRefusesLimitedAccessWithItsReason) {
+  settings.privacy_mode = true;
+  settings.privacy_blocker = "bad driver";
+  EXPECT_EQ(manager->admit_limited(1), "bad driver");
+}
+
+TEST_F(VirtualDisplayTest, PrivacyIsLostWithTheLastVirtualMonitor) {
+  settings.privacy_mode = true;
+  auto owner = session("a");
+  EXPECT_FALSE(manager->attach(owner, false));
+  owner.display_lease.reset();
+  EXPECT_FALSE(manager->privacy_lost()) << "it still waits for its client";
+  expire();
+  EXPECT_TRUE(manager->privacy_lost());
+
+  settings.privacy_mode = false;
+  EXPECT_FALSE(manager->privacy_lost());
+}
+
 TEST_F(VirtualDisplayTest, HostIsNotLockedWithoutTheOption) {
   auto asked = session("a");
   EXPECT_FALSE(manager->attach(asked, false));
+  manager->started(asked.display_lease);
   asked.display_lease.reset();
   expire();
 
@@ -615,6 +695,7 @@ TEST_F(VirtualDisplayTest, FailedLockIsRetriedOnceBeforeTheScreensTurnOn) {
   host.failing_locks = 2;
   auto asked = session("a");
   EXPECT_FALSE(manager->attach(asked, false));
+  manager->started(asked.display_lease);
   host.events.clear();
   asked.display_lease.reset();
   expire();
@@ -656,6 +737,18 @@ TEST_F(VirtualDisplayTest, ShutdownRemovesMonitorsStillInUse) {
   EXPECT_EQ(host.events, (events_t {"create v1", "dark", "remove v1", "relight"}));
   asked.display_lease.reset();
   EXPECT_TRUE(tasks.empty());
+}
+
+TEST_F(VirtualDisplayTest, LaunchAfterTheShutdownGetsNoMonitor) {
+  manager->shutdown();
+  auto asked = session("a");
+  EXPECT_TRUE(manager->attach(asked, false));
+  EXPECT_FALSE(manager->available());
+
+  settings.privacy_mode = true;
+  auto desktop = session("a", 1);
+  EXPECT_TRUE(manager->attach(desktop, false));
+  EXPECT_TRUE(host.created.empty());
 }
 
 TEST(VirtualDisplayConfigTest, OptionsAreOffByDefault) {

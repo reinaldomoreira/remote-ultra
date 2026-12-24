@@ -2,24 +2,26 @@
 
 def ourVersion = rootProject.file('../moonlight-qt/app/version.txt').text.trim() // one version for host and clients
 def (major, minor, patch) = ourVersion.tokenize('.')*.toInteger()
+def brand = new groovy.json.JsonSlurper().parse(rootProject.file('../packaging/brand.json')) // the only place that holds the product's name
 
 android {
     defaultConfig {
+        buildConfigField "String", "HOMEPAGE", "\"${brand.homepage}\""
         versionName ourVersion
         versionCode major * 1000000 + minor * 1000 + patch // must grow with every version, or phones refuse the update
     }
     productFlavors {
         nonRoot {
-            applicationId "io.github.reinaldomoreira.remoteultra" // permanent once published
+            applicationId brand.id // permanent once published
         }
     }
     buildTypes {
         debug {
-            resValue "string", "app_label", "Remote Ultra"
+            resValue "string", "app_label", brand.name
         }
         release {
             applicationIdSuffix null
-            resValue "string", "app_label", "Remote Ultra"
+            resValue "string", "app_label", brand.name
         }
     }
 }
@@ -29,12 +31,18 @@ dependencies {
     // The version of okhttp in build.gradle
     testImplementation 'com.squareup.okhttp3:mockwebserver3:5.5.1'
     testImplementation 'com.squareup.okhttp3:okhttp-tls:5.5.1'
+    testImplementation 'net.sf.kxml:kxml2:2.3.0' // Android's own XML parser, which its stubs for tests leave out
+    testImplementation 'org.json:json:20250517' // the same for JSON
 }
 
-// Upstream's texts call the app Moonlight, in thirty languages. This overlays them with our name at build time.
+// Upstream's texts call the app Moonlight, in thirty languages, and our own have the name we started with. This overlays
+// them with the product's name at build time.
 abstract class RenameStringsTask extends DefaultTask {
     // As written in Latin, Hebrew and Tamil; not "Moonlight Internet Hosting Tool", which is another program
     static final String NAME = "(Moonlight|מונלייט|மூன்லைட்|நிலவொளி)(?! Internet| İnternet|互联网| இணைய)"
+
+    @Input
+    abstract Property<String> getProductName()
 
     @InputFiles
     @PathSensitive(PathSensitivity.RELATIVE)
@@ -48,13 +56,15 @@ abstract class RenameStringsTask extends DefaultTask {
         File out = outputDir.get().asFile
         out.deleteDir()
         strings.each { file ->
+            boolean ours = file.name != 'strings.xml' // these do speak of Moonlight, to credit it
+            def oldName = ours ? 'Remote Ultra' : NAME
             def renamed = file.getText('UTF-8').findAll(/(?s)<string name="\w+"[^>]*>.*?<\/string>/).findAll {
                 // These two speak of Moonlight's own servers and policy
-                it =~ NAME && !(it =~ /name="(nettest_text_inconclusive|summary_privacy_policy)"/)
+                it =~ oldName && !(it =~ /name="(nettest_text_inconclusive|summary_privacy_policy)"/)
             }
             if (renamed) {
-                def text = renamed.join('\n').replaceAll(NAME, 'Remote Ultra')
-                File target = new File(out, "${file.parentFile.name}/remote_ultra_renamed.xml")
+                def text = renamed.join('\n').replaceAll(oldName, productName.get())
+                File target = new File(out, "${file.parentFile.name}/${ours ? file.name : 'remote_ultra_renamed.xml'}")
                 target.parentFile.mkdirs()
                 target.setText("<resources>\n${text}\n</resources>\n", 'UTF-8')
             }
@@ -65,7 +75,8 @@ abstract class RenameStringsTask extends DefaultTask {
 androidComponents {
     onVariants(selector().withFlavor("root", "nonRoot")) { variant ->
         def renameStrings = tasks.register("rename${variant.name.capitalize()}Strings", RenameStringsTask) {
-            strings.from(fileTree('src/main/res') { include 'values*/strings.xml' })
+            productName.set(brand.name)
+            strings.from(fileTree('src/main/res') { include 'values*/strings.xml', 'values*/remote_ultra*.xml' })
         }
         variant.sources.res.addGeneratedSourceDirectory(renameStrings, { it.outputDir })
     }

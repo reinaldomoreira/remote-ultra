@@ -509,15 +509,15 @@ TEST_F(MicrophoneTest, BrokenDeviceIsNotOpenedAgainForLoweredAccess) {
   EXPECT_EQ(speaker.asked, 2) << "once for each client";
 }
 
-TEST_F(MicrophoneTest, HostThatRefusesTypingOnlyLetsTheMicrophoneBeTurnedOff) {
+TEST_F(MicrophoneTest, HostThatRefusesTypingRefusesTheMicrophoneAndSaysWhy) {
   const auto restore = util::fail_guard([keyboard = config::input.keyboard]() {
     config::input.keyboard = keyboard;
   });
   const auto stream = start_stream(first, "a");
-  EXPECT_EQ(ask("POST", first).status, "204");
   config::input.keyboard = false;
-  EXPECT_EQ(ask("POST", first).status, "403");
-  EXPECT_EQ(ask("DELETE", first).status, "204");
+  const auto answer = ask("POST", first);
+  EXPECT_EQ(answer.status, "403");
+  EXPECT_NE(answer.body.find("type"), std::string::npos);
 }
 
 TEST_F(MicrophoneTest, HostWithoutDeviceSaysWhatToInstall) {

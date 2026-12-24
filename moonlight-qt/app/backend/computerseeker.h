@@ -15,6 +15,9 @@ public:
 
     void start(int timeout);
 
+    // For messages: our own windows are given the id of a computer, not its name
+    QString computerName() const;
+
 signals:
     void computerFound(QSharedPointer<NvComputer> computer);
     void errorTimeout();

@@ -59,7 +59,7 @@ function format(seconds) {
               <td>{{ $t(`remote_ultra.connections_${entry.event}`) }}</td>
               <td>{{ entry.address }}</td>
               <td>{{ $t(`remote_ultra.access_${entry.level}`) }}</td>
-              <td>{{ entry.event === 'ended' || entry.duration > 0 ? format(entry.duration) : '' }}</td>
+              <td>{{ entry.duration < 0 ? $t('remote_ultra.access_expired') : entry.event === 'ended' || entry.duration > 0 ? format(entry.duration) : '' }}</td>
             </tr>
           </tbody>
         </table>
