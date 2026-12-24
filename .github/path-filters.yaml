@@ -38,6 +38,9 @@ android:
   - 'moonlight-android/**'
   - 'packaging/brand.json'
   - *version
+  - 'mailbox/*.mjs' # its tests join through it
+  - *account
+  - 'packaging/account-words*.txt'
 stream: # the unattended stream between host and client
   - *shared
   - *files
