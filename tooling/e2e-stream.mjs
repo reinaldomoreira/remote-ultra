@@ -130,6 +130,15 @@ export async function until(what, seconds, check) {
   throw new Error(`timed out after ${seconds}s: ${what}`);
 }
 
+// For xwininfo and xwd: a look at the whole screen fails when a window closes meanwhile
+export function look(command, ...args) {
+  for (let tries = 0; tries < 20; tries++) {
+    const { status, stdout } = spawnSync(command, args, { maxBuffer: 2 ** 26 });
+    if (status === 0) return stdout;
+  }
+  throw new Error(`${command} fails`);
+}
+
 const free = (port) => new Promise((done) => {
   const server = createServer().on('error', () => done(false));
   server.listen(port, '127.0.0.1', () => server.close(() => done(true)));

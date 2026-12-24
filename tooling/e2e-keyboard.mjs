@@ -23,7 +23,7 @@ import { LISTEN, options as networkOptions, startProxy } from './bad-network.mjs
 import { texts } from './e2e-android-keyboard.mjs';
 import { savedPem } from './e2e-files.mjs';
 import { count } from './e2e-sessions.mjs';
-import { CLIENT, HOST, settingsFile, stream, until } from './e2e-stream.mjs';
+import { CLIENT, HOST, look, settingsFile, stream, until } from './e2e-stream.mjs';
 
 const OS = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux';
 const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
@@ -121,7 +121,7 @@ async function openField(layout, hostPid) {
 async function openKeyboard(pid, posted) {
   const code = (key) => KEYS[key][{ linux: 0, windows: 1, macos: 2 }[OS]];
   if (OS === 'linux') {
-    const windows = execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' });
+    const windows = look('xwininfo', '-root', '-tree').toString();
     const window = new RegExp(` (0x[0-9a-f]+) "[^"]* - ${brand.name}"`).exec(windows)?.[1];
     if (!window) throw new Error(`the stream has no window:\n${windows}`);
     // The click makes the client capture the system's keys

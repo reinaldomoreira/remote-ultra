@@ -18,7 +18,7 @@ import { received as pointer } from './e2e-android-gestures.mjs';
 import { received as keyboard } from './e2e-android-keyboard.mjs';
 import { press, record, toneReport } from './e2e-microphone.mjs';
 import { monitors, pinnedSessions } from './e2e-sessions.mjs';
-import { settingsFile, stream, until } from './e2e-stream.mjs';
+import { look, settingsFile, stream, until } from './e2e-stream.mjs';
 
 const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 const MONITORS = { 1: { left: 0, color: 'c06020' }, 2: { left: 1280, color: '2060c0' } }; // of the host
@@ -66,14 +66,6 @@ export function colorAt(xwd, x, y) {
 
 const isColor = (found, wanted) => found.every((value, i) => Math.abs(value - parseInt(wanted.slice(i * 2, i * 2 + 2), 16)) < 24);
 
-// A look at the whole screen fails when a window closes meanwhile
-function look(command, ...args) {
-  for (let tries = 0; tries < 20; tries++) {
-    const { status, stdout } = spawnSync(command, args, { maxBuffer: 2 ** 26 });
-    if (status === 0) return stdout;
-  }
-  throw new Error(`${command} fails`);
-}
 const tree = () => look('xwininfo', '-root', '-tree').toString();
 const windows = () => streamWindows(tree());
 const place = (id) => geometry(run('xwininfo', '-id', id));
