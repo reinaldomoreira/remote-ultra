@@ -609,16 +609,12 @@ private slots:
         QCOMPARE(app.message(), QString()); // once
     }
 
-    void sheetGetsTheKeysBackFromAnotherDialog()
+    void sheetGetsTheKeysBackFromAPageBehindIt()
     {
         App app;
         app.makeSheet("");
-        const std::unique_ptr<QObject> other(App::evalIn(app.sheet(), "Qt.createQmlObject('NavigableMessageDialog { standardButtons: Dialog.Ok }', stackView)").value<QObject*>());
-        QVERIFY2(other, qPrintable(app.all.join('\n')));
-        QMetaObject::invokeMethod(other.get(), "open");
-        QTRY_VERIFY(other->property("opened").toBool());
-        QMetaObject::invokeMethod(other.get(), "close");
-        QTRY_VERIFY(!other->property("visible").toBool());
+        app.eval("stackView.currentItem.forceActiveFocus()");
+        QVERIFY(app.eval("stackView.activeFocus").toBool());
         QTRY_COMPARE(app.window->activeFocusItem(), app.item("saveButton"));
     }
 
