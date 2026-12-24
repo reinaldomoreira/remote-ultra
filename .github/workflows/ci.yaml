@@ -834,6 +834,14 @@ jobs:
           path: moonlight-android/app/build/outputs/apk/androidTest/nonRoot/debug/*.apk
           retention-days: 7
           if-no-files-found: error
+      - name: The build that targets Android 17 # see remote_ultra.gradle; it replaces the debug APK, uploaded above
+        run: ./gradlew -Ptarget37 assembleNonRootDebug
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-target37
+          path: moonlight-android/app/build/outputs/apk/nonRoot/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
       - name: Reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -1431,7 +1439,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35]
+        api: [30, 35, '37.0'] # the last one in short runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1454,6 +1462,11 @@ jobs:
         with:
           name: android-test-app
           path: test-app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.api == '37.0'
+        with:
+          name: android-target37
+          path: app-target37
       - name: Install the programs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1468,6 +1481,7 @@ jobs:
         with:
           api: ${{ matrix.api }}
       - name: The screens of the account # the test has the other devices and the mailbox in itself
+        if: matrix.api != '37.0'
         run: |
           id=$(jq -r .id packaging/brand.json)
           adb install app/*.apk
@@ -1506,9 +1520,18 @@ jobs:
             node tooling/e2e-android.mjs --apk "$@" --host /usr/bin/sunshine \
               --entries 'Desktop,Monitor 1,Monitor 2' --entry 'Monitor 2' --color 2060c0
           }
+          id=$(jq -r .id packaging/brand.json)
+          if [ ${{ matrix.api }} = 37.0 ]; then
+            phone app/*.apk --package "$id.debug"
+            adb uninstall "$id.debug"
+            # Only for the build that targets 37: Android gives it memory of another kind (memfd), and the policy of this
+            # image lacks the rule that lets its video decoder read that: no picture
+            adb shell su 0 setenforce 0
+            phone app-target37/*.apk --package "$id.debug" --target37
+            exit
+          fi
           phone moonlight.apk
           adb uninstall com.limelight
-          id=$(jq -r .id packaging/brand.json)
           phone app/*.apk --package "$id.debug" --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
           if [ -d app-release ]; then # what users get: shrinking may have removed code that is still needed
             keytool -genkeypair -keystore throwaway.jks -storepass throwaway -alias test -keyalg RSA -dname CN=test

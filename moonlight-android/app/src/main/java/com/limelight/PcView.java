@@ -24,6 +24,7 @@ import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
 import com.limelight.remote_ultra.AccountScreens;
 import com.limelight.remote_ultra.Internet;
+import com.limelight.remote_ultra.LocalNetwork;
 import com.limelight.remote_ultra.PairingRefusal;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.HelpLauncher;
@@ -177,6 +178,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
         noPcFoundLayout = findViewById(R.id.no_pc_found_layout);
         AccountScreens.addTo(noPcFoundLayout, this);
+        LocalNetwork.addTo(noPcFoundLayout, this);
         if (pcGridAdapter.getCount() == 0) {
             noPcFoundLayout.setVisibility(View.VISIBLE);
         }
