@@ -104,8 +104,9 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
         id = windows().find((window) => window.monitor === monitor)?.id;
         const at = id && spawnSync('xwininfo', ['-id', id], { encoding: 'utf8' });
         if (at?.status !== 0) return false;
-        const { x, y } = geometry(at.stdout);
-        color = colorAt(look('xwd', '-silent', '-root'), x + 100, y + 100);
+        const { x, y, height } = geometry(at.stdout);
+        // Low, as the pointer is still where it clicked in the app, and may be in the picture
+        color = colorAt(look('xwd', '-silent', '-root'), x + 100, y + height - 100);
         return isColor(color, MONITORS[monitor].color) && windows().some((window) => window.id === id);
       }).catch((error) => { throw new Error(`${error.message} of monitor ${monitor}: its window shows ${color}`); });
       return [monitor, id];
