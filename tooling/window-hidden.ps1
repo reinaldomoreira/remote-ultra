@@ -1,12 +1,14 @@
 # The stream's window of a client that hidden-desktop.ps1 runs and this computer's screens, in pixels, as JSON:
-# { "window": { "x", "y", "width", "height" }, "screens": [{ "x", "y", "width", "height", "scale" }] }
+# { "window": { "x", "y", "width", "height" }, "process", "screens": [{ "x", "y", "width", "height", "scale" }] }
 #   powershell -File tooling/window-hidden.ps1 <process id of hidden-desktop.ps1> [<x> <y> <width> <height>]
 # With a rectangle, first moves the window there, frame included. `window`, its content, is null while none is visible.
+#   powershell -File tooling/window-hidden.ps1 -Title <text> [<x> <y> <width> <height>]
+# the same for the stream's window on this desktop whose title begins with that text. `process` is the client's id.
 #   powershell -File tooling/window-hidden.ps1 -Virtual 2
 # first sets the number of screens that our virtual display driver, already installed, adds. It needs an administrator.
 #   powershell -File tooling/window-hidden.ps1 -Scale
 # first gives the last screen, counted from the left, the highest scaling that its resolution allows.
-param([int]$Program, [int]$X, [int]$Y, [int]$Width, [int]$Height, [switch]$Scale, [int]$Virtual = -1)
+param([int]$Program, [int]$X, [int]$Y, [int]$Width, [int]$Height, [switch]$Scale, [int]$Virtual = -1, [string]$Title)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -32,6 +34,8 @@ public static class HiddenWindow {
     [DllImport("shcore")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out int x, out int y);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
     [DllImport("user32")] static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32")] static extern int MapWindowPoints(IntPtr from, IntPtr to, ref Rect points, int count);
     [DllImport("user32", SetLastError = true)] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
@@ -55,30 +59,34 @@ public static class HiddenWindow {
         return found.OrderBy(one => one.Item1.all.left).ToList();
     }
 
-    public static object Look(string name, int x, int y, int width, int height) {
+    public static object Look(string name, string title, int x, int y, int width, int height) {
         object result = null;
-        int error = 0;
+        int error = 0, process = 0;
         // This thread may have windows on another desktop
         var thread = new Thread(() => {
             SetThreadDpiAwarenessContext((IntPtr) (-4)); // per monitor: real pixels
             object content = null;
             IntPtr desktop = name == "" ? IntPtr.Zero : OpenDesktop(name, 0, false, 0x10000000);
             // Not found: the program has not made its desktop yet
-            if (name != "" && (desktop != IntPtr.Zero || Marshal.GetLastWin32Error() != 2)) {
-                if (desktop == IntPtr.Zero || !SetThreadDesktop(desktop)) { error = Marshal.GetLastWin32Error(); return; }
+            if (title != "" || name != "" && (desktop != IntPtr.Zero || Marshal.GetLastWin32Error() != 2)) {
+                if (name != "" && (desktop == IntPtr.Zero || !SetThreadDesktop(desktop))) { error = Marshal.GetLastWin32Error(); return; }
                 EnumDesktopWindows(desktop, (window, data) => {
                     Rect rect;
                     var kind = new StringBuilder(32);
                     GetClassName(window, kind, 32);
                     if (!IsWindowVisible(window) || kind.ToString() != "SDL_app") return true; // not the app's own window
+                    var text = new StringBuilder(256);
+                    GetWindowText(window, text, 256);
+                    if (!text.ToString().StartsWith(title, StringComparison.Ordinal)) return true;
                     if (width > 0 && !SetWindowPos(window, IntPtr.Zero, x, y, width, height, 0x14)) error = Marshal.GetLastWin32Error();
                     GetClientRect(window, out rect);
                     MapWindowPoints(window, IntPtr.Zero, ref rect, 2);
                     content = Describe(rect);
+                    GetWindowThreadProcessId(window, out process);
                     return true;
                 }, IntPtr.Zero);
             }
-            result = new { window = content, screens = Monitors().Select(one => {
+            result = new { window = content, process, screens = Monitors().Select(one => {
                 var r = one.Item1.all;
                 return new { x = r.left, y = r.top, width = r.right - r.left, height = r.bottom - r.top, scale = one.Item2 };
             }).ToArray() };
@@ -124,4 +132,4 @@ if ($Virtual -ge 0) {
 }
 if ($Scale) { [HiddenWindow]::SetHighestScale() }
 $name = if ($Program) { "remote-ultra-$Program" } else { "" }
-ConvertTo-Json -Compress -Depth 4 ([HiddenWindow]::Look($name, $X, $Y, $Width, $Height))
+ConvertTo-Json -Compress -Depth 4 ([HiddenWindow]::Look($name, $Title, $X, $Y, $Width, $Height))

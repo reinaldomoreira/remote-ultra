@@ -5,19 +5,24 @@
 // The host's screen is a sway session with two 1280x720 monitors, each of its own color (MONITORS). The client's is an X
 // server of its own, with openbox and two 1920x1080 monitors side by side, DUMMY0 and DUMMY1. PulseAudio plays a tone of
 // 400 Hz into `speakers`, and has another sink as the default. .github/workflows/ci.yaml sets all that up.
-// On Windows, only what differs there: a window comes back where it was on the last screen, which gets another scaling than
-// the others, and on another one when that screen is gone. It adds two screens to the only one of the machine, with our virtual
-// display driver, which must be installed. It needs an administrator, and a machine that nobody is using.
+// On Windows: a window comes back where it was on the last screen, which gets another scaling than the others, and on another
+// one when that screen is gone. Then the mouse and the keyboard move between the windows of two monitors, and the menu. The host
+// is on the same desktop there: it does move the mouse, to a window on each of its two monitors that tells its clicks, but only
+// logs the keys, which would come back to the client that sent them. The sound is not tested: a runner has no device for it.
+// It adds two screens to the only one of the machine, with our virtual display driver, which must be installed. It needs an
+// administrator, and a machine that nobody is using.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { received as pointer } from './e2e-android-gestures.mjs';
 import { received as keyboard } from './e2e-android-keyboard.mjs';
+import { events, openKeyboard, sentKeys } from './e2e-keyboard.mjs';
 import { press, record, toneReport } from './e2e-microphone.mjs';
-import { monitors, pinnedSessions } from './e2e-sessions.mjs';
+import { count, monitors, pinnedSessions } from './e2e-sessions.mjs';
 import { look, settingsFile, stream, until } from './e2e-stream.mjs';
 
 const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
@@ -65,6 +70,23 @@ export function colorAt(xwd, x, y) {
 }
 
 const isColor = (found, wanted) => found.every((value, i) => Math.abs(value - parseInt(wanted.slice(i * 2, i * 2 + 2), 16)) < 24);
+
+// The bitrates that the clients asked for, in kbps
+const bitrates = (log) => [...log.matchAll(/Client configured bitrate is (\d+)/g)].map(([, kbps]) => Number(kbps));
+
+// Why a click in the middle of the window of monitor 1 or 2 and the key A did not go there and only there, as messages.
+// `clicks`: what click-probe.ps1 told of each monitor; `buttons` and `keys`: what the host received.
+export function inputProblems(monitor, { clicks, buttons, keys }) {
+  const out = [];
+  if (buttons !== 2) out.push(`the client sent ${buttons} mouse button events for one click`);
+  if (keys !== '41/0 -41/0') out.push(`the client sent these keys for one A: ${keys || 'none'}`);
+  const [first, second, ...more] = clicks[monitor];
+  if (!first?.down || !second?.up || more.length || Math.hypot(first.down[0] - PROBE.width / 2, first.down[1] - PROBE.height / 2) >= 4) {
+    out.push(`the click did not arrive in the middle of monitor ${monitor}`);
+  }
+  if (clicks[3 - monitor].length) out.push(`the click for monitor ${monitor} arrived on the other one`);
+  return out;
+}
 
 const tree = () => look('xwininfo', '-root', '-tree').toString();
 const windows = () => streamWindows(tree());
@@ -227,14 +249,13 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
 
   await press(id, MENU, 'Return', 'Down', 'Return');
   open = await opened('the menu switches to monitor 2', [2]);
-  const bitrates = () => [...hostLog().matchAll(/Client configured bitrate is (\d+)/g)].map(([, kbps]) => Number(kbps));
-  const before = bitrates();
+  const before = bitrates(hostLog());
   await press(open[2], MENU, 'Down', 'Return', 'Return'); // *Quality*, and its first item
   await closed(open[2]);
-  await until('the menu changes the quality', 30, () => bitrates().length > before.length);
+  await until('the menu changes the quality', 30, () => bitrates(hostLog()).length > before.length);
   open = await opened('the stream comes back', [2]);
-  console.log('quality:', before.at(-1), 'to', bitrates().at(-1));
-  if (!(bitrates().at(-1) < before.at(-1))) throw new Error('the quality is not lower');
+  console.log('quality:', before.at(-1), 'to', bitrates(hostLog()).at(-1));
+  if (!(bitrates(hostLog()).at(-1) < before.at(-1))) throw new Error('the quality is not lower');
   await use(2, open[2]);
   await quit(open[2]);
   await until('the host ends the last stream', 20, () => hostLog().split('CLIENT CONNECTED').length === hostLog().split('CLIENT DISCONNECTED').length);
@@ -243,36 +264,44 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
 
 const inside = (window, { x, y, width, height }) => window.x >= x && window.y >= y && window.x + window.width <= x + width && window.y + window.height <= y + height;
 
-async function useWindowsScreens({ dir, address, startClient, gone }) {
-  const script = (name, ...args) => execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL(name, import.meta.url)), ...args], { encoding: 'utf8' });
-  const look = (...args) => JSON.parse(script('window-hidden.ps1', ...args.map(String)));
-  // Now, because the host removes virtual screens when it starts
-  const setScreens = async (count) => {
-    look('-Virtual', count);
-    return until('Windows has the screens', 30, () => {
-      const { screens } = look();
-      return screens.length === count + 1 && screens;
-    });
-  };
+const powershell = (name, ...args) => ['powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL(name, import.meta.url)), ...args.map(String)]];
+const script = (...args) => execFileSync(...powershell(...args), { encoding: 'utf8' });
+const lookOnWindows = (...args) => JSON.parse(script('window-hidden.ps1', ...args));
+
+// The screens of this computer once our driver adds so many. With a host that runs: it removes them when it starts
+async function setScreens(added) {
+  lookOnWindows('-Virtual', added);
+  return until('Windows has the screens', 30, () => {
+    const { screens } = lookOnWindows();
+    return screens.length === added + 1 && screens;
+  });
+}
+
+async function listMonitors({ dir, address, startClient, gone }) {
+  const listing = startClient('list', ['list', address, '--csv']);
+  await until('the client lists the apps', 60, () => gone(listing));
+  return monitors(readFileSync(join(dir, 'list.out'), 'utf8'));
+}
+
+const STREAM = ['stream', '--resolution', '1280x720', '--fps', '30', '--display-mode', 'windowed', '--video-codec', 'H.264', '--video-decoder', 'software', '--audio-on-host'];
+
+async function useWindowsScreens(rig) {
+  const { address, startClient, gone } = rig;
   await setScreens(2);
-  const { screens } = look('-Scale');
+  const { screens } = lookOnWindows('-Scale');
   console.log('screens:', screens);
   const last = screens.at(-1);
   if (last.scale === screens[0].scale) throw new Error('the last screen has no scaling of its own');
 
-  const listing = startClient('list', ['list', address, '--csv']);
-  await until('the client lists the apps', 60, () => gone(listing));
-  const [monitor] = monitors(readFileSync(join(dir, 'list.out'), 'utf8'));
+  const [monitor] = await listMonitors(rig);
   const open = async () => {
-    const launcher = startClient('window', [
-      'stream', '--resolution', '1280x720', '--fps', '30', '--display-mode', 'windowed', '--video-codec', 'H.264', '--video-decoder', 'software', '--audio-on-host', '--', address, monitor.id,
-    ]);
+    const launcher = startClient('window', [...STREAM, '--', address, monitor.id]);
     const window = await until('the window', 60, () => {
       if (gone(launcher)) throw new Error('the client stopped');
-      return look('-Program', launcher.pid).window;
+      return lookOnWindows('-Program', launcher.pid).window;
     });
     await sleep(3000);
-    return { launcher, window: look('-Program', launcher.pid).window ?? window };
+    return { launcher, window: lookOnWindows('-Program', launcher.pid).window ?? window };
   };
   const close = async (launcher) => {
     script('close-hidden.ps1', String(launcher.pid));
@@ -282,9 +311,9 @@ async function useWindowsScreens({ dir, address, startClient, gone }) {
   const first = await open();
   console.log('first opened at', first.window);
   if (!inside(first.window, screens[0])) throw new Error('the window of the first monitor is not on the first screen');
-  const left = look('-Program', first.launcher.pid, '-X', last.x + 90, '-Y', last.y + 70, '-Width', 1000, '-Height', 540).window;
+  const left = lookOnWindows('-Program', first.launcher.pid, '-X', last.x + 90, '-Y', last.y + 70, '-Width', 1000, '-Height', 540).window;
   await sleep(2000);
-  const settled = look('-Program', first.launcher.pid).window;
+  const settled = lookOnWindows('-Program', first.launcher.pid).window;
   await close(first.launcher);
   const second = await open();
   console.log('moved to', left, 'settled at', settled, 'reopened at', second.window);
@@ -300,10 +329,117 @@ async function useWindowsScreens({ dir, address, startClient, gone }) {
   await setScreens(0);
 }
 
+async function useWindowsInput(rig, clients) {
+  const { address, hostLog, startClient } = rig;
+  const screens = await setScreens(2);
+  console.log('screens:', screens);
+  const last = screens.at(-1); // shows in no stream, and has the clients' windows, away from the host's clicks
+  const found = await listMonitors(rig);
+
+  const clicks = { 1: [], 2: [] };
+  let ready = false;
+  const probe = clients.probe = spawn(...powershell('click-probe.ps1', ...screens.slice(0, 2).map(({ x, y, width, height }) => [
+    x + (width - PROBE.width) / 2, y + (height - PROBE.height) / 2, PROBE.width, PROBE.height,
+  ].join())), { stdio: ['ignore', 'pipe', 'inherit'] });
+  createInterface({ input: probe.stdout }).on('line', (line) => {
+    const { window, ...event } = JSON.parse(line);
+    if (event.ready) ready = true;
+    else clicks[window + 1].push(event);
+  });
+  await until('the windows that tell the clicks', 30, () => ready);
+
+  const { keyboards, pids } = clients;
+  const window = (monitor, ...args) => lookOnWindows('-Title', `Monitor ${monitor} `, ...args);
+  const opened = async (what, monitor, open) => {
+    const connections = () => count(hostLog(), 'CLIENT CONNECTED');
+    const before = connections();
+    await open();
+    await until(what, 60, () => connections() > before && window(monitor).window);
+    await sleep(2000); // SDL replaces the window when the renderer starts
+    const width = Math.floor(last.width / 2);
+    const placed = window(monitor, '-X', last.x + width * (monitor - 1), '-Y', last.y, '-Width', width, '-Height', Math.floor(last.height / 2));
+    console.log(`${what}:`, placed.window);
+    pids.push(placed.process);
+    keyboards[monitor]?.close();
+    keyboards[monitor] = await openKeyboard(placed.process, false);
+    return placed.process;
+  };
+  const ended = (pid) => until('the client ends', 30, () => !isRunning(pid));
+  const use = async (monitor) => {
+    for (const list of Object.values(clicks)) list.length = 0;
+    const start = hostLog().length;
+    await keyboards[monitor].front(); // a click
+    await keyboards[monitor].send(events('KeyA'));
+    await sleep(1000);
+    const received = hostLog().slice(start);
+    const got = { clicks, buttons: count(received, '--begin mouse button packet--'), keys: sentKeys(received) };
+    console.log(`input in the window of monitor ${monitor}:`, JSON.stringify(got));
+    const problems = inputProblems(monitor, got);
+    if (problems.length) throw new Error(problems.join('; '));
+  };
+  const menu = async (monitor, keys) => {
+    await keyboards[monitor].front();
+    await keyboards[monitor].send(events(`ControlLeft+AltLeft+ShiftLeft+KeyO ${keys}`));
+  };
+  const quit = async (monitor, pid) => {
+    await menu(monitor, 'ArrowUp Enter'); // the last item
+    await ended(pid);
+  };
+
+  const start = (monitor) => opened(`monitor ${monitor}`, monitor, () => {
+    startClient(`monitor${monitor}`, [...STREAM, '--absolute-mouse', '--bitrate', '20000', '--', address, found[monitor - 1].id]);
+  });
+  const first = await start(1);
+  const second = await start(2);
+  await use(1);
+  await use(2);
+  await use(1);
+
+  await quit(2, second);
+  await use(1);
+  const switched = await opened('the menu switches to monitor 2', 2, () => menu(1, 'Enter ArrowDown Enter'));
+  await ended(first);
+  await use(2);
+  const before = bitrates(hostLog()).at(-1);
+  const lowered = await opened('the menu changes the quality', 2, () => menu(2, 'ArrowDown Enter Enter')); // *Quality*, and its first item
+  await ended(switched);
+  const after = bitrates(hostLog()).at(-1);
+  console.log('quality:', before, 'to', after);
+  if (!(after < before)) throw new Error('the quality is not lower');
+  await use(2);
+  await quit(2, lowered);
+  await until('the host ends the last stream', 20, () => count(hostLog(), 'CLIENT CONNECTED') === count(hostLog(), 'CLIENT DISCONNECTED'));
+  await setScreens(0);
+}
+
+function isRunning(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' } } });
   if (process.platform === 'win32') {
     await stream({ ...values, encoder: 'software', run: useWindowsScreens });
+    await stream({
+      ...values,
+      encoder: 'software',
+      hostSettings: { mouse: 'enabled' },
+      showClient: true,
+      run: async (rig) => {
+        const clients = { keyboards: {}, pids: [] };
+        try {
+          await useWindowsInput(rig, clients);
+        } finally {
+          clients.probe?.kill();
+          for (const keyboard of Object.values(clients.keyboards)) keyboard.close();
+          for (const pid of clients.pids) if (isRunning(pid)) process.kill(pid); // the menu starts clients that `stream` doesn't know
+        }
+      },
+    });
     console.log('PASS');
     return;
   }

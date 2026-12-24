@@ -28,7 +28,9 @@ public static class Keyboard {
     [DllImport("user32")] static extern uint MapVirtualKeyEx(uint code, uint kind, IntPtr layout);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
-    [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, out Rectangle area);
+    [DllImport("user32")] static extern bool GetClientRect(IntPtr window, out Rectangle area);
+    [DllImport("user32")] static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32")] static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32")] static extern IntPtr ActivateKeyboardLayout(IntPtr layout, uint flags);
@@ -48,10 +50,10 @@ public static class Keyboard {
         Console.WriteLine("{\"" + name + "\":\"" + string.Concat(value.Select(c => "\\u" + ((int)c).ToString("x4"))) + "\"}");
     }
 
+    // There, down and up in one event: a host on this computer moves the pointer away as soon as the client tells it of the first
     static void Click(int x, int y) {
-        Cursor.Position = new Point(x, y);
-        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
-        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        Rectangle all = SystemInformation.VirtualScreen;
+        mouse_event(0xC007, (uint)Math.Ceiling((x - all.X) * 65536.0 / all.Width), (uint)Math.Ceiling((y - all.Y) * 65536.0 / all.Height), 0, UIntPtr.Zero);
     }
 
     static void Field(string name) {
@@ -140,10 +142,12 @@ public static class Keyboard {
             string[] words = line.Split(' ');
             if (words[0] == "front") {
                 Rectangle area;
-                GetWindowRect(window, out area); // its width and height are the right and bottom edges
+                GetClientRect(window, out area);
+                var middle = new Point(area.Width / 2, area.Height / 2);
+                ClientToScreen(window, ref middle);
                 SetWindowPos(window, (IntPtr)(-1), 0, 0, 0, 0, 3); // above all others, for the click
                 Thread.Sleep(500);
-                Click((area.X + area.Width) / 2, (area.Y + area.Height) / 2); // makes the client capture the system's keys
+                Click(middle.X, middle.Y); // makes the client capture the system's keys
                 Thread.Sleep(500);
                 if (GetForegroundWindow() != window) Console.WriteLine("the client is not in front");
             }
@@ -178,6 +182,7 @@ public static class Keyboard {
         Exception error = null;
         // On a new thread: SetThreadDesktop refuses one that has windows
         var worker = new Thread(() => {
+            SetThreadDpiAwarenessContext((IntPtr)(-4)); // per monitor: real pixels
             try { if (what == "field") Field(argument); else Type(what == "post", argument); }
             catch (Exception e) { error = e; }
         });

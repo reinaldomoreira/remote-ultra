@@ -55,6 +55,7 @@ stream: # the unattended stream between host and client
   - 'tooling/macos-sound.swift'
   - 'tooling/e2e-windows.mjs'
   - 'tooling/window-hidden.ps1'
+  - 'tooling/click-probe.ps1'
   - 'tooling/close-hidden.ps1'
   - 'tooling/e2e-keyboard.mjs'
   - 'tooling/keyboard/**'
@@ -90,6 +91,7 @@ client-windows: # the client's windows, one per monitor, which only host and cli
   - 'moonlight-qt/app/gui/main.qml'
   - 'tooling/e2e-windows.mjs'
   - 'tooling/window-hidden.ps1'
+  - 'tooling/click-probe.ps1'
   - 'tooling/close-hidden.ps1'
 keyboard: # what the client's keys type on the host, which only both sides together can prove
   - 'sunshine/src/input.cpp'

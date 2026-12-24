@@ -33,12 +33,12 @@ const tool = (name) => fileURLToPath(new URL(`keyboard/${name}`, import.meta.url
 // Keys by position: evdev code, Windows scan code (0x100: extended), macOS key code
 const KEYS = {
   KeyA: [30, 0x1e, 0x00], KeyB: [48, 0x30, 0x0b], KeyC: [46, 0x2e, 0x08], KeyE: [18, 0x12, 0x0e], KeyI: [23, 0x17, 0x22],
-  KeyL: [38, 0x26, 0x25], KeyQ: [16, 0x10, 0x0c], KeyU: [22, 0x16, 0x20],
+  KeyL: [38, 0x26, 0x25], KeyO: [24, 0x18, 0x1f], KeyQ: [16, 0x10, 0x0c], KeyU: [22, 0x16, 0x20],
   KeyV: [47, 0x2f, 0x09], KeyW: [17, 0x11, 0x0d], KeyX: [45, 0x2d, 0x07], KeyY: [21, 0x15, 0x10], KeyZ: [44, 0x2c, 0x06],
   Digit1: [2, 0x02, 0x12], Digit2: [3, 0x03, 0x13], Digit6: [7, 0x07, 0x16], Minus: [12, 0x0c, 0x1b], Equal: [13, 0x0d, 0x18],
   BracketLeft: [26, 0x1a, 0x21], Semicolon: [39, 0x27, 0x29], Quote: [40, 0x28, 0x27], Backslash: [43, 0x2b, 0x2a], Slash: [53, 0x35, 0x2c],
   IntlBackslash: [86, 0x56, 0x0a], IntlRo: [89, 0x73, 0x5e], NumpadComma: [121, 0x7e, 0x5f], NumpadDecimal: [83, 0x53, 0x41],
-  Tab: [15, 0x0f, 0x30], ArrowRight: [106, 0x14d, 0x7c], NumLock: [69, 0x145, 0x47],
+  Tab: [15, 0x0f, 0x30], Enter: [28, 0x1c, 0x24], ArrowUp: [103, 0x148, 0x7e], ArrowDown: [108, 0x150, 0x7d], ArrowRight: [106, 0x14d, 0x7c], NumLock: [69, 0x145, 0x47],
   ShiftLeft: [42, 0x2a, 0x38], ControlLeft: [29, 0x1d, 0x3b], ControlRight: [97, 0x11d, 0x3e], AltLeft: [56, 0x38, 0x3a],
   AltRight: [100, 0x138, 0x3d], MetaLeft: [125, 0x15b, 0x37],
 };
@@ -118,7 +118,7 @@ async function openField(layout, hostPid) {
 }
 
 // Presses keys in the client. `posted`: on Windows, to its window on the hidden desktop. `send` takes [key, down] pairs
-async function openKeyboard(pid, posted) {
+export async function openKeyboard(pid, posted) {
   const code = (key) => KEYS[key][{ linux: 0, windows: 1, macos: 2 }[OS]];
   if (OS === 'linux') {
     const windows = look('xwininfo', '-root', '-tree').toString();
@@ -150,6 +150,7 @@ async function openKeyboard(pid, posted) {
   };
   if (!posted) await ask('front');
   return {
+    front: () => ask('front'),
     layout: (name) => ask(`layout ${LAYOUTS[name]}`),
     send: (list) => ask(list.map(([key, down]) => `${code(key).toString(16)}${down ? '+' : '-'}`).join(' ')),
     leave: () => ask('leave'),

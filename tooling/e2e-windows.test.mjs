@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { colorAt, geometry, screenOf, streamWindows, withSettings } from './e2e-windows.mjs';
+import { colorAt, geometry, inputProblems, screenOf, streamWindows, withSettings } from './e2e-windows.mjs';
 
 const { name } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 
@@ -35,4 +35,22 @@ test('colorAt finds a pixel behind the header and the color table', () => {
   for (const [index, value] of [[0, 104], [11, 32], [12, 8], [19, 2]]) header.writeUInt32BE(value, index * 4);
   const picture = Buffer.concat([header, Buffer.from('name'), Buffer.alloc(24), Buffer.from('000000000000000000000000c0602000', 'hex')]);
   assert.deepEqual(colorAt(picture, 1, 1), [0x20, 0x60, 0xc0]);
+});
+
+test('inputProblems accepts one click in the middle of its monitor and one key', () => {
+  const click = [{ down: [162, 89] }, { up: [0, 300] }]; // the pointer may have left when the button goes up
+  assert.deepEqual(inputProblems(2, { clicks: { 1: [], 2: click }, buttons: 2, keys: '41/0 -41/0' }), []);
+});
+
+test('inputProblems names what went elsewhere, got lost or came twice', () => {
+  const click = [{ down: [160, 90] }, { up: [160, 90] }];
+  assert.deepEqual(inputProblems(2, { clicks: { 1: click, 2: [] }, buttons: 4, keys: '' }), [
+    'the client sent 4 mouse button events for one click',
+    'the client sent these keys for one A: none',
+    'the click did not arrive in the middle of monitor 2',
+    'the click for monitor 2 arrived on the other one',
+  ]);
+  for (const wrong of [[...click, ...click], [{ down: [190, 90] }, { up: [190, 90] }], [{ down: [160, 90] }]]) {
+    assert.equal(inputProblems(1, { clicks: { 1: wrong, 2: [] }, buttons: 2, keys: '41/0 -41/0' }).length, 1);
+  }
 });
