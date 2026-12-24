@@ -396,13 +396,19 @@ final class AccountPage implements Account.Listener {
                 texts.get(R.string.remote_ultra_account_sheet_use) + "\n\n" + texts.get(R.string.remote_ultra_account_sheet_keep) + "\n";
     }
 
-    /** name: of the file, null if there is none. */
     void sheetSaved(String name) {
         if (sheet != null) {
-            sheet.notSaved = name == null;
-            if (name != null) {
-                sheet.files.add(name);
-            }
+            sheet.notSaved = false;
+            sheet.files.add(name);
+            changed.run();
+        }
+    }
+
+    /** lost: the name of the file that is gone, maybe with an older copy of the sheet. Null if there is none. */
+    void sheetNotSaved(String lost) {
+        if (sheet != null) {
+            sheet.notSaved = true;
+            sheet.files.remove(lost);
             changed.run();
         }
     }

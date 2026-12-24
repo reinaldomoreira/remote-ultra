@@ -25,9 +25,11 @@ import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.preference.PreferenceManager;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
@@ -44,6 +46,7 @@ import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -196,7 +199,14 @@ public final class AccountWalk extends Instrumentation {
         turn(false);
         press(KeyEvent.KEYCODE_BACK); // the only copy of the words doesn't go away
         node("1.  " + each[0]);
-        click(R.string.remote_ultra_account_wrote_them_down);
+        String next = text(R.string.remote_ultra_account_wrote_them_down);
+        touch(next, MotionEvent.FLAG_WINDOW_IS_OBSCURED);
+        node(text(R.string.remote_ultra_account_covered));
+        node(next);
+        shoot("covered");
+        touch(next, 0);
+        node(text(R.string.remote_ultra_account_code_use));
+        await("no word about another app", () -> find(text(R.string.remote_ultra_account_covered)) == null);
         save(mine.account.unsavedCode());
         shoot("code");
         click(R.string.remote_ultra_account_have_code);
@@ -390,6 +400,7 @@ public final class AccountWalk extends Instrumentation {
         String code = AccountFormat.recoveryCode(AccountFormat.raw(Json.parse(mine.read()).text("seed")));
         click(R.string.remote_ultra_account_leave);
         node(leaveQuestion());
+        assertUncovered(AccountScreens.instance.dialog.getWindow(), true);
         shoot("leave");
         turn(true);
         node(leaveQuestion());
@@ -464,7 +475,7 @@ public final class AccountWalk extends Instrumentation {
     private void notices() throws Exception {
         runOnMainSync(shown::finish);
         await("the settings", () -> shown instanceof StreamSettings);
-        boolean[] early = new boolean[1], uncovered = new boolean[1];
+        boolean[] early = new boolean[1];
         runOnMainSync(() -> { // on the other device
             AccountPeer tablet = peer("tablet");
             phone.account.showCode();
@@ -474,12 +485,10 @@ public final class AccountWalk extends Instrumentation {
             phone.account.approve(words);
             mailbox.loop.settle();
             mine.refresh();
-            AlertDialog dialog = AccountScreens.instance.dialog;
-            early[0] = dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled();
-            uncovered[0] = dialog.getWindow().getDecorView().getFilterTouchesWhenObscured();
+            early[0] = AccountScreens.instance.dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled();
         });
         assertFalse(early[0]);
-        assertTrue(uncovered[0]);
+        assertUncovered(AccountScreens.instance.dialog.getWindow(), false);
         String notice = text(R.string.remote_ultra_account_notice_device, "tablet") + "\n\n" + text(R.string.remote_ultra_account_notice_not_you);
         node(notice);
         await("the focus on the text, and not on the button", () -> {
@@ -678,14 +687,45 @@ public final class AccountWalk extends Instrumentation {
         });
     }
 
+    /** filters: also ignores touches through a window of another app. */
+    private static void assertUncovered(Window window, boolean filters) {
+        assertEquals(filters, window.getDecorView().getFilterTouchesWhenObscured());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            assertTrue(window.getAttributes().toString().contains("HIDE_NON_SYSTEM_OVERLAY_WINDOWS"));
+        }
+    }
+
+    /** With a finger, on the middle of a button. flags: as Android gives them with the touch. */
+    private void touch(String button, int flags) {
+        runOnMainSync(() -> {
+            ArrayList<View> found = new ArrayList<>();
+            View window = shown.getWindow().getDecorView();
+            window.findViewsWithText(found, button, View.FIND_VIEWS_WITH_TEXT);
+            View view = found.get(0);
+            view.requestRectangleOnScreen(new Rect(0, 0, view.getWidth(), view.getHeight()), true);
+            int[] place = new int[2];
+            view.getLocationInWindow(place);
+            MotionEvent.PointerProperties finger = new MotionEvent.PointerProperties();
+            finger.toolType = MotionEvent.TOOL_TYPE_FINGER;
+            MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+            at.x = place[0] + view.getWidth() / 2f;
+            at.y = place[1] + view.getHeight() / 2f;
+            long now = SystemClock.uptimeMillis();
+            for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                window.dispatchTouchEvent(MotionEvent.obtain(now, now, action, 1, new MotionEvent.PointerProperties[] {finger},
+                        new MotionEvent.PointerCoords[] {at}, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, flags));
+            }
+        });
+        drain();
+    }
+
     /** First it checks that nobody else can take a picture of a screen of the account, or lie over it. */
     private void shoot(String name) throws Exception {
         drain();
         boolean secret = shown instanceof AccountActivity;
         assertEquals(secret, (shown.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
-        assertEquals(secret, shown.getWindow().getDecorView().getFilterTouchesWhenObscured());
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            assertEquals(secret, shown.getWindow().getAttributes().toString().contains("HIDE_NON_SYSTEM_OVERLAY_WINDOWS"));
+        if (secret) {
+            assertUncovered(shown.getWindow(), true);
         }
         if (pictures == null) {
             return;

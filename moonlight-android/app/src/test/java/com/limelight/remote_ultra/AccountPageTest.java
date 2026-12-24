@@ -385,17 +385,32 @@ public class AccountPageTest {
         press("create");
         press("wordsNext");
 
-        page.sheetSaved(null);
+        page.sheetNotSaved(null);
         assertTrue(shows(R.string.remote_ultra_account_file_not_saved));
         page.sheetSaved("sheet.txt");
 
         assertFalse(shows(R.string.remote_ultra_account_file_not_saved));
         page.sheetSaved("et.txt");
-        page.sheetSaved(null);
+        page.sheetNotSaved(null);
         assertEquals("Saved: sheet.txt, et.txt", item("savedAs").text());
         String sheet = page.sheetText(this::text, "Remote Ultra", "24 December");
         assertTrue(sheet, sheet.startsWith("Remote Ultra: recovery code of your account\n24 December\n\n" + laptop.account.unsavedCode() + "\n\n"));
         assertFalse(sheet.contains(laptop.account.sheet().words()));
+    }
+
+    @Test
+    public void savedSheetThatIsLost_isNotCalledSaved() {
+        press("create");
+        press("wordsNext");
+        page.sheetSaved("sheet.txt");
+        page.sheetSaved("other.txt");
+
+        page.sheetNotSaved("sheet.txt"); // the second time over the same file
+
+        assertTrue(shows(R.string.remote_ultra_account_file_not_saved));
+        assertEquals("Saved: other.txt", item("savedAs").text());
+        page.sheetNotSaved("other.txt");
+        assertNull(item("savedAs"));
     }
 
     // Adding
