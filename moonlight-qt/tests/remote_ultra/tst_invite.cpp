@@ -495,6 +495,27 @@ private slots:
         QVERIFY(app.added.isEmpty());
     }
 
+    void certificateOfAnAuthorityEndsTheRequest()
+    {
+        // CN=host, issued by CN=other
+        const QByteArray issued =
+            "MIIBUTCB+KADAgECAgEBMAoGCCqGSM49BAMCMBAxDjAMBgNVBAMMBW90aGVyMCAXDTI2MTIyNDEzNDY1N1oYDzIxMjYxMTMwMTM0NjU3WjAPMQ"
+            "0wCwYDVQQDDARob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEAvU8u+65+q07P4Z6CUA4dkJO4frH9kQFJwfneC+0OTHQlXSX1UEelPD"
+            "kDviI+I6R1Do3zp7h+Fd6eHBcs15r6NCMEAwHQYDVR0OBBYEFJrCgKlWUsGsyS2gul2Nl2FfrQU1MB8GA1UdIwQYMBaAFJvUGOHWd7xVJalnD+"
+            "Kaf2ABF2RbMAoGCCqGSM49BAMCA0gAMEUCIQDUc8Bzcf+Ke+UVnYqcRbNdyHHUv2K7o9ZeAlzfNIU2rgIgDmIvhICI7ECsCm1qarf8mj6zJABP"
+            "F3shJwOFQkiepRs=";
+        QJsonObject waiting = Friend::waiting();
+        waiting["host"] = inviteHost(Friend::salt(), QByteArray::fromBase64(issued));
+        QJsonObject approved = Friend::approved();
+        approved["certificate"] = QString::fromLatin1(issued);
+        Friend app;
+        app.ask();
+        app.answer(waiting);
+        app.answer(approved);
+        QCOMPARE(app.invite->state(), "ended");
+        QVERIFY(app.added.isEmpty());
+    }
+
     void approvalWithoutWaitingIsNotTrusted()
     {
         Friend app;

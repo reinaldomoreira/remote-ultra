@@ -32,8 +32,8 @@ NavigableDialog {
     }
 
     function takeLink() {
-        // Any website can send one: it must not end a request, nor take the place of what the user is reading
-        if (link && (!visible || !running && step !== "ready")) {
+        // Any website can send one: it must not end a request, nor take the place of what the user is reading or about to press
+        if (link && !visible) {
             const code = link
             InviteOpener.clear()
             take(code)

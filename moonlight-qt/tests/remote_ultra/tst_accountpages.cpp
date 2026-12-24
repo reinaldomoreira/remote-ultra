@@ -394,8 +394,9 @@ private slots:
             QQmlEngine::setObjectOwnership(StreamingPreferences::get(), QQmlEngine::CppOwnership);
             return StreamingPreferences::get();
         });
+        qmlRegisterType<QObject>("Session", 1, 0, "Session");
         qmlRegisterType<FakeComputers>("ComputerModel", 1, 0, "ComputerModel");
-        standIn("ComputerManager", "signal computerAddCompleted(var success, var blocked); function startPolling() {} function stopPollingAsync() {} property string added; "
+        standIn("ComputerManager", "signal computerAddCompleted(var success, var blocked); signal quitAppCompleted(var error); function startPolling() {} function stopPollingAsync() {} property string added; "
                                    "function addNewHostManually(address) { added = address }");
         standIn("Invite", "property bool available: true; property string state: 'none'; property string number; property string name; property string reason; property var calls: []; "
                           "signal changed(); function take(text) { if (!text.startsWith('remote-ultra:')) return false; calls.push('take ' + text); state = 'ready'; return true } "
@@ -1304,6 +1305,45 @@ private slots:
         QCOMPARE(inviteCalls().size(), 1);
         app.press("inviteClose");
         QTRY_COMPARE(inviteCalls().last(), "take remote-ultra:invite/y");
+    }
+
+    void nextLinkWaitsUntilTheResultIsClosed()
+    {
+        App app;
+        invited(app, "refused");
+        s_StandIns["InviteOpener"]->setProperty("code", "remote-ultra:invite/y");
+        app.settle();
+        QCOMPARE(inviteCalls().size(), 1);
+        app.press("inviteClose");
+        QTRY_COMPARE(inviteCalls().last(), "take remote-ultra:invite/y");
+    }
+
+    void namesAreShownAsPlainText()
+    {
+        const QString name = "<img src='x'>";
+        App app;
+        auto row = new QStandardItem;
+        row->setData(name, Qt::DisplayRole);
+        app.page()->findChild<FakeComputers*>()->appendRow(row);
+        app.settle();
+        QObject* tip = app.eval("ToolTip.toolTip").value<QObject*>();
+        tip->setProperty("text", name);
+        QCOMPARE(App::evalIn(tip, "contentItem.textFormat").toInt(), int(Qt::PlainText));
+
+        const auto plain = [&](const char* where) {
+            QQuickItem* text = App::find(app.root(), [&](QQuickItem* item) {
+                return item->isVisible() && item->inherits("QQuickText") && item->property("text").toString().contains(name);
+            });
+            QVERIFY2(text, where);
+            QCOMPARE(text->property("textFormat").toInt(), int(Qt::PlainText));
+        };
+        plain("list");
+        app.eval("stackView.push('qrc:/gui/SettingsView.qml', { objectName: \"" + name + "\" })");
+        app.settle();
+        plain("title");
+        app.eval("stackView.push('qrc:/gui/QuitSegue.qml', { appName: \"" + name + "\" })");
+        app.settle();
+        plain("app");
     }
 
     void linkWaitsForTheEndOfAStream()

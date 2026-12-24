@@ -144,6 +144,11 @@ void Invite::connectTo(const InviteStep& approved)
 {
     m_Generation++;
     m_Session = {};
+    const QSslCertificate certificate(QByteArray::fromBase64(approved.certificate.toLatin1()), QSsl::Der);
+    if (!certificate.isSelfSigned()) {
+        setState("ended"); // only such a certificate identifies a computer by itself
+        return;
+    }
     m_Name = approved.name;
     m_Reason = ConnectionPath { ConnectionPath::Kind::NotReachable, {} }.explanation(approved.network);
     QList<NvAddress> addresses;
@@ -155,7 +160,6 @@ void Invite::connectTo(const InviteStep& approved)
         return;
     }
 
-    const QSslCertificate certificate(QByteArray::fromBase64(approved.certificate.toLatin1()), QSsl::Der);
     const bool added = m_Config.addHost(certificate, m_Name, addresses, guarded([this](bool reached) {
         setState(reached ? "connected" : "unreachable");
     }));
