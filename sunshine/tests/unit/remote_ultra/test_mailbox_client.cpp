@@ -17,7 +17,6 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
-#include <iostream>
 
 // lib includes
 #include <boost/asio/ip/tcp.hpp>
@@ -366,34 +365,6 @@ namespace {
       }));
     }
     EXPECT_EQ(wait(result).status, 0);
-  }
-
-  TEST_F(MailboxClientTest, TemporaryPublicServers) {
-    if (!std::getenv("RU_PROBE")) {
-      GTEST_SKIP();
-    }
-    std::ofstream report {"probe.txt"};  // the output of a test that passes is not shown
-    const auto ask = [](const std::string &host) {
-      client_t client {{true, host, "443"}};
-      auto result = exchange_once(client);
-      return wait(result).status;
-    };
-    // Cloudflare itself, the authorities it uses (Google, Let's Encrypt, SSL.com, Sectigo), and what must be refused
-    for (const auto *const host : {"workers.cloudflare.com", "www.cloudflare.com", "good.gtsr1.demosite.pki.goog", "good.gtsr4.demosite.pki.goog", "letsencrypt.org", "community.letsencrypt.org", "www.ssl.com", "sectigo.com"}) {
-      unsigned status = 0;
-      int tries = 0;
-      while (!status && tries < 3) {
-        ++tries;
-        status = ask(host);
-      }
-      report << "PROBE " << host << " status " << status << " tries " << tries << std::endl;
-      EXPECT_NE(status, 0U) << host;
-    }
-    for (const auto *const host : {"untrusted-root.badssl.com", "self-signed.badssl.com", "wrong.host.badssl.com", "expired.badssl.com"}) {
-      const auto status = ask(host);
-      report << "PROBE " << host << " status " << status << std::endl;
-      EXPECT_EQ(status, 0U) << host;
-    }
   }
 
 #ifdef _WIN32
