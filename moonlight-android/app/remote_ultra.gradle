@@ -15,8 +15,8 @@ android {
         buildConfigField "String", "HOMEPAGE", "\"${brand.homepage}\""
         buildConfigField "String", "MAILBOX", "\"${brand.mailbox}\"" // empty while there is none: then the account is hidden
         buildConfigField "String", "INVITE_PAGE", "\"${brand.invitePage}\"" // empty while there is none: then invitations are hidden
-        buildConfigField "String", "INVITE_SCHEME", "\"${brand.slug}\""
-        manifestPlaceholders += [inviteScheme: brand.slug, hasInvitations: String.valueOf(brand.invitePage && brand.mailbox)]
+        buildConfigField "String", "INVITE_SCHEME", "\"${brand.scheme}\""
+        manifestPlaceholders += [inviteScheme: brand.scheme, hasInvitations: String.valueOf(brand.invitePage && brand.mailbox)]
         versionName ourVersion
         versionCode major * 1000000 + minor * 1000 + patch // must grow with every version, or phones refuse the update
         testInstrumentationRunner 'com.limelight.remote_ultra.AccountWalk'

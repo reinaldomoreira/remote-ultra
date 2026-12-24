@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- `node --test tooling/invite-page.test.mjs` prints the new hashes after a change to the style or the script. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'sha256-ATKWjauUf4iWFHIgWgdxGgHRmS2gUL6zTYba3gGEv38='; script-src 'sha256-oNp8pebarlb5KxR7A/QxcLNkUhENrPQKW0WXyb3HN9E='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'sha256-ATKWjauUf4iWFHIgWgdxGgHRmS2gUL6zTYba3gGEv38='; script-src 'sha256-yEm/QCop00J05AMmxRZW8Ve4htm/PJn1y9IzH55QRvI='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -44,13 +44,13 @@ a { color: var(--accent); }
     <h1 data-text="title"></h1>
     <p data-text="what"></p>
     <p data-text="nothingYet"></p>
-    <p id="phone" hidden><strong data-text="phone"></strong></p>
+    <p id="noApp" hidden><strong data-text="noApp"></strong></p>
     <div class="actions">
       <a id="open" class="main" data-text="open"></a>
       <button id="copy" type="button" data-text="copy"></button>
     </div>
     <p id="status" role="status"></p>
-    <div id="computer">
+    <div id="steps">
       <h2 data-text="stepsTitle"></h2>
       <ol>
         <li data-text="stepAsk"></li>
@@ -75,7 +75,7 @@ const TEXTS = {
     title: 'You are invited to connect to a computer',
     what: `Someone sent you this link so that you can see their computer, and perhaps use it, from yours. It works with ${NAME}, a free program.`,
     nothingYet: 'Nothing is shared until you press Ask in the app. Continue only if you know who sent you the link.',
-    phone: 'For now you need a computer. Copy the link and open it on one with Windows, macOS or Linux.',
+    noApp: 'There is no app for this device. Copy the link and open it on a computer with Windows, macOS or Linux, or on an Android phone.',
     open: 'Open in the app',
     copy: 'Copy the link',
     copied: 'Link copied.',
@@ -95,7 +95,7 @@ const TEXTS = {
     title: 'Você recebeu um convite para se conectar a um computador',
     what: `Este link serve para ver, e talvez usar, o computador de quem o enviou, a partir do seu. Ele funciona com o ${NAME}, um programa gratuito.`,
     nothingYet: 'Nada é compartilhado até você clicar em Pedir no aplicativo. Continue só se souber quem enviou o link.',
-    phone: 'Por enquanto é preciso um computador. Copie o link e abra-o em um com Windows, macOS ou Linux.',
+    noApp: 'Não há aplicativo para este dispositivo. Copie o link e abra-o em um computador com Windows, macOS ou Linux, ou em um celular Android.',
     open: 'Abrir no aplicativo',
     copy: 'Copiar o link',
     copied: 'Link copiado.',
@@ -116,7 +116,8 @@ const known = navigator.languages.map((l) => l.toLowerCase().split('-')[0]).find
 const language = known === 'pt' ? 'pt-BR' : 'en';
 const texts = TEXTS[language];
 // An iPad says that it is a Mac, but no Mac has a touch screen.
-const phone = /Android|iPhone|iPad|iPod|Mobile/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const noApp = !/Android/.test(navigator.userAgent) &&
+  (/iPhone|iPad|iPod|Mobile/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 let code;
 
 function show() {
@@ -131,9 +132,9 @@ function show() {
 
 document.documentElement.lang = language;
 for (const element of document.querySelectorAll('[data-text]')) element.textContent = texts[element.dataset.text];
-byId('phone').hidden = !phone;
-byId('open').hidden = phone;
-byId('computer').hidden = phone;
+byId('noApp').hidden = !noApp;
+byId('open').hidden = noApp;
+byId('steps').hidden = noApp;
 byId('copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(`${location.href.split(/[?#]/)[0]}#${code}`);

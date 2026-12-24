@@ -64,7 +64,7 @@ test('name and scheme are those of brand.json', () => {
 test('a complete code can be opened', () => {
   const { ids } = open();
   assert.equal(ids.open.href, `${brand.scheme ?? brand.slug}:invite/${code}`);
-  assert.deepEqual([ids.page.hidden, ids.bad.hidden, ids.invitation.hidden, ids.open.hidden, ids.phone.hidden], [false, true, false, false, true]);
+  assert.deepEqual([ids.page.hidden, ids.bad.hidden, ids.invitation.hidden, ids.open.hidden, ids.noApp.hidden], [false, true, false, false, true]);
 });
 
 for (const [name, hash] of Object.entries({
@@ -105,13 +105,23 @@ test('a refused copy says so', async () => {
 });
 
 for (const [name, device] of Object.entries({
-  'an Android phone': { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) Mobile' },
   'an iPhone': { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
   'an iPad': { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 },
 })) {
-  test(`${name} is told that a computer is needed`, () => {
+  test(`${name} is told that it needs another device`, () => {
     const { ids } = open(device);
-    assert.deepEqual([ids.phone.hidden, ids.open.hidden, ids.computer.hidden], [false, true, true]);
+    assert.deepEqual([ids.noApp.hidden, ids.open.hidden, ids.steps.hidden], [false, true, true]);
+  });
+}
+
+for (const [name, userAgent] of Object.entries({
+  'phone': 'Mozilla/5.0 (Linux; Android 15; Pixel 8) Mobile',
+  'tablet': 'Mozilla/5.0 (Linux; Android 15; SM-X710)',
+})) {
+  test(`an Android ${name} can open the app or download it`, () => {
+    const { ids } = open({ userAgent, maxTouchPoints: 5 });
+    assert.equal(ids.open.href, `${brand.scheme}:invite/${code}`);
+    assert.deepEqual([ids.noApp.hidden, ids.open.hidden, ids.steps.hidden], [true, false, false]);
   });
 }
 
