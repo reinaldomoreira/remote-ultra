@@ -1,6 +1,6 @@
 /**
  * @file src/remote_ultra/desktop_texts.h
- * @brief Translations of the tray menu, its notifications and the pairing window.
+ * @brief Translations of the tray menu, its notifications, the pairing window and the warning at the start.
  */
 #pragma once
 
