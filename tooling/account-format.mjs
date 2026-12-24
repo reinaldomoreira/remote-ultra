@@ -9,6 +9,7 @@ export const WORDS = ['account-words.txt', 'account-words-pt.txt'].flatMap((file
 export const MAX = {
   envelope: 196608, list: 131072, certificate: 2048, name: 64, devices: 32, removed: 64, links: 32, addresses: 16,
   version: 2 ** 31 - 1, versionStep: 2 ** 20, clockSeconds: 600, joinSeconds: 600, approvedSeconds: 120, seenPerSender: 64,
+  inviteEnvelope: 8192, inviteSeconds: 86400, waitSeconds: 300, waiting: 4,
 };
 
 // A refusal: its message is the code that the vectors and the wire use
@@ -105,7 +106,7 @@ export function openDevice(mine, envelope) {
   const text = decrypt(pairKey(agree(mine, sender), sender, receiver), envelope.subarray(33, 45), Buffer.concat([envelope.subarray(0, 33), receiver]), envelope.subarray(45));
   return { sender: sender.toString('hex'), text };
 }
-// kind: 2 for a join, 3 for a recovery
+// kind: 2 for a join, 3 for a recovery, 4 for an invitation
 export const sealShared = ({ kind, key, nonce, text }) => Buffer.concat([Buffer.of(kind), nonce, encrypt(key, nonce, Buffer.of(kind), Buffer.from(text))]);
 export function openShared({ kind, key }, envelope) {
   if (envelope.length > MAX.envelope) refuse('too_large');
@@ -346,7 +347,15 @@ function isJoiner(device) {
   if (!isObject(device) || !['client', 'host'].includes(device.kind) || !isDevice({ ...device, seed: '0'.repeat(128), recovery: '0'.repeat(160) })) return false;
   try {
     sharedSecret(Buffer.alloc(32, 1), hex(device.key)); // fails for a key of low order, for which no seed can be sealed
-    const der = Buffer.from(device.certificate, 'base64');
+    return isCertificate(device.certificate);
+  } catch {
+    return false;
+  }
+}
+function isCertificate(value) {
+  if (!isBase64(value, MAX.certificate)) return false;
+  try {
+    const der = Buffer.from(value, 'base64');
     return new crypto.X509Certificate(der).raw.equals(der);
   } catch {
     return false;
@@ -411,6 +420,74 @@ export function recoveryAnswer({ privateKey: mine, key, id }, envelope) {
   const list = Buffer.from(answer.list, 'base64');
   if (!isFirstList(key, list, hex(answer.signature))) refuse('bad_signature');
   return readList(list).devices.some((device) => device.key === sender && device.kind === 'host') ? 'recovered' : refuse('wrong_sender');
+}
+
+// Invitations: the code of a link, and what follows from it. bytes: the 33 bytes of the code
+export const inviteCode = ({ topic, key }) => Buffer.concat([Buffer.of(1), hex(topic), key]).toString('base64url');
+export function readInvite(input) {
+  const [, code] = input.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '').match(/^(?:https:\/\/[^\s#]+\/invite\/#|remote-ultra:invite\/)?([A-Za-z0-9_-]{44})$/) ?? [];
+  if (!code) refuse('bad_code');
+  const bytes = Buffer.from(code, 'base64url');
+  return bytes[0] === 1 ? bytes : refuse('unknown_version');
+}
+export const inviteKeys = (bytes) => ({ topic: bytes.subarray(1, 17).toString('hex'), request: derive(bytes, 'invite-request'), answer: derive(bytes, 'invite-answer') });
+export const inviteCommit = (nonce) => sha256(label('invite-commit'), nonce).toString('hex');
+export const inviteCheck = (ask, waiting, nonce) =>
+  String(sha256(label('invite-check'), sha256(ask), sha256(waiting), nonce).readUInt32BE() % 1e4).padStart(4, '0');
+export const openInvite = (key, envelope) => (envelope.length > MAX.inviteEnvelope ? refuse('too_large') : openShared({ kind: 4, key }, envelope));
+
+// The host. invite: {bytes, startedAt, cancelledAt, waiting: what it answers to each new id, requests: Map}. It remembers every
+// request until the link is forgotten: a repeated message starts nothing, and no number is given twice.
+const isLive = (invite, now) => invite.cancelledAt === undefined && now - invite.startedAt < MAX.inviteSeconds;
+const isWaiting = (invite, now, request) => isLive(invite, now) && request.code === undefined && now - request.askedAt < MAX.waitSeconds;
+export function inviteReceive(invite, now, envelope) {
+  const { requests } = invite;
+  const bytes = openInvite(inviteKeys(invite.bytes).request, envelope);
+  const message = parse(bytes);
+  if (!isHex(message.id, 16)) refuse('malformed');
+  const known = requests.get(message.id);
+  if (message.type === 'ask' && known) return { code: isWaiting(invite, now, known) && known.ask.equals(bytes) ? 'waiting' : 'refused' };
+  if (message.type === 'ask') {
+    if (!isLive(invite, now) || !isHex(message.commit, 32) || !isName(message.name) || !isCertificate(message.certificate)) return { code: 'refused' };
+    // Also those that were not opened: who asks could try numbers without showing up
+    if ([...requests.values()].filter((request) => isWaiting(invite, now, request)).length >= MAX.waiting) return { code: 'busy' };
+    requests.set(message.id, { ask: bytes, askedAt: now });
+    return { code: 'waiting' };
+  }
+  if (message.type !== 'open' || !known || !isHex(message.nonce, 32) || inviteCommit(hex(message.nonce)) !== parse(known.ask).commit) return { code: 'refused' };
+  if (known.code === 'approved' && now - known.decidedAt < MAX.approvedSeconds) return { code: 'approved' };
+  if (!isWaiting(invite, now, known)) return { code: 'refused' };
+  if (known.check === undefined) {
+    const check = inviteCheck(known.ask, Buffer.from(invite.waiting[message.id]), hex(message.nonce));
+    if ([...requests.values()].some((request) => request.check === check)) known.code = 'refused';
+    else known.check = check;
+  }
+  return known.code ? { code: 'refused' } : { code: 'waiting', check: known.check };
+}
+// What the owner decided on one request. number: what they typed, or null to reject it
+export function inviteDecide(invite, now, id, number) {
+  const request = invite.requests.get(id);
+  if (!request?.check || !isWaiting(invite, now, request)) return 'ended';
+  request.decidedAt = now;
+  request.code = number === request.check ? 'approved' : 'refused';
+  return request.code;
+}
+// The friend. session: {bytes, ask: the bytes it sent, nonce}
+export function inviteAnswer(session, envelope) {
+  const bytes = openInvite(inviteKeys(session.bytes).answer, envelope);
+  const answer = parse(bytes);
+  if (answer.reply_to !== parse(session.ask).id) refuse('wrong_answer');
+  if (session.over) return { code: 'ended' };
+  if (answer.code === 'waiting' && isHex(answer.nonce, 32)) {
+    session.waiting ??= bytes; // only the first: a second one could be made to give any number
+    if (session.waiting.equals(bytes)) return { code: 'waiting', check: inviteCheck(session.ask, bytes, session.nonce) };
+  }
+  session.over = true;
+  if (answer.code === 'refused' || answer.code === 'busy') return { code: answer.code };
+  if (answer.code === 'approved' && session.waiting && isName(answer.name) && isCertificate(answer.certificate)) {
+    return { code: 'approved', name: answer.name, certificate: answer.certificate, addresses: usableAddresses(answer.addresses) };
+  }
+  return { code: 'ended' };
 }
 
 // The mailbox: the status it refuses a request with before passing anything on, or 0. length: bytes of the body
