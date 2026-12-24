@@ -69,6 +69,7 @@
 #include "gui/sdlgamepadkeynavigation.h"
 #include "remote_ultra/account.h"
 #include "remote_ultra/brand.h"
+#include "remote_ultra/invitelink.h"
 #include "remote_ultra/product.h"
 #include "remote_ultra/settingsimport.h"
 #include "remote_ultra/tlssettings.h"
@@ -471,6 +472,13 @@ void configureSignalHandlers()
 
 int main(int argc, char *argv[])
 {
+    // Before anything else reads the arguments: a website chooses the one of an invitation link
+    const QString invitePage = InviteOpener::page();
+    QString inviteCode;
+    if (!InviteOpener::takeArguments(argc, argv, invitePage, inviteCode)) {
+        return 1;
+    }
+
     TlsSettings::useBuiltin();
 
     SDL_SetMainReady();
@@ -918,6 +926,11 @@ int main(int argc, char *argv[])
 #endif
     }
 
+    InviteOpener inviteOpener(invitePage, inviteCode);
+    if (!inviteOpener.start(commandLineParserResult == GlobalCommandLineParser::NormalStartRequested)) {
+        return 0;
+    }
+
     const bool settingsReady = SettingsImport::run();
 
     // Apply the initial translation based on user preference
@@ -1030,6 +1043,7 @@ int main(int argc, char *argv[])
                                                    });
 
     Account::registerType();
+    inviteOpener.registerType();
     Product::registerType();
     Updater::registerType();
 

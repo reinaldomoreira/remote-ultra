@@ -11,6 +11,8 @@ $stockSettings = 'HKCU:\Software\Moonlight Game Streaming Project\Moonlight'
 function Get-Rule { Get-NetFirewallRule -DisplayName $brand.name -ErrorAction SilentlyContinue }
 $machineSettings = "HKLM:\Software\$($brand.name)\$($brand.name)"
 function Get-Contact { (Get-ItemProperty $machineSettings -ErrorAction SilentlyContinue).contactinternet }
+function Get-LinkCommand { (Get-ItemProperty "HKLM:\Software\Classes\$($brand.scheme)\shell\open\command" -ErrorAction SilentlyContinue).'(default)' }
+$linkCommand = if ($brand.invitePage) { "`"$ourDir\client\Moonlight.exe`" invite `"%1`"" }
 function Get-StartType { (Get-Service $ourService).StartType }
 
 try {
@@ -29,6 +31,7 @@ try {
     Assert (-not (Get-ChildItem "$ourDir\client" -Filter 'portable.dat*')) 'its settings belong to the user'
     Assert (-not (Get-Service $ourService -ErrorAction SilentlyContinue) -and -not (Get-Rule)) 'no host'
     Assert ($null -eq (Get-Contact)) 'servers on the internet may be contacted'
+    Assert ((Get-LinkCommand) -eq $linkCommand) 'invitation links open the client, once they have a page'
     Assert ((Get-State $stockService) -eq 'Running' -and (Get-HostInfo) -eq $info) 'stock goes on as before'
 
     Write-Host 'The host is added, and stock is in the way'
@@ -80,7 +83,8 @@ try {
 
     Write-Host 'Everything is removed'
     Invoke-Msi '/x' $Newer
-    Assert (-not (Get-Entries) -and -not (Test-Path "$ourDir\client") -and -not (Test-Path $shortcut)) 'nothing of ours but the settings'
+    Assert (-not (Get-Entries) -and -not (Test-Path "$ourDir\client") -and -not (Test-Path $shortcut) -and
+        -not (Test-Path "HKLM:\Software\Classes\$($brand.scheme)")) 'nothing of ours but the settings'
     Assert ((Get-ItemProperty $stockSettings).hostname -eq 'paired') "stock Moonlight's settings are unchanged"
     Set-Service $stockService -StartupType Automatic
     Start-Service $stockService

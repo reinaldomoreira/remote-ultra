@@ -18,6 +18,9 @@ namespace Launcher
     // False if the process could not be started.
     bool start(const QStringList& arguments, const QString& reconnectAttempt = QString(), bool continues = false);
 
+    // Opens the app itself, also from a process that start() created.
+    bool startMainWindow(const QStringList& arguments);
+
     // True in a process that start() created.
     bool isLaunchedProcess();
 

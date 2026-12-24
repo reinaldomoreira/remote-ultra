@@ -10,14 +10,19 @@
 
 #include <algorithm>
 
-QString Brand::value(const char* key)
+QString Brand::optional(const char* key)
 {
     static const QJsonObject brand = [] {
         QFile file(":/remote_ultra/brand.json");
         return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
     }();
 
-    const QString value = brand.value(QLatin1String(key)).toString();
+    return brand.value(QLatin1String(key)).toString();
+}
+
+QString Brand::value(const char* key)
+{
+    const QString value = optional(key);
     if (value.isEmpty()) {
         qFatal("brand.json has no %s", key);
     }

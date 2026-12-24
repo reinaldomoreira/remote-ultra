@@ -51,6 +51,14 @@
           <Shortcut Id="StartMenu" Name="$(Name)" Directory="ProgramMenuFolder" WorkingDirectory="ClientFolder" />
           <fw:FirewallException Id="ClientRule" Name="$(Name) client" Scope="any" Profile="all" IgnoreFailure="yes" />
         </File>
+        <?if $(InviteLinks) = True ?>
+        <!-- A website chooses what stands for %1: the client takes nothing but one invitation after this word. -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\$(Scheme)">
+          <RegistryValue Type="string" Value="URL:$(Name)" />
+          <RegistryValue Type="string" Name="URL Protocol" Value="" />
+          <RegistryValue Type="string" Key="shell\open\command" Value="&quot;[#ClientExe]&quot; invite &quot;%1&quot;" />
+        </RegistryKey>
+        <?endif?>
       </Component>
       <!-- portable.dat would put the settings into the program's folder. -->
       <Files Directory="ClientFolder" Include="$(ClientDir)\**">
@@ -194,7 +202,11 @@
         <Control Id="ContactNote" Type="Text" X="37" Y="58" Width="308" Height="38" NoPrefix="yes" Text="To find your address for connecting from outside, newer versions, layouts of gamepads and more. Without it, the app contacts only your own computers. Each user can change this in its settings." />
         <Control Id="Policy" Type="Hyperlink" X="37" Y="98" Width="308" Height="12" Text="&lt;a href=&quot;$(Homepage)/blob/main/PRIVACY.md&quot;&gt;Which servers, and what each one gets&lt;/a&gt;" />
         <Control Id="Changes" Type="Text" X="25" Y="118" Width="320" Height="12" NoPrefix="yes" Text="Besides the program, this adds to Windows:" />
+        <?if $(InviteLinks) = True ?>
+        <Control Id="ClientChanges" Type="Text" X="37" Y="131" Width="308" Height="12" NoPrefix="yes" Text="- A firewall rule for the app, which also opens invitation links." />
+        <?else?>
         <Control Id="ClientChanges" Type="Text" X="37" Y="131" Width="308" Height="12" NoPrefix="yes" Text="- A firewall rule for the app." />
+        <?endif?>
         <Control Id="HostChanges" Type="Text" X="37" Y="144" Width="308" Height="48" Hidden="yes" NoPrefix="yes" ShowCondition="HOST=&quot;1&quot;" HideCondition="NOT HOST=&quot;1&quot;"
                  Text="- To let this computer be controlled: a service that starts with Windows, a firewall rule, and a driver for virtual monitors, about which Windows asks you first. If Steam is installed, the host also sets up its sound drivers." />
         <Control Id="Stays" Type="Text" X="25" Y="194" Width="320" Height="38" NoPrefix="yes" Text="Uninstalling leaves settings, pairings, logs, files you received, the sound drivers of Steam, and the trust in the publisher of the driver if you gave it." />

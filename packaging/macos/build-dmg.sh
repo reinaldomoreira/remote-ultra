@@ -41,6 +41,9 @@ rebrand() {
   done
 }
 rebrand "$app" "$name" "$id"
+if [ -n "$(brand invitePage)" ]; then
+  plutil -replace CFBundleURLTypes -json "[{\"CFBundleURLName\": \"$id\", \"CFBundleURLSchemes\": [\"$(brand scheme)\"]}]" "$app/Contents/Info.plist"
+fi
 rebrand "$host" "$name Host" "$id.host"
 # The client starts on older systems than the host, and hides its button there
 binary="$host/Contents/MacOS/$(plutil -extract CFBundleExecutable raw -o - "$host/Contents/Info.plist")"

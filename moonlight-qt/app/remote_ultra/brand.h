@@ -8,6 +8,9 @@ namespace Brand
 {
     QString value(const char* key);
 
+    // One that may be empty, which turns off what needs it
+    QString optional(const char* key);
+
     // Puts our name where text says Moonlight or Sunshine
     QString rename(QString text);
 

@@ -5,6 +5,8 @@
   "publisher": "Reinaldo Moreira",
   "homepage": "https://github.com/reinaldomoreira/remote-ultra",
   "mailbox": "",
+  "scheme": "remote-ultra",
+  "invitePage": "",
   "windowsService": "RemoteUltraService",
   "windowsUpgradeCode": "61EA3896-1E2C-4C18-9707-B849EE20D4B2",
   "windowsUpgradeCodeClientOnly": "92088929-4D95-47C2-98FB-9BB76FEE63D7"

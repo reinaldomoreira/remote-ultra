@@ -25,6 +25,7 @@ try {
     Invoke-Tool "$tools\wix.exe" (@('build', '-wx', "$PSScriptRoot\App.wxs", '-arch', 'x64', '-out', $Out, '-pdbtype', 'none') +
         ($extensions | ForEach-Object { '-ext', $_ }) +
         @('-d', "Name=$($brand.name)", '-d', "Publisher=$($brand.publisher)", '-d', "Homepage=$($brand.homepage)", '-d', "Service=$($brand.windowsService)",
+          '-d', "Scheme=$($brand.scheme)", '-d', "InviteLinks=$([bool]$brand.invitePage)",
           '-d', "UpgradeCode=$($brand.windowsUpgradeCode)", '-d', "Version=$Version", '-d', "Root=$root", '-d', "HostDir=$HostDir", '-d', "HostHasRun=$(Test-Path "$HostDir\config")", '-d', "ClientDir=$ClientDir"))
 } finally {
     Pop-Location

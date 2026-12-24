@@ -18,6 +18,7 @@ public:
         Window, // one window per monitor; those of other apps hold it too, but don't exclude each other
         Opening, // for WindowOpening
         Microphone, // the holder sends its microphone
+        Invitations, // not of a host: the holder is the main window, which receives the codes of links
     };
 
     // appId tells Window locks apart; the other purposes leave it at 0.
