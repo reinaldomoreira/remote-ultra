@@ -130,6 +130,7 @@ account: # the optional account, which only host, client and mailbox together ca
   - 'sunshine/src/remote_ultra/access.*'
   - 'sunshine/src/remote_ultra/account*'
   - 'sunshine/src/remote_ultra/interfaces.*'
+  - 'sunshine/src/remote_ultra/invite*'
   - 'sunshine/src/remote_ultra/mailbox_client.*'
   - 'sunshine/src/remote_ultra/state_file.*'
   - 'moonlight-qt/app/backend/computermanager.*'

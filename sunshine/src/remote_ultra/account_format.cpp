@@ -77,6 +77,24 @@ namespace remote_ultra::account_format {
       return result;
     }
 
+    /**
+     * @brief Get the number that both sides of a conversation compute.
+     *
+     * @param name Use, without the affixes of the format.
+     * @param first First message.
+     * @param waiting Its first answer.
+     * @param nonce Random bytes of who sent the first message.
+     * @return A number, of which the last digits are shown.
+     */
+    std::uint32_t check_number(std::string_view name, std::string_view first, std::string_view waiting, std::string_view nonce) {
+      const auto hash = sha256(label(name).append(sha256(first)).append(sha256(waiting)).append(nonce));
+      std::uint32_t number = 0;
+      for (const char byte : hash.substr(0, 4)) {
+        number = number << 8 | static_cast<unsigned char>(byte);
+      }
+      return number;
+    }
+
     std::string agree(std::string_view mine, std::string_view theirs) {
       crypto::pkey_t own {EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, raw(mine), mine.size())};
       crypto::pkey_t other {EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, nullptr, raw(theirs), theirs.size())};
@@ -695,12 +713,7 @@ namespace remote_ultra::account_format {
   }
 
   std::string join_check(std::string_view join, std::string_view waiting, std::string_view nonce) {
-    const auto hash = sha256(label("join-check").append(sha256(join)).append(sha256(waiting)).append(nonce));
-    std::uint32_t number = 0;
-    for (const char byte : hash.substr(0, 4)) {
-      number = number << 8 | static_cast<unsigned char>(byte);
-    }
-    return std::format("{:06}", number % 1000000);
+    return std::format("{:06}", check_number("join-check", join, waiting, nonce) % 1000000);
   }
 
   progress_t judge_join_answer(joining_t &joining, std::string_view envelope) {
@@ -733,5 +746,54 @@ namespace remote_ultra::account_format {
     }
     joining.over = true;
     return {.code = "ended"};
+  }
+
+  std::string invite_code(std::string_view secret, std::string_view key) {
+    return concat("\x01"sv, from_hex(topic(secret), id_size).value(), key);
+  }
+
+  std::string invite_text(std::string_view code) {
+    auto text = to_base64(code);
+    std::ranges::replace(text, '+', '-');
+    std::ranges::replace(text, '/', '_');
+    return text;
+  }
+
+  invite_keys_t invite_keys(std::string_view code) {
+    return {derive(code, "invite-request"), derive(code, "invite-answer")};
+  }
+
+  std::string invite_commit(std::string_view nonce) {
+    return sha256(label("invite-commit").append(nonce));
+  }
+
+  std::string invite_host(std::string_view salt, std::string_view certificate) {
+    return sha256(label("invite-host").append(salt).append(certificate));
+  }
+
+  std::string invite_check(std::string_view ask, std::string_view waiting, std::string_view nonce) {
+    return std::format("{:04}", check_number("invite-check", ask, waiting, nonce) % 10000);
+  }
+
+  invite_message_t read_invite_message(std::string_view key, std::string_view envelope) {
+    if (envelope.size() > max_invite) {
+      refuse("too_large");
+    }
+    invite_message_t message {.text = open_shared(invite_envelope, key, envelope)};
+    const auto object = parse(message.text);
+    message.id = text_of(object, "id");
+    if (!from_hex(message.id, id_size)) {
+      refuse("malformed");
+    }
+    message.type = text_of(object, "type");
+    message.commit = bytes_of(object, "commit", key_size).value_or("");
+    message.nonce = bytes_of(object, "nonce", key_size).value_or("");
+    if (auto name = text_of(object, "name"); is_name(name)) {
+      message.name = std::move(name);
+    }
+    if (const auto der = from_base64(text_of(object, "certificate"), max_certificate); der && account_format::certificate(*der)) {
+      message.certificate = *der;
+    }
+    return message;
   }
 }  // namespace remote_ultra::account_format

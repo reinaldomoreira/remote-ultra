@@ -8,7 +8,7 @@
  */
 
 // test includes
-#include "../tests_common.h"
+#include "remote_ultra/invite_friend.h"
 
 // standard includes
 #include <array>
@@ -1737,6 +1737,55 @@ TEST_F(WebUiProductionRoutesTest, AccountIsUnavailableWithoutAMailbox) {
   }
   headers.emplace("Origin", "https://elsewhere.example");
   EXPECT_EQ(nlohmann::json::parse(production_client->request("POST", "/api/account/leave", "{}", headers)->content.string()).value("error", ""), "Missing CSRF token");
+}
+
+// So are the invitations, and there are none while no mailbox is known.
+TEST_F(WebUiProductionRoutesTest, InvitationsAreUnavailableWithoutAMailbox) {
+  ASSERT_NO_FATAL_FAILURE(start_production_server(""));
+  EXPECT_EQ(get("/api/invite", false)->status_code, "401 Unauthorized");
+  EXPECT_EQ(nlohmann::json::parse(get("/api/invite")->content.string()), nlohmann::json({{"status", true}, {"available", false}}));
+
+  for (const auto *const method : {"POST", "DELETE"}) {
+    SimpleWeb::CaseInsensitiveMultimap headers {{"Content-Type", "application/json"}};
+    EXPECT_EQ(production_client->request(method, "/api/invite", "{}", headers)->status_code, "401 Unauthorized") << method;
+    headers.emplace("Authorization", create_auth_header("testuser", "testpass"));
+    const auto response = production_client->request(method, "/api/invite", "{}", headers);
+    EXPECT_EQ(response->status_code, "400 Bad Request") << method;
+    EXPECT_EQ(nlohmann::json::parse(response->content.string())["error"], "unavailable") << method;
+    headers.emplace("Origin", "https://elsewhere.example");
+    EXPECT_EQ(nlohmann::json::parse(production_client->request(method, "/api/invite", "{}", headers)->content.string()).value("error", ""), "Missing CSRF token") << method;
+  }
+}
+
+// A request through an invitation link shows as one, and full control without end is never what nobody chose.
+TEST_F(ConfigHttpTest, InvitationNeedsAnExplicitChoice) {
+  const auto credentials = crypto::gen_creds("Office", 2048);
+  account_peers::mailbox_t mailbox;
+  const auto invite = std::make_shared<remote_ultra::invite::invite_t>(remote_ultra::invite::host_t {
+    .certificate = credentials.x509,
+    .name = "Office",
+    .page = "https://example.com/invite/",
+    .listen = mailbox.functions().listen,
+    .notify = []() {},
+  });
+  const auto guard = remote_ultra::invite::serve(invite);
+  invite->make();
+  account_peers::friend_t guest {invite->status()["link"].get<std::string>(), credentials};
+  ASSERT_EQ(guest.read(mailbox.send(guest.topic(), guest.ask())), "waiting");
+  ASSERT_EQ(guest.read(mailbox.send(guest.topic(), guest.open())), "waiting");
+
+  SimpleWeb::CaseInsensitiveMultimap headers {{"Authorization", create_auth_header("testuser", "testpass")}, {"Content-Type", "application/json"}};
+  const nlohmann::json body {{"pairing_id", guest.id}, {"pin", guest.number()}, {"name", "Ana"}};
+  auto only_level = body;
+  only_level["access"] = "view";
+  auto only_end = body;
+  only_end["expires_in"] = 7200;
+  for (const auto &incomplete : {body, only_level, only_end}) {
+    EXPECT_EQ(client->request("POST", "/pairing-test", incomplete.dump(), headers)->status_code, "400 Bad Request");
+  }
+  const auto pairings = nlohmann::json::parse(client->request("GET", "/pairing-test", "", headers)->content.string()).at("pairings");
+  ASSERT_EQ(pairings.size(), 1);
+  EXPECT_EQ(pairings[0], nlohmann::json({{"id", guest.id}, {"name", "Friend"}, {"address", ""}, {"invitation", true}, {"paired_as", ""}})) << "never the number, which the owner has to hear";
 }
 
 // Only authenticated users may view display names, including behind a reverse proxy.
