@@ -31,6 +31,7 @@ import com.limelight.LimeLog;
 import com.limelight.PcView;
 import com.limelight.R;
 import com.limelight.binding.video.MediaCodecHelper;
+import com.limelight.remote_ultra.AccountScreens;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.UiHelper;
 
@@ -276,6 +277,7 @@ public class StreamSettings extends Activity {
 
             addPreferencesFromResource(R.xml.preferences);
             PreferenceScreen screen = getPreferenceScreen();
+            AccountScreens.addTo(screen, getActivity());
 
             // hide on-screen controls category on non touch screen devices
             if (!getActivity().getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {

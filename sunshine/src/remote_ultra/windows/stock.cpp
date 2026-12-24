@@ -16,8 +16,6 @@
 #include <cstddef>
 #include <cstdlib>
 #include <memory>
-#include <string>
-#include <string_view>
 #include <vector>
 
 // local includes
@@ -27,10 +25,9 @@
 #include "src/network.h"
 #include "src/nvhttp.h"
 #include "src/platform/windows/utf_utils.h"
+#include "src/remote_ultra/desktop_texts.h"
 #include "src/rtsp.h"
 #include "stock.h"
-
-using namespace std::literals;
 
 namespace remote_ultra::stock {
   namespace {
@@ -122,8 +119,8 @@ namespace remote_ultra::stock {
       return false;
     }
 
-    constexpr auto SERVICE_IN_CHARGE = "Sunshine is running on this computer or starts with Windows, and " PROJECT_NAME " can't run at the same time. In the Windows Services app, stop \"Sunshine Service\" and set its startup type to Disabled. Then open " PROJECT_NAME " again."sv;
-    constexpr auto PORTS_TAKEN = "Sunshine or another copy of " PROJECT_NAME " is running on this computer and uses the same ports. Close it, then open " PROJECT_NAME " again."sv;
+    constexpr auto SERVICE_IN_CHARGE = "Sunshine is running on this computer or starts with Windows, and " PROJECT_NAME " can't run at the same time. In the Windows Services app, stop \"Sunshine Service\" and set its startup type to Disabled. Then open " PROJECT_NAME " again.";
+    constexpr auto PORTS_TAKEN = "Sunshine or another copy of " PROJECT_NAME " is running on this computer and uses the same ports. Close it, then open " PROJECT_NAME " again.";
   }  // namespace
 
   int blocks_start() {
@@ -141,10 +138,10 @@ namespace remote_ultra::stock {
   }
 
   bool warn_user() {
-    const auto text = is_service_active() ? SERVICE_IN_CHARGE : are_ports_taken() ? PORTS_TAKEN : ""sv;
-    if (!text.empty()) {
-      MessageBoxW(nullptr, utf_utils::from_utf8(std::string {text}).c_str(), utf_utils::from_utf8(PROJECT_NAME).c_str(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+    const auto *text = is_service_active() ? SERVICE_IN_CHARGE : are_ports_taken() ? PORTS_TAKEN : nullptr;
+    if (text) {
+      MessageBoxW(nullptr, utf_utils::from_utf8(desktop_texts::translated(text)).c_str(), utf_utils::from_utf8(PROJECT_NAME).c_str(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
     }
-    return !text.empty();
+    return text != nullptr;
   }
 }  // namespace remote_ultra::stock

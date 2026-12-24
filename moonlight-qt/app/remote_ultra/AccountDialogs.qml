@@ -59,7 +59,7 @@ Item {
             "\n\n" + qsTr("If that was not you, open Account in the settings, remove it and then get new words.")
     }
 
-    // A dialog that closes over one of these gives the keys to the page behind both
+    // A page that comes up behind one of these takes the keys
     function keepFocus() {
         if (stackView.activeFocus && sheetDialog.opened) {
             sheetDialog.focusStep()

@@ -45,6 +45,13 @@ namespace remote_ultra::mailbox_client {
   std::optional<origin_t> origin();
 
   /**
+   * @brief Trust the certificate authorities that the system trusts for servers.
+   *
+   * @param tls Who trusts them.
+   */
+  void trust_system(boost::asio::ssl::context &tls);
+
+  /**
    * @brief How long to wait. Only tests change it.
    */
   struct waits_t {

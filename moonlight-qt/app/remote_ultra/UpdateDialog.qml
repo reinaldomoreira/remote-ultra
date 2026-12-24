@@ -69,7 +69,7 @@ Item {
         onHelpRequested: Qt.callLater(open)
         onAboutToShow: resetsPermissions = Updater.canInstall && Updater.resetsHostPermissions()
         onAccepted: wanted = Updater.canInstall
-        // Not in onAccepted: closing takes the focus from a dialog that is already open
+        // Not in onAccepted: the two would be on screen together while this one fades out
         onClosed: {
             if (wanted) {
                 wanted = false

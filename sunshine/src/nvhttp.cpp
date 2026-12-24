@@ -1472,6 +1472,9 @@ namespace nvhttp {
       named_cert_node["access"] = remote_ultra::access::to_string(named_cert.grant.level);
       named_cert_node["expires_at"] = named_cert.grant.expires_at;
       named_cert_node["expired"] = remote_ultra::access::handle(named_cert.cert)->expired();
+      if (named_cert.before_leaving) {
+        named_cert_node["before_leaving"] = *named_cert.before_leaving;
+      }
       named_cert_nodes.push_back(named_cert_node);
     }
 

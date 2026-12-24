@@ -185,7 +185,8 @@ async function main() {
         await stop();
         await goes(what);
         session.end();
-        await until(`${what}: the screen comes back`, 15, () => !state().displays[0].captured && near(color('display', physical.id), PHYSICAL))
+        // Not 10 s later, which is how long macOS can hold up a host that gives the screen back
+        await until(`${what}: the screen comes back`, 7, () => !state().displays[0].captured && near(color('display', physical.id), PHYSICAL))
           .catch((error) => problems.push(error.message));
       }
       drop(red);

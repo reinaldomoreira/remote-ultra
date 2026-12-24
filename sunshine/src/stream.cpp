@@ -1730,6 +1730,10 @@ namespace stream {
     while (!broadcast_shutdown_event->peek()) {
       io.run();
     }
+
+    // Here because this thread uses the sockets, and because the pending receives write into its buffers
+    video_sock.close();
+    audio_sock.close();
   }
 
 #ifdef SUNSHINE_TESTS
@@ -1791,7 +1795,7 @@ namespace stream {
     }};
     recvThread(ctx);
     observer.join();
-    return matched && !microphone_pings->peek();
+    return matched && !microphone_pings->peek() && !ctx.video_sock.is_open() && !ctx.audio_sock.is_open();
   }
 
   /**
@@ -2463,11 +2467,7 @@ namespace stream {
     video_packets->stop();
     audio_packets->stop();
 
-    ctx.message_queue_queue->stop();
     ctx.io_context.stop();
-
-    ctx.video_sock.close();
-    ctx.audio_sock.close();
 
     video_packets.reset();
     audio_packets.reset();

@@ -4,7 +4,8 @@
 // --encoder: `encoder` in the host's settings, such as amdvce. --kbps: limit of the link, or Infinity. A file must take
 // well over 10 s, and one of 2000 MB does at the 1 Gbit/s that a transfer never exceeds.
 // Not on a machine in use: it replaces the clipboard, shows the host's tray icon and puts files in Downloads, which it
-// removes at the end. Host and client share that folder. Linux needs xclip and a system tray; macOS first `sudo ifconfig lo0 alias 127.0.0.2`.
+// removes at the end. Host and client share that folder. Linux needs xclip, a system tray and
+// `sudo ip link set lo mtu 1500`; macOS first `sudo ifconfig lo0 alias 127.0.0.2`.
 // The host's files come from the real clipboard. On Windows the large file is really dropped on the client's window;
 // everything else starts from the record that a stream leaves for the one that continues it, so neither the drop on macOS
 // and Linux nor the menu's *Send copied files* and *Save copied files* are tested.
@@ -348,6 +349,11 @@ async function main() {
       client: { type: 'string', default: CLIENT },
     },
   });
+  // Linux's own packets of 64 KB are larger than what the client writes at once, so the end of each chunk would wait 40 ms
+  // for the receiver to confirm the rest. The packets of a real network are smaller.
+  if (process.platform === 'linux' && Number(readFileSync('/sys/class/net/lo/mtu', 'utf8')) > 1500) {
+    throw new Error('sending would look slower than it is: sudo ip link set lo mtu 1500');
+  }
   await stream({
     host: opt.host,
     client: opt.client,

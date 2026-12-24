@@ -18,6 +18,7 @@
 #include "src/logging.h"
 #include "src/network.h"
 #include "src/nvhttp.h"
+#include "src/remote_ultra/desktop_texts.h"
 #include "src/remote_ultra/macos/stock.h"
 #include "src/rtsp.h"
 
@@ -66,7 +67,7 @@ namespace remote_ultra::stock {
     }
     BOOST_LOG(fatal) << REASON;
     // It does not wait for an answer: nobody may sit at this Mac
-    CFUserNotificationDisplayNotice(0, kCFUserNotificationCautionAlertLevel, nullptr, nullptr, nullptr, CFSTR(PROJECT_NAME), CFSTR(REASON), nullptr);
+    CFUserNotificationDisplayNotice(0, kCFUserNotificationCautionAlertLevel, nullptr, nullptr, nullptr, CFSTR(PROJECT_NAME), (__bridge CFStringRef) @(desktop_texts::translated(REASON)), nullptr);
     return true;
   }
 }  // namespace remote_ultra::stock

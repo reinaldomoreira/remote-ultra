@@ -4,15 +4,18 @@
  */
 // standard includes
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <thread>
 #include <utility>
 
 // platform includes
+#include <Block.h>
 #include <dlfcn.h>
 
 #import <AppKit/AppKit.h>
@@ -140,7 +143,28 @@ namespace remote_ultra::virtual_display {
       }
 
       bool release(const std::uint32_t display_id) override {
-        return CGDisplayRelease(display_id) == kCGErrorSuccess;
+        // The call waits for display changes under way, such as the removal of our own monitor. Outside the main thread,
+        // which takes the same notices, it can miss their end and then only returns after 10 seconds. Like cover_t, this
+        // is not for the main thread itself.
+        const auto taken = std::make_shared<std::atomic_flag>();
+        __block bool released = false;
+        const auto block = dispatch_block_create(static_cast<dispatch_block_flags_t>(0), ^{
+          if (!taken->test_and_set()) {
+            released = CGDisplayRelease(display_id) == kCGErrorSuccess;
+          }
+        });
+        dispatch_async(dispatch_get_main_queue(), block);
+        if (dispatch_block_wait(block, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0) {
+          if (taken->test_and_set()) {
+            dispatch_block_wait(block, DISPATCH_TIME_FOREVER);
+          } else {
+            // The block does nothing now: later it could light up a screen captured again.
+            BOOST_LOG(warning) << "The main thread is busy; turning on display "sv << display_id << " without it"sv;
+            released = CGDisplayRelease(display_id) == kCGErrorSuccess;
+          }
+        }
+        Block_release(block);
+        return released;
       }
 
       std::shared_ptr<void> cover(const std::set<std::uint32_t> &display_ids) override {
