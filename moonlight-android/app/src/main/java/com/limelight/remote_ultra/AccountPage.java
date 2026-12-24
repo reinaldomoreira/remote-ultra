@@ -21,6 +21,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
 
 /**
  * What the screens of the account show, and what the person does there, without the views. As in the desktop client
@@ -324,7 +325,7 @@ final class AccountPage implements Account.Listener {
             parts.add(R.string.remote_ultra_account_leave_only_client);
         }
         // One that doesn't know this device may have a newer list than this one
-        if (account.unconfirmed().stream().anyMatch(computer -> !computer.code().equals("unknown_sender"))) {
+        if (account.hiddenUnconfirmed() || account.unconfirmed().stream().anyMatch(computer -> !computer.code().equals("unknown_sender"))) {
             parts.add(R.string.remote_ultra_account_leave_behind);
         }
         ask(texts -> {
@@ -343,8 +344,11 @@ final class AccountPage implements Account.Listener {
 
     private Function<Texts, String> problem(String code) {
         if (code.equals("no_match")) {
-            String computers = String.join(", ", account.conflictWith());
-            return texts -> texts.get(R.string.remote_ultra_account_no_match, computers);
+            // conflictWith() also names computers that are removed already
+            String computers = account.unconfirmed().stream().filter(computer -> computer.code().equals("conflict") && !computer.removed())
+                    .map(Account.Unconfirmed::name).collect(Collectors.joining(", "));
+            return texts -> texts.get(R.string.remote_ultra_account_no_match) +
+                    (computers.isEmpty() ? "" : " " + texts.get(R.string.remote_ultra_account_no_match_sender, computers));
         }
         boolean none = account.state().equals("none");
         int id = switch (code) {

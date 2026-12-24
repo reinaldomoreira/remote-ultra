@@ -388,7 +388,7 @@ Item {
             }
             Paragraph {
                 visible: sheetDialog.step === "words" && sheetDialog.waiting
-                text: qsTr("Until you finish these steps, the old words stay valid.")
+                text: qsTr("Keep the old words until the app has finished and shows the list of devices: only then are the new ones valid.")
             }
 
             // The code

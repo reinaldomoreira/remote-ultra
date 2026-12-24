@@ -232,8 +232,8 @@
         <translation>Escreva agora estas cinco palavras em um papel, nesta ordem. Você precisa delas para cada alteração na conta. Elas só são mostradas agora, e ninguém pode dá-las a você de novo.</translation>
     </message>
     <message>
-        <source>Until you finish these steps, the old words stay valid.</source>
-        <translation>Até você concluir estes passos, as palavras antigas continuam valendo.</translation>
+        <source>Keep the old words until the app has finished and shows the list of devices: only then are the new ones valid.</source>
+        <translation>Guarde as palavras antigas até o aplicativo terminar e mostrar a lista de dispositivos: só então as novas passam a valer.</translation>
     </message>
     <message>
         <source>The app was closed before you said that you have this code, so here it is again. The five words can&apos;t be shown again. If you don&apos;t have them, leave the account and create a new one.</source>

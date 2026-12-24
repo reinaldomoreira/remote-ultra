@@ -33,7 +33,8 @@
     <string name="remote_ultra_account_no_memory">There is not enough free memory. Close other apps and try again.</string>
     <string name="remote_ultra_account_join_ended">That code is over. Get a new code and start again.</string>
     <string name="remote_ultra_account_nothing_to_merge">There is nothing to compare now. If the notice stays, turn on all your computers and try again.</string>
-    <string name="remote_ultra_account_no_match">The words don\'t fit the other list. If you changed the words, type the old and the new ones. If they are right, a computer sent a list that isn\'t yours. Remove it: %1$s</string>
+    <string name="remote_ultra_account_no_match">The words don\'t fit the other list. If you changed the words, type the old and the new ones.</string>
+    <string name="remote_ultra_account_no_match_sender">If they are right, a computer sent a list that isn\'t yours. Remove it: %1$s</string>
     <string name="remote_ultra_account_undecided">The account was changed on another device. Answer the questions, then type the words again.</string>
     <string name="remote_ultra_account_refused">The change could not be made. Close the app, open it again and try once more.</string>
     <string name="remote_ultra_account_other_problem">That did not work (%1$s). Try again.</string>
@@ -177,7 +178,7 @@
     <string name="remote_ultra_account_leave_access">Your computers still let this device in. To stop that, remove it on another device instead.</string>
     <string name="remote_ultra_account_leave_gone">If no other device has it, the account is then gone.</string>
     <string name="remote_ultra_account_leave_only_client">No other device of yours can change the account. Without this one, only the recovery code together with your five words gets it back.</string>
-    <string name="remote_ultra_account_leave_behind">Some of your computers don\'t have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.</string>
+    <string name="remote_ultra_account_leave_behind">Some of your computers may not have the newest list yet. If you leave, this device stops sending it to them. Until another device of yours does, they still let in devices that you removed.</string>
     <string name="remote_ultra_account_summary">Your computers appear in the list by themselves, also away from home. Without e-mail or password.</string>
     <string name="remote_ultra_account_summary_member">Your devices, new words, and leaving the account.</string>
     <string name="remote_ultra_account_open">Open Account</string>

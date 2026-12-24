@@ -727,7 +727,7 @@ public class AccountPageTest {
         assertTrue(shows(R.string.remote_ultra_account_merge_words)); // the list could be made up
         type("mergeWords", words);
         press("mergeNow");
-        assertEquals(text(R.string.remote_ultra_account_no_match, "attic"), message());
+        assertEquals(text(R.string.remote_ultra_account_no_match) + " " + text(R.string.remote_ultra_account_no_match_sender, "attic"), message());
         answer(true);
 
         type("mergeWords", words);
@@ -740,6 +740,37 @@ public class AccountPageTest {
         assertFalse(laptop.account.conflict());
         assertNotEquals(mine, words); // third ones
         assertNotEquals(theirs, words);
+    }
+
+    @Test
+    public void wordsThatDontFitTheListOfARemovedComputer_dontAskToRemoveIt() {
+        create();
+        FakeMailbox.Host desk = addHost("desk"), attic = addHost("attic");
+        addPhone();
+        attic.setOnline(false);
+        String before = words;
+        press("words");
+        type("oldWords", words);
+        press("wordsNow");
+        keepSheet();
+        mailbox.loop.settle();
+        attic.setOnline(true);
+        desk.setOnline(false);
+        phone.account.changeWords(before);
+        mailbox.loop.settle();
+        phone.account.confirmWords(true);
+        mailbox.loop.settle();
+        press("remove " + attic.key());
+        type("removeWords", words);
+        press("removeNow");
+        keepSheet();
+        assertEquals(List.of("attic"), laptop.account.conflictWith());
+
+        press("merge");
+        type("mergeWords", words);
+        press("mergeNow");
+
+        assertEquals(text(R.string.remote_ultra_account_no_match), message());
     }
 
     // What comes by itself
@@ -873,6 +904,23 @@ public class AccountPageTest {
 
         desk.setOnline(false);
         addPhone();
+        press("leave");
+
+        assertTrue(message(), message().endsWith(text(R.string.remote_ultra_account_leave_behind)));
+    }
+
+    @Test
+    public void leavingWithAHiddenNotice_warnsToo() {
+        create();
+        FakeMailbox.Host desk = addHost("desk");
+        desk.setOnline(false);
+        press("remove " + desk.key());
+        type("removeWords", words);
+        press("removeNow");
+        keepSheet();
+        laptop.account.dismiss(desk.key());
+        assertTrue(laptop.account.unconfirmed().isEmpty());
+
         press("leave");
 
         assertTrue(message(), message().endsWith(text(R.string.remote_ultra_account_leave_behind)));
