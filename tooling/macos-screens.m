@@ -6,6 +6,7 @@
 //                              over, until it is killed
 //   disable <display>          disconnects a display until it is killed
 //   display <width> <height>   adds a virtual display to the right of the main one until it is killed
+//   resize <display> <width> <height>   gives a display another size, which stays
 //   windows                    the windows of apps, front to back, and the process id of the app in front, as JSON
 //   place <pid> <x> <y> <width> <height>   moves the window of a program
 //   front <pid>                brings a program to the front, as its icon in the Dock does
@@ -270,6 +271,25 @@ static int display(uint32_t width, uint32_t height) {
   return 0;
 }
 
+static int resize(CGDirectDisplayID display, size_t width, size_t height) {
+  NSArray *modes = CFBridgingRelease(CGDisplayCopyAllDisplayModes(display, NULL));
+  for (id mode in modes) {
+    if (CGDisplayModeGetWidth((__bridge CGDisplayModeRef) mode) != width || CGDisplayModeGetHeight((__bridge CGDisplayModeRef) mode) != height) {
+      continue;
+    }
+    CGDisplayConfigRef config;
+    CGError error = CGBeginDisplayConfiguration(&config);
+    if (!error) error = CGConfigureDisplayWithDisplayMode(config, display, (__bridge CGDisplayModeRef) mode, NULL);
+    if (!error) error = CGCompleteDisplayConfiguration(config, kCGConfigureForSession);
+    if (error) {
+      return fail([NSString stringWithFormat:@"changing the size failed: %d", error]);
+    }
+    print_json(@[]);
+    return 0;
+  }
+  return fail(@"the display has no such size");
+}
+
 static int windows(void) {
   NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
   NSMutableArray *found = [NSMutableArray array];
@@ -329,6 +349,7 @@ int main(int argc, char *argv[]) {
     if ([command isEqual:@"watch"] && argc == 3) return watch(strtoul(argv[2], NULL, 10));
     if ([command isEqual:@"disable"] && argc == 3) return disable(strtoul(argv[2], NULL, 10));
     if ([command isEqual:@"display"] && argc == 4) return display(atoi(argv[2]), atoi(argv[3]));
+    if ([command isEqual:@"resize"] && argc == 5) return resize(strtoul(argv[2], NULL, 10), atoi(argv[3]), atoi(argv[4]));
     if ([command isEqual:@"windows"]) return windows();
     if ([command isEqual:@"place"] && argc == 7) return place(atoi(argv[2]), CGPointMake(atoi(argv[3]), atoi(argv[4])), CGSizeMake(atoi(argv[5]), atoi(argv[6])));
     if ([command isEqual:@"front"] && argc == 3) return front(atoi(argv[2]));

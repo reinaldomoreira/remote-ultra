@@ -4,8 +4,10 @@
 // closes and reopens them, uses the menu over the stream, and takes the second monitor away.
 // Host and client share the desktop, whose second monitor is a virtual one of ours (macos-screens.m). What the host does with
 // its mouse and keyboard is taken before any app gets it (keyboard/keyboard.swift): it would be more input for the client. So
-// this shows where the host clicks and what it types, not that an app there reacts. Its keys go to no monitor in particular:
-// which session sent them shows by the other client being stopped meanwhile.
+// this shows where the host moves the pointer, that it then clicks once on that monitor and what it types, not that an app
+// there reacts, nor that the click is where the pointer was: the host clicks where the Mac's only pointer is, and that is also
+// the one that clicks in the client's window. Its keys go to no monitor in particular: which session sent them shows by the
+// other client being stopped meanwhile.
 // Needs one screen, the permissions for Screen Recording, Accessibility and sound, and an output for the sound.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -18,7 +20,7 @@ import { buildSound, samples, toneReport } from './e2e-microphone.mjs';
 import { pinnedSessions } from './e2e-sessions.mjs';
 import { settingsFile, stream, until } from './e2e-stream.mjs';
 import { near, openScreens } from './e2e-virtual-macos.mjs';
-import { withSettings } from './e2e-windows.mjs';
+import { POINTS, inside, tile, withSettings } from './e2e-windows.mjs';
 
 const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 const COLORS = { 1: 'c06020', 2: '2060c0' };
@@ -33,11 +35,6 @@ const SETTINGS = {
   shareclipboard: false,
 };
 
-const sizeOf = ({ points }) => {
-  const [width, height] = points.split('x').map(Number);
-  return { width, height };
-};
-
 // The windows of streams among those of a Mac: [{ monitor, pid, x, y, width, height }], each in a process of its own.
 export const streamWindows = (windows) => windows.flatMap(({ title, ...window }) => {
   const monitor = /^Monitor (\d+)\b.* - /.exec(title)?.[1];
@@ -47,7 +44,7 @@ export const streamWindows = (windows) => windows.flatMap(({ title, ...window })
 // A point of a display, given as shares of its size, and where the window shows it: below a title bar of `bar` points, with
 // black bars beside a picture of another shape.
 export function target(window, bar, display, [right, down]) {
-  const { width, height } = sizeOf(display);
+  const { width, height } = display;
   const scale = Math.min(window.width / width, (window.height - bar) / height);
   return {
     from: {
@@ -58,30 +55,31 @@ export function target(window, bar, display, [right, down]) {
   };
 }
 
-// Why what the host did is not one click at a point and one `a`, as messages. `mouse`: the events of openField().
-export function inputProblems({ mouse, text, packets }, to) {
+// Why what the host did is not to move to a point, one click on its display and one `a`, as messages. `mouse`: the events of
+// openField().
+export function inputProblems({ mouse, text, packets }, to, display) {
   const buttons = mouse.filter((event) => event.mouse !== 'move').map((event) => event.mouse).join(' ');
-  const at = mouse.slice(0, mouse.findIndex((event) => event.mouse === 'down')).findLast((event) => event.mouse === 'move');
+  const down = mouse.find((event) => event.mouse === 'down');
+  const at = mouse.slice(0, mouse.indexOf(down)).findLast((event) => event.mouse === 'move');
   return [
     ...(packets === 2 ? [] : [`the client sent ${packets} mouse button events for one click`]),
     ...(buttons === 'down up' ? [] : [`the host's mouse did "${buttons}"`]),
     ...(Math.hypot(at?.x - to.x, at?.y - to.y) < 4 ? [] : [`the host's mouse was at ${at?.x},${at?.y}, not at ${to.x},${to.y}`]),
+    ...(!down || inside({ ...down, width: 1, height: 1 }, display) ? [] : [`the host clicked on another monitor, at ${down.x},${down.y}`]),
     ...(text === 'a' ? [] : [`the host typed "${text}"`]),
   ];
 }
 
-const inside = (window, display) => {
-  const { x, y } = display;
-  const { width, height } = sizeOf(display);
-  return window.x >= x && window.y >= y && window.x + window.width <= x + width && window.y + window.height <= y + height;
-};
 const place = ({ x, y, width, height }) => ({ x, y, width, height });
 
 async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, keep, drop }, sound) {
   const settings = join(dir, settingsFile(brand, process.platform));
   writeFileSync(settings, withSettings(readFileSync(settings, 'utf8'), SETTINGS));
 
-  const displays = () => ask('state').displays.sort((a, b) => a.x - b.x);
+  const displays = () => ask('state').displays.sort((a, b) => a.x - b.x).map((display) => {
+    const [width, height] = display.points.split('x').map(Number);
+    return { ...display, width, height };
+  });
   const [own] = displays();
   const added = keep('display', SECOND.width, SECOND.height);
   const screens = await until('the second monitor', 15, () => displays().length === 2 && displays());
@@ -151,15 +149,17 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
     const { from, to } = target(windowOf(pid), bar, screens[monitor - 1], [0.25, 0.7]);
     const packets = () => hostLog().split('--begin mouse button packet--').length;
     const before = { mouse: field.mouse().length, text: field.text().length, packets: packets() };
+    // What is missing after 5 s is in the problems below
+    const arrives = (what, check) => until(what, 5, check).catch((error) => console.log(error.message));
     await keyboard.click(from.x, from.y);
-    await sleep(1000);
+    await arrives('the click', () => field.mouse().slice(before.mouse).some((event) => event.mouse === 'up'));
     const { front } = ask('windows');
     const others = Object.values(open).filter((other) => other !== pid);
     others.forEach((other) => process.kill(other, 'SIGSTOP'));
     let alone;
     try {
       await keyboard.send(events('KeyA'));
-      await sleep(1000);
+      await arrives('the key', () => field.text().length > before.text);
       alone = field.text().slice(before.text);
     } finally {
       others.forEach((other) => process.kill(other, 'SIGCONT'));
@@ -167,7 +167,7 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
     await sleep(500); // for what must not follow
     const got = { mouse: field.mouse().slice(before.mouse), text: field.text().slice(before.text), packets: packets() - before.packets };
     console.log(`input in the window of monitor ${monitor}, at`, from, 'arrived as', JSON.stringify(got));
-    const problems = [...inputProblems(got, to), ...(front === pid ? [] : ['the click did not bring the window to the front']),
+    const problems = [...inputProblems(got, to, screens[monitor - 1]), ...(front === pid ? [] : ['the click did not bring the window to the front']),
       ...(alone === 'a' ? [] : ['the key did not arrive while the other client was stopped'])];
     if (problems.length) throw new Error(`monitor ${monitor}: ${problems.join('; ')}`);
   };
@@ -175,7 +175,16 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
   // How loud each program plays the tone
   const loudness = (pid) => toneReport(samples(spawnSync(sound, ['hear', String(pid), '2'], { maxBuffer: 2 ** 28, timeout: 60_000 }), 2, 2)[0]).amplitude;
 
-  // main.qml, PcView.qml and AppView.qml fix these
+  // For `until`: a program that has no sound yet can't be measured
+  const once = (check) => () => {
+    try {
+      return check();
+    } catch (error) {
+      console.log(error.message);
+      return false;
+    }
+  };
+
   const inApp = async (x, y) => {
     await keyboard.front();
     const window = ask('windows').windows.find(({ pid }) => pid === gui.pid);
@@ -183,18 +192,18 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
   };
   const reopen = async (monitor) => {
     const all = [...windows().map((window) => window.monitor), monitor].sort();
-    await inApp(120 + 230 * monitor, 380); // after *Desktop*, below the prompts of macOS
+    await inApp(...tile(monitor, 380)); // below the prompts of macOS
     return (await opened(`a click opens monitor ${monitor}`, all))[monitor];
   };
 
-  await inApp(160, 240);
+  await inApp(...POINTS.host);
   await sleep(2000);
-  await inApp(60, 104);
+  await inApp(...POINTS.all);
   let open = await opened('one click opens both monitors', [1, 2]);
   const first = [1, 2].map((monitor) => windowOf(open[monitor]));
   console.log('opened with one click:', first);
   const middle = (window, index) => {
-    const { width, height } = sizeOf(screens[index]);
+    const { width, height } = screens[index];
     return isDeepStrictEqual(place(window), {
       x: screens[index].x + (width - PICTURE.width) / 2, y: (height - PICTURE.height) / 2 - bar, width: PICTURE.width, height: PICTURE.height + bar,
     });
@@ -206,16 +215,16 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
   const tone = spawn(sound, ['play'], { stdio: 'inherit' });
   try {
     await sleep(1000);
-    await until('the tone plays', 20, () => loudness(tone.pid) > 0.05);
-    const loud = await until('a window plays it', 20, () => {
+    await until('the tone plays', 20, once(() => loudness(tone.pid) > 0.05));
+    const loud = await until('a window plays it', 20, once(() => {
       const now = [1, 2].map((monitor) => loudness(open[monitor]));
       return Math.max(...now) > 0.05 && now;
-    });
+    }));
     console.log('loudness of each window:', loud);
     if (Math.min(...loud) > 0.001) throw new Error('both windows play the sound');
     const player = loud[0] > loud[1] ? 1 : 2;
     await quit(open[player]);
-    await until('the other window takes over the sound', 15, () => loudness(open[3 - player]) > 0.05);
+    await until('the other window takes over the sound', 15, once(() => loudness(open[3 - player]) > 0.05));
     console.log('the sound moved to the window of monitor', 3 - player);
     open[player] = await reopen(player);
     ask('front', open[3 - player]); // the app may cover it now
@@ -263,7 +272,9 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
 
   drop(added);
   await until('the second monitor goes away', 15, () => displays().length === 1);
-  screens.splice(0, 2, ...displays()); // the other one may have another size now
+  // macOS may give the other one another size, which the tests after this one would keep
+  await until('the first monitor has its size', 15, () => displays()[0].points === own.points || (ask('resize', own.id, own.width, own.height), false));
+  screens.length = 1;
   const pid = await reopen(1);
   console.log('its monitor gone, reopened at', place(windowOf(pid)));
   if (!inside(windowOf(pid), screens[0])) throw new Error('the window opened where no monitor is');
@@ -289,10 +300,15 @@ async function main() {
         try {
           await useWindows(rig, screens, sound);
         } catch (error) {
-          spawnSync('screencapture', ['-x', ...[1, 2].map((screen) => join(process.env.RUNNER_TEMP ?? rig.dir, `screen-${screen}.png`))]);
-          console.log('windows:', screens.ask('windows'));
-          // The app started them, so nobody else stops them
-          for (const { pid } of streamWindows(screens.ask('windows').windows)) process.kill(pid);
+          try {
+            spawnSync('screencapture', ['-x', ...[1, 2].map((screen) => join(process.env.RUNNER_TEMP ?? rig.dir, `screen-${screen}.png`))]);
+            const { windows } = screens.ask('windows');
+            console.log('windows:', windows);
+            // The app started them, so nobody else stops them
+            for (const { pid } of streamWindows(windows)) spawnSync('kill', [pid]);
+          } catch (another) {
+            console.log('after the failure:', another.message);
+          }
           throw error;
         }
       },

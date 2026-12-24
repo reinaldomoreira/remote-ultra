@@ -31,6 +31,9 @@ const MONITORS = { 1: { left: 0, color: 'c06020' }, 2: { left: 1280, color: '206
 const SCREEN = { width: 1920, height: 1080 }; // of the client, twice
 const PROBE = { width: 320, height: 180 }; // of the window in the middle of each monitor that shows what arrives there
 const MENU = 'ctrl+alt+shift+o';
+// Where to click in the app: main.qml, PcView.qml and AppView.qml fix these
+export const POINTS = { host: [160, 240], all: [60, 104] };
+export const tile = (monitor, y = 290) => [120 + 230 * monitor, y]; // after *Desktop*
 
 const SETTINGS = {
   width: 1280, height: 720, fps: 30, bitrate: 20000, hostaudio: true, videocfg: 1 /* H.264 */, videodec: 2 /* software */,
@@ -204,8 +207,6 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
     const origin = place(app);
     click(origin.x + x, origin.y + y);
   };
-  const POINTS = { host: [160, 240], all: [60, 104] }; // main.qml, PcView.qml and AppView.qml fix these
-  const tile = (monitor) => [120 + 230 * monitor, 290]; // after *Desktop*
 
   await until('the app finds the host online', 60, () => lists() > listed);
   await sleep(1000);
@@ -282,7 +283,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   if (gone(gui)) throw new Error('the app closed');
 }
 
-const inside = (window, { x, y, width, height }) => window.x >= x && window.y >= y && window.x + window.width <= x + width && window.y + window.height <= y + height;
+export const inside = (window, { x, y, width, height }) => window.x >= x && window.y >= y && window.x + window.width <= x + width && window.y + window.height <= y + height;
 
 const powershell = (name, ...args) => ['powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL(name, import.meta.url)), ...args.map(String)]];
 const script = (...args) => execFileSync(...powershell(...args), { encoding: 'utf8' });

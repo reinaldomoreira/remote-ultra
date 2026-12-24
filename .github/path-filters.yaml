@@ -91,9 +91,6 @@ client-windows: # the client's windows, one per monitor, which only host and cli
   - 'moonlight-qt/app/gui/*View.qml'
   - 'moonlight-qt/app/gui/main.qml'
   - 'tooling/e2e-windows.mjs'
-  - 'tooling/e2e-windows-macos.mjs'
-  - 'tooling/macos-screens.m'
-  - 'tooling/macos-sound.swift'
   - 'tooling/window-hidden.ps1'
   - 'tooling/click-probe.ps1'
   - 'tooling/close-hidden.ps1'
@@ -151,11 +148,12 @@ cross-os: # between Windows and Linux, which only the four builds together can p
   - 'tooling/e2e-cross-os.mjs'
   - 'tooling/cross-os.sh'
   - 'tooling/wsl.mjs'
-virtual-macos: # virtual monitors of a Mac, which only both macOS builds together can prove
+virtual-macos: # virtual monitors of a Mac, and the test of the client's windows there, which only both macOS builds together can prove
   - 'sunshine/cmake/remote_ultra/macos.cmake' # pins the library behind them
   - 'sunshine/src/remote_ultra/macos/**'
   - 'sunshine/src/remote_ultra/virtual_display*'
   - 'tooling/e2e-virtual-macos.mjs'
+  - 'tooling/e2e-windows-macos.mjs'
   - 'tooling/macos-screens.m'
 stream-android: # the unattended stream to a phone
   - *shared
