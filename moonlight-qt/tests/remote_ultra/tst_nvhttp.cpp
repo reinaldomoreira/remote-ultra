@@ -193,6 +193,17 @@ private slots:
         }
     }
 
+    void staysWithTheHostThatItAsked()
+    {
+        Host other("200 OK", {}, "<root status_code=\"200\"/>");
+        Host host("302 Found", "Location: " + other.url().toEncoded() + "/serverinfo\r\n");
+
+        QVERIFY_EXCEPTION_THROWN(Client(host).getServerInfo(NvHTTP::NVLL_NONE), GfeHttpResponseException);
+
+        QCOMPARE(host.requests.size(), 1);
+        QVERIFY(other.requests.isEmpty());
+    }
+
     void cleanup()
     {
         QSslConfiguration::setDefaultConfiguration(m_DefaultConfig);
