@@ -283,7 +283,7 @@ void ClipboardWorker::fetch(quint64 seq)
 }
 
 // The first poll asks from 0, not from the number in this answer, which may count something copied since the stream
-// began. The host never sends what is older than the stream.
+// began. The host never sends what is older than the stream. The first request after the host starts is what makes it watch the clipboard.
 void ClipboardWorker::probe()
 {
     QNetworkReply* reply = request(QString());
