@@ -91,7 +91,7 @@
     <string name="remote_ultra_account_your_recovery_code">Seu código de recuperação</string>
     <string name="remote_ultra_account_check_paper">Confira o seu papel</string>
     <string name="remote_ultra_account_write_words">Escreva agora estas cinco palavras em um papel, nesta ordem. Você precisa delas para cada alteração na conta. Elas só são mostradas agora, e ninguém pode dá-las a você de novo.</string>
-    <string name="remote_ultra_account_old_words_valid">Até você concluir estes passos, as palavras antigas continuam valendo.</string>
+    <string name="remote_ultra_account_old_words_valid">Guarde as palavras antigas até o aplicativo terminar e mostrar a lista de dispositivos: só então as novas passam a valer.</string>
     <string name="remote_ultra_account_sheet_again">O aplicativo foi fechado antes de você dizer que tem este código, então aqui está ele de novo. As cinco palavras não podem ser mostradas de novo. Se você não as tem, saia da conta e crie uma nova.</string>
     <string name="remote_ultra_account_code_use">Com este código e as suas cinco palavras, você recupera a conta se perder todos os seus dispositivos. Anote-o, imprima-o ou salve-o como arquivo.</string>
     <string name="remote_ultra_account_code_keep">Guarde-o longe deste dispositivo e as palavras em outro lugar: quem tiver as duas coisas pode controlar os seus computadores.</string>

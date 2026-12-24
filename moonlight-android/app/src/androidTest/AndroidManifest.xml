@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- An app of its own, with its own user: the other app of the clipboard test, tooling/e2e-android-clipboard.mjs, and the
-     on-screen keyboard of tooling/e2e-android-keyboard.mjs -->
+     on-screen keyboard of tooling/e2e-android-keyboard.mjs. And a folder of AccountWalk -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <!-- Translucent, so that the stream behind it goes on without the focus -->
@@ -16,6 +16,10 @@
             android:authorities="com.limelight.remote_ultra.peer"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <provider
+            android:name="com.limelight.remote_ultra.AccountWalk$FullDisk"
+            android:authorities="com.limelight.remote_ultra.full"
+            android:exported="true" />
         <service
             android:name="com.limelight.remote_ultra.TestKeyboard"
             android:exported="true"

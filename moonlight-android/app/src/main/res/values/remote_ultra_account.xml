@@ -49,7 +49,7 @@
     <string name="remote_ultra_account_your_recovery_code">Your recovery code</string>
     <string name="remote_ultra_account_check_paper">Check your paper</string>
     <string name="remote_ultra_account_write_words">Write these five words on paper now, in this order. You need them for every change to the account. They are shown only now, and nobody can give them to you again.</string>
-    <string name="remote_ultra_account_old_words_valid">Until you finish these steps, the old words stay valid.</string>
+    <string name="remote_ultra_account_old_words_valid">Keep the old words until the app has finished and shows the list of devices: only then are the new ones valid.</string>
     <string name="remote_ultra_account_sheet_again">The app was closed before you said that you have this code, so here it is again. The five words can\'t be shown again. If you don\'t have them, leave the account and create a new one.</string>
     <string name="remote_ultra_account_code_use">With this code and your five words you get the account back if you lose all your devices. Write it down, print it or save it as a file.</string>
     <string name="remote_ultra_account_code_keep">Keep it away from this device, and the words in another place: whoever has both can control your computers.</string>
