@@ -53,6 +53,7 @@ public class NvConnection {
     private final boolean mayQuitOtherApp = Reconnect.mayQuitOtherApp();
     private final Context appContext;
     public volatile String remoteUltraPlatform; // null on a stock host, and until the connection starts
+    public volatile String remoteUltraAccess; // the same, and null without a limit
     public volatile Runnable clickListener; // on any thread
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
@@ -254,6 +255,7 @@ public class NvConnection {
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
         remoteUltraPlatform = details.remoteUltraPlatform;
+        remoteUltraAccess = details.remoteUltraAccess;
 
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);

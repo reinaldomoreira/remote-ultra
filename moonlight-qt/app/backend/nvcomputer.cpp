@@ -245,6 +245,7 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
     this->gfeVersion = NvHTTP::getXmlString(serverInfo, "GfeVersion");
     this->gpuModel = NvHTTP::getXmlString(serverInfo, "gputype");
     this->remoteUltraPlatform = NvHTTP::getXmlString(serverInfo, "RemoteUltraPlatform");
+    this->remoteUltraAccess = NvHTTP::getXmlString(serverInfo, "RemoteUltraAccess");
     this->activeAddress = http.address();
     this->connectionPath = ConnectionPath::probe(this->activeAddress.address(), this->activeAddress.port());
     this->state = NvComputer::CS_ONLINE;
@@ -260,6 +261,7 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
         this->localAddress = this->remoteAddress = this->ipv6Address = NvAddress();
         this->hostNetwork.clear();
         this->remoteUltraPlatform.clear();
+        this->remoteUltraAccess.clear();
         this->displayModes.clear();
     }
 }
@@ -644,6 +646,7 @@ bool NvComputer::update(const NvComputer& that)
     ASSIGN_IF_CHANGED(maxLumaPixelsHEVC);
     ASSIGN_IF_CHANGED(gpuModel);
     ASSIGN_IF_CHANGED_AND_NONEMPTY(remoteUltraPlatform); // only sent over HTTPS
+    ASSIGN_IF_CHANGED(remoteUltraAccess); // empty once the access is full
     if (this->isCaTrustedIdentity()) {
         if (!this->serverCert.isNull()) {
             this->serverCert = QSslCertificate();

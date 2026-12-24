@@ -26,6 +26,8 @@
     <string name="remote_ultra_unnamed_app">O aplicativo</string>
     <string name="remote_ultra_other_app">Outro aplicativo está em execução em %1$s.</string>
     <string name="remote_ultra_quality_lowered">Qualidade reduzida: rede lenta</string>
+    <string name="remote_ultra_view_only">Somente ver: toque, teclado e controles não fazem nada aqui.</string>
+    <string name="remote_ultra_gamepad_only">Somente controle de jogo: mouse e teclado não fazem nada aqui.</string>
     <string name="remote_ultra_local_network_title">Acesso à sua rede local</string>
     <string name="remote_ultra_local_network_reason">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. O Android vai perguntar sobre dispositivos por perto. Sem ele, só funcionam computadores com um endereço na internet.</string>
     <string name="remote_ultra_local_network_settings">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. Nas configurações do aplicativo, abra Permissões, depois Dispositivos por perto, e permita.</string>

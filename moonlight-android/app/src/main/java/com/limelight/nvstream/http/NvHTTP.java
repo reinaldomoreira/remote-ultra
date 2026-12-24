@@ -575,6 +575,7 @@ public class NvHTTP {
         // The MJOLNIR codename was used by GFE but never by any third-party server
         details.nvidiaServer = getXmlString(serverInfo, "state", true).contains("MJOLNIR");
         details.remoteUltraPlatform = getXmlString(serverInfo, "RemoteUltraPlatform", false);
+        details.remoteUltraAccess = getXmlString(serverInfo, "RemoteUltraAccess", false);
 
         // We could reach it so it's online
         details.state = ComputerDetails.State.ONLINE;

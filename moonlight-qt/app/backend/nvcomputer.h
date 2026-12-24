@@ -124,6 +124,7 @@ public:
     int serverCodecModeSupport;
     QString gpuModel;
     QString remoteUltraPlatform; // windows, macos or linux; empty on a stock host
+    QString remoteUltraAccess; // what the host allows this client: view or gamepad; empty if everything
     bool isSupportedServerVersion;
     ConnectionPath connectionPath;
     QString legacyUniqueId;

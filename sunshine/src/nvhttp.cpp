@@ -1424,6 +1424,10 @@ namespace nvhttp {
     if constexpr (std::is_same_v<SunshineHTTPS, T>) {
       tree.put("root.mac", platf::get_mac_address(net::addr_to_normalized_string(local_endpoint.address())));
       tree.put("root.RemoteUltraPlatform", remote_ultra::keys::platform);
+      using enum remote_ultra::access::level_e;
+      if (const auto level = remote_ultra::access::handle(last_verified_client_cert)->level(); level == view || level == gamepad) {
+        tree.put("root.RemoteUltraAccess", std::string {remote_ultra::access::to_string(level)});
+      }
     } else {
       tree.put("root.mac", "00:00:00:00:00:00");
     }
@@ -2357,6 +2361,7 @@ namespace nvhttp {
       server->resource["^/appasset$"]["GET"] = appasset;
       server->resource["^/applist$"]["GET"] = applist;
       server->resource["^/cancel$"]["GET"] = cancel;
+      server->resource["^/serverinfo$"]["GET"] = serverinfo<SunshineHTTPS>;
       server->resource["^/launch$"]["GET"] = [](auto response, auto request) {
         bool host_audio = false;
         launch(host_audio, response, request);
@@ -2387,6 +2392,13 @@ namespace nvhttp {
       std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Request> request
     ) {
       pair<SimpleWeb::HTTP>(std::move(response), std::move(request));
+    }
+
+    void serverinfo_http(
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Request> request
+    ) {
+      serverinfo<SimpleWeb::HTTP>(std::move(response), std::move(request));
     }
 
     void reset_client_state() {
