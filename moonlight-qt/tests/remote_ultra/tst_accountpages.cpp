@@ -99,6 +99,22 @@ signals:
     void connectionTestCompleted(int result, QString blockedPorts);
 };
 
+class FakeApps : public QStandardItemModel
+{
+    Q_OBJECT
+    Q_PROPERTY(int monitorCount MEMBER m_MonitorCount CONSTANT)
+
+public:
+    Q_INVOKABLE void initialize(QObject*, const QString&, bool) {}
+    Q_INVOKABLE int getDirectLaunchAppIndex() { return -1; }
+
+signals:
+    void computerLost();
+
+private:
+    int m_MonitorCount = 0;
+};
+
 // The app, started
 class App
 {
@@ -398,6 +414,7 @@ private slots:
         });
         qmlRegisterType<QObject>("Session", 1, 0, "Session");
         qmlRegisterType<FakeComputers>("ComputerModel", 1, 0, "ComputerModel");
+        qmlRegisterType<FakeApps>("AppModel", 1, 0, "AppModel");
         standIn("ComputerManager", "signal computerAddCompleted(var success, var blocked); signal quitAppCompleted(var error); function startPolling() {} function stopPollingAsync() {} property string added; "
                                    "function addNewHostManually(address) { added = address }");
         standIn("Invite", "property bool available: true; property string state: 'none'; property string number; property bool silent: false; property string name; property string reason; property var calls: []; "
@@ -1340,7 +1357,8 @@ private slots:
             QCOMPARE(text->property("textFormat").toInt(), int(Qt::PlainText));
         };
         plain("list");
-        app.eval("stackView.push('qrc:/gui/SettingsView.qml', { objectName: \"" + name + "\" })");
+        // As PcView.qml does. Not a page with a title of its own, which Qt 6.4 keeps
+        app.eval("stackView.push(Qt.createComponent('qrc:/gui/AppView.qml'), { objectName: \"" + name + "\" })");
         app.settle();
         plain("title");
         app.eval("stackView.push('qrc:/gui/QuitSegue.qml', { appName: \"" + name + "\" })");
