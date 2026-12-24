@@ -2,6 +2,14 @@
  * @file tests/unit/remote_ultra/test_mailbox_client.cpp
  * @brief Test src/remote_ultra/mailbox_client.cpp against a mailbox on this computer that misbehaves.
  */
+// platform includes, before OpenSSL, which takes back the names it shares with them
+#ifdef _WIN32
+  #include <WinSock2.h>
+  #include <Windows.h>
+  // after Windows.h
+  #include <wincrypt.h>
+#endif
+
 // test includes
 #include "../../tests_common.h"
 
@@ -358,6 +366,25 @@ namespace {
     }
     EXPECT_EQ(wait(result).status, 0);
   }
+
+#ifdef _WIN32
+  TEST_F(MailboxClientTest, AuthoritiesOfWindowsAreTrusted) {
+    asio::ssl::context tls {asio::ssl::context::tls_client};
+    trust_system(tls);
+    std::vector<crypto::x509_t> authorities;
+    auto *const store = CertOpenSystemStoreW(0, L"ROOT");
+    for (const auto *entry = CertEnumCertificatesInStore(store, nullptr); entry; entry = CertEnumCertificatesInStore(store, entry)) {
+      const unsigned char *bytes = entry->pbCertEncoded;
+      authorities.emplace_back(d2i_X509(nullptr, &bytes, static_cast<long>(entry->cbCertEncoded)));
+    }
+    CertCloseStore(store, 0);
+    // Not every one: some are expired, or not for servers.
+    EXPECT_TRUE(std::ranges::any_of(authorities, [&tls](const crypto::x509_t &authority) {
+      const std::unique_ptr<X509_STORE_CTX, decltype(&X509_STORE_CTX_free)> check {X509_STORE_CTX_new(), X509_STORE_CTX_free};
+      return authority && X509_STORE_CTX_init(check.get(), SSL_CTX_get_cert_store(tls.native_handle()), authority.get(), nullptr) == 1 && X509_verify_cert(check.get()) == 1;
+    }));
+  }
+#endif
 
 #ifdef __linux__
   TEST_F(MailboxClientTest, TrustedCertificateCountsOnlyForItsName) {

@@ -63,50 +63,47 @@ namespace remote_ultra::mailbox_client {
     constexpr std::size_t tag_size = 16;  ///< Bytes before the envelope in a frame, which name the request.
     constexpr std::uint16_t replaced = 4000;  ///< Close code when too many listen and this one was the oldest.
 
-#if defined(_WIN32) || defined(__APPLE__)
-    /**
-     * @brief Trust a certificate of the system.
-     *
-     * @param tls Who trusts it.
-     * @param der The certificate.
-     * @param size Its bytes.
-     */
-    void trust(asio::ssl::context &tls, const unsigned char *der, long size) {
-      if (crypto::x509_t x509 {d2i_X509(nullptr, &der, size)}) {
-        X509_STORE_add_cert(SSL_CTX_get_cert_store(tls.native_handle()), x509.get());
-      }
-    }
-#endif
-
-    /**
-     * @brief Trust the authorities of the system. Windows and macOS don't have them where OpenSSL looks.
-     * @details shortcut: Windows downloads an authority when one of its own programs first needs it, so a new installation can miss
-     * the one of the mailbox; ask CertGetCertificateChain once the mailbox has an address.
-     *
-     * @param tls Who trusts them.
-     */
-    void trust_system(asio::ssl::context &tls) {
 #ifdef _WIN32
-      if (auto *const store = CertOpenSystemStoreW(0, L"ROOT")) {
-        for (const auto *entry = CertEnumCertificatesInStore(store, nullptr); entry; entry = CertEnumCertificatesInStore(store, entry)) {
-          trust(tls, entry->pbCertEncoded, static_cast<long>(entry->cbCertEncoded));
-        }
-        CertCloseStore(store, 0);
+    /**
+     * @brief Ask Windows who issued a certificate, for OpenSSL, which then checks the whole chain itself.
+     * @details The certificates in the store of Windows are not enough: it downloads an authority that it trusts only when a
+     * program first asks for a chain that needs it.
+     *
+     * @param issuer Receives the issuer, if Windows trusts it for servers.
+     * @param x509 The certificate.
+     * @return 1 if there is an issuer, otherwise 0.
+     */
+    int get_issuer(X509 **issuer, X509_STORE_CTX *, const X509 *x509) {
+      *issuer = nullptr;
+      if (!X509_check_ca(x509)) {
+        return 0;  // the mailbox sends the issuer of its own certificate
       }
-#elif defined(__APPLE__)
-      if (CFArrayRef anchors = nullptr; SecTrustCopyAnchorCertificates(&anchors) == errSecSuccess) {
-        for (CFIndex i = 0; i < CFArrayGetCount(anchors); ++i) {
-          if (const auto der = SecCertificateCopyData(static_cast<SecCertificateRef>(const_cast<void *>(CFArrayGetValueAtIndex(anchors, i))))) {
-            trust(tls, CFDataGetBytePtr(der), CFDataGetLength(der));
-            CFRelease(der);
+      const auto der = account_format::to_der(x509);
+      const auto *const certificate = CertCreateCertificateContext(X509_ASN_ENCODING, reinterpret_cast<const BYTE *>(der.data()), static_cast<DWORD>(der.size()));
+      if (!certificate) {
+        return 0;
+      }
+      char server[] = szOID_PKIX_KP_SERVER_AUTH;
+      char *usages[] {server};
+      CERT_CHAIN_PARA wanted {};
+      wanted.cbSize = sizeof(wanted);
+      wanted.RequestedUsage.Usage = {1, usages};
+      if (PCCERT_CHAIN_CONTEXT found = nullptr; CertGetCertificateChain(nullptr, certificate, nullptr, nullptr, &wanted, CERT_CHAIN_DISABLE_AIA, nullptr, &found)) {
+        if (found->TrustStatus.dwErrorStatus == CERT_TRUST_NO_ERROR) {
+          const auto &chain = *found->rgpChain[0];
+          const auto *const next = chain.rgpElement[chain.cElement > 1 ? 1 : 0]->pCertContext;  // an authority issued itself
+          const unsigned char *bytes = next->pbCertEncoded;
+          crypto::x509_t candidate {d2i_X509(nullptr, &bytes, static_cast<long>(next->cbCertEncoded))};
+          if (candidate && X509_check_issued(candidate.get(), x509) == X509_V_OK) {
+            *issuer = candidate.release();
           }
         }
-        CFRelease(anchors);
+        CertFreeCertificateChain(found);
       }
-#else
-      tls.set_default_verify_paths();
-#endif
+      CertFreeCertificateContext(certificate);
+      return *issuer ? 1 : 0;
     }
+#endif
 
     void log_failure(const std::exception &e) {
       const auto *const failure = dynamic_cast<const boost::system::system_error *>(&e);
@@ -139,6 +136,28 @@ namespace remote_ultra::mailbox_client {
       asio::cancellation_signal cancel;  ///< Ends whatever it waits for.
     };
   }  // namespace
+
+  void trust_system(asio::ssl::context &tls) {
+#ifdef _WIN32
+    X509_STORE_set_get_issuer(SSL_CTX_get_cert_store(tls.native_handle()), get_issuer);
+#elif defined(__APPLE__)
+    // The authorities are not where OpenSSL looks
+    if (CFArrayRef anchors = nullptr; SecTrustCopyAnchorCertificates(&anchors) == errSecSuccess) {
+      for (CFIndex i = 0; i < CFArrayGetCount(anchors); ++i) {
+        if (const auto der = SecCertificateCopyData(static_cast<SecCertificateRef>(const_cast<void *>(CFArrayGetValueAtIndex(anchors, i))))) {
+          const unsigned char *bytes = CFDataGetBytePtr(der);
+          if (crypto::x509_t x509 {d2i_X509(nullptr, &bytes, CFDataGetLength(der))}) {
+            X509_STORE_add_cert(SSL_CTX_get_cert_store(tls.native_handle()), x509.get());
+          }
+          CFRelease(der);
+        }
+      }
+      CFRelease(anchors);
+    }
+#else
+    tls.set_default_verify_paths();
+#endif
+  }
 
   struct client_t::connection_t {
     connection_t(origin_t origin, waits_t waits):
