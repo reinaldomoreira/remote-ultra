@@ -39,7 +39,6 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
             Account account = AccountHosts.account(activity);
             if (account.available()) {
                 instance = new AccountScreens(activity, account);
-                instance.focused(activity);
             }
         }
         return instance;
@@ -68,6 +67,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         open.setIntent(new Intent(activity, AccountActivity.class));
         category.addPreference(open);
         screens.entry = open;
+        screens.focused(activity);
     }
 
     /** Below "Searching for hosts", which goes when there is a computer. */
@@ -87,11 +87,16 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
         line.setText(screens.page.invitation());
         line.setAllCaps(false);
         line.setOnClickListener(view -> activity.startActivity(new Intent(activity, AccountActivity.class)));
+        // From the top down, as something below a centered text would lie on it
+        View text = emptyList.getChildAt(1);
+        text.setId(View.generateViewId());
+        ((RelativeLayout.LayoutParams) text.getLayoutParams()).removeRule(RelativeLayout.CENTER_VERTICAL);
         RelativeLayout.LayoutParams place = new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.WRAP_CONTENT, RelativeLayout.LayoutParams.WRAP_CONTENT);
-        place.addRule(RelativeLayout.BELOW, R.id.pcs_loading);
+        place.addRule(RelativeLayout.BELOW, text.getId());
         place.addRule(RelativeLayout.CENTER_HORIZONTAL);
         emptyList.addView(line, place);
         emptyList.setTranslationZ(1); // the list, which is empty, would get the touches
+        screens.focused(activity);
     }
 
     private void refresh() {

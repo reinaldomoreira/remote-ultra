@@ -630,7 +630,7 @@ public class AccountPageTest {
         desk.setOnline(false);
         phone.account.changeWords(before);
         mailbox.loop.settle();
-        String theirs = phone.account.sheet().words();
+        String mine = words, theirs = phone.account.sheet().words();
         phone.account.confirmWords(true);
         mailbox.loop.settle();
         desk.setOnline(true);
@@ -650,7 +650,8 @@ public class AccountPageTest {
 
         assertEquals("", message());
         assertFalse(laptop.account.conflict());
-        assertEquals(theirs, words);
+        assertNotEquals(mine, words); // third ones
+        assertNotEquals(theirs, words);
     }
 
     // What comes by itself

@@ -136,11 +136,17 @@ public final class AccountWalk extends Instrumentation {
 
     private void create() throws Exception {
         Rect line = new Rect();
-        node(text(R.string.remote_ultra_account_line_none)).getBoundsInScreen(line);
+        AccessibilityNodeInfo button = node(text(R.string.remote_ultra_account_line_none));
+        button.getBoundsInScreen(line);
         shoot("list");
         Activity list = shown;
-        for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) { // with a finger
-            sendPointerSync(MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), action, line.centerX(), line.centerY(), 0));
+        if (button.isVisibleToUser()) { // with the largest letters on a small phone it isn't
+            for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) { // with a finger
+                sendPointerSync(MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), action, line.centerX(), line.centerY(), 0));
+            }
+        }
+        else {
+            click(R.string.remote_ultra_account_line_none);
         }
         node(text(R.string.remote_ultra_account_intro));
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
