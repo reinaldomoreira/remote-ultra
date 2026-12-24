@@ -132,6 +132,7 @@ protected:
   std::unique_ptr<SimpleWeb::Client<SimpleWeb::HTTPS>> client;
   std::jthread server_thread;
   unsigned short port = 0;
+  std::atomic<unsigned short> listening_port = 0;  // The server's thread writes it
 
   std::string saved_username;
   std::string saved_password;
@@ -386,14 +387,15 @@ protected:
     // Start server
     server_thread = std::jthread([this]() {
       server->start([this](const unsigned short assigned_port) {
-        port = assigned_port;
+        listening_port = assigned_port;
       });
     });
 
     // Wait for port assignment
-    for (int i = 0; i < 100 && port == 0; ++i) {
+    for (int i = 0; i < 100 && listening_port == 0; ++i) {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+    port = listening_port;
 
     ASSERT_NE(port, 0) << "Server failed to start";
 
