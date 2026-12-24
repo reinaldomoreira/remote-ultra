@@ -55,15 +55,19 @@ test('the only outside address is the download link', () => {
   assert.doesNotMatch(script, /fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\(|innerHTML|document\.write|location\s*=|location\.(assign|replace)|\.click\(/);
 });
 
+test('the address of the page has the shape that host and client accept', () => {
+  assert.match(brand.invitePage, /^(https:\/\/[a-z0-9.-]+\/([\w.-]+\/)*invite\/)?$/);
+});
+
 test('name and scheme are those of brand.json', () => {
   assert.equal(/^const NAME = '(.*)';$/m.exec(script)[1], brand.name);
-  assert.equal(/^const SCHEME = '(.*)';$/m.exec(script)[1], brand.scheme ?? brand.slug);
+  assert.equal(/^const SCHEME = '(.*)';$/m.exec(script)[1], brand.scheme);
   assert.ok(html.includes(`<title>${brand.name}</title>`));
 });
 
 test('a complete code can be opened', () => {
   const { ids } = open();
-  assert.equal(ids.open.href, `${brand.scheme ?? brand.slug}:invite/${code}`);
+  assert.equal(ids.open.href, `${brand.scheme}:invite/${code}`);
   assert.deepEqual([ids.page.hidden, ids.bad.hidden, ids.invitation.hidden, ids.open.hidden, ids.phone.hidden], [false, true, false, false, true]);
 });
 

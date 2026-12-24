@@ -162,8 +162,8 @@ still need one of the ways above.
 
 ## Invitation links (not available yet)
 
-To let a friend in without reading a PIN from their screen first. Like the account, they are hidden until its server is
-published, but they need no account. A link opens no path through a router: a friend on another network still needs *Allow
+To let a friend in without reading a PIN from their screen first. Like the account, they are hidden until its server
+is published, and the page that they open too, but they need no account. A link opens no path through a router: a friend on another network still needs *Allow
 connections from the internet* on, and a router that opens the ports, or one of the ways above.
 
 1. On the host's settings page, under *PIN*, choose *Make a link* and send it to your friend. There is one link at a time. It
@@ -188,7 +188,7 @@ In the desktop client:
 
 An invitation opens no path through a router. If the app says that the computer let you in but can't be reached, both of you
 need one of the ways above, such as [Tailscale](#tailscale). If the computer sent no address to try, it is not in the list:
-[add it](#add-the-host) by its VPN address; you are already let in.
+[add it](#add-the-host) by its VPN address and pair with a PIN.
 
 [What the server and the owner see](../PRIVACY.md#invitation-links-not-available-yet).
 
