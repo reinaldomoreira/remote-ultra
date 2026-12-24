@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { look, stream, until } from './e2e-stream.mjs';
 
-const RATE = 48000;
-const HZ = 400;
+export const RATE = 48000;
+export const HZ = 400;
 const WINDOW = RATE / 50; // 20 ms, one packet: whole periods of the tone
 const SOURCE = 'remote-ultra-microphone';
 const { name: CLIENT_NAME } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));

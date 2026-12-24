@@ -1009,8 +1009,15 @@ jobs:
             Get-Content C:\Windows\INF\setupapi.dev.log -Tail 80
             throw "The virtual display driver was not installed: $code"
           }
+      - name: Add sound cards for the next test
+        if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sunshine/tests/remote_ultra/sound-cards.ps1
       # Before the next one, after which Windows gives these screens a size too small for any scaling.
-      - name: The client's windows on screens with different scaling
+      - name: The client's windows, on several screens
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
         timeout-minutes: 5
         run: node tooling/e2e-windows.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe

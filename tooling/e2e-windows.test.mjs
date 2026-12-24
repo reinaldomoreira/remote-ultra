@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { colorAt, geometry, inputProblems, screenOf, streamWindows, withSettings } from './e2e-windows.mjs';
+import { toneProblems, toneReport } from './e2e-microphone.mjs';
+import { colorAt, geometry, inputProblems, screenOf, streamWindows, toneFile, withSettings } from './e2e-windows.mjs';
 
 const { name } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 
@@ -53,4 +54,9 @@ test('inputProblems names what went elsewhere, got lost or came twice', () => {
   for (const wrong of [[...click, ...click], [{ down: [190, 90] }, { up: [190, 90] }], [{ down: [160, 90] }]]) {
     assert.equal(inputProblems(1, { clicks: { 1: wrong, 2: [] }, buttons: 2, keys: '41/0 -41/0' }).length, 1);
   }
+});
+
+test('toneFile holds the tone that toneReport looks for', () => {
+  const file = toneFile();
+  assert.deepEqual(toneProblems(toneReport(Array.from({ length: (file.length - 44) / 2 }, (_, i) => file.readInt16LE(44 + i * 2)))), []);
 });

@@ -8,11 +8,12 @@
 // On Windows: a window comes back where it was on the last screen, which gets another scaling than the others, and on another
 // one when that screen is gone. Then the mouse and the keyboard move between the windows of two monitors, and the menu. The host
 // is on the same desktop there: it does move the mouse, to a window on each of its two monitors that tells its clicks, but only
-// logs the keys, which would come back to the client that sent them. The sound is not tested: a runner has no device for it.
+// logs the keys, which would come back to the client that sent them. The default sound card, whose sound the host streams, plays
+// a tone of 400 Hz, and each client writes what it plays into a file instead of to a card: the tone must be in one of them.
 // It adds two screens to the only one of the machine, with our virtual display driver, which must be installed. It needs an
-// administrator, and a machine that nobody is using.
+// administrator, a sound card (sunshine/tests/remote_ultra/sound-cards.ps1) and a machine that nobody is using.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -21,7 +22,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { received as pointer } from './e2e-android-gestures.mjs';
 import { received as keyboard } from './e2e-android-keyboard.mjs';
 import { events, openKeyboard, sentKeys } from './e2e-keyboard.mjs';
-import { press, record, toneReport } from './e2e-microphone.mjs';
+import { HZ, RATE, press, record, toneReport } from './e2e-microphone.mjs';
 import { count, monitors, pinnedSessions } from './e2e-sessions.mjs';
 import { look, settingsFile, stream, until } from './e2e-stream.mjs';
 
@@ -86,6 +87,25 @@ export function inputProblems(monitor, { clicks, buttons, keys }) {
   }
   if (clicks[3 - monitor].length) out.push(`the click for monitor ${monitor} arrived on the other one`);
   return out;
+}
+
+// A second of the tone as a WAV file: mono, 16 bits, a fifth of full scale
+export function toneFile() {
+  const file = Buffer.alloc(44 + RATE * 2);
+  file.write('RIFF');
+  file.writeUInt32LE(file.length - 8, 4);
+  file.write('WAVEfmt ', 8);
+  file.writeUInt32LE(16, 16);
+  file.writeUInt16LE(1, 20); // PCM
+  file.writeUInt16LE(1, 22);
+  file.writeUInt32LE(RATE, 24);
+  file.writeUInt32LE(RATE * 2, 28);
+  file.writeUInt16LE(2, 32);
+  file.writeUInt16LE(16, 34);
+  file.write('data', 36);
+  file.writeUInt32LE(RATE * 2, 40);
+  for (let i = 0; i < RATE; i++) file.writeInt16LE(Math.round(6553 * Math.sin((2 * Math.PI * HZ * i) / RATE)), 44 + i * 2);
+  return file;
 }
 
 const tree = () => look('xwininfo', '-root', '-tree').toString();
@@ -330,7 +350,7 @@ async function useWindowsScreens(rig) {
 }
 
 async function useWindowsInput(rig, clients) {
-  const { address, hostLog, startClient } = rig;
+  const { address, dir, hostLog, startIn } = rig;
   const screens = await setScreens(2);
   console.log('screens:', screens);
   const last = screens.at(-1); // shows in no stream, and has the clients' windows, away from the host's clicks
@@ -347,6 +367,23 @@ async function useWindowsInput(rig, clients) {
     else clicks[window + 1].push(event);
   });
   await until('the windows that tell the clicks', 30, () => ready);
+
+  const tone = join(dir, 'tone.wav');
+  writeFileSync(tone, toneFile());
+  clients.tone = spawn('powershell', ['-NoProfile', '-Command', `$player = [Media.SoundPlayer]::new('${tone}'); $player.PlayLooping(); Start-Sleep 600`], { stdio: 'inherit' });
+  const sound = (monitor) => join(dir, `sound${monitor}.raw`);
+  // Those of the windows that play the tone now: two channels of 32-bit floats in each file
+  const playing = async (monitors) => {
+    const before = monitors.map((monitor) => Math.floor(statSync(sound(monitor)).size / 8) * 8);
+    await sleep(2000);
+    const amplitudes = monitors.map((monitor, i) => {
+      const added = readFileSync(sound(monitor)).subarray(before[i]);
+      if (added.length < RATE * 8) throw new Error(`the client of monitor ${monitor} wrote only ${added.length} bytes of sound`);
+      return toneReport(Array.from({ length: Math.floor(added.length / 8) }, (_, at) => added.readFloatLE(at * 8) * 32768)).amplitude;
+    });
+    console.log('tone in the window of each monitor:', Object.fromEntries(monitors.map((monitor, i) => [monitor, amplitudes[i]])));
+    return monitors.filter((_, i) => amplitudes[i] > 0.05);
+  };
 
   const { keyboards, pids } = clients;
   const window = (monitor, ...args) => lookOnWindows('-Title', found[monitor - 1].name, ...args);
@@ -387,27 +424,31 @@ async function useWindowsInput(rig, clients) {
   };
 
   const start = (monitor) => opened(`monitor ${monitor}`, monitor, () => {
-    startClient(`monitor${monitor}`, [...STREAM, '--absolute-mouse', '--bitrate', '20000', '--', address, found[monitor - 1].id]);
+    startIn(dir, `monitor${monitor}`, [...STREAM, '--absolute-mouse', '--bitrate', '20000', '--', address, found[monitor - 1].id], undefined, { SDL_AUDIO_DISK_OUTPUT_FILE: sound(monitor) });
   });
-  const first = await start(1);
-  const second = await start(2);
+  const processes = { 1: await start(1), 2: await start(2) };
   await use(1);
   await use(2);
   await use(1);
 
-  await quit(2, second);
-  await use(1);
-  const switched = await opened('the menu switches to monitor 2', 2, () => menu(1, 'Enter ArrowDown Enter'));
-  await ended(first);
-  await use(2);
+  const [player, ...others] = await playing([1, 2]);
+  if (!player || others.length) throw new Error('the sound does not play exactly once');
+  const other = 3 - player;
+  await quit(player, processes[player]);
+  await until('the other window takes over the sound', 10, async () => (await playing([other])).length);
+  await use(other);
+
+  const switched = await opened(`the menu switches to monitor ${player}`, player, () => menu(other, `Enter Arrow${player > other ? 'Down' : 'Up'} Enter`));
+  await ended(processes[other]);
+  await use(player);
   const before = bitrates(hostLog()).at(-1);
-  const lowered = await opened('the menu changes the quality', 2, () => menu(2, 'ArrowDown Enter Enter')); // *Quality*, and its first item
+  const lowered = await opened('the menu changes the quality', player, () => menu(player, 'ArrowDown Enter Enter')); // *Quality*, and its first item
   await ended(switched);
   const after = bitrates(hostLog()).at(-1);
   console.log('quality:', before, 'to', after);
   if (!(after < before)) throw new Error('the quality is not lower');
-  await use(2);
-  await quit(2, lowered);
+  await use(player);
+  await quit(player, lowered);
   await until('the host ends the last stream', 20, () => count(hostLog(), 'CLIENT CONNECTED') === count(hostLog(), 'CLIENT DISCONNECTED'));
   await setScreens(0);
 }
@@ -428,6 +469,7 @@ async function main() {
       ...values,
       encoder: 'software',
       hostSettings: { mouse: 'enabled' },
+      clientEnv: { SDL_AUDIODRIVER: 'disk' },
       showClient: true,
       run: async (rig) => {
         const clients = { keyboards: {}, pids: [] };
@@ -435,6 +477,7 @@ async function main() {
           await useWindowsInput(rig, clients);
         } finally {
           clients.probe?.kill();
+          clients.tone?.kill();
           for (const keyboard of Object.values(clients.keyboards)) keyboard.close();
           for (const pid of clients.pids) if (isRunning(pid)) process.kill(pid); // the menu starts clients that `stream` doesn't know
         }
