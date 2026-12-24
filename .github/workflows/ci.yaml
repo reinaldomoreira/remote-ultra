@@ -869,7 +869,24 @@ jobs:
       - uses: ./.github/actions/android-emulator
         with:
           api: ${{ matrix.api }}
+      - name: The screens of the account # the test has the other devices and the mailbox in itself
+        if: matrix.api == 30
+        run: |
+          id=$(jq -r .id packaging/brand.json)
+          adb install app/*.apk
+          adb install test-app/*.apk
+          walk() {
+            timeout 300 adb shell am instrument -w "$@" "$id.debug.test/com.limelight.remote_ultra.AccountWalk" | tee walk.txt
+            grep -q 'INSTRUMENTATION_CODE: -1' walk.txt # adb itself always ends well
+          }
+          walk -e language en
+          adb shell 'wm size 1280x800; wm density 160' # a tablet
+          walk -e language pt-BR
+          adb shell 'wm size reset; wm density reset; settings put system accelerometer_rotation 0; settings put system user_rotation 0'
+          adb uninstall "$id.debug.test"
+          adb uninstall "$id.debug"
       - name: Walk
+        if: matrix.api == 35
         run: |
           id=$(jq -r .id packaging/brand.json)
           adb root; sleep 3; adb wait-for-device
