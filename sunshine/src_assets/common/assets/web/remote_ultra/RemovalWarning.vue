@@ -21,7 +21,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="alert alert-warning text-body mt-2 mb-0" ref="warning">
-    <p ref="question" tabindex="-1">{{ $t(`remote_ultra.access_remove_${all ? 'all_' : ''}warning`) }}</p>
+    <p class="text-body" ref="question" tabindex="-1">{{ $t(`remote_ultra.access_remove_${all ? 'all_' : ''}warning`) }}</p>
     <div class="d-flex flex-wrap gap-2">
       <button type="button" class="btn btn-secondary" @click="$emit('cancel')">{{ $t('_common.cancel') }}</button>
       <button type="button" class="btn btn-danger" @click="$emit('confirm')">{{ $t(all ? 'troubleshooting.unpair_all' : 'remote_ultra.access_remove') }}</button>
