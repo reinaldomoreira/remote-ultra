@@ -134,11 +134,11 @@ it on, and add the host by its VPN address.
 
 ## Account (not available yet)
 
-The desktop client and the host's settings page have an optional account, hidden until [its server](../mailbox/README.md) is
-published. It helps your devices find each other; it opens no path through a router, so away from home you
+The desktop client, the Android app and the host's settings page have an optional account, hidden until
+[its server](../mailbox/README.md) is published. It helps your devices find each other; it opens no path through a router, so away from home you
 still need one of the ways above.
 
-- **Create it** in the client's settings, under *Account*. You get five words, to write on paper, and a recovery code, to
+- **Create it** in the settings of the client or of the Android app, under *Account*. You get five words, to write on paper, and a recovery code, to
   print. There is no e-mail and no password, and nobody can give them to you again. Keep the two apart: whoever has both can
   control your computers.
 - **Add a device:** a device in the account shows a code, you type it on the new one, compare six digits on both and type the
@@ -153,7 +153,10 @@ still need one of the ways above.
 - **All devices lost:** *I lost my devices* on a new one asks for the recovery code and the five words, and one of your
   computers has to be on.
 - **After the app closed too early:** it shows the recovery code again at the next start, until you say that you have it. It
-  can't show the five words again.
+  can't show the five words again. If you don't have them, leave the account and create a new one. While no other device is in
+  it, the Android app offers to start again with new words, as Android often ends apps in the background.
+- **On Android** the account's screens stay out of screenshots and of the recent apps. The recovery code is printed or saved
+  through Android's own windows, which offer only places on the phone or on a USB stick, not a cloud.
 
 [What its server sees](../PRIVACY.md#the-optional-account-not-available-yet).
 
