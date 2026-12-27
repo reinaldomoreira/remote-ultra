@@ -1,5 +1,6 @@
 package com.limelight.remote_ultra;
 
+import android.app.Activity;
 import android.database.DataSetObserver;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -41,6 +42,7 @@ public final class MonitorSections extends BaseAdapter {
                 grid.post(apps::notifyDataSetChanged);
             }
         });
+        ListPosition.keep((Activity) grid.getContext(), grid); // after the above: it needs the cells for these columns
     }
 
     static List<Integer> cells(int monitors, int count, int columns) {
@@ -87,6 +89,18 @@ public final class MonitorSections extends BaseAdapter {
         }
         cells = cells(monitors, apps.getCount(), Math.max(1, columns));
         return cells.size();
+    }
+
+    /** The place in the app list of the first app from a cell on. */
+    int appFrom(int position) {
+        return appFrom(cells, position);
+    }
+
+    static int appFrom(List<Integer> cells, int position) {
+        while (position < cells.size() && cells.get(position) < 0) {
+            position++;
+        }
+        return position < cells.size() ? cells.get(position) : -1;
     }
 
     /** Null for a cell without an app. */

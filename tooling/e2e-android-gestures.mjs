@@ -255,6 +255,23 @@ export async function checkGestures({ adb, shell, hostLog, reopen, resetZoom }) 
     await sleep(2000);
     const whole = box();
     check('the menu shows the whole picture again', near(whole.left, direct.left) && near(whole.width, direct.width), { direct, whole });
+
+    // As a tablet held upright, with bars above and below the picture. Only the density: touches still fit the display
+    const free = shell('settings get system accelerometer_rotation').trim();
+    try {
+      shell('settings put system accelerometer_rotation 0; settings put system user_rotation 0; wm density 180');
+      const size = () => { const capture = adb('exec-out', 'screencap'); return [capture.readUInt32LE(0), capture.readUInt32LE(4)]; };
+      await until('the stream stands upright', 20, () => size()[0] < size()[1]);
+      await sleep(3000);
+      const [width, height] = size();
+      // The window is a quarter of the monitor's width and height, in its middle
+      const upright = { left: width * 3 / 8, top: height / 2 - width * 9 / 128, width: width / 4, height: width * 9 / 64 };
+      got = await gesture(...tap(inWindow(upright, x, y)));
+      check('direct: upright, a tap clicks what is under the finger', got.buttons === click(LEFT) && isAt(got.at, hostX, hostY), got);
+    } finally {
+      shell(`wm density reset; settings put system accelerometer_rotation ${free}`);
+    }
+    await until('the stream lies again', 20, () => { const { width, left } = box(); return near(width, direct.width) && near(left, direct.left); });
   } finally {
     wev?.kill();
   }

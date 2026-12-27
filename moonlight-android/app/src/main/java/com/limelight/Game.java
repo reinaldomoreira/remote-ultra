@@ -31,6 +31,7 @@ import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.remote_ultra.GameHooks;
 import com.limelight.remote_ultra.Internet;
+import com.limelight.remote_ultra.LargeScreens;
 import com.limelight.remote_ultra.Monitors;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
@@ -546,6 +547,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void setPreferredOrientationForCurrentDisplay() {
+        if (LargeScreens.allowAnyOrientation(this, prefConfig.onscreenController)) {
+            return;
+        }
+
         Display display = UiHelper.getDisplay(this);
 
         // For semi-square displays, we use more complex logic to determine which orientation to use (if any)
