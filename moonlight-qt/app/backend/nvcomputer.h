@@ -125,6 +125,7 @@ public:
     QString gpuModel;
     QString remoteUltraPlatform; // windows, macos or linux; empty on a stock host
     QString remoteUltraAccess; // what the host allows this client: view or gamepad; empty if everything
+    QString remoteUltraGamepads; // whether the host can create gamepads: yes, no-driver or unsupported; empty if it doesn't say
     bool isSupportedServerVersion;
     ConnectionPath connectionPath;
     QString legacyUniqueId;

@@ -348,6 +348,10 @@ private:
     Uint32 m_ClipboardNoticeTicks = 0;
     bool m_AccessChecked = false;
     QString m_AccessNotice; // in the status overlay
+    bool m_GamepadAdded = false; // and not yet checked whether the host can take it
+    bool m_GamepadTold = false; // that it can't, in this stream or in another window
+    QString m_GamepadNotice; // in the status overlay
+    Uint32 m_GamepadNoticeTicks = 0;
     int m_RelaunchAppId = 0;
     QStringList m_RelaunchArguments; // not empty: reopen the stream when this one ends
     QString m_ReconnectAttempt; // for the process that they start, empty if the user asked for it

@@ -191,6 +191,20 @@ QString StreamMenu::accessNotice(const QString& access)
     return QString();
 }
 
+QString StreamMenu::gamepadNotice(const QString& gamepads, const QString& access)
+{
+    if (access == "view") {
+        return QString(); // accessNotice() names the controllers too
+    }
+    if (gamepads == "no-driver") {
+        return StreamText::tr("This computer has no gamepad driver. Its owner can install it from the settings page of the host.");
+    }
+    if (gamepads == "unsupported") {
+        return StreamText::tr("Gamepads don't work with a Mac host yet.");
+    }
+    return QString();
+}
+
 QStringList StreamMenu::relaunchArguments(const QStringList& current, const QString& hostUuid,
                                           const QString& app, int bitrateKbps,
                                           const QStringList& newOptions)
