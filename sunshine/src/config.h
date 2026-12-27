@@ -331,6 +331,7 @@ namespace config {
     bool high_resolution_scrolling;  ///< Enable high-resolution mouse-wheel events.
     bool native_pen_touch;  ///< Enable native pen and touch injection.
     bool file_transfer;  ///< Let clients send files here and fetch the ones copied here; needs `keyboard`.
+    bool ctrl_alt_del;  ///< Let clients press Ctrl+Alt+Del on a Windows host; needs `keyboard`.
   };
 
   namespace flag {

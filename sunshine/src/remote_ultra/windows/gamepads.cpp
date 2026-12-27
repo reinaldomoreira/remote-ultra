@@ -40,6 +40,14 @@ namespace remote_ultra::gamepads {
     }
   }
 
+  bool driver_present() {
+    const auto devices = SetupDiGetClassDevsW(&GUID_DEVINTERFACE_BUSENUM_VIGEM, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+    SP_DEVICE_INTERFACE_DATA device {.cbSize = sizeof(device)};
+    const bool present = SetupDiEnumDeviceInterfaces(devices, nullptr, &GUID_DEVINTERFACE_BUSENUM_VIGEM, 0, &device) != FALSE;
+    SetupDiDestroyDeviceInfoList(devices);
+    return present;
+  }
+
   bool driver_search_t::due(const time_point now) const {
     return !missing_ || now >= next_;
   }

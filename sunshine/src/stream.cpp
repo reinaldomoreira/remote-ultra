@@ -34,6 +34,7 @@
 #include "remote_ultra/adaptive_bitrate.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/microphone.h"
+#include "remote_ultra/sign_out.h"
 #include "remote_ultra/stream_access.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
@@ -581,6 +582,7 @@ namespace stream {
     std::uint32_t launch_session_id;  ///< RTSP launch-session ID associated with this stream.
     std::string client_cert;  ///< PEM certificate for the paired client owning the stream.
     bool is_monitor {};  ///< Whether the session shows a monitor and outlives the app.
+    bool knows_sign_out {};  ///< See `rtsp_stream::launch_session_t`.
     int appid {};  ///< Application id it was launched with.
     std::shared_ptr<void> display_lease;  ///< Keeps this session's virtual monitor alive, or its real one in the client's app list.
     std::shared_ptr<const remote_ultra::access::handle_t> permission;  ///< What the client may do, updated while it streams.
@@ -1232,16 +1234,29 @@ namespace stream {
   }
 
   /**
+   * @brief Check whether a session ends because the person signed out, and its client must know.
+   *
+   * @param session Session that is ending.
+   * @return Whether that is the reason to send.
+   */
+  bool must_tell_sign_out(const session_t &session) {
+    return remote_ultra::sign_out::must_tell(remote_ultra::sign_out::in_progress, session.knows_sign_out, session.access_level);
+  }
+
+  /**
    * @brief Tell a client why its session ended.
    *
    * @param server Control server the client is connected to.
    * @param session Session that is ending.
-   * @param reason Reason for the client; graceful termination by default.
+   * @param reason Reason for the client; graceful termination by default. A sign-out replaces it.
    */
   void send_termination(control_server_t &server, session_t *session, std::uint32_t reason = 0x80030023) {
     // We may not have gotten far enough to have an ENet connection yet
     if (!session->control.peer) {
       return;
+    }
+    if (must_tell_sign_out(*session)) {
+      reason = remote_ultra::sign_out::reason;
     }
 
     control_terminate_t plaintext;
@@ -1297,7 +1312,7 @@ namespace stream {
       return;
     }
 
-    if (session->ended_on_purpose) {
+    if (session->ended_on_purpose || must_tell_sign_out(*session)) {
       send_termination(server, session);
     } else if (session->must_reopen) {
       send_termination(server, session, REOPEN_REASON);
@@ -2827,6 +2842,7 @@ namespace stream {
       session->launch_session_id = launch_session.id;
       session->client_cert = launch_session.client_cert;
       session->is_monitor = launch_session.is_monitor;
+      session->knows_sign_out = launch_session.knows_sign_out;
       session->appid = launch_session.appid;
       session->display_lease = launch_session.display_lease;
       session->permission = remote_ultra::access::handle(launch_session.client_cert);

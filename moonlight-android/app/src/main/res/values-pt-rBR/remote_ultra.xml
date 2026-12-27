@@ -28,6 +28,8 @@
     <string name="remote_ultra_quality_lowered">Qualidade reduzida: rede lenta</string>
     <string name="remote_ultra_view_only">Somente ver: toque, teclado e controles não fazem nada aqui.</string>
     <string name="remote_ultra_gamepad_only">Somente controle de jogo: mouse e teclado não fazem nada aqui.</string>
+    <string name="remote_ultra_no_gamepad_driver">Este computador não tem driver de gamepad: veja a página do host.</string>
+    <string name="remote_ultra_no_gamepads_on_mac">Controles de jogo ainda não funcionam com um host Mac.</string>
     <string name="remote_ultra_local_network_title">Acesso à sua rede local</string>
     <string name="remote_ultra_local_network_reason">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. O Android vai perguntar sobre dispositivos por perto. Sem ele, só funcionam computadores com um endereço na internet.</string>
     <string name="remote_ultra_local_network_settings">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. Nas configurações do aplicativo, abra Permissões, depois Dispositivos por perto, e permita.</string>

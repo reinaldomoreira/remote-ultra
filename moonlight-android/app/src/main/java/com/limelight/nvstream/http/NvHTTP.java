@@ -576,6 +576,7 @@ public class NvHTTP {
         details.nvidiaServer = getXmlString(serverInfo, "state", true).contains("MJOLNIR");
         details.remoteUltraPlatform = getXmlString(serverInfo, "RemoteUltraPlatform", false);
         details.remoteUltraAccess = getXmlString(serverInfo, "RemoteUltraAccess", false);
+        details.remoteUltraGamepads = getXmlString(serverInfo, "RemoteUltraGamepads", false);
 
         // We could reach it so it's online
         details.state = ComputerDetails.State.ONLINE;
@@ -1046,6 +1047,7 @@ public class NvHTTP {
             "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcpersist="+(context.streamConfig.getPersistGamepadsAfterDisconnect() ? 1 : 0) +
+            (context.isNvidiaServerSoftware ? "" : "&remoteUltraSignOut=1") + // we know Attempt.HOST_SIGNED_OUT
             MoonBridge.getLaunchUrlQueryParameters());
         if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
                 (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {

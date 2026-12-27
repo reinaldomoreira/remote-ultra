@@ -17,6 +17,7 @@
 #include "logging.h"
 #include "network.h"
 #include "platform/common.h"
+#include "remote_ultra/secure_attention.h"
 
 extern "C" {
 #ifdef _WIN32
@@ -61,6 +62,7 @@ namespace args {
 
 #ifdef _WIN32
   int restore_nvprefs_undo() {
+    remote_ultra::secure_attention::apply_policy(false);  // the uninstaller runs this command
     if (nvprefs_instance.load()) {
       nvprefs_instance.restore_from_and_delete_undo_file_if_exists();
       nvprefs_instance.unload();

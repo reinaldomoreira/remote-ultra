@@ -191,9 +191,6 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 
 void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
 {
-    short keyCode;
-    char modifiers;
-    char flags;
     bool shouldNotConvertToScanCodeOnServer = false;
 
     if (event->repeat) {
@@ -233,10 +230,26 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         }
     }
 
-    if (!m_KeyMap.translate(event->keysym, event->state == SDL_PRESSED, isSystemKeyCaptureActive(),
-                            shouldNotConvertToScanCodeOnServer)) {
-        return;
+    QList<KeyMap::ModifierKey> modifierKeys;
+    const bool send = m_KeyMap.translate(event->keysym, event->state == SDL_PRESSED, isSystemKeyCaptureActive(),
+                                         shouldNotConvertToScanCodeOnServer, modifierKeys);
+    for (const auto& key : std::as_const(modifierKeys)) {
+        SDL_KeyboardEvent modifierEvent = *event;
+        modifierEvent.state = key.pressed ? SDL_PRESSED : SDL_RELEASED;
+        modifierEvent.keysym.scancode = key.scancode;
+        modifierEvent.keysym.mod = key.mod;
+        sendKeyEvent(&modifierEvent, false);
     }
+    if (send) {
+        sendKeyEvent(event, shouldNotConvertToScanCodeOnServer);
+    }
+}
+
+void SdlInputHandler::sendKeyEvent(const SDL_KeyboardEvent* event, bool shouldNotConvertToScanCodeOnServer)
+{
+    short keyCode;
+    char modifiers;
+    char flags;
 
     // Set modifier flags
     modifiers = 0;
@@ -534,6 +547,8 @@ void SdlInputHandler::handleTextInputEvent(SDL_TextInputEvent* event)
 
 void SdlInputHandler::raiseAllKeys()
 {
+    m_KeyMap.allKeysRaised();
+
     if (m_KeysDown.isEmpty()) {
         return;
     }

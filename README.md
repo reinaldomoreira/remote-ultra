@@ -95,6 +95,8 @@ If you install it during a stream, connect the gamepad again afterwards.
 
 A Mac host has no gamepads in this version: it ignores yours. Keyboard and mouse work.
 
+In both cases our desktop client and Android app tell you once per stream, when you have a gamepad connected.
+
 ## Clipboard, keyboard and privacy
 
 - **Clipboard:** text and images you copy on either side reach the other. With windows of two hosts open, what you copied on
@@ -105,13 +107,19 @@ A Mac host has no gamepads in this version: it ignores yours. Keyboard and mouse
   question. A refusal is remembered; *Reset XDG Portal Capture*, under *Troubleshooting* in the host's web page, makes it ask again.
   On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
   A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
-- **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
+- **Keyboard:** the client can match the host's shortcuts between a Mac and a PC (while it captures system keys, Cmd+Tab
+  and Alt+Tab switch windows on the other system; Ctrl+Tab stays, for browser tabs), and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
 - **Typing on the phone:** the Android app takes accents, emoji and corrected words from the on-screen keyboard and asks it
   not to learn from them. A bar above it has Esc, Tab, Ctrl, Alt, Shift, Win (Cmd on a Mac), arrows, Del and F1 to F12: tap a
   modifier for one key, tap again to lock it. Brazilian ABNT2 keyboards work. On a Linux host and on a stock one, symbols
   assume a US layout there; accents and emoji reach only the Linux apps that accept Ctrl+Shift+U codes, and in others, such as
   a terminal, they type the code and Enter.
+- **Ctrl+Alt+Del:** some Windows computers ask for it before anybody can sign in or unlock, and a client can't send it as
+  keys. Turn on *Let Clients Send Ctrl+Alt+Del* under *Input* in the host's settings
+  ([what it changes in Windows](sunshine/docs/configuration.md#ctrl_alt_del)); the stream menu (Ctrl+Alt+Shift+O) of
+  clients with full access then has *Send Ctrl+Alt+Del*. The entry follows
+  the access that the client had when the stream started. Not in the Android app yet.
 - **Microphone:** in the stream menu (Ctrl+Alt+Shift+O), *Turn microphone on* sends this computer's microphone to a
   remote-ultra host, and the overlay says so while it is on. It is off at the start of every stream, also after a
   reconnection, and only one window per host can use it. In the host's apps, pick the virtual microphone that the overlay

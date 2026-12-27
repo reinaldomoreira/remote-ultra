@@ -42,6 +42,8 @@
 #include "nvhttp.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/secure_attention.h"
+#include "remote_ultra/sign_out.h"
 #include "remote_ultra/tls_settings.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "remote_ultra/windows/gamepads.h"
@@ -123,7 +125,10 @@ LRESULT CALLBACK SessionMonitorWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, L
       {
         // Terminate ourselves with a blocking exit call
         std::cout << "Received WM_ENDSESSION"sv << std::endl;
-        lifetime::exit_sunshine(0, false);
+        remote_ultra::sign_out::in_progress = remote_ultra::sign_out::is_sign_out(wParam, lParam);
+        if (wParam) {
+          lifetime::exit_sunshine(0, false);
+        }
         return 0;
       }
     default:
@@ -309,6 +314,7 @@ int main(int argc, char *argv[]) {
   }
 
   remote_ultra::gamepads::use_available_driver();
+  remote_ultra::secure_attention::start();
 #endif
 
 #ifdef __APPLE__

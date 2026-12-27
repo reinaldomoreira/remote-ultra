@@ -8,6 +8,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.limelight.nvstream.input.KeyboardPacket;
 import com.limelight.remote_ultra.KeyMap.Os;
 import com.limelight.remote_ultra.KeySender.State;
 
@@ -181,5 +182,115 @@ public class KeySenderTest {
         sender.releaseHolder(KeySender.SOFT);
         assertFalse(sender.holdsAny(KeySender.SOFT));
         assertEquals("[65]", host.down.toString());
+    }
+
+    // Alt+Tab and Ctrl+Tab for a Mac: {what Alt or the left Ctrl is there, its modifier, the key it is with Tab, its modifier}
+    private static final int[][] WITH_TAB = {
+            {KeyMap.LEFT_ALT, KeyboardPacket.MODIFIER_ALT, KeyMap.LEFT_WIN, KeyboardPacket.MODIFIER_META},
+            {KeyMap.LEFT_WIN, KeyboardPacket.MODIFIER_META, LEFT_CTRL, KeyboardPacket.MODIFIER_CTRL},
+    };
+
+    private void pressDevice(int key, int modifiers) {
+        sender.pressDevice(key, (byte) 0, (byte) modifiers, Os.MACOS);
+    }
+
+    private static String hex(String format, int... values) {
+        final Object[] arguments = new Object[values.length];
+        for (int i = 0; i < values.length; i++) {
+            arguments[i] = values[i];
+        }
+        return String.format(format, arguments);
+    }
+
+    @Test
+    public void tabOnAMac_changesTheModifierUntilItIsUp() {
+        for (int[] row : WITH_TAB) {
+            pressDevice(row[0], row[1]);
+            pressDevice(KeyMap.TAB, row[1]);
+            sender.releaseDevice(KeyMap.TAB);
+            pressDevice(LEFT_SHIFT, row[1] | 1);
+            pressDevice(KeyMap.TAB, row[1] | 1);
+            sender.releaseDevice(KeyMap.TAB);
+            sender.releaseDevice(LEFT_SHIFT);
+            sender.releaseDevice(row[0]);
+            assertEquals(hex("+%x/%d -%x +%x/%d +9/%d -9 +a0/%d +9/%d -9 -a0 -%x",
+                    row[0], row[1], row[0], row[2], row[3], row[3], row[3] | 1, row[3] | 1, row[2]), host.take());
+            assertTrue(host.down.isEmpty());
+        }
+    }
+
+    @Test
+    public void anotherKeyAfterTab_getsItsUsualModifier() {
+        for (int[] row : WITH_TAB) {
+            pressDevice(row[0], row[1]);
+            pressDevice(KeyMap.TAB, row[1]);
+            sender.releaseDevice(KeyMap.TAB);
+            host.take();
+            pressDevice(0x43, row[1]);
+            sender.releaseDevice(0x43);
+            sender.releaseDevice(row[0]);
+            assertEquals(hex("-%x +%x/%d +43/%d -43 -%x", row[2], row[0], row[1], row[1], row[0]), host.take());
+        }
+    }
+
+    @Test
+    public void escAndArrowsAfterTab_keepTheModifierOfAnAppSwitch() {
+        for (int[] row : WITH_TAB) {
+            for (int key : new int[]{KeyMap.ESCAPE, KeyMap.LEFT, KeyMap.UP, KeyMap.RIGHT, KeyMap.DOWN}) {
+                for (int shift : new int[]{0, KeyboardPacket.MODIFIER_SHIFT}) {
+                    pressDevice(row[0], row[1]);
+                    pressDevice(KeyMap.TAB, row[1]);
+                    sender.releaseDevice(KeyMap.TAB);
+                    host.take();
+                    pressDevice(key, row[1] | shift);
+                    sender.releaseDevice(key);
+                    sender.releaseDevice(row[0]);
+                    assertEquals(row[2] == KeyMap.LEFT_WIN
+                            ? hex("+%x/%d -%x -%x", key, row[3] | shift, key, row[2])
+                            : hex("-%x +%x/%d +%x/%d -%x -%x", row[2], row[0], row[1], key, row[1] | shift, key, row[0]), host.take());
+                    sender.onTimer(); // or the next keys would wait
+                }
+            }
+        }
+    }
+
+    @Test
+    public void missedReleaseOfTheModifierWithTab_leavesNothingDown() {
+        for (int next : new int[]{0x43, KeyMap.TAB}) {
+            pressDevice(KeyMap.LEFT_ALT, KeyboardPacket.MODIFIER_ALT);
+            pressDevice(KeyMap.TAB, KeyboardPacket.MODIFIER_ALT);
+            sender.releaseDevice(KeyMap.TAB);
+            pressDevice(next, 0);
+            sender.releaseDevice(next);
+            assertTrue(host.down.isEmpty());
+        }
+    }
+
+    @Test
+    public void modifierWithTab_isUpWhenTheKeyboardOrTheFocusGoes() {
+        for (Runnable gone : new Runnable[]{sender::releaseDevice, sender::releaseAll}) {
+            pressDevice(KeyMap.LEFT_ALT, KeyboardPacket.MODIFIER_ALT);
+            pressDevice(KeyMap.TAB, KeyboardPacket.MODIFIER_ALT);
+            gone.run();
+            assertTrue(host.down.isEmpty());
+            host.take();
+            sender.releaseDevice(KeyMap.LEFT_ALT);
+            assertEquals("", host.take());
+        }
+    }
+
+    @Test
+    public void tabWithTwoModifiersOrOnAnotherHost_keepsThem() {
+        for (Os os : Os.values()) {
+            sender.pressDevice(KeyMap.LEFT_ALT, (byte) 0, KeyboardPacket.MODIFIER_ALT, os);
+            int modifiers = KeyboardPacket.MODIFIER_ALT;
+            if (os == Os.MACOS) {
+                pressDevice(KeyMap.LEFT_WIN, modifiers |= KeyboardPacket.MODIFIER_META);
+            }
+            host.take();
+            sender.pressDevice(KeyMap.TAB, (byte) 0, (byte) modifiers, os);
+            assertEquals("+9/" + modifiers, host.take());
+            sender.releaseAll();
+        }
     }
 }

@@ -816,6 +816,13 @@
     </message>
 </context>
 <context>
+    <name>CliStartStreamSegue</name>
+    <message>
+        <source>The person signed out on the host. Reopening the stream...</source>
+        <translation>A pessoa saiu da sessão no host. Reabrindo a transmissão...</translation>
+    </message>
+</context>
+<context>
     <name>ComputerModel</name>
     <message>
         <source>Connection: %1</source>
@@ -999,8 +1006,8 @@
         <translation>Adaptar os atalhos aos do host</translation>
     </message>
     <message>
-        <source>Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to. Needs a remote-ultra host.</source>
-        <translation>Entre um Mac e um PC com Windows ou Linux, a tecla Cmd esquerda funciona como Ctrl e a Ctrl esquerda como Cmd, para que copiar, colar e outros atalhos usem as teclas de costume. Requer um host remote-ultra.</translation>
+        <source>Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to. Cmd+Tab and Alt+Tab switch windows on the other system. Needs a remote-ultra host.</source>
+        <translation>Entre um Mac e um PC com Windows ou Linux, a tecla Cmd esquerda funciona como Ctrl e a Ctrl esquerda como Cmd, para que copiar, colar e outros atalhos usem as teclas de costume. Cmd+Tab e Alt+Tab alternam entre janelas no outro sistema. Requer um host remote-ultra.</translation>
     </message>
     <message>
         <source>Keyboard:</source>
@@ -1084,6 +1091,14 @@
     <message>
         <source>Cancel file transfer</source>
         <translation>Cancelar a transferência de arquivos</translation>
+    </message>
+    <message>
+        <source>Send Ctrl+Alt+Del</source>
+        <translation>Enviar Ctrl+Alt+Del</translation>
+    </message>
+    <message>
+        <source>The host did not press Ctrl+Alt+Del</source>
+        <translation>O host não pressionou Ctrl+Alt+Del</translation>
     </message>
     <message>
         <source>Quit</source>
@@ -1213,6 +1228,14 @@
     <message>
         <source>Controllers only: your mouse and keyboard do nothing here.</source>
         <translation>Somente controle de jogo: seu mouse e teclado não têm efeito aqui.</translation>
+    </message>
+    <message>
+        <source>No gamepad driver on this computer: see the host&apos;s settings page.</source>
+        <translation>Este computador não tem driver de gamepad: veja a página do host.</translation>
+    </message>
+    <message>
+        <source>Gamepads don&apos;t work with a Mac host yet.</source>
+        <translation>Controles de jogo ainda não funcionam com um host Mac.</translation>
     </message>
     <message>
         <source>Slow connection to PC

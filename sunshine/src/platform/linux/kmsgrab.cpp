@@ -34,6 +34,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/remote_ultra/linux/desktop_layout.h"
+#include "src/remote_ultra/linux/upright.h"
 #include "src/remote_ultra/linux/virtual_display_kwin.h"
 #include "src/round_robin.h"
 #include "src/utility.h"
@@ -1187,6 +1188,7 @@ namespace platf {
             BOOST_LOG(warning) << "Panel orientation is unsupported, screen capture may not work correctly.";
             break;
         }
+        captured = remote_ultra::upright::turn(*this);
 
         offset_x = viewport.offset_x;
         offset_y = viewport.offset_y;
@@ -1820,6 +1822,7 @@ namespace platf {
       int img_offset_y;  ///< Img offset y.
       touch_port_t layout_viewport;  ///< The monitor in the compositor's layout when capture started.
       unsigned layout_revision;  ///< Revision of that layout.
+      remote_ultra::upright::captured_t captured;  ///< The picture before it is turned upright.
 
       kms::empty_plane_timer_t empty_plane_timer {250ms};  ///< Reinitializes capture once the captured plane stays empty.
 
@@ -2023,13 +2026,15 @@ namespace platf {
           return platf::capture_e::interrupted;
         }
 
-        gl::ctx.GetTextureSubImage(rgb->tex[0], 0, img_offset_x, img_offset_y, 0, width, height, 1, GL_BGRA, GL_UNSIGNED_BYTE, img_out->height * img_out->row_pitch, img_out->data);
+        auto &canvas = captured.canvas(*img_out);
+        gl::ctx.GetTextureSubImage(rgb->tex[0], 0, img_offset_x, img_offset_y, 0, canvas.width, canvas.height, 1, GL_BGRA, GL_UNSIGNED_BYTE, canvas.height * canvas.row_pitch, canvas.data);
 
         img_out->frame_timestamp = frame_timestamp;
 
         if (cursor && captured_cursor.visible) {
-          blend_cursor(*img_out);
+          blend_cursor(canvas);
         }
+        captured.finish(*img_out);
 
         return capture_e::ok;
       }
@@ -2090,19 +2095,19 @@ namespace platf {
       std::unique_ptr<avcodec_encode_device_t> make_avcodec_encode_device(pix_fmt_e pix_fmt) override {
 #ifdef SUNSHINE_BUILD_VAAPI
         if (mem_type == mem_type_e::vaapi) {
-          return va::make_avcodec_encode_device(width, height, dup(card.render_fd.el), img_offset_x, img_offset_y, true);
+          return captured.turned(va::make_avcodec_encode_device(captured.width, captured.height, dup(card.render_fd.el), img_offset_x, img_offset_y, true));
         }
 #endif
 
 #ifdef SUNSHINE_BUILD_VULKAN
         if (mem_type == mem_type_e::vulkan) {
-          return vk::make_avcodec_encode_device_vram(width, height, img_offset_x, img_offset_y);
+          return captured.turned(vk::make_avcodec_encode_device_vram(captured.width, captured.height, img_offset_x, img_offset_y));
         }
 #endif
 
 #ifdef SUNSHINE_BUILD_CUDA
         if (mem_type == mem_type_e::cuda) {
-          return cuda::make_avcodec_gl_encode_device(width, height, img_offset_x, img_offset_y);
+          return captured.turned(cuda::make_avcodec_gl_encode_device(captured.width, captured.height, img_offset_x, img_offset_y));
         }
 #endif
 
@@ -2118,8 +2123,8 @@ namespace platf {
       std::shared_ptr<img_t> alloc_img() override {
         auto img = std::make_shared<egl::img_descriptor_t>();
 
-        img->width = width;
-        img->height = height;
+        img->width = captured.width;
+        img->height = captured.height;
         img->serial = std::numeric_limits<decltype(img->serial)>::max();
         img->data = nullptr;
         img->pixel_pitch = 4;

@@ -315,6 +315,18 @@ private slots:
         QVERIFY(!menu.isOpen());
     }
 
+    void ctrlAltDelComesBeforeQuitWhenTheHostOffersIt()
+    {
+        StreamMenu menu({}, QString(), 20000);
+        menu.setFiles(true, false);
+        menu.setCtrlAltDel(true);
+        menu.handleEvent(combo());
+        QCOMPARE(menu.text(), QString("> Quality\n  Send copied files\n  Save copied files\n  Send Ctrl+Alt+Del\n  Quit"));
+
+        QCOMPARE(press(menu, { SDLK_UP, SDLK_UP, SDLK_RETURN }).action, Action::CtrlAltDel);
+        QVERIFY(!menu.isOpen());
+    }
+
     void nothingToCancelWithoutATransfer()
     {
         StreamMenu menu({}, QString(), 20000);

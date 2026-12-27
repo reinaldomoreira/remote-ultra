@@ -23,6 +23,13 @@ namespace remote_ultra::gamepads {
   void use_available_driver();
 
   /**
+   * @brief Check whether ViGEmBus is there now, without opening it. Quick enough for each request of a client.
+   *
+   * @return True when Windows lists its device, which is where a new gamepad looks for it.
+   */
+  bool driver_present();
+
+  /**
    * @brief Limits how often a gamepad that could not be created is tried again: each of its packets asks for it.
    */
   class driver_search_t {

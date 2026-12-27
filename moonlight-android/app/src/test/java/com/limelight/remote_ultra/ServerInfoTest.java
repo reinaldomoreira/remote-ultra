@@ -145,6 +145,21 @@ public class ServerInfoTest {
         assertNull(access(""));
     }
 
+    private static String gamepads(String field) throws Exception {
+        return ask("<root status_code=\"200\"><HttpsPort>47984</HttpsPort><PairStatus>1</PairStatus><state>FREE</state>" + field + "</root>",
+                http -> http.getComputerDetails(http.getServerInfo(true))).remoteUltraGamepads;
+    }
+
+    @Test
+    public void missingGamepadDriver_isRead() throws Exception {
+        assertEquals("no-driver", gamepads("<RemoteUltraGamepads>no-driver</RemoteUltraGamepads>"));
+    }
+
+    @Test
+    public void gamepadsThatTheHostDoesNotName_areNull() throws Exception {
+        assertNull(gamepads(""));
+    }
+
     private static String version(String status) throws Exception {
         return ask("<root" + status + "><appversion>7.1.431.-1</appversion></root>",
                 http -> http.getServerVersion(http.getServerInfo(true)));

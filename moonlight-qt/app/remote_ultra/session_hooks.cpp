@@ -2,6 +2,7 @@
 #include "streaming/session.h"
 #include "cli/commandlineparser.h"
 #include "clipboardwindow.h"
+#include "ctrlaltdel.h"
 #include "launcher.h"
 #include "streamtext.h"
 #include "updater.h"
@@ -39,6 +40,9 @@
 // Tells a process that continues a stream that its window was minimized
 #define MINIMIZED_VARIABLE "REMOTE_ULTRA_MINIMIZED"
 
+// Tells a process that continues a stream that the user knows that gamepads don't work
+#define GAMEPAD_TOLD_VARIABLE "REMOTE_ULTRA_GAMEPAD_TOLD"
+
 // How long the outcome of a file transfer stays, or a problem with the clipboard
 #define FILES_NOTICE_MS 10000
 
@@ -66,11 +70,17 @@ void Session::startHooks()
                                                GlobalCommandLineParser::NormalStartRequested);
     m_Menu = std::make_unique<StreamMenu>(names, m_App.isMonitor ? m_App.name : QString(),
                                           m_Preferences->bitrateKbps, m_CanReopen);
+    {
+        QReadLocker lock(&m_Computer->lock);
+        m_Menu->setCtrlAltDel(m_Computer->remoteUltraCtrlAltDel);
+    }
 
     m_MicrophoneCutOff = qEnvironmentVariableIsSet(MICROPHONE_VARIABLE);
     qunsetenv(MICROPHONE_VARIABLE); // not for the processes that this one starts
     m_Minimized = qEnvironmentVariableIsSet(MINIMIZED_VARIABLE);
     qunsetenv(MINIMIZED_VARIABLE);
+    m_GamepadTold = qEnvironmentVariableIsSet(GAMEPAD_TOLD_VARIABLE);
+    qunsetenv(GAMEPAD_TOLD_VARIABLE);
     if (!m_Computer->remoteUltraPlatform.isEmpty()) {
         NvHTTP http(m_Computer.data());
         m_Microphone = std::make_unique<Microphone>(new MicrophoneWorker(
@@ -117,6 +127,7 @@ bool Session::acquireLaunchLocks()
         SentRecord(hostFilePath(m_Computer->uuid, "clipboard")).set({});
     }
     m_AccessChecked = !first; // one window tells it
+    m_GamepadTold |= !first;
     if (m_LaunchLock && !m_LaunchLock->tryLock(LAUNCH_LOCK_TIMEOUT_MS)) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "Another launch is taking too long; launching anyway");
@@ -394,6 +405,14 @@ bool Session::handleMenuEvent(const SDL_Event& event)
     case StreamMenu::Action::CancelFiles:
         m_Files->cancel();
         break;
+    case StreamMenu::Action::CtrlAltDel: {
+        NvHTTP http(m_Computer.data());
+        // The answer may come after the end of this session
+        CtrlAltDel::send(http.m_BaseUrlHttps, NvHTTP::getSslConfig(http.serverCert()), http.serverCert(),
+                         QByteArray(m_StreamConfig.remoteInputAesKey, sizeof(m_StreamConfig.remoteInputAesKey)),
+                         [failed = m_CtrlAltDelFailed]() { *failed = true; });
+        break;
+    }
     case StreamMenu::Action::Quit:
         pushQuitEvent();
         break;
@@ -481,11 +500,15 @@ void Session::finishHooks()
             if (m_Minimized) {
                 qputenv(MINIMIZED_VARIABLE, "1");
             }
+            if (m_GamepadTold) {
+                qputenv(GAMEPAD_TOLD_VARIABLE, "1");
+            }
             if (!m_Interrupted && !Launcher::start(m_RelaunchArguments, m_ReconnectAttempt, true)) {
                 emit displayLaunchError(tr("Unable to reopen the stream."));
             }
             qunsetenv(MICROPHONE_VARIABLE);
             qunsetenv(MINIMIZED_VARIABLE);
+            qunsetenv(GAMEPAD_TOLD_VARIABLE);
             emit sessionFinished(m_PortTestResults);
         }, Qt::QueuedConnection);
     }
@@ -604,6 +627,9 @@ bool Session::checkConnection()
     if (!m_ClipboardNotice.isEmpty() && now - m_ClipboardNoticeTicks >= FILES_NOTICE_MS) {
         showClipboardNotice(QString());
     }
+    if (m_CtrlAltDelFailed->exchange(false)) {
+        showClipboardNotice(StreamText::tr("The host did not press Ctrl+Alt+Del"));
+    }
     if (!m_AccessChecked && lastFrame != 0) {
         m_AccessChecked = true;
         // Whoever continues a stream was told when it began. Read only now: the app polls the host until its window hides.
@@ -617,6 +643,29 @@ bool Session::checkConnection()
     }
     else if (!m_AccessNotice.isEmpty() && now - m_FirstFrameTicks >= ACCESS_NOTICE_MS) {
         m_AccessNotice.clear();
+        if (!m_MenuOpen) {
+            refreshStatusOverlay();
+        }
+    }
+    if (m_GamepadAdded && lastFrame != 0) {
+        m_GamepadAdded = false;
+        if (!m_GamepadTold) {
+            {
+                // shortcut: from before the stream, so wrong if the driver was installed since. Ask the host again if that bothers people.
+                QReadLocker lock(&m_Computer->lock);
+                m_GamepadNotice = StreamMenu::gamepadNotice(m_Computer->remoteUltraGamepads, m_Computer->remoteUltraAccess);
+            }
+            if (!m_GamepadNotice.isEmpty()) {
+                m_GamepadTold = true;
+                m_GamepadNoticeTicks = now;
+                if (!m_MenuOpen) {
+                    refreshStatusOverlay();
+                }
+            }
+        }
+    }
+    else if (!m_GamepadNotice.isEmpty() && now - m_GamepadNoticeTicks >= ACCESS_NOTICE_MS) {
+        m_GamepadNotice.clear();
         if (!m_MenuOpen) {
             refreshStatusOverlay();
         }
@@ -741,6 +790,9 @@ void Session::refreshStatusOverlay()
     }
     if (!m_AccessNotice.isEmpty()) {
         lines << m_AccessNotice;
+    }
+    if (!m_GamepadNotice.isEmpty()) {
+        lines << m_GamepadNotice;
     }
     if (!m_MicrophoneText.isEmpty()) {
         lines << m_MicrophoneText;

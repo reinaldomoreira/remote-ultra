@@ -39,12 +39,15 @@
 #include "remote_ultra/clipboard.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/files.h"
+#include "remote_ultra/gamepad_report.h"
 #include "remote_ultra/invite.h"
 #include "remote_ultra/keys.h"
 #include "remote_ultra/microphone.h"
 #include "remote_ultra/monitors.h"
 #include "remote_ultra/pairing_source.h"
 #include "remote_ultra/reachability.h"
+#include "remote_ultra/secure_attention.h"
+#include "remote_ultra/sign_out.h"
 #include "remote_ultra/state_file.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
@@ -637,6 +640,7 @@ namespace nvhttp {
     launch_session->continuous_audio = util::from_view(get_arg(args, "continuousAudio", "0"));
     launch_session->gcmap = (int) util::from_view(get_arg(args, "gcmap", "0"));
     launch_session->enable_hdr = util::from_view(get_arg(args, "hdrMode", "0"));
+    launch_session->knows_sign_out = util::from_view(get_arg(args, remote_ultra::sign_out::launch_argument, "0"));
 
     // Encrypted RTSP is enabled with client reported corever >= 1
     auto corever = util::from_view(get_arg(args, "corever", "0"));
@@ -1427,6 +1431,8 @@ namespace nvhttp {
       using enum remote_ultra::access::level_e;
       if (const auto level = remote_ultra::access::handle(last_verified_client_cert)->level(); level == view || level == gamepad) {
         tree.put("root.RemoteUltraAccess", std::string {remote_ultra::access::to_string(level)});
+      } else if (level == full && remote_ultra::secure_attention::is_available()) {
+        tree.put("root.RemoteUltraCtrlAltDel", 1);
       }
     } else {
       tree.put("root.mac", "00:00:00:00:00:00");
@@ -1455,6 +1461,7 @@ namespace nvhttp {
     }
     if constexpr (std::is_same_v<SunshineHTTPS, T>) {
       remote_ultra::reachability::add_server_info(tree);
+      remote_ultra::gamepads::add_server_info(tree);
     }
 
     auto current_appid = proc::proc.running();
@@ -1623,6 +1630,15 @@ namespace nvhttp {
       return;
     }
 
+    // Before the check for a running app, which the other device may just have started: this answer has the client try again
+    if (rtsp_stream::launch_pending_by_another(last_verified_client_cert)) {
+      tree.put("root.gamesession", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", "Another device is connecting. Try again in a moment.");
+
+      return;
+    }
+
     auto appid = util::from_view(get_arg(args, "appid"));
 
     const auto monitor = remote_ultra::monitors::find((int) appid);
@@ -1640,14 +1656,6 @@ namespace nvhttp {
       tree.put("root.gamesession", 0);
       tree.put("root.<xmlattr>.status_code", 403);
       tree.put("root.<xmlattr>.status_message", "The owner of this computer gave you limited access, which cannot start games or apps. You can join what is running, or open the desktop or a monitor.");
-
-      return;
-    }
-
-    if (rtsp_stream::launch_pending_by_another(last_verified_client_cert)) {
-      tree.put("root.gamesession", 0);
-      tree.put("root.<xmlattr>.status_code", 503);
-      tree.put("root.<xmlattr>.status_message", "Another device is connecting. Try again in a moment.");
 
       return;
     }
@@ -2118,6 +2126,7 @@ namespace nvhttp {
     const auto clipboard = remote_ultra::clipboard::mount(https_server);
     const auto microphone = remote_ultra::microphone::mount(https_server);
     const auto files = remote_ultra::files::mount(https_server);
+    remote_ultra::secure_attention::mount(https_server);
     const auto account = remote_ultra::account::start();
     const auto invite = remote_ultra::invite::start();
 

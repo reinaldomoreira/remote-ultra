@@ -17,6 +17,13 @@ namespace {
 }
 #endif
 
+const KeyMap::TabModifier KeyMap::k_CommandTab = {SDL_SCANCODE_LGUI, KMOD_LGUI, SDL_SCANCODE_RCTRL, KMOD_RCTRL,
+                                                  SDL_SCANCODE_LALT, KMOD_LALT};
+const KeyMap::TabModifier KeyMap::k_AltTab = {SDL_SCANCODE_LALT, KMOD_LALT, SDL_SCANCODE_LALT, KMOD_LALT,
+                                              SDL_SCANCODE_LGUI, KMOD_LGUI};
+const KeyMap::TabModifier KeyMap::k_CtrlTab = {SDL_SCANCODE_LCTRL, KMOD_LCTRL, SDL_SCANCODE_LGUI, KMOD_LGUI,
+                                               SDL_SCANCODE_LCTRL, KMOD_LCTRL};
+
 KeyMap::Os KeyMap::clientOs()
 {
 #if defined(Q_OS_WIN)
@@ -73,6 +80,74 @@ bool KeyMap::acceptsText() const
     return m_AcceptsText;
 }
 
+void KeyMap::allKeysRaised()
+{
+    m_TabModifier = nullptr;
+}
+
+const KeyMap::TabModifier* KeyMap::tabModifier(Uint16 mod, bool systemKeysCaptured) const
+{
+    // With a second modifier it is another shortcut
+    switch (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)) {
+    case KMOD_LGUI:
+        return m_CommandToCtrl && systemKeysCaptured ? &k_CommandTab : nullptr;
+    case KMOD_LALT:
+        return m_CtrlToCommand && systemKeysCaptured ? &k_AltTab : nullptr;
+    case KMOD_LCTRL:
+        return m_CtrlToCommand ? &k_CtrlTab : nullptr; // browser tabs, which no system keeps for itself
+    default:
+        return nullptr;
+    }
+}
+
+bool KeyMap::keepsTabModifier(SDL_Scancode key) const
+{
+    switch (key) {
+    case SDL_SCANCODE_TAB:
+    case SDL_SCANCODE_LSHIFT:
+    case SDL_SCANCODE_RSHIFT:
+        return true;
+    case SDL_SCANCODE_ESCAPE:
+    case SDL_SCANCODE_LEFT:
+    case SDL_SCANCODE_RIGHT:
+    case SDL_SCANCODE_UP:
+    case SDL_SCANCODE_DOWN:
+        // They cancel the switch of windows and move in its list. Browser tabs have none, and Ctrl+arrow is a Mac's own shortcut
+        return m_TabModifier != &k_CtrlTab;
+    default:
+        return false;
+    }
+}
+
+void KeyMap::swapModifiers(const SDL_Keysym& key, bool pressed, bool systemKeysCaptured, QList<ModifierKey>& modifiers)
+{
+    if (!pressed) {
+        return;
+    }
+
+    // The old modifier always goes up before the new one goes down: Ctrl and Alt together are AltGr on Windows, and
+    // Ctrl+Alt+Tab keeps its window list open. Alt on a Windows or Linux host is only down with a Tab, right before it,
+    // so its release opens no menu; what goes up without a key is Ctrl there, and Option or Cmd on a Mac, which do nothing.
+    const Uint16 shift = key.mod & KMOD_SHIFT;
+    const bool tab = key.scancode == SDL_SCANCODE_TAB;
+    if (m_TabModifier) {
+        // Not held any more, or pressed anew: its release was never seen here
+        const bool held = (key.mod & m_TabModifier->physicalMod) && key.scancode != m_TabModifier->physical;
+        if (held && keepsTabModifier(key.scancode)) {
+            return;
+        }
+        modifiers.append({m_TabModifier->withTab, false, shift});
+        if (held) {
+            modifiers.append({m_TabModifier->usual, true, (Uint16)(shift | m_TabModifier->usualMod)});
+        }
+        m_TabModifier = nullptr;
+    }
+    if (tab && (m_TabModifier = tabModifier(key.mod, systemKeysCaptured))) {
+        modifiers.append({m_TabModifier->usual, false, shift});
+        modifiers.append({m_TabModifier->withTab, true, (Uint16)(shift | m_TabModifier->withTabMod)});
+    }
+}
+
 bool KeyMap::isPrintable(const SDL_Keysym& key) const
 {
     switch (key.scancode) {
@@ -109,9 +184,11 @@ bool KeyMap::isPrintable(const SDL_Keysym& key) const
            (key.scancode >= SDL_SCANCODE_SPACE && key.scancode <= SDL_SCANCODE_SLASH);
 }
 
-bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, bool& nonNormalized)
+bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, bool& nonNormalized,
+                       QList<ModifierKey>& modifiers)
 {
     const SDL_Keysym physical = key;
+    swapModifiers(physical, pressed, systemKeysCaptured, modifiers);
 
     // On a Mac both Option keys compose characters, elsewhere only AltGr does
     const bool shortcut = (physical.mod & (KMOD_CTRL | KMOD_GUI)) ||
@@ -160,6 +237,16 @@ bool KeyMap::translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, b
         }
         if (mod & KMOD_GUI) {
             key.mod |= KMOD_LCTRL;
+        }
+    }
+
+    if (m_TabModifier) {
+        if (physical.scancode == m_TabModifier->physical) { // a release, or swapModifiers() had ended this
+            key.scancode = m_TabModifier->withTab;
+            m_TabModifier = nullptr;
+        }
+        else {
+            key.mod = (key.mod & ~m_TabModifier->usualMod) | m_TabModifier->withTabMod;
         }
     }
 

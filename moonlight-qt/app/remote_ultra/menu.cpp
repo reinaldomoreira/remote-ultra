@@ -38,6 +38,8 @@ namespace
             return StreamText::tr("Save copied files");
         case StreamMenu::Action::CancelFiles:
             return StreamText::tr("Cancel file transfer");
+        case StreamMenu::Action::CtrlAltDel:
+            return StreamText::tr("Send Ctrl+Alt+Del");
         case StreamMenu::Action::Quit:
             return StreamText::tr("Quit");
         case StreamMenu::Action::None:
@@ -73,6 +75,11 @@ void StreamMenu::setFiles(bool available, bool busy)
         m_FilesAvailable = available;
         m_FilesBusy = busy;
     }
+}
+
+void StreamMenu::setCtrlAltDel(bool available)
+{
+    m_CtrlAltDel = available;
 }
 
 StreamMenu::Result StreamMenu::handleEvent(const SDL_Event& event)
@@ -191,6 +198,20 @@ QString StreamMenu::accessNotice(const QString& access)
     return QString();
 }
 
+QString StreamMenu::gamepadNotice(const QString& gamepads, const QString& access)
+{
+    if (access == "view") {
+        return QString(); // accessNotice() names the controllers too
+    }
+    if (gamepads == "no-driver") {
+        return StreamText::tr("No gamepad driver on this computer: see the host's settings page.");
+    }
+    if (gamepads == "unsupported") {
+        return StreamText::tr("Gamepads don't work with a Mac host yet.");
+    }
+    return QString();
+}
+
 QStringList StreamMenu::relaunchArguments(const QStringList& current, const QString& hostUuid,
                                           const QString& app, int bitrateKbps,
                                           const QStringList& newOptions)
@@ -242,6 +263,9 @@ QList<StreamMenu::Action> StreamMenu::mainActions() const
         if (m_FilesBusy) {
             actions << Action::CancelFiles;
         }
+    }
+    if (m_CtrlAltDel) {
+        actions << Action::CtrlAltDel;
     }
     return actions << Action::Quit;
 }

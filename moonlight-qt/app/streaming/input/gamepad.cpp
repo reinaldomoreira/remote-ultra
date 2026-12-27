@@ -633,6 +633,8 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
             return;
         }
 
+        Session::get()->m_GamepadAdded = true;
+
         state = &m_GamepadState[i];
         if (m_MultiController) {
             state->index = i;

@@ -1455,7 +1455,7 @@ Flickable {
                     ToolTip.delay: 1000
                     ToolTip.timeout: 10000
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to. Needs a remote-ultra host.")
+                    ToolTip.text: qsTr("Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to. Cmd+Tab and Alt+Tab switch windows on the other system. Needs a remote-ultra host.")
                 }
 
                 Row {

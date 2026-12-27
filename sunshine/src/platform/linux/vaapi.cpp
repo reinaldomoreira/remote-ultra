@@ -24,6 +24,7 @@ extern "C" {
 #include "src/config.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/remote_ultra/linux/upright.h"
 #include "src/utility.h"
 #include "src/video.h"
 
@@ -474,6 +475,9 @@ namespace va {
       }
 
       this->sws = std::move(*sws_opt);
+      if (remote_ultra::upright::turn(sws, transform, new_frame->width, new_frame->height, false)) {
+        return -1;
+      }
       this->nv12 = std::move(*nv12_opt);
 
       return 0;

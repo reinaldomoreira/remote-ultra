@@ -146,6 +146,8 @@ public:
 
     void raiseAllKeys();
 
+    void sendKeyEvent(const SDL_KeyboardEvent* event, bool shouldNotConvertToScanCodeOnServer);
+
     void releaseAllEmulatedMouseButtons();
 
     void notifyMouseLeave();
