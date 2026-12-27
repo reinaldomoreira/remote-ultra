@@ -714,7 +714,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(note.size() > 0, 60000);
         QVERIFY(note.open(QIODevice::ReadOnly));
         QCOMPARE(note.readAll(), QByteArray("2.0.0"));
-        QVERIFY(MacUpdate::isRunningElsewhere());
+        QTRY_VERIFY_WITH_TIMEOUT(MacUpdate::isRunningElsewhere(), 60000); // macOS lists it a moment after it started
         QVERIFY(note.remove()); // ends it
         QTRY_COMPARE(stagingFolders(), before);
     }
