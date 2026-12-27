@@ -58,6 +58,9 @@ window and opens the stream again by itself, also over another network or addres
 the meantime, it is not started again. Closing the window stops the attempts. A stream that the host or another device
 ends stays closed, and the attempts never wake a sleeping host.
 
+The exception is a person who signs out of Windows on the host: the client opens the stream again in the same way, on the
+sign-in screen. This needs the installed host, whose service starts it again, and a stream of the desktop or a monitor.
+
 Limits:
 
 - On Linux without a desktop environment, a stream opened from the client's own screens is not opened again; you see the

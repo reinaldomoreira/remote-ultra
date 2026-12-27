@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { toneProblems, toneReport } from './e2e-microphone.mjs';
-import { colorAt, geometry, inputProblems, screenOf, streamWindows, toneFile, withSettings } from './e2e-windows.mjs';
+import { colorAt, geometry, inputProblems, onItsSide, screenOf, streamWindows, toneFile, withSettings } from './e2e-windows.mjs';
 
 const { name } = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 
@@ -29,6 +29,12 @@ test('screenOf names the monitor only when it shows the whole window', () => {
   assert.equal(screenOf({ x: 1920, y: 360, width: 1920, height: 720 }), 1);
   assert.equal(screenOf({ x: 1000, y: 0, width: 1280, height: 720 }), null);
   assert.equal(screenOf({ x: 0, y: 500, width: 1280, height: 720 }), null);
+});
+
+test('onItsSide fits the upright monitor into the height of the window', () => {
+  const window = { x: 100, y: 50, width: 1280, height: 720 };
+  assert.deepEqual(onItsSide(window, [360, 640]), [740, 410]);
+  assert.deepEqual(onItsSide(window, [0, 0]), [538, 50]);
 });
 
 test('colorAt finds a pixel behind the header and the color table', () => {

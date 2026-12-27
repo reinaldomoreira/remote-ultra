@@ -13,6 +13,8 @@
     <string name="remote_ultra_hide_quality">Hide quality</string>
     <string name="remote_ultra_show_keyboard">Show keyboard</string>
     <string name="remote_ultra_reset_zoom">Reset zoom</string>
+    <string name="remote_ultra_ctrl_alt_del">Send Ctrl+Alt+Del</string>
+    <string name="remote_ultra_ctrl_alt_del_refused">The host did not press Ctrl+Alt+Del</string>
     <string name="remote_ultra_disconnect">Disconnect</string>
     <!-- For example: 1080p, 60 fps, Good -->
     <string name="remote_ultra_quality">%1$s, %2$d fps, %3$s</string>
@@ -30,6 +32,8 @@
     <string name="remote_ultra_quality_lowered">Quality lowered: slow network</string>
     <string name="remote_ultra_view_only">View only: touch, keyboard and controllers do nothing here.</string>
     <string name="remote_ultra_gamepad_only">Controllers only: mouse and keyboard do nothing here.</string>
+    <string name="remote_ultra_no_gamepad_driver">The host has no gamepad driver: see its settings page.</string>
+    <string name="remote_ultra_no_gamepads_on_mac">Gamepads don\'t work with a Mac host yet.</string>
     <string name="remote_ultra_local_network_title">Access to your local network</string>
     <string name="remote_ultra_local_network_reason">The app needs it to find your computers and stream from them. Android will ask about nearby devices. Without it, only computers with an address on the internet work.</string>
     <string name="remote_ultra_local_network_settings">The app needs it to find your computers and stream from them. In the settings of the app, open Permissions, then Nearby devices, and allow it.</string>

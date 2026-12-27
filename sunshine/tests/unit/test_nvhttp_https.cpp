@@ -827,6 +827,20 @@ namespace {
   }
 
   /**
+   * @brief A client that connects while another one starts an app gets the answer that it tries again after, not a refusal.
+   */
+  TEST_F(RunningAppTest, SecondClientIsToldToTryAgainWhileAnotherStartsTheApp) {
+    auto pending = std::make_shared<rtsp_stream::launch_session_t>();
+    pending->client_cert = owner.x509;
+    rtsp_stream::launch_session_raise(std::move(pending));
+    const auto drop = util::fail_guard([]() {
+      rtsp_stream::launch_session_clear(0);
+    });
+    const auto answer = connection_t {port, guest}.get("/launch?rikey=00000000000000000000000000000000&rikeyid=1&localAudioPlayMode=0&appid=42");
+    EXPECT_TRUE(answer.contains("status_code=\"503\"")) << answer;
+  }
+
+  /**
    * @brief Removing a client closes the clipboard to its open connection, even with its stream still running.
    */
   TEST_F(ClientIdentityTest, UnpairedClientLosesTheClipboardOnItsOpenConnection) {

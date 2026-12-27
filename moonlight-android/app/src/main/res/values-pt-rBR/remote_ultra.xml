@@ -12,6 +12,8 @@
     <string name="remote_ultra_hide_quality">Ocultar qualidade</string>
     <string name="remote_ultra_show_keyboard">Mostrar teclado</string>
     <string name="remote_ultra_reset_zoom">Redefinir zoom</string>
+    <string name="remote_ultra_ctrl_alt_del">Enviar Ctrl+Alt+Del</string>
+    <string name="remote_ultra_ctrl_alt_del_refused">O host não pressionou Ctrl+Alt+Del</string>
     <string name="remote_ultra_disconnect">Desconectar</string>
     <string name="remote_ultra_quality">%1$s, %2$d fps, %3$s</string>
     <string name="remote_ultra_quality_good">Boa</string>
@@ -28,6 +30,8 @@
     <string name="remote_ultra_quality_lowered">Qualidade reduzida: rede lenta</string>
     <string name="remote_ultra_view_only">Somente ver: toque, teclado e controles não fazem nada aqui.</string>
     <string name="remote_ultra_gamepad_only">Somente controle de jogo: mouse e teclado não fazem nada aqui.</string>
+    <string name="remote_ultra_no_gamepad_driver">O host não tem driver de gamepad: veja a página de configurações dele.</string>
+    <string name="remote_ultra_no_gamepads_on_mac">Controles de jogo ainda não funcionam com um host Mac.</string>
     <string name="remote_ultra_local_network_title">Acesso à sua rede local</string>
     <string name="remote_ultra_local_network_reason">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. O Android vai perguntar sobre dispositivos por perto. Sem ele, só funcionam computadores com um endereço na internet.</string>
     <string name="remote_ultra_local_network_settings">O aplicativo precisa dele para encontrar os seus computadores e transmitir a partir deles. Nas configurações do aplicativo, abra Permissões, depois Dispositivos por perto, e permita.</string>

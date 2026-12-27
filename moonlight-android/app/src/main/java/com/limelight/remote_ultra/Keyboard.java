@@ -63,7 +63,7 @@ public class Keyboard {
         @Override
         public void onInputDeviceRemoved(int deviceId) {
             if (deviceId == lastDevice) {
-                sender.releaseHolder(KeySender.DEVICE);
+                sender.releaseDevice();
             }
         }
 
@@ -107,7 +107,15 @@ public class Keyboard {
             });
         }
         // Clicks come from any thread
-        hooks.conn.clickListener = () -> handler.post(this::finishText);
+        hooks.conn.clickListener = () -> {
+            if (Looper.myLooper() == handler.getLooper()) {
+                sender.onClick();
+            }
+            else {
+                handler.post(sender::onClick); // shortcut: after this click, wait for it if such clicks come with a keyboard
+            }
+            handler.post(this::finishText);
+        };
         inputManager().registerInputDeviceListener(deviceListener, handler);
     }
 
@@ -195,14 +203,14 @@ public class Keyboard {
             onSoftKey(key, down, flags, modifiers);
         }
         else if (!down) {
-            sender.release(KeySender.DEVICE, key);
+            sender.releaseDevice(key);
         }
         else if (event.getRepeatCount() == 0) { // the host repeats keys itself
             if (KeyMap.modifierOf(key) != KeyboardPacket.MODIFIER_SHIFT) {
                 finishText();
             }
             lastDevice = event.getDeviceId();
-            sender.press(KeySender.DEVICE, key, flags, modifiers);
+            sender.pressDevice(key, flags, modifiers, host);
         }
         return true;
     }

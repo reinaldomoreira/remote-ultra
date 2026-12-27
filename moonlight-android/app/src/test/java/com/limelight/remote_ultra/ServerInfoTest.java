@@ -1,8 +1,10 @@
 package com.limelight.remote_ultra;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostHttpResponseException;
@@ -143,6 +145,36 @@ public class ServerInfoTest {
     @Test
     public void accessThatTheHostDoesNotName_isNull() throws Exception {
         assertNull(access(""));
+    }
+
+    private static String gamepads(String field) throws Exception {
+        return ask("<root status_code=\"200\"><HttpsPort>47984</HttpsPort><PairStatus>1</PairStatus><state>FREE</state>" + field + "</root>",
+                http -> http.getComputerDetails(http.getServerInfo(true))).remoteUltraGamepads;
+    }
+
+    @Test
+    public void missingGamepadDriver_isRead() throws Exception {
+        assertEquals("no-driver", gamepads("<RemoteUltraGamepads>no-driver</RemoteUltraGamepads>"));
+    }
+
+    @Test
+    public void gamepadsThatTheHostDoesNotName_areNull() throws Exception {
+        assertNull(gamepads(""));
+    }
+
+    private static boolean ctrlAltDel(String field) throws Exception {
+        return ask("<root status_code=\"200\"><HttpsPort>47984</HttpsPort><PairStatus>1</PairStatus><state>FREE</state>" + field + "</root>",
+                http -> http.getComputerDetails(http.getServerInfo(true))).remoteUltraCtrlAltDel;
+    }
+
+    @Test
+    public void ctrlAltDel_isRead() throws Exception {
+        assertTrue(ctrlAltDel("<RemoteUltraCtrlAltDel>1</RemoteUltraCtrlAltDel>"));
+    }
+
+    @Test
+    public void ctrlAltDelThatTheHostDoesNotName_isFalse() throws Exception {
+        assertFalse(ctrlAltDel(""));
     }
 
     private static String version(String status) throws Exception {

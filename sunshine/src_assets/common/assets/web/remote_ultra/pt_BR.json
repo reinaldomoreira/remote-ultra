@@ -2,6 +2,8 @@
   "config": {
     "adaptive_bitrate": "Taxa de bits adaptável",
     "adaptive_bitrate_desc": "Reduz a taxa de bits do vídeo enquanto a rede de um cliente não dá conta e volta a aumentá-la quando a rede se recupera, sem nunca passar da taxa que o cliente pediu.",
+    "ctrl_alt_del": "Permitir que os clientes enviem Ctrl+Alt+Del",
+    "ctrl_alt_del_desc": "Adiciona Enviar Ctrl+Alt+Del ao menu da transmissão dos clientes com acesso total, para um computador que pede essas teclas antes de entrar ou desbloquear. Permite que o serviço deste host pressione Ctrl+Alt+Del: quando o Windows ainda não permite isso, o host altera a política SoftwareSASGeneration do Windows, que passa a permitir isso a todos os serviços e programas de Facilidade de Acesso deste computador. Desativar esta opção, ou desinstalar, restaura a política. Só funciona quando o host roda como serviço.",
     "file_transfer": "Transferência de arquivos",
     "file_transfer_desc": "Permite que os clientes, durante a transmissão, enviem arquivos para a pasta Downloads deste computador e busquem os arquivos copiados aqui. Fica sempre desativada em um host sem entrada de teclado.",
     "gamepad_driver_windows_desc": "O ViGEmBus é um driver gratuito que cria controles de Xbox 360 e DualShock 4. Você mesmo o instala, pelo link em Solução de problemas. Funciona, mas não recebe mais atualizações. \"Nenhum\" desativa os controles; teclado e mouse continuam funcionando.",

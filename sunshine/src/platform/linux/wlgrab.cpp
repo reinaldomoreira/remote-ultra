@@ -24,6 +24,7 @@
 #include "display_geometry.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/remote_ultra/linux/upright.h"
 #include "src/video.h"
 #include "vaapi.h"
 #include "vulkan_encode.h"
@@ -432,6 +433,7 @@ namespace wl {
       BOOST_LOG(info) << "[wlgrab] Frame capture: "sv << (event_driven ? "event-driven"sv : "paced"sv) << " (output "sv << output_fps << " Hz, stream "sv << stream_fps << " fps)"sv;
 
       apply_monitor_geometry(*this, *monitor);
+      captured = remote_ultra::upright::turn(*this);
       this->monitor = monitor;
 
       platf::desktop_geometry_t desktop;
@@ -504,7 +506,7 @@ namespace wl {
       const auto *current_frame = dmabuf.current_frame;
       if (
         dmabuf.status == dmabuf_t::REINIT ||
-        capture_needs_reinit(current_frame->sd.width, current_frame->sd.height, width, height, monitor->viewport.transform, transform)
+        capture_needs_reinit(current_frame->sd.width, current_frame->sd.height, captured.width, captured.height, monitor->viewport.transform, captured.transform)
       ) {
         return platf::capture_e::reinit;
       }
@@ -617,6 +619,7 @@ namespace wl {
 
     wl_output *output;  ///< Wayland output selected for capture.
     wl::monitor_t *monitor {};  ///< Monitor selected for capture.
+    remote_ultra::upright::captured_t captured;  ///< The picture before it is turned upright.
   };
 
   /**
@@ -647,9 +650,10 @@ namespace wl {
           return platf::capture_e::interrupted;
         }
 
-        if (!convert_shm_frame(*current_frame, *img_out)) {
+        if (!convert_shm_frame(*current_frame, captured.canvas(*img_out))) {
           return platf::capture_e::reinit;
         }
+        captured.finish(*img_out);
 
         img_out->frame_timestamp = current_frame->frame_timestamp;
 
@@ -679,8 +683,10 @@ namespace wl {
       gl::ctx.GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
       BOOST_LOG(debug) << "[wlgrab] width and height: w "sv << w << " h "sv << h;
 
-      gl::ctx.GetTextureSubImage((*rgb_opt)->tex[0], 0, 0, 0, 0, width, height, 1, GL_BGRA, GL_UNSIGNED_BYTE, img_out->height * img_out->row_pitch, img_out->data);
+      auto &canvas = captured.canvas(*img_out);
+      gl::ctx.GetTextureSubImage((*rgb_opt)->tex[0], 0, 0, 0, 0, canvas.width, canvas.height, 1, GL_BGRA, GL_UNSIGNED_BYTE, canvas.height * canvas.row_pitch, canvas.data);
       gl::ctx.BindTexture(GL_TEXTURE_2D, 0);
+      captured.finish(*img_out);
 
       img_out->frame_timestamp = current_frame->frame_timestamp;
 
@@ -823,8 +829,8 @@ namespace wl {
     std::shared_ptr<platf::img_t> alloc_img() override {
       auto img = std::make_shared<egl::img_descriptor_t>();
 
-      img->width = width;
-      img->height = height;
+      img->width = captured.width;
+      img->height = captured.height;
       img->sequence = 0;
       img->serial = std::numeric_limits<decltype(img->serial)>::max();
       img->data = nullptr;
@@ -844,19 +850,19 @@ namespace wl {
     std::unique_ptr<platf::avcodec_encode_device_t> make_avcodec_encode_device(platf::pix_fmt_e pix_fmt) override {
 #ifdef SUNSHINE_BUILD_VAAPI
       if (mem_type == platf::mem_type_e::vaapi) {
-        return va::make_avcodec_encode_device(width, height, 0, 0, true);
+        return captured.turned(va::make_avcodec_encode_device(captured.width, captured.height, 0, 0, true));
       }
 #endif
 
 #ifdef SUNSHINE_BUILD_CUDA
       if (mem_type == platf::mem_type_e::cuda) {
-        return cuda::make_avcodec_gl_encode_device(width, height, 0, 0);
+        return captured.turned(cuda::make_avcodec_gl_encode_device(captured.width, captured.height, 0, 0));
       }
 #endif
 
 #ifdef SUNSHINE_BUILD_VULKAN
       if (mem_type == platf::mem_type_e::vulkan) {
-        return vk::make_avcodec_encode_device_vram(width, height, 0, 0);
+        return captured.turned(vk::make_avcodec_encode_device_vram(captured.width, captured.height, 0, 0));
       }
 #endif
 

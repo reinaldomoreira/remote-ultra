@@ -872,6 +872,7 @@ namespace config {
     true,  // high resolution scrolling
     true,  // native pen/touch support
     true,  // file_transfer
+    false,  // ctrl_alt_del
   };
 
   sunshine_t::updates_t::updates_t():
@@ -2012,6 +2013,7 @@ namespace config {
     bool_f(vars, "high_resolution_scrolling", input.high_resolution_scrolling);
     bool_f(vars, "native_pen_touch", input.native_pen_touch);
     bool_f(vars, "file_transfer", input.file_transfer);
+    bool_f(vars, "ctrl_alt_del", input.ctrl_alt_del);
 
     // Both flags can affect which release gets installed. Keep legacy numeric shorthand out of update decisions.
     const auto update_flag = [](std::string &value) {

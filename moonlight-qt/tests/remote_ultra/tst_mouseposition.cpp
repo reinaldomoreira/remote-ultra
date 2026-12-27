@@ -39,6 +39,7 @@ SdlInputHandler::~SdlInputHandler() {}
 void SdlInputHandler::setWindow(SDL_Window* window) { m_Window = window; }
 bool SdlInputHandler::isCaptureActive() { return m_FakeMouseCaptureActive; }
 void SdlInputHandler::setCaptureActive(bool active) { m_FakeMouseCaptureActive = active; }
+void SdlInputHandler::sendModifierKeys(const QList<KeyMap::ModifierKey>&) {}
 
 // A window of 1280x800 with a stream of 1280x720: black bars of 40 above and below
 class TestMousePosition : public QObject

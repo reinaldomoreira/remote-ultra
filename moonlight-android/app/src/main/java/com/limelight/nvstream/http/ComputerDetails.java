@@ -84,6 +84,8 @@ public class ComputerDetails {
     public String legacyUniqueId;
     public String remoteUltraPlatform; // windows, macos or linux; null on a stock host
     public String remoteUltraAccess; // view or gamepad if the host limits this device, else null
+    public String remoteUltraGamepads; // yes, no-driver or unsupported; null if the host does not say
+    public boolean remoteUltraCtrlAltDel; // the host can press it for this device
     public String refusal; // null unless the paired host refuses us; empty if it gave no reason
 
     public static boolean isCaTrustedServerId(String id) {

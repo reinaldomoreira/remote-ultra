@@ -1,8 +1,10 @@
 // Is the host of use where Windows lets no program of a user look or type: the sign-in screen, a UAC prompt, the lock screen?
 //   node tooling/e2e-secure-desktop.mjs --host <installed sunshine.exe> --client <Moonlight.exe> [--pictures <folder>]
 // The host runs as its service. The client signs in, says yes to a UAC prompt and unlocks Windows with the keys that it
-// sends, and what it shows must be each of these screens and then the desktop again. Then: locking at the end of a virtual
-// monitor's stream (needs the virtual display driver), and signing out with a start of the service while nobody is signed in.
+// sends, and what it shows must be each of these screens and then the desktop again. It opens Windows' security screen with
+// Send Ctrl+Alt+Del from the stream menu, and unlocks a Windows that asks for these keys. Then: locking at the end of a virtual
+// monitor's stream (needs the virtual display driver), a stream that comes back by itself after signing out and stays closed
+// when the service ends it, and a start of the service while nobody is signed in.
 // It adds an administrator and changes how Windows signs in: only for a throwaway Windows Server, started from its console.
 // That session loses the console and goes on without a screen, with the client in it. Not covered: a restart of Windows.
 import { spawnSync } from 'node:child_process';
@@ -38,7 +40,7 @@ export function difference(a, b) {
   return a.reduce((sum, value, i) => sum + (Math.abs(value - b[i]) > 16), 0) / a.length;
 }
 
-export const isBlack = (picture) => difference(picture, new Uint8Array(picture.length)) < 0.02;
+export const isBlack = (picture) => difference(picture, new Uint8Array(picture.length)) < 0.002; // the security screen is white text on black, 0.8 %
 
 function powershell(script, ...args) {
   const file = fileURLToPath(new URL(script, import.meta.url));
@@ -164,6 +166,26 @@ async function secureDesktops({ dir, address, api, hostLog, startClient, gone },
   type(password, '{enter}');
   await until('Windows unlocks', 30, () => !state().locked);
   await same('unlocked', desktop);
+
+  const ctrlAltDel = () => type('{menu}', '{up}', '{up}', '{enter}'); // it comes just before Quit, the last one
+  ctrlAltDel();
+  await until('Windows shows its security screen', 30, () => state().programs.includes('LogonUI'));
+  await other('security-screen', desktop);
+  type('{esc}');
+  await until('the security screen closes', 30, () => !state().programs.includes('LogonUI'));
+  await same('after-security-screen', desktop);
+
+  windows('ask');
+  windows('lock');
+  await until('Windows locks and asks for Ctrl+Alt+Del', 30, () => state().locked);
+  const asking = await other('locked-asking', desktop);
+  ctrlAltDel();
+  await other('locked-asking-form', asking);
+  type(password, '{enter}');
+  await until('Windows unlocks after Ctrl+Alt+Del', 30, () => !state().locked);
+  await same('unlocked-after-asking', desktop);
+  windows('dontask');
+  console.log('Ctrl+Alt+Del: ok');
   if (state().session !== session) throw new Error('the console has another session'); // so all of this was one stream
 
   await disconnect();
@@ -178,8 +200,17 @@ async function secureDesktops({ dir, address, api, hostLog, startClient, gone },
   await same('locked-by-host', locked);
   windows('signout');
   const signedOut = await signInScreen(session);
-  await until('the client ends', 30, () => gone(client));
+  await until('the stream comes back by itself after the sign-out', 120, () => {
+    if (gone(client)) throw new Error('the client gave up after the sign-out');
+    return hostLog().includes('New streaming session started'); // the host that started since then has its own log
+  });
+  const back = await same('back-after-sign-out', signIn);
+  await capturing('sign-in screen after the sign-out', async () => {
+    type('{esc}');
+    await other('back-after-sign-out-form', back);
+  });
   serviceCommand('Restart-Service', SERVICE);
+  await until('the client stays closed after the host ended the stream', 30, () => gone(client));
   await until('the host answers after its start', 90, () => api('GET', 'clients/list').catch(() => null));
   if (state().session !== signedOut.session || state().user) throw new Error('somebody is signed in');
   await connect('signed-out');
@@ -198,7 +229,7 @@ async function main() {
   await stream({
     host: opt.host, client: opt.client, encoder: 'software', service: SERVICE,
     clientEnv: { SDL_RENDER_DRIVER: 'software' }, // for hidden-stream.ps1
-    hostSettings: { keyboard: 'enabled', lock_on_disconnect: 'enabled', dd_config_revert_delay: 1000 },
+    hostSettings: { keyboard: 'enabled', ctrl_alt_del: 'enabled', lock_on_disconnect: 'enabled', dd_config_revert_delay: 1000 },
     run: async (rig) => {
       try {
         await secureDesktops(rig, opt.pictures);

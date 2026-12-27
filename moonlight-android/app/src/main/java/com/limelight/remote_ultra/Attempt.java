@@ -17,6 +17,9 @@ final class Attempt {
 
     /** The host's reason to end a stream that must connect again. Same as REOPEN_REASON in sunshine/src/stream.cpp. */
     static final int HOST_ASKS_TO_REOPEN = 0xA0520001;
+    /** The same because the person signed out. Same as in sunshine/src/remote_ultra/sign_out.h. */
+    static final int HOST_SIGNED_OUT = 0xA0520002;
+    static final long SIGN_OUT_DELAY_MS = 3000; // the host's service waits this long before it starts the host again
 
     final long deadline;
     final long notBefore;
@@ -91,6 +94,7 @@ final class Attempt {
                 }
                 break;
             case HOST_ASKS_TO_REOPEN:
+            case HOST_SIGNED_OUT:
                 break;
             default:
                 // Below -1 are the reasons that the host gave
@@ -103,7 +107,8 @@ final class Attempt {
 
         // Without STABLE_MS, a stream that always fails right after it starts would reopen forever
         long deadline = current != null && !stable ? current.deadline : now + WINDOW_MS;
-        return now < deadline ? new Attempt(deadline, now, next, full) : null;
+        long notBefore = errorCode == HOST_SIGNED_OUT ? now + SIGN_OUT_DELAY_MS : now;
+        return now < deadline ? new Attempt(deadline, notBefore, next, full) : null;
     }
 
     /**

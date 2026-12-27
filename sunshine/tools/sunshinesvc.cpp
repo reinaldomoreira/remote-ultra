@@ -11,6 +11,7 @@
 
 // local includes
 #include "src/logging.h"
+#include "src/remote_ultra/windows/attention_service.h"
 
 // PROC_THREAD_ATTRIBUTE_JOB_LIST is currently missing from MinGW headers
 #ifndef PROC_THREAD_ATTRIBUTE_JOB_LIST
@@ -263,8 +264,10 @@ VOID WINAPI ServiceMain(DWORD, LPTSTR *) {
     return;
   }
 
-  // Only allow Sunshine.exe to inherit the log file handle, not all inheritable handles
-  UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &log_file_handle, sizeof(log_file_handle), nullptr, nullptr);
+  // Only allow Sunshine.exe to inherit the log file handle and the event for Ctrl+Alt+Del, not all inheritable handles
+  const auto attention_event = remote_ultra::secure_attention::create_event();
+  std::array<HANDLE, 2> inherited_handles = {log_file_handle, attention_event};
+  UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited_handles.data(), (attention_event ? 2 : 1) * sizeof(HANDLE), nullptr, nullptr);
 
   // Tell SCM we're running (and stoppable now)
   service_status.dwControlsAccepted = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_PRESHUTDOWN | SERVICE_ACCEPT_SESSIONCHANGE;
@@ -294,6 +297,9 @@ VOID WINAPI ServiceMain(DWORD, LPTSTR *) {
     // Start Sunshine.exe inside our job object
     UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job_handle, sizeof(job_handle), nullptr, nullptr);
 
+    // A press that the last host asked for too late is not for this one
+    ResetEvent(attention_event);
+
     PROCESS_INFORMATION process_info;
     if (!CreateProcessAsUserW(console_token, L"Sunshine.exe", nullptr, nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, (LPSTARTUPINFOW) &startup_info, &process_info)) {
       CloseHandle(console_token);
@@ -304,8 +310,12 @@ VOID WINAPI ServiceMain(DWORD, LPTSTR *) {
     bool still_running;
     do {
       // Wait for the stop event to be set, Sunshine.exe to terminate, or the console session to change
-      const std::array<HANDLE, 3> wait_objects = {stop_event, process_info.hProcess, session_change_event};
-      switch (WaitForMultipleObjects(wait_objects.size(), wait_objects.data(), FALSE, INFINITE)) {
+      const std::array<HANDLE, 4> wait_objects = {stop_event, process_info.hProcess, session_change_event, attention_event};
+      switch (WaitForMultipleObjects(attention_event ? 4 : 3, wait_objects.data(), FALSE, INFINITE)) {
+        case WAIT_OBJECT_0 + 3:
+          remote_ultra::secure_attention::send();
+          still_running = true;
+          break;
         case WAIT_OBJECT_0 + 2:
           if (WTSGetActiveConsoleSessionId() == console_session_id) {
             // The active console session didn't actually change. Let Sunshine keep running.

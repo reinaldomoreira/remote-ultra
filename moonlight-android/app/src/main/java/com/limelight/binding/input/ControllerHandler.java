@@ -34,6 +34,7 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.widget.Toast;
 
+import com.limelight.Game;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.utils.UiHelper;
@@ -2861,6 +2862,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         UsbDeviceContext context = createUsbDeviceContextForDevice(controller);
         usbDeviceContexts.put(controller.getControllerId(), context);
+        ((Game) activityContext).remoteUltra.gamepadNotice.onUsbGamepadAdded();
     }
 
     class GenericControllerContext {
