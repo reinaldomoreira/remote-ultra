@@ -10,7 +10,8 @@ endif()
 
 set(_remote_ultra_globs
         "${CMAKE_SOURCE_DIR}/src/remote_ultra/*.cpp"
-        "${CMAKE_SOURCE_DIR}/src/remote_ultra/${_remote_ultra_os}/*.cpp")
+        "${CMAKE_SOURCE_DIR}/src/remote_ultra/${_remote_ultra_os}/*.cpp"
+        "${CMAKE_SOURCE_DIR}/../tunnel/*.cpp")
 if(APPLE)
     list(APPEND _remote_ultra_globs
             "${CMAKE_SOURCE_DIR}/src/remote_ultra/*.mm"
