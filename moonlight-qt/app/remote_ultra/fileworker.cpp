@@ -353,12 +353,15 @@ void FileWorker::cancel()
     }
 
     // With the lock the file is a part, closed while it waits for its name. Otherwise it is one of the user's own.
-    const QString part = m_PartLock ? m_File.fileName() : QString();
+    // It is held until the part is gone, or another window could start to save the same file meanwhile.
+    auto lock = std::move(m_PartLock);
+    const QString part = lock ? m_File.fileName() : QString();
     reset();
     if (!part.isEmpty()) {
         // shortcut: Windows keeps a part that another program has open, until removeOldParts(); try again if that is too long
         QFile::remove(part);
     }
+    lock.reset();
     emit status(StreamText::tr("File transfer cancelled"), false);
     if (!m_Ready) {
         probe();
