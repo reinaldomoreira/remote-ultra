@@ -638,6 +638,7 @@ namespace platf {
     ID3D11Device *d3d11_device = nullptr;  ///< Native D3D11 device borrowed while the encode device is alive.
 #endif
     AVFrame *frame {};  ///< FFmpeg frame currently owned by the encode device.
+    int transform = 0;  ///< Wayland output transform that the conversion of captured GPU images has to undo.
 
     /**
      * @brief Convert a captured image into the encoder input representation.
