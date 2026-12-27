@@ -107,6 +107,11 @@ public final class AccountHosts {
         }
 
         @Override
+        public boolean isMissed(byte[] certificate) {
+            return missed(decoded(certificate)) != null;
+        }
+
+        @Override
         public boolean tunnel(byte[] certificate, Account.TunnelListener listener) {
             return openTunnel(context, main, certificate, listener);
         }
@@ -209,14 +214,13 @@ public final class AccountHosts {
     // Tunnels
 
     private static boolean openTunnel(Context context, Account.Loop main, byte[] der, Account.TunnelListener listener) {
-        ComputerManagerService running = service;
         X509Certificate certificate = decoded(der);
         boolean test = !MAILBOX.isHttps(); // then nothing outside of this device may be asked
-        if ((BuildConfig.STUN.isEmpty() && !test) || running == null || certificate == null || !isVisible()) {
+        if ((BuildConfig.STUN.isEmpty() && !test)) {
             return false;
         }
-        ComputerDetails computer = running.changeComputer(withCertificate(certificate), false, known -> false);
-        if (computer == null || computer.state != ComputerDetails.State.OFFLINE) {
+        ComputerDetails computer = missed(certificate);
+        if (computer == null) {
             return false;
         }
         String name = computer.name;
@@ -255,6 +259,16 @@ public final class AccountHosts {
         }
         daemon(tunnel, 0).start();
         return true;
+    }
+
+    /** The computer, if it is offline while the person sees the app. */
+    private static ComputerDetails missed(X509Certificate certificate) {
+        ComputerManagerService running = service;
+        if (running == null || certificate == null || !isVisible()) {
+            return null;
+        }
+        ComputerDetails computer = running.changeComputer(withCertificate(certificate), false, known -> false);
+        return computer != null && computer.state == ComputerDetails.State.OFFLINE ? computer : null;
     }
 
     /** Whether the person sees the app, as a list of computers or a stream. */
