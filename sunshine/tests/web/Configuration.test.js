@@ -447,6 +447,15 @@ describe('gamepad input configuration', () => {
     expect(wrapper.props('config').gamepad_driver).toBe(configured)
   })
 
+  it.each([['windows', 'enabled', true], ['windows', 'disabled', false], ['macos', 'enabled', false], ['linux', 'enabled', false]])(
+    'offers Ctrl+Alt+Del only on a Windows host that takes keys: %s, keyboard %s', async (platform, keyboard, offered) => {
+      const wrapper = mountInputs(platform)
+      await wrapper.setProps({ config: Object.assign(wrapper.props('config'), { keyboard }) })
+      wrapper.vm.$forceUpdate()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('#ctrl_alt_del').exists()).toBe(offered)
+    })
+
   it('offers None to disable gamepads on Windows', async () => {
     const wrapper = mountInputs('windows')
 

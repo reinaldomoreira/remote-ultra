@@ -1,6 +1,6 @@
 # What e2e-secure-desktop.mjs does with Windows itself. It adds an administrator and changes how Windows signs in:
 # only for a throwaway machine.
-#   powershell -File tooling/secure-desktop.ps1 prepare <user> <password> <file> | state | leave | lock | elevate | signout
+#   powershell -File tooling/secure-desktop.ps1 prepare <user> <password> <file> | state | leave | lock | elevate | ask | dontask | signout
 param([Parameter(Mandatory)][string]$Action, [string]$User, [string]$Password, [string]$File)
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only for a throwaway machine' }
@@ -33,7 +33,7 @@ switch ($Action) {
         # Nobody is signed in on their own, and the sign-in screen asks for the name instead of listing people
         $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
         foreach ($name in 'AutoAdminLogon', 'ForceAutoLogon') { Set-ItemProperty $winlogon $name '0' }
-        # A server asks for Ctrl+Alt+Del, which no program may send
+        # A server asks for Ctrl+Alt+Del; here only between 'ask' and 'dontask'
         foreach ($name in 'DisableCAD', 'dontdisplaylastusername', 'PromptOnSecureDesktop') { Set-ItemProperty $policies $name 1 -Type DWord }
         $who = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
         $lock = New-ScheduledTaskAction -Execute rundll32.exe -Argument 'user32.dll,LockWorkStation'
@@ -59,6 +59,8 @@ switch ($Action) {
         Set-ItemProperty $policies ConsentPromptBehaviorAdmin 2 -Type DWord
         Start-ScheduledTask e2e-elevate
     }
+    'ask' { Set-ItemProperty $policies DisableCAD 0 -Type DWord }
+    'dontask' { Set-ItemProperty $policies DisableCAD 1 -Type DWord }
     'signout' { logoff $console; if ($LASTEXITCODE) { throw "logoff: $LASTEXITCODE" } }
     default { throw "Unknown action $Action" }
 }

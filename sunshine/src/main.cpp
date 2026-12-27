@@ -42,6 +42,7 @@
 #include "nvhttp.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "remote_ultra/secure_attention.h"
 #include "remote_ultra/sign_out.h"
 #include "remote_ultra/tls_settings.h"
 #include "remote_ultra/virtual_display_manager.h"
@@ -311,6 +312,7 @@ int main(int argc, char *argv[]) {
   }
 
   remote_ultra::gamepads::use_available_driver();
+  remote_ultra::secure_attention::start();
 #endif
 
 #ifdef __APPLE__

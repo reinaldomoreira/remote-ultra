@@ -113,6 +113,10 @@ A Mac host has no gamepads in this version: it ignores yours. Keyboard and mouse
   modifier for one key, tap again to lock it. Brazilian ABNT2 keyboards work. On a Linux host and on a stock one, symbols
   assume a US layout there; accents and emoji reach only the Linux apps that accept Ctrl+Shift+U codes, and in others, such as
   a terminal, they type the code and Enter.
+- **Ctrl+Alt+Del:** some Windows computers ask for it before anybody can sign in or unlock, and a client can't send it as
+  keys. Turn on *Let Clients Send Ctrl+Alt+Del* under *Input* in the host's settings
+  ([what it changes in Windows](sunshine/docs/configuration.md#ctrl_alt_del)); the stream menu (Ctrl+Alt+Shift+O) of
+  clients with full access then has *Send Ctrl+Alt+Del*. Not in the Android app yet.
 - **Microphone:** in the stream menu (Ctrl+Alt+Shift+O), *Turn microphone on* sends this computer's microphone to a
   remote-ultra host, and the overlay says so while it is on. It is off at the start of every stream, also after a
   reconnection, and only one window per host can use it. In the host's apps, pick the virtual microphone that the overlay

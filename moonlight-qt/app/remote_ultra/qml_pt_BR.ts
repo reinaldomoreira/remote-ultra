@@ -1093,6 +1093,14 @@
         <translation>Cancelar a transferência de arquivos</translation>
     </message>
     <message>
+        <source>Send Ctrl+Alt+Del</source>
+        <translation>Enviar Ctrl+Alt+Del</translation>
+    </message>
+    <message>
+        <source>The host did not press Ctrl+Alt+Del</source>
+        <translation>O host não pressionou Ctrl+Alt+Del</translation>
+    </message>
+    <message>
         <source>Quit</source>
         <translation>Sair</translation>
     </message>

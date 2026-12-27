@@ -22,6 +22,7 @@ public:
         SendFiles,
         SaveFiles,
         CancelFiles,
+        CtrlAltDel,
         Quit,
     };
 
@@ -42,6 +43,7 @@ public:
     void setMicrophone(std::optional<MicrophoneData::State> state);
     // Which file choices the menu has. Taken over when it opens, so that no choice moves under the user's hand.
     void setFiles(bool available, bool busy);
+    void setCtrlAltDel(bool available);
 
     Result handleEvent(const SDL_Event& event);
     bool isOpen() const;
@@ -79,6 +81,7 @@ private:
     bool m_CanReopen;
     bool m_FilesAvailable = false;
     bool m_FilesBusy = false;
+    bool m_CtrlAltDel = false;
     Page m_Page = Page::Closed;
     int m_Selected = 0;
     std::optional<MicrophoneData::State> m_Microphone;

@@ -363,6 +363,15 @@ watch(
               v-model="config.file_transfer"
               default="true"
     ></Checkbox>
+
+    <!-- Ctrl+Alt+Del -->
+    <Checkbox v-if="config.keyboard === 'enabled' && platform === 'windows'"
+              class="mb-3"
+              id="ctrl_alt_del"
+              locale-prefix="config"
+              v-model="config.ctrl_alt_del"
+              default="false"
+    ></Checkbox>
   </div>
 </template>
 
