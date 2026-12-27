@@ -508,9 +508,9 @@ void TunnelPath::giveAddress(NvComputer& computer)
     QWriteLocker lock(&computer.lock);
     if (computer.activeAddress.isNull() && computer.localAddress.isNull() && computer.remoteAddress.isNull() && computer.ipv6Address.isNull() &&
             computer.manualAddress.isNull()) {
-        // NvComputer needs one. This one is never saved, and nothing answers there, so the account is asked. Not 127.0.0.1,
-        // which a user may type to stream from this computer
-        computer.activeAddress = NvAddress(QStringLiteral("127.255.255.254"), 1);
+        // NvComputer needs one. This one is never saved, and nothing answers there, so the account is asked. It is ::1, which
+        // refuses at once on every system, written as no user types it: a typed address finds the computer that has it
+        computer.activeAddress = NvAddress(QStringLiteral("0:0:0:0:0:0:0:1"), 1);
     }
 }
 

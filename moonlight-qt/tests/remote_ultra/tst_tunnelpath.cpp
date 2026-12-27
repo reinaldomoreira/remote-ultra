@@ -642,7 +642,9 @@ private slots:
         TunnelPath::giveAddress(computer);
 
         QCOMPARE(computer.uniqueAddresses().size(), 1);
-        QVERIFY(computer.uniqueAddresses().first().address() != "127.0.0.1"); // which a user may type
+        const QString address = computer.uniqueAddresses().first().address();
+        QVERIFY(QHostAddress(address).isLoopback());
+        QVERIFY(address != "127.0.0.1" && address != "::1"); // which a user may type
         QCOMPARE(computer.serverCert, certificate()); // what the account finds it by
         computer.serialize(settings, false);
         for (const char* address : { "localaddress", "remoteaddress", "ipv6address", "manualaddress" }) {

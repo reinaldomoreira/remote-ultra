@@ -1,6 +1,7 @@
 // The account of a client against small hosts and a mailbox in this process, both also hostile
 #include "accountmailbox.h"
 #include "runner.h"
+#include "remote_ultra/pin.h"
 #include "remote_ultra/account.h"
 #include "remote_ultra/recoverysheet.h"
 #include "settings/streamingpreferences.h"
@@ -72,6 +73,7 @@ public:
     QList<QByteArray> tunnels; // to which computers
     int closings = 0; // of all tunnels
     bool offline = false; // all computers
+    std::function<void(const QSslCertificate&)> onAdd;
 
     QString words, code; // of the last sheet
     bool answersSheet = true, keepsWords = true;
@@ -112,6 +114,9 @@ private:
                 texts.append(address.toString());
             }
             client->added.append({ certificate.toDer(), name, texts });
+            if (client->onAdd) {
+                client->onAdd(certificate);
+            }
             if (client->pins) {
                 done(client->answers);
             }
@@ -1587,6 +1592,47 @@ private slots:
         client->retry();
 
         QCOMPARE(int(host.received.count("ring")), rings);
+    }
+
+    // As ComputerManager::addAccountHost() and the list of computers do: what is announced offline is asked for
+    void computerThatIsNeverReachedIsNotAskedForever()
+    {
+        const auto client = create("laptop");
+        AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*client, host);
+        const QSslCertificate certificate(QByteArray::fromBase64(host.certificate.toLatin1()), QSsl::Der);
+        NvComputer computer;
+        computer.serverCert = certificate;
+        client->offline = true;
+        client->answers = false;
+        client->onAdd = [&](const QSslCertificate& added) {
+            if (pinCertificate(computer, added).value()) {
+                client->hostUnreachable(added);
+            }
+        };
+        s_Steady += 60;
+        client->added.clear();
+
+        client->hostUnreachable(certificate);
+        QTRY_COMPARE(client->tunnels.size(), 1);
+        s_Steady += 60;
+        client->retry();
+        QTRY_COMPARE(client->tunnels.size(), 2);
+        host.received.clear();
+        s_Steady += 600;
+        client->retry();
+        QVERIFY(!QTest::qWaitFor([&]() { return !host.received.isEmpty(); }, 300));
+    }
+
+    void onlyANewCertificateIsNews()
+    {
+        const auto read = [](const char* name) { return QSslCertificate(QByteArray::fromBase64(certificateOf(name).toLatin1()), QSsl::Der); };
+        NvComputer computer;
+
+        QCOMPARE(pinCertificate(computer, read("desk")), std::optional(true));
+        QCOMPARE(pinCertificate(computer, read("desk")), std::optional(false));
+        QCOMPARE(pinCertificate(computer, read("attic")), std::optional<bool>());
+        QCOMPARE(computer.serverCert, read("desk"));
     }
 
     void withoutTheMailboxAComputerIsAskedAgainSoon()
