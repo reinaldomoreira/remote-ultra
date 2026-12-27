@@ -254,6 +254,10 @@ left by switching app, if you come back within 10 minutes. Each run signs it wit
 It is a debug build, for tests only: a computer allowed to debug the phone can copy its pairing, so unpair it on the host
 when you are done, and its logs name your computers and their addresses, so do not publish them.
 
+## Contributing
+
+See [AGENTS.md](AGENTS.md) for how to work in this repository. Pull requests go to `main`; passing `CI` is required before a change can merge, and the maintainer decides what merges.
+
 ## More
 
 The texts we added are in English and Brazilian Portuguese; in other languages they appear in English. The host's tray
@@ -268,4 +272,4 @@ available yet either.
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
 Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).
 [Code signing policy](docs/signing.md).
-What comes next: [ROADMAP.md](ROADMAP.md). How to work in this repository: [AGENTS.md](AGENTS.md). License: GPL-3.0, as the upstreams.
+What comes next: [ROADMAP.md](ROADMAP.md). License: GPL-3.0, as the upstreams.
