@@ -93,6 +93,9 @@ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
             button = BUTTON_RIGHT;
     }
 
+    if (m_AbsoluteMouseMode && event->state == SDL_PRESSED) {
+        sendPositionIfOld(event->timestamp, event->x, event->y);
+    }
     LiSendMouseButtonEvent(event->state == SDL_PRESSED ?
                                BUTTON_ACTION_PRESS :
                                BUTTON_ACTION_RELEASE,
@@ -113,6 +116,8 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
         // Ignore synthetic mouse events
         return;
     }
+
+    m_LastMotionTime = event->timestamp;
 
     // Batch only consecutive mouse motion events so motion isn't reordered past clicks
     Sint32 x = event->x, y = event->y, xrel = event->xrel, yrel = event->yrel;
@@ -205,6 +210,7 @@ void SdlInputHandler::handleMouseWheelEvent(SDL_MouseWheelEvent* event)
             // Ignore scroll events outside the video region
             return;
         }
+        sendPositionIfOld(event->timestamp, mouseX, mouseY);
     }
 
 #if SDL_VERSION_ATLEAST(2, 0, 18)
