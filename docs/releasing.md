@@ -75,8 +75,8 @@ December 2026.
      screenshots besides the phone ones when publishing a new app or updating the store listing
      ([apps announcement](https://developer.android.com/blog/posts/google-play-adaptive-quality-standards),
      [games announcement](https://developer.android.com/blog/posts/elevating-game-quality-foldables-large-screens-google-play)):
-     one unfolded inner display in **1:1**, one unfolded inner display in **4:3** (or 3:4), and one folded outer screen in
-     **10:16** portrait (16:10 landscape optional). Captures from the `Foldable (1:1 inner display)` and
+     one unfolded inner display in **1:1**, one unfolded inner display in **4:3** landscape, and one folded outer screen
+     in **10:16** portrait (16:10 landscape optional). Captures from the `Foldable (1:1 inner display)` and
      `Foldable (4:3 inner display)` Android Emulators are accepted.
 5. **Meet the 2027 Google Play requirements** (this app is registered as an **app**, so the app dates apply):
    - **April 2027 — Tier 3 adaptive quality:** apps must meet at least **Tier 3 — Adaptive ready** of the
