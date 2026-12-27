@@ -54,13 +54,13 @@ December 2026.
    developer e-mail address you enter, so consider one made for this. That address is entered only in the Console, never
    in this repository.
 2. **Create the app** (*Create app*): an app, not a game; free. The package name is `id` in `packaging/brand.json` and can
-   never change. Upstream's manifest (`moonlight-android/app/src/main/AndroidManifest.xml`) sets `android:appCategory="game"`
-   (and the deprecated `android:isGame="true"`), which does not conflict with registering as an app in Play Console: the
-   manifest attribute is for the Android OS to cluster apps, for example in battery, network and disk usage summaries
-   ([`<application>` reference](https://developer.android.com/guide/topics/manifest/application-element)), while Play Console's
-   store category controls store placement and which Google Play deadlines apply (apps, not games, here). Note that
-   `android:appCategory="game"` also exempts games from Android 16+'s removal of orientation and resizability locks on large
-   screens (`sw >= 600 dp`).
+   never change. Upstream's manifest ([`AndroidManifest.xml`](../moonlight-android/app/src/main/AndroidManifest.xml)) sets
+   `android:appCategory="game"` (and the deprecated `android:isGame="true"`), which does not conflict with registering as an
+   app in Play Console: the manifest attribute is for the Android OS to cluster apps, for example in battery, network and
+   disk usage summaries ([`<application>` reference](https://developer.android.com/guide/topics/manifest/application-element)),
+   while Play Console's store category controls store placement and which Google Play deadlines apply (apps, not games, here).
+   Note that `android:appCategory="game"` also exempts games from Android 16+'s removal of orientation and resizability locks
+   on large screens (`sw >= 600 dp`).
 3. **Choose the signing key before the first release to open testing or production.** By default Google makes its own key:
    then a phone can't update between the app from GitHub and the one from Google Play. To let it, choose *Change key* on
    the *Play app signing* page and give Google a copy of the key in `ANDROID_KEYSTORE` (RSA, 2048 bits or more, valid
@@ -68,17 +68,16 @@ December 2026.
    ([details](https://support.google.com/googleplay/android-developer/answer/9842756)).
 4. **Fill in the store page:** icon of 512 x 512, feature graphic of 1024 x 500, short and full description, and screenshots
    ([Play Console requirements](https://support.google.com/googleplay/android-developer/answer/9866151#screenshots),
-   [capture guide](https://developer.android.com/google/play/requirements/screenshots-android-cli)):
-   - **Phone:** at least two screenshots (9:16 portrait; 16:9 landscape optional; up to eight). Games need at least one in their
-     primary orientation.
-   - **Foldables (required from April 2027, uploadable since November 2026):** at least three screenshots besides the phone
-     ones when publishing a new app or updating the store listing
+   [capture guide](https://developer.android.com/google/play/requirements/screenshots-android-cli)). The store page may not
+   use Moonlight's name or icon as ours; crediting it is right.
+   - **Phone:** at least two screenshots (9:16 portrait; 16:9 landscape optional; up to eight).
+   - **Foldables (required from April 2027 for both apps and games, uploadable since November 2026):** at least three
+     screenshots besides the phone ones when publishing a new app or updating the store listing
      ([apps announcement](https://developer.android.com/blog/posts/google-play-adaptive-quality-standards),
      [games announcement](https://developer.android.com/blog/posts/elevating-game-quality-foldables-large-screens-google-play)):
      one unfolded inner display in **1:1**, one unfolded inner display in **4:3** (or 3:4), and one folded outer screen in
      **10:16** portrait (16:10 landscape optional). Captures from the `Foldable (1:1 inner display)` and
      `Foldable (4:3 inner display)` Android Emulators are accepted.
-   - It may not use Moonlight's name or icon as ours; crediting it is right.
 5. **Meet the 2027 Google Play requirements** (this app is registered as an **app**, so the app dates apply):
    - **April 2027 — Tier 3 adaptive quality:** apps must meet at least **Tier 3 — Adaptive ready** of the
      [adaptive app quality guidelines](https://developer.android.com/docs/quality-guidelines/adaptive-app-quality)
@@ -88,9 +87,10 @@ December 2026.
      takes effect in **August 2027**
      ([games announcement](https://developer.android.com/blog/posts/elevating-game-quality-foldables-large-screens-google-play)).
    - **August 2027 — target API 37 (Android 17):** new and updated apps must target API 37
-     ([apps announcement](https://developer.android.com/blog/posts/google-play-adaptive-quality-standards)). That also removes
-     developer opt-outs for orientation and resizability on large screens and enables the local network permission
-     ([#62](https://github.com/reinaldomoreira/remote-ultra/issues/62), `moonlight-android/app/remote_ultra.gradle`).
+     ([apps announcement](https://developer.android.com/blog/posts/google-play-adaptive-quality-standards)), which removes the
+     opt-outs for orientation and resizability on large screens for apps (see step 2 on `android:appCategory="game"`) and
+     triggers the local network permission in [*App content*](#answers-for-app-content)
+     ([#62](https://github.com/reinaldomoreira/remote-ultra/issues/62)).
 6. **Fill in *App content*** with the answers below.
 7. **Upload `<name>-<version>-google-play.aab`** from the draft release to a *closed testing* track. It is signed with
    `ANDROID_KEYSTORE`, and it is not for users: phones can't install it. Each upload needs a higher version.
