@@ -399,12 +399,12 @@ void TunnelPath::ask(const std::shared_ptr<Attempt>& attempt, const Addresses& c
 
 void TunnelPath::take(const std::shared_ptr<Attempt>& attempt, const QJsonObject& answer)
 {
-    if (answer["unreached"].toBool()) {
-        miss(attempt);
+    const QString key = attempt->host["key"].toString();
+    m_Retry.start(); // stops by itself
+    if (m_Turns.answered(key, answer, m_Config.steady())) {
+        drop(attempt);
         return;
     }
-    const QString key = attempt->host["key"].toString();
-    m_Turns.reached(key);
     const auto theirs = answer["code"] == "ring_ok" ? readTunnel(answer["tunnel"]) : std::nullopt;
     if (!theirs) {
         drop(attempt); // older, turned off or full: none of it is about the networks

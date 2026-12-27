@@ -477,6 +477,49 @@ private slots:
         QCOMPARE(FakeTunnel::created, 1);
     }
 
+    void attemptWithoutAnAnswerIsRepeatedSoonOnce()
+    {
+        m_Mailbox->drops = true;
+        m_Path->open(certificate());
+        waitForAMiss(1);
+        m_Steady += 9;
+        m_Path->retry();
+        QCOMPARE(FakeTunnel::created, 1);
+        m_Steady += 1;
+        m_Path->retry();
+        waitForAMiss(2);
+
+        m_Steady += 59;
+        m_Path->retry();
+        QCOMPARE(FakeTunnel::created, 2);
+        m_Steady += 1;
+        m_Path->retry();
+        waitForAMiss(3);
+    }
+
+    void answerAllowsAnotherSoonAttempt()
+    {
+        m_Mailbox->drops = true;
+        m_Path->open(certificate());
+        waitForAMiss(1);
+        m_Mailbox->drops = false;
+        const QJsonObject answer = std::exchange(m_Answer, { { "code", "limited" } });
+        m_Steady += 10;
+        m_Path->retry();
+        waitForAMiss(2);
+        m_Mailbox->drops = true;
+        m_Steady += 60;
+        m_Path->retry();
+        waitForAMiss(3);
+        m_Mailbox->drops = false;
+        m_Answer = answer;
+
+        m_Steady += 10;
+        m_Path->retry();
+
+        QTRY_COMPARE(m_Rings.size(), 2);
+    }
+
     void tunnelThatOpenedLiftsTheLimit()
     {
         openOne();

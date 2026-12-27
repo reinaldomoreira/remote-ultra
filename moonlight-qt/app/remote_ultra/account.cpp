@@ -526,13 +526,8 @@ void Account::ring(const QJsonObject& host)
     m_Turns.started(key, m_Config.steady());
     ask(host, { { "type", "ring" }, { "list_version", versionOf(list()) } }, [this, host, key](const QJsonObject& answer) {
         heard(key, answer["code"].toString());
-        if (answer["unreached"].toBool()) {
-            m_Turns.missed(key, m_Config.steady());
-            m_Retry.start();
-        }
-        else {
-            m_Turns.reached(key);
-        }
+        m_Turns.answered(key, answer, m_Config.steady());
+        m_Retry.start(); // stops by itself
         const QJsonObject mine = list();
         if (deviceOf(mine, key)["kind"] != "host") {
             return; // it left meanwhile
