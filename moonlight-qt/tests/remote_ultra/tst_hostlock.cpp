@@ -2,6 +2,7 @@
 #include "remote_ultra/hostlock.h"
 
 #include <QDir>
+#include <QFile>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -68,6 +69,27 @@ private slots:
         QVERIFY(!lockedWhileAlive);
         QVERIFY(lock.tryLock());
     }
+
+#ifdef Q_OS_WIN32
+    void fileOfADeadProcessWhoseIdIsInUseAgainIsNotHeld()
+    {
+        QFile file(hostFilePath("reused", "0-0") + ".lock");
+        QByteArray content;
+        {
+            HostLock dead("reused", HostLock::Purpose::Launch);
+            QVERIFY(dead.tryLock());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            content = file.readAll();
+            file.close();
+        }
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(content); // names this process, which doesn't hold it
+        file.close();
+
+        HostLock lock("reused", HostLock::Purpose::Launch);
+        QVERIFY(lock.tryLock());
+    }
+#endif
 
     void onlyTheFirstWindowThatOpensIsFirst()
     {

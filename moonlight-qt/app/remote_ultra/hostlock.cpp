@@ -38,6 +38,11 @@ bool HostLock::tryLock(int timeoutMs)
     QDeadlineTimer deadline(qMax(-1, timeoutMs));
     while (!m_Locked) {
         m_Locked = m_File.tryLock(0) || m_File.error() != QLockFile::LockFailedError;
+#ifdef Q_OS_WIN32
+        // The file of a client that crashed looks held once another client gets its process id. Windows refuses to
+        // delete a file that its holder has open; Unix doesn't, and this could take the lock from a new holder there.
+        m_Locked = m_Locked || (m_File.removeStaleLockFile() && m_File.tryLock(0));
+#endif
         if (m_Locked || deadline.hasExpired()) {
             break;
         }
