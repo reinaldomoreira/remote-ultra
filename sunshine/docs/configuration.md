@@ -1055,6 +1055,38 @@ settings below have no effect.}
     </tr>
 </table>
 
+### ctrl_alt_del
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Add *Send Ctrl+Alt+Del* to the stream menu of clients with full access, for a computer that asks for it
+            before anybody can sign in or unlock.
+            <br>
+            Windows takes these keys only from a service that its policy *Disable or enable software Secure Attention
+            Sequence* (`SoftwareSASGeneration`) allows. When the policy is not set, Sunshine sets it to *Services*, which
+            allows every service of this computer, and removes it again once this option is off or Sunshine is
+            uninstalled. A policy that somebody else set stays as it is; if it forbids this, the log says so.
+            <br>
+            Not available when the `keyboard` option is disabled, or when Sunshine doesn't run as its service.
+            @note{Applies to Windows only.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            disabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            ctrl_alt_del = enabled
+            @endcode</td>
+    </tr>
+</table>
+
 ### keybindings
 
 <table>

@@ -202,6 +202,8 @@
     "credentials_file_desc": "Store Username/Password separately from Sunshine's state file.",
     "csrf_allowed_origins": "CSRF Allowed Origins",
     "csrf_allowed_origins_desc": "Comma-separated list of additional allowed origins for CSRF protection (appended to defaults: localhost variants and web UI port). Only add origins you trust. Each origin must include protocol and host (e.g., https://example.com).",
+    "ctrl_alt_del": "Let Clients Send Ctrl+Alt+Del",
+    "ctrl_alt_del_desc": "Adds Send Ctrl+Alt+Del to the stream menu of clients with full access, for a computer that asks for it before signing in or unlocking. It lets this host's service press Ctrl+Alt+Del: when Windows doesn't allow that yet, the host changes the Windows policy SoftwareSASGeneration, which then allows it to every service of this computer. Turning this off, or uninstalling, restores the policy. Only works when the host runs as its service.",
     "dd_config_ensure_active": "Activate the display automatically",
     "dd_config_ensure_only_display": "Deactivate other displays and activate only the specified display",
     "dd_config_ensure_primary": "Activate the display automatically and make it a primary display",
