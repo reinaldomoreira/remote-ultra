@@ -4,6 +4,8 @@
 
 #include <Limelight.h>
 
+QAtomicInt g_AsyncLoggingEnabled; // main.cpp has it for streamutils.cpp
+
 static QStringList s_Sent;
 
 int LiSendMousePositionEvent(short x, short y, short width, short height)
