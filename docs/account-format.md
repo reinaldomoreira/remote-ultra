@@ -1,7 +1,8 @@
 # Account format
 
 For whoever writes or reviews the optional account ([ROADMAP](../ROADMAP.md) 4B): the exact bytes that host, client and
-mailbox exchange. Invitation links (section 10) use the same parts and need no account; tunnels (section 11) are introduced by it. Nothing of it ships yet. `tooling/account-format.mjs` is the reference, for tests only, and
+mailbox exchange. Invitation links (section 10) use the same parts and need no account; tunnels (section 11) are
+introduced by it. Nothing of it ships yet. `tooling/account-format.mjs` is the reference, for tests only, and
 `tooling/account-vectors/*.json` the cases that **every implementation must pass**, with the codes used here. A change
 here changes all three.
 
@@ -499,14 +500,14 @@ a number. A payload has at most 1,500 bytes.
 | `0x15` | One byte about the path: 0 keep-alive, 1 probe, 2 probe seen, 3 chosen, 4 end. Flow 0 |
 
 - **Flow**, 0 to 15: which local program of the client sent it. The host's side uses another local port for each, and
-  answers go back with the same number.
+  answers go back with the same number. A number gets another program only after 10 s without a datagram.
 - **A reader checks**, in this order: the source address, once there is a path; the length; the counter, which must be new
   and less than 2,048 behind the newest; the tag. Anything else is dropped without an answer.
 
 **The path.** Both send a probe to each candidate every 200 ms, and answer each valid probe, 200 at most, with *probe seen*
-to where it came from, if that could be a candidate. The client takes the first address that a *probe seen* comes from, and repeats *chosen* to it every 200 ms until
-anything but a probe or *probe seen* comes back; the host answers each *chosen* with a keep-alive. From then on both use only that
-address. Without a path after 10 s the attempt ends.
+to where it came from, if that could be a candidate. The client takes the first address that a *probe seen* comes from, and
+repeats *chosen* to it every 200 ms until anything but a probe or *probe seen* comes back; the host answers each *chosen*
+with a keep-alive. From then on both use only that address. Without a path after 10 s the attempt ends.
 
 It ends after 20 s without a valid packet, after 2 minutes without traffic of the programs, when the client's computer
 changes its network, or with *end*, which is sent three times and not confirmed. After 5 s without sending, a side sends a keep-alive.
@@ -526,7 +527,8 @@ channel `stream % 32`. The client numbers the streams.
   most 32 streams are open.
 - `close` says that its sender has no more data; the other side may go on. `reset` breaks a stream off: a program or a
   service failed, or the host has no place for it. A stream is over once both sides sent `close`, or one sent `reset`.
-  Messages for a stream that is not open are ignored.
+  Messages for a stream that is not open are ignored. When all 32 are open, the client resets the one that has been idle
+  the longest, if for 30 s or more.
 - **A service is a number of this table and never a port,** so nothing else on the host can be named. The host's web page
   has no number.
 
