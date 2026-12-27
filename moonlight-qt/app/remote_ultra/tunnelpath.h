@@ -63,6 +63,8 @@ public:
     void wentOffline(const QSslCertificate& certificate);
     // Ends all, also those on their way, and forgets their keys. For an account that is gone
     void closeAll();
+    // Call it when the user changed whether servers on the internet may be contacted
+    void internetChanged();
     // computers: what openComputers() gave
     void openAgain(const QByteArray& computers);
 

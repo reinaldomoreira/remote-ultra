@@ -457,6 +457,18 @@ private slots:
         QVERIFY(!TunnelPath::lost("127.0.0.1", 50001));
     }
 
+    void tunnelEndsWhenContactWithTheInternetIsTurnedOff()
+    {
+        openOne();
+        m_Path->internetChanged();
+        QVERIFY(FakeTunnel::last);
+
+        StreamingPreferences::get()->contactInternet = false;
+        m_Path->internetChanged();
+
+        QTRY_VERIFY(!FakeTunnel::last);
+    }
+
     void closingEndsAnAttempt()
     {
         QSignalSpy failed(m_Path.get(), &TunnelPath::failed);

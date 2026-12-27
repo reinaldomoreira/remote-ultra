@@ -168,6 +168,13 @@ void TunnelPath::closeAll()
     s_Refused.clear();
 }
 
+void TunnelPath::internetChanged()
+{
+    if (!Internet::allowed()) {
+        closeAll();
+    }
+}
+
 // False once closeAll() dropped it
 bool TunnelPath::isCurrent(const std::shared_ptr<Attempt>& attempt) const
 {

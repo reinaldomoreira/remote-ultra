@@ -76,6 +76,7 @@ TunnelPath* TunnelPath::of(ComputerManager* manager)
     };
 
     auto path = new TunnelPath(config, manager);
+    connect(StreamingPreferences::get(), &StreamingPreferences::contactInternetChanged, path, &TunnelPath::internetChanged);
     connect(path, &TunnelPath::failed, path, [](const QSslCertificate&, int end) { NetworkReport::addTunnelFailure(end); });
     return path;
 }
