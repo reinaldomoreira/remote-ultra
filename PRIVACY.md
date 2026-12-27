@@ -38,6 +38,10 @@ Its server is not published, so the programs hide the account and contact nobody
   answering.
 - **When the host contacts it:** while its computer is in an account, it stays connected, so that your devices find it. Windows
   may then fetch from Microsoft the certificate authority of our server, as it does for any program, if it doesn't have it yet.
+- **When the host asks `stun.cloudflare.com` for its own public address:** only when a device of the account can't reach it at any
+  address and asks for a direct connection, and only with *Allow connections from the internet* on. Cloudflare sees the
+  internet address and the time. The host gives that address to that device in a sealed message. Picture, sound, input and
+  files then go straight between the two, encrypted.
 - **What it sees:** internet addresses, times, the size of the messages, the public key of the device that sends, and which
   of its mailboxes send to and answer each other. So it can tell which devices belong together.
 - **What it can't see:** the messages, the names of your devices, your words, or picture, sound, input and files, which never
@@ -65,7 +69,7 @@ Once they are:
 
 ### Host
 
-The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for the account and invitation links. The other contacts are made by the
+The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for [the account](#the-optional-account-not-available-yet) and invitation links. The other contacts are made by the
 browser that shows its settings page. They have no switch, because each needs a click. Servers also get what a browser
 always sends, such as its version and the address of the settings page.
 
@@ -77,7 +81,8 @@ always sends, such as its version and the address of the settings page.
 | `api.github.com` | You click *Refresh Drivers* in *Troubleshooting* | Nothing else |
 
 *Allow connections from the internet*, off by default, asks your own router to open ports. The host then tells your paired
-devices your public address.
+devices your public address. Once there is an account, it also lets the devices in it connect
+[without open ports](#the-optional-account-not-available-yet).
 
 ### Android app
 
