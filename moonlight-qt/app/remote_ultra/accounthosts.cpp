@@ -3,9 +3,12 @@
 #include "backend/computermanager.h"
 #include "backend/identitymanager.h"
 #include "backend/nvhttp.h"
+#include "brand.h"
 #include "invite.h"
 #include "invitelink.h"
+#include "networkreport.h"
 #include "settings/streamingpreferences.h"
+#include "tunnelpath.h"
 
 #include <Limelight.h>
 
@@ -19,6 +22,71 @@
 #include <QSysInfo>
 #include <QThreadPool>
 #include <QtQml>
+
+// For addAccountHost(): done then runs in the thread of the manager, and never once the app has closed
+static std::function<void(bool)> inMainThread(ComputerManager* manager, const std::function<void(bool)>& done)
+{
+    const auto reached = std::make_shared<QPromise<bool>>();
+    reached->start();
+    reached->future().then(manager, done);
+    return [reached](bool answered) {
+        reached->addResult(answered);
+        reached->finish();
+    };
+}
+
+static QSharedPointer<NvComputer> findComputer(ComputerManager* manager, const QSslCertificate& certificate)
+{
+    const auto computers = manager->getComputers();
+    for (const QSharedPointer<NvComputer>& computer : computers) {
+        QReadLocker lock(&computer->lock);
+        if (computer->serverCert == certificate) {
+            return computer;
+        }
+    }
+    return {};
+}
+
+TunnelPath* TunnelPath::of(ComputerManager* manager)
+{
+    if (auto existing = manager->findChild<TunnelPath*>()) {
+        return existing;
+    }
+    Config config;
+    config.mailbox = MailboxClient::address();
+    config.stun = Brand::optional("stun");
+    config.addHost = [manager](const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses) {
+        return manager->addAccountHost(certificate, name, addresses);
+    };
+    config.isOnline = [manager](const QSslCertificate& certificate) -> std::optional<bool> {
+        const auto computer = findComputer(manager, certificate);
+        if (!computer) {
+            return false;
+        }
+        QReadLocker lock(&computer->lock);
+        return computer->state == NvComputer::CS_UNKNOWN ? std::nullopt : std::make_optional(computer->state == NvComputer::CS_ONLINE);
+    };
+    config.isAt = [manager](const QSslCertificate& certificate, const NvAddress& address) {
+        const auto computer = findComputer(manager, certificate);
+        if (!computer) {
+            return false;
+        }
+        QReadLocker lock(&computer->lock);
+        return computer->activeAddress == address;
+    };
+
+    auto path = new TunnelPath(config, manager);
+    connect(path, &TunnelPath::failed, path, [](const QSslCertificate&, int end) { NetworkReport::addTunnelFailure(end); });
+    return path;
+}
+
+void TunnelPath::openInherited(ComputerManager* manager)
+{
+    const QByteArray computers = qgetenv(ENVIRONMENT_VARIABLE);
+    if (!computers.isEmpty()) {
+        of(manager)->openAgain(computers);
+    }
+}
 
 void Account::registerType()
 {
@@ -34,13 +102,16 @@ void Account::registerType()
             return language == StreamingPreferences::LANG_PT || language == StreamingPreferences::LANG_PT_BR ||
                     (language == StreamingPreferences::LANG_AUTO && QLocale::system().language() == QLocale::Portuguese);
         };
-        config.addHost = [manager](const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses) {
-            return manager->addAccountHost(certificate, name, addresses);
+        config.addHost = [manager](const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses,
+                                   const std::function<void(bool)>& done) {
+            return manager->addAccountHost(certificate, name, addresses, inMainThread(manager, done));
         };
+        auto tunnels = TunnelPath::of(manager);
+        config.openTunnel = [tunnels](const QSslCertificate& certificate) { tunnels->open(certificate); };
 
         auto account = new Account(config);
         if (account->available()) {
-            connect(manager, &ComputerManager::computerStateChanged, account, [account](QSharedPointer<NvComputer> computer) {
+            connect(manager, &ComputerManager::computerStateChanged, account, [account, tunnels](QSharedPointer<NvComputer> computer) {
                 QSslCertificate certificate;
                 {
                     QReadLocker lock(&computer->lock);
@@ -49,6 +120,7 @@ void Account::registerType()
                     }
                 }
                 if (!certificate.isNull()) {
+                    tunnels->wentOffline(certificate);
                     account->hostUnreachable(certificate);
                 }
             });
@@ -68,13 +140,7 @@ void Invite::registerType()
         config.name = QSysInfo::machineHostName();
         config.addHost = [manager](const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses,
                                    const std::function<void(bool)>& done) {
-            const auto reached = std::make_shared<QPromise<bool>>();
-            reached->start();
-            reached->future().then(manager, done); // in this thread, and never once the app has closed
-            return manager->addAccountHost(certificate, name, addresses, [reached](bool answered) {
-                reached->addResult(answered);
-                reached->finish();
-            });
+            return manager->addAccountHost(certificate, name, addresses, inMainThread(manager, done));
         };
         return new Invite(config);
     });
@@ -116,7 +182,10 @@ bool ComputerManager::addAccountHost(const QSslCertificate& certificate, const Q
             computer->activeHttpsPort = 0;
             computer->externalPort = addresses.first().port();
             computer->currentGameId = computer->maxLumaPixelsHEVC = computer->serverCodecModeSupport = 0;
-            computer->activeAddress = computer->manualAddress = addresses.first();
+            computer->activeAddress = addresses.first();
+            if (!TunnelPath::owns(addresses.first().address(), addresses.first().port())) { // that one ends with this process
+                computer->manualAddress = addresses.first();
+            }
             computer->serverCert = certificate;
             m_KnownHosts[id] = computer;
             startPollingComputer(computer);
@@ -164,7 +233,8 @@ bool ComputerManager::addAccountHost(const QSslCertificate& certificate, const Q
                 if (computer->state != NvComputer::CS_ONLINE) {
                     computer->activeAddress = address;
                     computer->activeHttpsPort = 0;
-                    if (computer->manualAddress.isNull() || addresses.contains(computer->manualAddress)) {
+                    if (!TunnelPath::owns(address.address(), address.port()) &&
+                            (computer->manualAddress.isNull() || addresses.contains(computer->manualAddress))) {
                         computer->manualAddress = address;
                     }
                 }

@@ -65,8 +65,12 @@ public:
         QByteArray certificate; // DER, the one that hosts know this client by
         QString name;
         std::function<bool()> portuguese; // whether to draw words of that language
-        // Adds or updates a computer. False if another certificate is pinned for it
-        std::function<bool(const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses)> addHost;
+        // Adds or updates a computer. False if another certificate is pinned for it. Otherwise done, called once and in this
+        // thread, tells whether one of the addresses answered
+        std::function<bool(const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses,
+                           const std::function<void(bool answered)>& done)> addHost;
+        // Called when none did, or the computer has none
+        std::function<void(const QSslCertificate& certificate)> openTunnel;
         std::function<qint64()> now; // UTC seconds
         std::function<qint64()> steady; // seconds of a clock that nobody sets
         QString setting = "account"; // where it is saved
@@ -212,7 +216,7 @@ private:
     Watch startWatch() const;
     qint64 elapsed(const Watch& since) const;
 
-    void ask(const QJsonObject& host, QJsonObject request, std::function<void(const QJsonObject&)> done, std::optional<qint64> hostTime = {});
+    void ask(const QJsonObject& host, const QJsonObject& request, std::function<void(const QJsonObject&)> done);
     void ring(const QJsonObject& host);
     void sendList(const QJsonObject& host);
     void heard(const QString& host, const QString& code);

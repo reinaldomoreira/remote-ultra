@@ -4,6 +4,7 @@
 #include "backend/nvhttp.h"
 #include "clipboardworker.h"
 #include "hostrequest.h"
+#include "tunnelpath.h"
 
 #include "SDL_compat.h"
 
@@ -270,7 +271,7 @@ QString MicrophoneWorker::begin(QNetworkReply* reply)
     opus_encoder_ctl(m_Encoder.get(), OPUS_SET_PACKET_LOSS_PERC(10)); // without an expected loss it adds no FEC
 
     m_Socket->abort();
-    m_Socket->connectToHost(m_Url.host(), port);
+    m_Socket->connectToHost(m_Url.host(), TunnelPath::port(m_Url, port));
 
     const QString problem = m_Source.open([this](const QByteArray& sound) {
         QMetaObject::invokeMethod(this, [this, sound]() { send(sound); }, Qt::QueuedConnection);
