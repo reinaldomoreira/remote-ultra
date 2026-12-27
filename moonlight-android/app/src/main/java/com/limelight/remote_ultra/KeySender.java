@@ -143,6 +143,14 @@ final class KeySender {
         release(DEVICE, key);
     }
 
+    /** Before a mouse button goes down: with Ctrl held a click is a right click on a Mac. */
+    void onClick() {
+        if (keyWithTab() == KeyMap.LEFT_CTRL) {
+            release(WITH_TAB, KeyMap.LEFT_CTRL);
+            press(DEVICE, usualFor(KeyMap.LEFT_CTRL), (byte) 0, (byte) 0);
+        }
+    }
+
     /** The keyboard went away. */
     void releaseDevice() {
         releaseHolder(DEVICE);

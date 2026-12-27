@@ -119,15 +119,42 @@ bool KeyMap::keepsTabModifier(SDL_Scancode key) const
     }
 }
 
+void KeyMap::changeTabModifier(bool withTab, Uint16 shift, QList<ModifierKey>& modifiers) const
+{
+    const TabModifier& tab = *m_TabModifier;
+    const SDL_Scancode from = withTab ? tab.usual : tab.withTab, to = withTab ? tab.withTab : tab.usual;
+    const Uint16 fromMod = withTab ? tab.usualMod : tab.withTabMod, toMod = withTab ? tab.withTabMod : tab.usualMod;
+
+    // Ctrl+Shift and Alt+Shift alone, with no key before one of them goes up, change the keyboard layout on Windows. So
+    // with Shift the new modifier goes down first: Ctrl, Alt and Shift together do nothing until a key follows.
+    // Without Shift the old one goes up first, because Ctrl and Alt together are AltGr on Windows. Either way Ctrl is up
+    // before the Tab, or the list of windows would stay open, and Alt never goes up without a key, which would open a menu.
+    // On a Mac no modifier does anything alone.
+    if (shift && m_TabModifier == &k_CommandTab) {
+        modifiers.append({to, true, (Uint16)(shift | fromMod | toMod)});
+        modifiers.append({from, false, (Uint16)(shift | toMod)});
+    }
+    else {
+        modifiers.append({from, false, shift});
+        modifiers.append({to, true, (Uint16)(shift | toMod)});
+    }
+}
+
+void KeyMap::mousePressed(Uint16 mod, QList<ModifierKey>& modifiers)
+{
+    // With Ctrl held a click is a right click on a Mac. In a list of windows the modifier must stay
+    if (m_TabModifier == &k_CtrlTab && (mod & k_CtrlTab.physicalMod)) {
+        changeTabModifier(false, mod & KMOD_SHIFT, modifiers);
+        m_TabModifier = nullptr;
+    }
+}
+
 void KeyMap::swapModifiers(const SDL_Keysym& key, bool pressed, bool systemKeysCaptured, QList<ModifierKey>& modifiers)
 {
     if (!pressed) {
         return;
     }
 
-    // The old modifier always goes up before the new one goes down: Ctrl and Alt together are AltGr on Windows, and
-    // Ctrl+Alt+Tab keeps its window list open. Alt on a Windows or Linux host is only down with a Tab, right before it,
-    // so its release opens no menu; what goes up without a key is Ctrl there, and Option or Cmd on a Mac, which do nothing.
     const Uint16 shift = key.mod & KMOD_SHIFT;
     const bool tab = key.scancode == SDL_SCANCODE_TAB;
     if (m_TabModifier) {
@@ -136,15 +163,16 @@ void KeyMap::swapModifiers(const SDL_Keysym& key, bool pressed, bool systemKeysC
         if (held && keepsTabModifier(key.scancode)) {
             return;
         }
-        modifiers.append({m_TabModifier->withTab, false, shift});
         if (held) {
-            modifiers.append({m_TabModifier->usual, true, (Uint16)(shift | m_TabModifier->usualMod)});
+            changeTabModifier(false, shift, modifiers);
+        }
+        else {
+            modifiers.append({m_TabModifier->withTab, false, shift});
         }
         m_TabModifier = nullptr;
     }
     if (tab && (m_TabModifier = tabModifier(key.mod, systemKeysCaptured))) {
-        modifiers.append({m_TabModifier->usual, false, shift});
-        modifiers.append({m_TabModifier->withTab, true, (Uint16)(shift | m_TabModifier->withTabMod)});
+        changeTabModifier(true, shift, modifiers);
     }
 }
 
