@@ -16,7 +16,8 @@ public:
     ~FileLock();
     Q_DISABLE_COPY(FileLock)
 
-    // Doesn't wait. True if this object now holds the lock, or if locks don't work there at all.
+    // Doesn't wait. True if this object now holds the lock, or if locks don't work there at all. A temporary one is also
+    // refused where its file can't be opened.
     bool tryLock();
     void unlock();
     bool isLocked() const;

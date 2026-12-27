@@ -644,7 +644,6 @@ void FileWorker::openDownload()
     // Another window may be saving the same file
     m_PartLock = std::make_unique<FileLock>(path + ".lock", true);
     if (!m_PartLock->tryLock()) {
-        // Windows denies access to a lock file that is being deleted, and to a folder where nothing can be written
         const bool writable = QTemporaryFile(QDir(m_Downloads).filePath(".ru-test")).open();
         fail(writable ? StreamText::tr("another window is saving it") : StreamText::tr("can't write in Downloads"));
         return;

@@ -51,15 +51,17 @@ bool FileLock::tryLock()
     // Two can't have it open to write. A virus scanner may read it meanwhile
     const HANDLE file = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(m_Path).utf16()), GENERIC_WRITE,
                                     FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    const DWORD error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
-    // Access is denied while its holder deletes it
-    if (error == ERROR_SHARING_VIOLATION || (m_Temporary && error == ERROR_ACCESS_DENIED)) {
+    // A temporary one can't be opened either while its holder deletes it
+    if (file == INVALID_HANDLE_VALUE && (m_Temporary || GetLastError() == ERROR_SHARING_VIOLATION)) {
         return false;
     }
     m_File = qintptr(file);
 #else
     const QByteArray path = QFile::encodeName(m_Path);
     const int file = open(path.constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+    if (file == -1 && m_Temporary) {
+        return false; // on a network folder, also while its holder deletes it
+    }
     if (file != -1) {
         const bool held = flock(file, LOCK_EX | LOCK_NB) != 0 && (errno == EWOULDBLOCK || errno == EACCES); // EACCES: SMB
         struct stat opened, named;

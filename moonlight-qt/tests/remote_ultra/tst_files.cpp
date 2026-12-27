@@ -709,6 +709,27 @@ private slots:
         QTRY_COMPARE(t.outcome(), QString("a.txt:\nanother window is saving it"));
     }
 
+    void lockThatCannotBeOpenedIsNotTaken()
+    {
+        Transfer t;
+        QVERIFY(QDir().mkdir(t.partPath("a.txt") + ".lock"));
+        t.offered = {{ "a.txt", "a" }};
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("a.txt:\nanother window is saving it"));
+    }
+
+    void unusableDownloadsFolderIsNotTakenForAnotherWindow()
+    {
+        Transfer t;
+        QVERIFY(QDir().rmdir(t.directory.filePath("in")));
+        write(t.directory.filePath("in"), "a file");
+        t.offered = {{ "a.txt", "a" }};
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("a.txt:\ncan't write in Downloads"));
+    }
+
     void savesSeveralFiles()
     {
         Transfer t;
