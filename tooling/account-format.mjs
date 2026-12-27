@@ -493,6 +493,30 @@ export function inviteAnswer(session, envelope) {
   return { code: 'ended' };
 }
 
+// Tunnels
+export const tunnelKeys = ({ mine, theirs, client, host, clientDevice, hostDevice }) => {
+  const secret = agree(mine, theirs);
+  const context = Buffer.concat([client, host, clientDevice, hostDevice]);
+  return { secret, client: derive(secret, 'tunnel-client', context), host: derive(secret, 'tunnel-host', context) };
+};
+const tunnelNonce = (counter) => Buffer.concat([Buffer.alloc(4), counter]);
+export function sealTunnel({ key, lane, flow, counter, payload }) {
+  const number = Buffer.alloc(8);
+  number.writeBigUInt64BE(BigInt(counter));
+  const head = Buffer.concat([Buffer.of(lane, flow), number]);
+  return Buffer.concat([head, encrypt(key, tunnelNonce(number), head, payload)]);
+}
+// opener: { key, newest: 0n, seen: new Set() }
+export function openTunnel(opener, packet) {
+  if (packet.length < 26 || packet.length > 1526) refuse('unreadable');
+  const counter = packet.readBigUInt64BE(2);
+  if (counter === 0n || counter + 2048n <= opener.newest || opener.seen.has(counter)) refuse('replay');
+  const payload = decrypt(opener.key, tunnelNonce(packet.subarray(2, 10)), packet.subarray(0, 10), packet.subarray(10));
+  opener.seen.add(counter);
+  if (counter > opener.newest) opener.newest = counter;
+  return { lane: packet[0], flow: packet[1], payload };
+}
+
 // The mailbox: the status it refuses a request with before passing anything on, or 0. length: bytes of the body
 export function mailboxRefusal({ method, path, headers = {}, length = 0 }) {
   const [, topic] = path.match(/^\/v1\/([^/?]+)$/) ?? [];
