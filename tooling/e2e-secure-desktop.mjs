@@ -1,7 +1,8 @@
 // Is the host of use where Windows lets no program of a user look or type: the sign-in screen, a UAC prompt, the lock screen?
 //   node tooling/e2e-secure-desktop.mjs --host <installed sunshine.exe> --client <Moonlight.exe> [--pictures <folder>]
 // The host runs as its service. The client signs in, says yes to a UAC prompt and unlocks Windows with the keys that it
-// sends, and what it shows must be each of these screens and then the desktop again. Then: locking at the end of a virtual
+// sends, and what it shows must be each of these screens and then the desktop again. It opens Windows' security screen with
+// Send Ctrl+Alt+Del from the stream menu, and unlocks a Windows that asks for these keys. Then: locking at the end of a virtual
 // monitor's stream (needs the virtual display driver), and signing out with a start of the service while nobody is signed in.
 // It adds an administrator and changes how Windows signs in: only for a throwaway Windows Server, started from its console.
 // That session loses the console and goes on without a screen, with the client in it. Not covered: a restart of Windows.
@@ -164,6 +165,26 @@ async function secureDesktops({ dir, address, api, hostLog, startClient, gone },
   type(password, '{enter}');
   await until('Windows unlocks', 30, () => !state().locked);
   await same('unlocked', desktop);
+
+  const ctrlAltDel = () => type('{menu}', '{up}', '{up}', '{enter}'); // it comes just before Quit, the last one
+  ctrlAltDel();
+  await until('Windows shows its security screen', 30, () => state().programs.includes('LogonUI'));
+  await other('security-screen', desktop);
+  type('{esc}');
+  await until('the security screen closes', 30, () => !state().programs.includes('LogonUI'));
+  await same('after-security-screen', desktop);
+
+  windows('ask');
+  windows('lock');
+  await until('Windows locks and asks for Ctrl+Alt+Del', 30, () => state().locked);
+  const asking = await other('locked-asking', desktop);
+  ctrlAltDel();
+  await other('locked-asking-form', asking);
+  type(password, '{enter}');
+  await until('Windows unlocks after Ctrl+Alt+Del', 30, () => !state().locked);
+  await same('unlocked-after-asking', desktop);
+  windows('dontask');
+  console.log('Ctrl+Alt+Del: ok');
   if (state().session !== session) throw new Error('the console has another session'); // so all of this was one stream
 
   await disconnect();
@@ -198,7 +219,7 @@ async function main() {
   await stream({
     host: opt.host, client: opt.client, encoder: 'software', service: SERVICE,
     clientEnv: { SDL_RENDER_DRIVER: 'software' }, // for hidden-stream.ps1
-    hostSettings: { keyboard: 'enabled', lock_on_disconnect: 'enabled', dd_config_revert_delay: 1000 },
+    hostSettings: { keyboard: 'enabled', ctrl_alt_del: 'enabled', lock_on_disconnect: 'enabled', dd_config_revert_delay: 1000 },
     run: async (rig) => {
       try {
         await secureDesktops(rig, opt.pictures);
