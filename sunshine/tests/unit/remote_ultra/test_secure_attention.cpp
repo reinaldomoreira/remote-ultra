@@ -154,7 +154,8 @@ INSTANTIATE_TEST_SUITE_P(
   testing::Values(
     std::tuple {true, std::nullopt, false, policy_action_e::write},
     std::tuple {true, std::nullopt, true, policy_action_e::write},  // somebody removed it
-    std::tuple {true, 1u, true, policy_action_e::keep},
+    std::tuple {true, 3u, true, policy_action_e::keep},
+    std::tuple {true, 1u, true, policy_action_e::forget},  // changed since, and still suffices
     std::tuple {true, 1u, false, policy_action_e::keep},  // the administrator's, which suffices
     std::tuple {true, 3u, false, policy_action_e::keep},
     std::tuple {true, 0u, false, policy_action_e::keep},  // forbidden
@@ -162,8 +163,9 @@ INSTANTIATE_TEST_SUITE_P(
     std::tuple {true, 0u, true, policy_action_e::forget},
     std::tuple {false, std::nullopt, false, policy_action_e::keep},
     std::tuple {false, 1u, false, policy_action_e::keep},
-    std::tuple {false, 1u, true, policy_action_e::remove},
-    std::tuple {false, 3u, true, policy_action_e::forget},
+    std::tuple {false, 3u, false, policy_action_e::keep},
+    std::tuple {false, 3u, true, policy_action_e::remove},
+    std::tuple {false, 1u, true, policy_action_e::forget},
     std::tuple {false, std::nullopt, true, policy_action_e::forget}
   )
 );
@@ -199,7 +201,7 @@ TEST(SecureAttentionRegistryTest, PolicyIsWrittenAndRestored) {
   apply_policy(false);
   EXPECT_EQ(policy(), std::nullopt);
   apply_policy(true);
-  EXPECT_EQ(policy(), 1u);
+  EXPECT_EQ(policy(), 3u);
   apply_policy(false);
   EXPECT_EQ(policy(), std::nullopt);
 }

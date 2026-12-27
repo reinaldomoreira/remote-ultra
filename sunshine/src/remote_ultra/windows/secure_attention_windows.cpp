@@ -62,8 +62,8 @@ namespace remote_ultra::secure_attention {
       using enum policy_action_e;
       case write:
         // The note first: without it the value would stay for ever.
-        if (secure_attention::write(OUR_KEY, WRITTEN, 1) && secure_attention::write(POLICY_KEY, POLICY, SERVICES)) {
-          BOOST_LOG(info) << "Changed the Windows policy SoftwareSASGeneration, so that services can press Ctrl+Alt+Del";
+        if (secure_attention::write(OUR_KEY, WRITTEN, 1) && secure_attention::write(POLICY_KEY, POLICY, SERVICES_AND_EASE_OF_ACCESS)) {
+          BOOST_LOG(info) << "Changed the Windows policy SoftwareSASGeneration, so that services and Ease of Access programs can press Ctrl+Alt+Del";
         }
         break;
       case remove:

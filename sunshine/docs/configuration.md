@@ -1065,8 +1065,8 @@ settings below have no effect.}
             before anybody can sign in or unlock.
             <br>
             Windows takes these keys only from a service that its policy *Disable or enable software Secure Attention
-            Sequence* (`SoftwareSASGeneration`) allows. When the policy is not set, Sunshine sets it to *Services*, which
-            allows every service of this computer, and removes it again once this option is off or Sunshine is
+            Sequence* (`SoftwareSASGeneration`) allows. When the policy is not set, Sunshine sets it to *Services and
+            Ease of Access applications*, which allows every service and Ease of Access program of this computer, and removes it again once this option is off or Sunshine is
             uninstalled. A policy that somebody else set stays as it is; if it forbids this, the log says so.
             <br>
             Not available when the `keyboard` option is disabled, or when Sunshine doesn't run as its service.

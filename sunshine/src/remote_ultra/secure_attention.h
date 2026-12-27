@@ -16,7 +16,9 @@
 #include "src/nvhttp.h"
 
 namespace remote_ultra::secure_attention {
-  constexpr std::uint32_t SERVICES = 1;  ///< Value of Windows' policy SoftwareSASGeneration that lets services press Ctrl+Alt+Del, and nobody else.
+  // Values of Windows' policy SoftwareSASGeneration
+  constexpr std::uint32_t SERVICES = 1;  ///< Only services may press Ctrl+Alt+Del.
+  constexpr std::uint32_t SERVICES_AND_EASE_OF_ACCESS = 3;  ///< The one we write: without a policy, Ease of Access programs may on the secure desktop, and must not lose that.
 
   /**
    * @brief Check whether the policy lets our service press Ctrl+Alt+Del.
@@ -25,7 +27,7 @@ namespace remote_ultra::secure_attention {
    * @return True for "Services" and for "Services and Ease of Access applications".
    */
   constexpr bool allows_services(std::optional<std::uint32_t> policy) {
-    return policy == SERVICES || policy == 3;
+    return policy == SERVICES || policy == SERVICES_AND_EASE_OF_ACCESS;
   }
 
   /**
@@ -33,7 +35,7 @@ namespace remote_ultra::secure_attention {
    */
   enum class policy_action_e {
     keep,  ///< Nothing.
-    write,  ///< Set it to `SERVICES` and remember that it was not set before.
+    write,  ///< Set it to `SERVICES_AND_EASE_OF_ACCESS` and remember that it was not set before.
     remove,  ///< Remove the value that we wrote.
     forget  ///< It is no longer the value that we wrote: leave it to whoever changed it.
   };
@@ -51,7 +53,7 @@ namespace remote_ultra::secure_attention {
     if (wanted && !policy) {
       return write;
     }
-    if (ours && policy != SERVICES) {
+    if (ours && policy != SERVICES_AND_EASE_OF_ACCESS) {
       return forget;
     }
     return ours && !wanted ? remove : keep;
