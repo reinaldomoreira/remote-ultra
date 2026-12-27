@@ -999,8 +999,8 @@
         <translation>Adaptar os atalhos aos do host</translation>
     </message>
     <message>
-        <source>Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to. Needs a remote-ultra host.</source>
-        <translation>Entre um Mac e um PC com Windows ou Linux, a tecla Cmd esquerda funciona como Ctrl e a Ctrl esquerda como Cmd, para que copiar, colar e outros atalhos usem as teclas de costume. Requer um host remote-ultra.</translation>
+        <source>Between a Mac and a Windows or Linux PC, the left Cmd key acts as Ctrl and the left Ctrl key acts as Cmd, so that copy, paste and other shortcuts use the keys you are used to. Cmd+Tab and Alt+Tab switch windows on the other system. Needs a remote-ultra host.</source>
+        <translation>Entre um Mac e um PC com Windows ou Linux, a tecla Cmd esquerda funciona como Ctrl e a Ctrl esquerda como Cmd, para que copiar, colar e outros atalhos usem as teclas de costume. Cmd+Tab e Alt+Tab alternam entre janelas no outro sistema. Requer um host remote-ultra.</translation>
     </message>
     <message>
         <source>Keyboard:</source>

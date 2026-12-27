@@ -105,7 +105,8 @@ A Mac host has no gamepads in this version: it ignores yours. Keyboard and mouse
   question. A refusal is remembered; *Reset XDG Portal Capture*, under *Troubleshooting* in the host's web page, makes it ask again.
   On Android it works while the stream is in front, needs Android 9, and leaves out what Android marks as sensitive.
   A photo from the phone that exceeds the limit as PNG, or 36 megapixels, is made smaller until it fits; Android takes texts of up to about half a million characters.
-- **Keyboard:** the client can match the host's shortcuts between a Mac and a PC, and can type characters instead of key
+- **Keyboard:** the client can match the host's shortcuts between a Mac and a PC (while it captures system keys, Cmd+Tab
+  and Alt+Tab switch windows on the other system; Ctrl+Tab stays, for browser tabs), and can type characters instead of key
   positions when the layouts differ. Both need a remote-ultra host, and Linux hosts always get key positions.
 - **Typing on the phone:** the Android app takes accents, emoji and corrected words from the on-screen keyboard and asks it
   not to learn from them. A bar above it has Esc, Tab, Ctrl, Alt, Shift, Win (Cmd on a Mac), arrows, Del and F1 to F12: tap a

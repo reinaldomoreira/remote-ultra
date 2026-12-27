@@ -332,23 +332,28 @@ async function pressingTest(rig) {
     let client = await open('other-system', { address: proxy.address });
     const name = (what) => `${OS} client, ${other} host: ${what}`;
     const chord = (modifier, key, bit) => `${modifier}/${bit} ${key}/${bit} -${key}/${bit} -${modifier}/0`;
+    // The host already holds the modifier that the other keys need
+    const tab = (usual, usualBit, modifier, bit) => `${usual}/${usualBit} -${usual}/0 ${chord(modifier, '09', bit)}`;
     if (OS === 'macos') {
       for (const [key, code] of [['C', '43'], ['V', '56'], ['Z', '5a'], ['W', '57'], ['Q', '51']]) {
         await client.expect(name(`Cmd+${key} is Ctrl+${key}`), `MetaLeft+Key${key}`, chord('a3', code, 2));
       }
-      await client.expect(name('Cmd+Tab is Ctrl+Tab'), 'MetaLeft+Tab', chord('a3', '09', 2));
+      await client.expect(name('Cmd+Tab is Alt+Tab'), 'MetaLeft+Tab', tab('a3', 2, 'a4', 4));
+      await client.expect(name('Ctrl+Tab stays'), 'ControlLeft+Tab', chord('a2', '09', 2));
+      await client.expect(name('Option+Tab is Alt+Tab'), 'AltLeft+Tab', chord('a4', '09', 4));
       await client.expect(name('Ctrl+C stays'), 'ControlLeft+KeyC', chord('a2', '43', 2));
     } else {
       for (const [key, code] of [['C', '43'], ['V', '56'], ['Z', '5a']]) {
         await client.expect(name(`Ctrl+${key} is Cmd+${key}`), `ControlLeft+Key${key}`, chord('5b', code, 8));
       }
+      await client.expect(name('Alt+Tab is Cmd+Tab'), 'AltLeft+Tab', tab('a4', 4, '5b', 8));
+      await client.expect(name('Ctrl+Tab stays'), 'ControlLeft+Tab', tab('5b', 8, 'a2', 2));
       await client.expect(name('the right Ctrl+C stays'), 'ControlRight+KeyC', chord('a3', '43', 2));
       await client.expect(name('Win is Ctrl'), 'MetaLeft+KeyC', chord('a2', '43', 2));
       await client.layout('br');
       await client.expect('AltGr is the right Alt alone', 'AltRight+KeyQ', chord('a5', '51', OS === 'linux' ? 0 : 4)); // the host holds Alt either way
       await client.layout('us');
     }
-    await client.expect(name('Alt+Tab'), 'AltLeft+Tab', chord('a4', '09', 4));
 
     const start = rig.hostLog().length;
     await client.send([['ShiftLeft', true]]);
