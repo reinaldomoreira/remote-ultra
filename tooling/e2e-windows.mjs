@@ -122,7 +122,8 @@ const middle = ({ x, y, width, height }) => [x + width / 2, y + height / 2];
 const clickInMiddle = (window) => click(...middle(window), '0'); // shorter than the window manager's answer, which SDL3 makes two clicks of
 const moveTo = (point) => run('xdotool', 'mousemove', ...point);
 // Where the mouse already is, as after a change of window with the keyboard
-const clickInPlace = () => run('xdotool', 'mousedown', '1', 'mouseup', '1');
+const PRESS = ['mousedown', '1', 'mouseup', '1'];
+const clickInPlace = () => run('xdotool', ...PRESS);
 
 // A window in the middle of a monitor of the host, which tells the input that arrives there
 async function startProbe(probes, monitor) {
@@ -248,9 +249,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   if (!isDeepStrictEqual(place(open[2]), shared)) throw new Error('the windows are not over each other');
   moveTo(middle(shared));
   for (const monitor of [2, 1, 2, 1]) {
-    run('xdotool', 'windowactivate', '--sync', open[monitor]);
-    await sleep(500);
-    await use(monitor, open[monitor], clickInPlace);
+    await use(monitor, open[monitor], () => run('xdotool', 'windowactivate', '--sync', open[monitor], 'sleep', '0.5', ...PRESS));
   }
   await choose(open[1], middle(shared), 'Escape');
   await use(1, open[1], clickInPlace);
