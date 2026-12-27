@@ -143,11 +143,11 @@ public class AccountTunnelTest {
     }
 
     @Test
-    public void networkWithoutAPublicAddress_isToldWithoutAskingTheComputer() {
+    public void stunWithoutAnAnswer_blamesNoNetwork() {
         candidates = new String[0];
         run();
 
-        assertTrue(noPath);
+        assertFalse(noPath);
         assertEquals(List.of("create", "close", "ended"), calls);
     }
 

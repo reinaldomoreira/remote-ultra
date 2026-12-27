@@ -3,6 +3,7 @@ package com.limelight.remote_ultra;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -17,6 +18,7 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okio.BufferedSink;
 import okio.BufferedSource;
 
 /** The mailbox of docs/account-format.md, section 7. Nothing is sent while the user doesn't allow contact with the internet. */
@@ -62,11 +64,29 @@ final class MailboxClient implements Account.Mailbox {
             loop.post(() -> reply.take(0, null), 0);
             return;
         }
-        Request request = new Request.Builder().url(topicUrl(address, topic)).post(RequestBody.create(envelope, ENVELOPE)).build();
+        AtomicBoolean sent = new AtomicBoolean();
+        RequestBody body = new RequestBody() {
+            @Override
+            public MediaType contentType() {
+                return ENVELOPE;
+            }
+
+            @Override
+            public long contentLength() {
+                return envelope.length;
+            }
+
+            @Override
+            public void writeTo(BufferedSink sink) throws IOException {
+                sent.set(true);
+                sink.write(envelope);
+            }
+        };
+        Request request = new Request.Builder().url(topicUrl(address, topic)).post(body).build();
         client.newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                loop.post(() -> reply.take(0, null), 0);
+                loop.post(() -> reply.take(sent.get() ? 0 : UNSENT, null), 0);
             }
 
             @Override
