@@ -262,12 +262,15 @@ namespace {
     EXPECT_EQ(tunnel_host::port_for(*tunneled, stream::CONTROL_PORT), ports[tunnel::CONTROL]);
     EXPECT_EQ(tunnel_host::port_for(*tunneled, stream::AUDIO_STREAM_PORT), ports[tunnel::AUDIO]);
     EXPECT_EQ(tunnel_host::port_for(peer, confighttp::PORT_HTTPS), net::map_port(confighttp::PORT_HTTPS));  // it has no other
+    config::stream.wan_encryption_mode = config::ENCRYPTION_MODE_NEVER;
+    EXPECT_EQ(tunnel_host::encryption_mode(peer, loopback), config::ENCRYPTION_MODE_MANDATORY);  // whatever the owner chose for others
     EXPECT_FALSE(tunnel_host::is_peer({ip::make_address("203.0.113.7"), peer.port()}));  // the same number on another computer
 
     tcp::socket direct {context};
     const auto local = connect(service.local_endpoint().port(), direct);
     ASSERT_TRUE(local);
     EXPECT_FALSE(tunnel_host::is_peer(local->remote_endpoint()));
+    EXPECT_EQ(tunnel_host::encryption_mode(local->remote_endpoint(), loopback), config::ENCRYPTION_MODE_NEVER);
     EXPECT_EQ(tunnel_host::port_for(local->remote_endpoint(), nvhttp::PORT_HTTPS), net::map_port(nvhttp::PORT_HTTPS));
     EXPECT_TRUE(refuses_pairing());  // nothing tells an address alone from the tunnel's
   }

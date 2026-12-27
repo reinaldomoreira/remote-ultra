@@ -105,6 +105,15 @@ namespace remote_ultra::tunnel_host {
   bool is_peer(const boost::asio::ip::tcp::endpoint &peer);
 
   /**
+   * @brief Get how much encryption a connection needs.
+   *
+   * @param peer The other end of the connection.
+   * @param local Address of this end.
+   * @return config::ENCRYPTION_MODE_MANDATORY for a tunnel, whatever the settings say, else net::encryption_mode_for_address().
+   */
+  int encryption_mode(const boost::asio::ip::tcp::endpoint &peer, const boost::asio::ip::address &local);
+
+  /**
    * @brief Get the address that a connection really comes from.
    *
    * @param peer The other end of the connection.

@@ -169,9 +169,9 @@ When no address of the computer answers, a device of the account asks it for a d
 same moment, so that each router takes the other's packets for answers.
 
 - **Turn it on** with *Allow connections from the internet* on the host, off by default. The router may refuse to open its ports.
-- **It counts as the internet,** although it reaches the host from the computer itself: the stream is encrypted as for any
-  connection from outside, and new devices can't pair through it unless you allowed that. It never reaches the settings page.
-- **While one is open,** and for half a minute after it, programs on the host computer that connect to the host are treated the same way.
+- **It counts as the internet,** although it reaches the host from the computer itself: the stream is always
+  encrypted, and new devices can't pair through it unless you allowed that. It never reaches the settings page.
+- **While one is open,** and for half a minute after it, programs on the host computer that connect to the host count as the internet too.
 - **It doesn't work** on networks that block UDP or, with IPv4, whose router uses another port for each destination, as some mobile
   networks and offices do. A VPN does.
 
