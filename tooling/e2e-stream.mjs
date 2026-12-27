@@ -53,6 +53,10 @@ export function hitsKeyBug(hostLog, pin) {
   return createHash('sha256').update(Buffer.from(salt, 'hex')).update(pin).digest().subarray(0, 16).includes(0);
 }
 
+// Stock Sunshine 2026.914 for Linux crashed once in 59 starts of this test, right after it logged its settings; the cause
+// is unknown. Ours never did, so only a stock host may do it, and once: --stock-host.
+export const crashedAtStart = (signal, hostLog) => signal === 'SIGSEGV' && !hostLog.includes('Configuration UI available');
+
 // Where a client keeps its settings, relative to its portable folder. Qt names the folder after the organization, on macOS
 // after its domain. `brand`: packaging/brand.json, null for stock Moonlight.
 export function settingsFile(brand, platform) {
@@ -319,6 +323,7 @@ export async function stream({
     const creds = spawnSync(exe, args, { ...options, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
     const waiting = new AbortController();
+    let mayCrash = stockHost && process.platform === 'linux';
     const startHost = () => {
       host = hostInLinux
         ? startInLinux('host', hostExe, hostExe, [forHost('sunshine.conf')], inBuild)
@@ -326,6 +331,13 @@ export async function stream({
       hostKilled = false;
       host.once('error', hostFailed);
       host.once('exit', (code, signal) => {
+        if (mayCrash && !hostKilled && crashedAtStart(signal, hostLog())) {
+          mayCrash = false;
+          console.log('host: again, it crashed at its start');
+          host = undefined;
+          startHost();
+          return;
+        }
         waiting.abort(); // it also stops at the end of every run
         if (!hostKilled) hostFailed(new Error(`the host stopped with ${exitReason(code, signal)}`));
       });
@@ -498,6 +510,7 @@ export async function stream({
     }
     const crashed = passed && host && gone(host) && !hostKilled; // closing the app closes the encoders, which can crash it too
     if (crashed) passed = false;
+    hostKilled = true; // a host that crashes when asked to quit doesn't start again
     if (host) await stop(host);
     try {
       if (service) serviceCommand('Stop-Service', service);
