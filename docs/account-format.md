@@ -520,11 +520,13 @@ channel `stream % 32`. The client numbers the streams.
 | 2 data | stream (2) ‖ 1 to 16,384 bytes |
 | 3 credit | stream (2) ‖ bytes that were passed on (4) |
 | 4 close | stream (2) |
+| 5 reset | stream (2) |
 
 - Data may follow `open` at once. At most 262,144 bytes of a stream are on the way without credit, in each direction, and at
   most 32 streams are open.
-- `close` says that its sender has no more data. A second one says that it takes no more either. A stream is over once
-  both sides said the first, or one said the second. Messages for a stream that is not open are ignored.
+- `close` says that its sender has no more data; the other side may go on. `reset` breaks a stream off: a program or a
+  service failed, or the host has no place for it. A stream is over once both sides sent `close`, or one sent `reset`.
+  Messages for a stream that is not open are ignored.
 - **A service is a number of this table and never a port,** so nothing else on the host can be named. The host's web page
   has no number.
 

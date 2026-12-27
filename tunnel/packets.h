@@ -60,7 +60,7 @@ namespace tunnel {
 
     Path(bool host, std::vector<Address> peer, Time now);
     void received(const Address &from, std::uint8_t step, Time now);  // a valid packet of LANE_PATH; once open only from peer()
-    void heard(Time now);  // any valid packet from peer()
+    void heard(Time now);  // a valid packet of another lane from peer()
     void sent(Time now);  // any packet to peer()
     void used(Time now);  // traffic of the programs, either way
     void finish(End reason);  // the first reason stays
