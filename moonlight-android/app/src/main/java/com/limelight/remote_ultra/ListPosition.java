@@ -45,6 +45,19 @@ final class ListPosition {
                 }
             }
         });
+        // What waits for an item that is gone must not move the list later
+        list.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(AbsListView view, int state) {
+                if (state == SCROLL_STATE_TOUCH_SCROLL && screen.equals(savedScreen)) {
+                    savedScreen = null;
+                }
+            }
+
+            @Override
+            public void onScroll(AbsListView view, int first, int visible, int total) {
+            }
+        });
         // Also runs when items arrive
         list.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (screen.equals(savedScreen)) {
@@ -57,7 +70,8 @@ final class ListPosition {
     }
 
     private static void restore(String screen, AbsListView list) {
-        if (!screen.equals(savedScreen) || !list.isAttachedToWindow()) {
+        // While new items wait for a layout, a list in touch mode would forget the selection: that layout comes back here
+        if (!screen.equals(savedScreen) || !list.isAttachedToWindow() || list.isLayoutRequested()) {
             return;
         }
         for (int position = 0; position < list.getCount(); position++) {

@@ -5,6 +5,7 @@
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
 // With our own app it also changes the display's density and size during the stream, which must go on, turns the displays of
 // two unfolded phones, where the whole picture must stay in its proportions, and opens the privacy policy from the settings.
+// Last, it gives the host many apps and turns their scrolled list.
 // `--target37`, for our own app built with `-Ptarget37`, on Android 17: first refuses the access to the local network,
 // allows it when the address of the host does not answer, and at the end takes it away for good, which leaves only the
 // settings. Without this option our app must search there without a question.
@@ -350,6 +351,38 @@ async function main() {
     console.log('phone: opens the privacy policy');
   };
 
+  const turnAppList = async (api) => {
+    const names = Array.from({ length: 60 }, (_, i) => `Filler ${String(i + 1).padStart(2, '0')}`);
+    for (const name of names) await api('POST', 'apps', { name, index: -1 });
+    shell(`am start -W --activity-clear-task -n ${opt.package}/com.limelight.PcView`);
+    await tap('the host', 60, isHost);
+    const first = () => dump().map(({ text }) => text).filter((text) => names.includes(text)).sort()[0];
+    const free = shell('settings get system accelerometer_rotation').trim();
+    try {
+      shell('settings put system accelerometer_rotation 0; settings put system user_rotation 0');
+      // By touch, as a list then restores its place in another way. Far enough that no turned list shows it at its top
+      let top;
+      await until('the list of apps is scrolled', 90, async () => {
+        shell('input swipe 360 900 360 500 500');
+        await sleep(2000);
+        top = first();
+        return top >= names[24];
+      });
+      for (const rotation of [1, 0]) {
+        shell(`settings put system user_rotation ${rotation}`);
+        await until(`the list turns to ${rotation}`, 20, () => {
+          const [width, height] = screenSize(adb('exec-out', 'screencap'));
+          return (width > height) === Boolean(rotation);
+        });
+        await sleep(3000);
+        await find(`${top} in the list turned to ${rotation}`, 20, is(top));
+      }
+    } finally {
+      shell(`settings put system user_rotation 0; settings put system accelerometer_rotation ${free}`);
+    }
+    console.log('phone: the list of apps stays where it was when turned');
+  };
+
   // As a tap on the app's icon does: the first time opens the list of hosts, later whatever was in front
   const launcher = () => shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
 
@@ -663,7 +696,10 @@ async function main() {
         await reopening(hostLog, api, Number(address.split(':')[1]), checkAgain);
         await guestEnds(api);
       }
-      if (ours) await openPrivacyPolicy();
+      if (ours) {
+        await openPrivacyPolicy();
+        await turnAppList(api);
+      }
       if (opt.target37) await localNetwork.openSettings();
       else if (ours && Number(shell('getprop ro.build.version.sdk')) >= 37) localNetwork.neverAsked();
       // Android shows the screen below a crashed one, which looks like a stream that ended

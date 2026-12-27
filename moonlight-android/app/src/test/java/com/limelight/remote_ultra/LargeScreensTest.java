@@ -28,7 +28,7 @@ public class LargeScreensTest {
     }
 
     @Test
-    public void gamepadOnTheScreen_isLeftToUpstream() {
+    public void whatNeedsLandscape_isLeftToUpstream() {
         assertFalse(LargeScreens.anyOrientation(35, 1024, 768, 1, true));
     }
 
