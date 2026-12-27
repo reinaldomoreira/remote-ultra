@@ -40,7 +40,7 @@ export function difference(a, b) {
   return a.reduce((sum, value, i) => sum + (Math.abs(value - b[i]) > 16), 0) / a.length;
 }
 
-export const isBlack = (picture) => difference(picture, new Uint8Array(picture.length)) < 0.02;
+export const isBlack = (picture) => difference(picture, new Uint8Array(picture.length)) < 0.002; // the security screen is white text on black, 0.8 %
 
 function powershell(script, ...args) {
   const file = fileURLToPath(new URL(script, import.meta.url));
