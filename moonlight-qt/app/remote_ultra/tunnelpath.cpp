@@ -1,4 +1,5 @@
 #include "tunnelpath.h"
+#include "backend/nvcomputer.h"
 #include "internet.h"
 
 #include <QDateTime>
@@ -384,6 +385,16 @@ void TunnelPath::release(std::shared_ptr<tunnel::Tunnel> tunnel)
 {
     if (tunnel) {
         m_Pool.start([tunnel = std::move(tunnel)]() mutable { tunnel.reset(); });
+    }
+}
+
+void TunnelPath::giveAddress(NvComputer& computer)
+{
+    QWriteLocker lock(&computer.lock);
+    if (computer.activeAddress.isNull() && computer.localAddress.isNull() && computer.remoteAddress.isNull() && computer.ipv6Address.isNull() &&
+            computer.manualAddress.isNull()) {
+        // NvComputer needs one. This one is never saved, and nothing answers there, so the account is asked
+        computer.activeAddress = NvAddress(LOCAL_ADDRESS, 1);
     }
 }
 

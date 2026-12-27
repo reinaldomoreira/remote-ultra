@@ -19,6 +19,7 @@
 #include <vector>
 
 class ComputerManager;
+class NvComputer;
 
 // Reaches computers of the account when no router opens a port: docs/account-format.md, section 11. The computer then has
 // an address of this one, which works as long as this object does. Needs the account's mailbox and a STUN server.
@@ -51,7 +52,9 @@ public:
 
     // In accounthosts.cpp. The one of the program; the first call makes it
     static TunnelPath* of(ComputerManager* manager);
-    // Opens those that the variable names, if it is set
+    // For a computer that was only ever reached through a tunnel, whose address is not saved. Others stay as they are
+    static void giveAddress(NvComputer& computer);
+    // Once the saved computers are loaded. Opens the tunnels that the variable names, if it is set
     static void openInherited(ComputerManager* manager);
 
     // Call it when none of the addresses that the computer gave answered. Once a minute for each computer
@@ -68,6 +71,8 @@ public:
     static quint16 port(const QUrl& host, quint16 audioPort);
     // Whether the last attempt found no way through both networks
     static bool refused(const QSslCertificate& certificate);
+    // In accounthosts.cpp. What to add to the message that a stream's computer was not found: empty unless refused(). id: its uuid
+    static QString explanation(ComputerManager* manager, const QString& id);
     // The computers on a tunnel now: SHA-256 of their certificates in hex, with commas. In the main thread
     static QByteArray openComputers();
 

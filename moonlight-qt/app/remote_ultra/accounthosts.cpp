@@ -82,10 +82,26 @@ TunnelPath* TunnelPath::of(ComputerManager* manager)
 
 void TunnelPath::openInherited(ComputerManager* manager)
 {
+    const auto saved = manager->getComputers();
+    for (const QSharedPointer<NvComputer>& computer : saved) {
+        giveAddress(*computer);
+    }
     const QByteArray computers = qgetenv(ENVIRONMENT_VARIABLE);
     if (!computers.isEmpty()) {
         of(manager)->openAgain(computers);
     }
+}
+
+QString TunnelPath::explanation(ComputerManager* manager, const QString& id)
+{
+    const auto computers = manager->getComputers();
+    for (const QSharedPointer<NvComputer>& computer : computers) {
+        QReadLocker lock(&computer->lock);
+        if (computer->uuid.compare(id, Qt::CaseInsensitive) == 0 && refused(computer->serverCert)) {
+            return "\n\n" + ConnectionPath { ConnectionPath::Kind::NotReachable, {}, true }.explanation({});
+        }
+    }
+    return {};
 }
 
 void Account::registerType()
