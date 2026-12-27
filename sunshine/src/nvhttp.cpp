@@ -1716,7 +1716,7 @@ namespace nvhttp {
       }
     }
 
-    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address(), request->local_endpoint().address());
+    auto encryption_mode = remote_ultra::tunnel_host::encryption_mode(request->remote_endpoint(), request->local_endpoint().address());
     if (!launch_session->rtsp_cipher && encryption_mode == config::ENCRYPTION_MODE_MANDATORY) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 
@@ -1854,7 +1854,7 @@ namespace nvhttp {
       }
     }
 
-    auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address(), request->local_endpoint().address());
+    auto encryption_mode = remote_ultra::tunnel_host::encryption_mode(request->remote_endpoint(), request->local_endpoint().address());
     if (!launch_session->rtsp_cipher && encryption_mode == config::ENCRYPTION_MODE_MANDATORY) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 

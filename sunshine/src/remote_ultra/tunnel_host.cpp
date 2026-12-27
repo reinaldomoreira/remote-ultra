@@ -402,6 +402,11 @@ namespace remote_ultra::tunnel_host {
     });
   }
 
+  int encryption_mode(const ip::tcp::endpoint &peer, const ip::address &local) {
+    // Only our own clients come through a tunnel, and all of them can encrypt.
+    return is_peer(peer) ? static_cast<int>(config::ENCRYPTION_MODE_MANDATORY) : net::encryption_mode_for_address(peer.address(), local);
+  }
+
   std::string address_of(const ip::tcp::endpoint &peer) {
     auto address = net::addr_to_normalized_string(peer.address());
     tunnels().with(peer, [&address](const entry_t &entry) {
