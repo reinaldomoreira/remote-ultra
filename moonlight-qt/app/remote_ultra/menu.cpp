@@ -204,7 +204,7 @@ QString StreamMenu::gamepadNotice(const QString& gamepads, const QString& access
         return QString(); // accessNotice() names the controllers too
     }
     if (gamepads == "no-driver") {
-        return StreamText::tr("This computer has no gamepad driver. Its owner can install it from the settings page of the host.");
+        return StreamText::tr("No gamepad driver on this computer: see the host's settings page.");
     }
     if (gamepads == "unsupported") {
         return StreamText::tr("Gamepads don't work with a Mac host yet.");
