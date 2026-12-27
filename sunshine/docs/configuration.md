@@ -2399,6 +2399,7 @@ settings below have no effect.}
                 <li>Subtract: 16 bytes</li>
                 <li>1346 bytes for `packetsize`</li>
             </ul>
+            Encrypted video adds 32 bytes to each packet: subtract them too, which gives 1314 here.
             }
             @warning{Reduce the bitrate when using low values.
             Values larger than 1456 require jumbo frames.

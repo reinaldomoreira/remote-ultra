@@ -88,7 +88,7 @@ export function repeatable(p50s) {
   return Math.max(...p50s) - Math.min(...p50s) <= Math.max(0.5, 0.1 * percentile(p50s, 50));
 }
 
-// What encryption may add at 150 Mbps and still be on by default.
+// What encryption may add at 150 Mbps and still count as cheap.
 const LIMITS = { p50Ms: 0.2, p95Ms: 0.5, hostCpuPercent: 2, clientCpuPercent: 2, unpresentedPercent: 0.05 };
 const LIMITS_KBPS = 150_000;
 const STUDENT_T_95 = { 8: 1.895, 16: 1.753 }; // one-sided, by number of pairs
