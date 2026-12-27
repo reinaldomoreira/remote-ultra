@@ -28,10 +28,10 @@ portable copies.
 With the [optional account](#the-optional-account-not-available-yet), not available yet, there will be one more:
 `stun.cloudflare.com`, of Cloudflare, which already runs the account's server. The app asks it for this computer's public
 address when none of the addresses of a computer of the account answers, and when a stream window opens to one that was
-reached this way: once a minute at most for each computer, or again after a few seconds if that didn't reach the computer or
-may not have.
-It gets nothing else. The other computer gets that address, sealed, and both
-then send each other packets directly. Without it, a computer whose router opens no port needs a VPN.
+reached this way: once a minute at most for each computer, but again after 5, 10, 20 seconds and so on, up to every 5 minutes,
+if that didn't reach the computer or may not have, and within the minute if a direct connection opened and was lost. It gets
+nothing else. The other computer gets that address, sealed, and both then send each other packets directly. Without it, a
+computer whose router opens no port needs a VPN.
 
 The app keeps trying every address saved for a computer, including a public one that may have changed since.
 
@@ -43,7 +43,8 @@ Its server is not published, so the programs hide the account and contact nobody
   users. It asks for no name, e-mail or password.
 - **When the desktop client and the Android app contact it:** only on a device that is in an account, or while you add or
   recover one: when you open the list of your computers, connect to one, or change the account, and when one of them stops
-  answering.
+  answering. One that is off is asked for again after 5, 10, 20 seconds and so on, up to every 5 minutes, while the desktop
+  client is open or the Android app is on the screen.
 - **When the host contacts it:** while its computer is in an account, it stays connected, so that your devices find it. Windows
   may then fetch from Microsoft the certificate authority of our server, as it does for any program, if it doesn't have it yet.
 - **When the host asks `stun.cloudflare.com` for its own public address:** only when a device of the account can't reach it at any
@@ -100,9 +101,11 @@ Android's cloud backup gets neither the list of your computers nor the key that 
 [account](#the-optional-account-not-available-yet).
 
 *With an account, once there is one*: if a computer of the account is on but answers at none of its addresses, the app asks
-`stun.cloudflare.com`, of Cloudflare, for this phone's public address and port. At most once a minute for each computer, or a little more often until the computer could be
-asked, only while you look at the app, and it sends nothing else. It passes them on to that computer in a sealed message, and both then
-connect directly, encrypted. The same switch turns this off; without it you need open ports or a VPN.
+`stun.cloudflare.com`, of Cloudflare, for this phone's public address and port: once a minute at most for each computer, but
+again after 5, 10, 20 seconds and so on, up to every 5 minutes, if that didn't reach the computer or may not have, and within
+the minute if a direct connection opened and was lost. It asks only while you look at the app, and sends nothing else. It
+passes them on to that computer in a sealed message, and both then connect directly, encrypted. The same switch turns this
+off; without it you need open ports or a VPN.
 
 *Invitation links*: the same as in the desktop client, [described above](#invitation-links-not-available-yet). The same switch
 turns them off.

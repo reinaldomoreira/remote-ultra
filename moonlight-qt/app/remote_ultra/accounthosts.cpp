@@ -7,6 +7,7 @@
 #include "invite.h"
 #include "invitelink.h"
 #include "networkreport.h"
+#include "pin.h"
 #include "settings/streamingpreferences.h"
 #include "tunnelpath.h"
 
@@ -186,6 +187,7 @@ bool ComputerManager::addAccountHost(const QSslCertificate& certificate, const Q
     }
 
     QSharedPointer<NvComputer> computer;
+    bool isNews = true;
     {
         QWriteLocker lock(&m_Lock);
         computer = findHostByServerIdLocked(id);
@@ -217,14 +219,16 @@ bool ComputerManager::addAccountHost(const QSslCertificate& certificate, const Q
             startPollingComputer(computer);
         }
         else {
-            QWriteLocker computerLock(&computer->lock);
-            if (!computer->serverCert.isNull() && computer->serverCert != certificate) {
+            const auto pinned = pinCertificate(*computer, certificate);
+            if (!pinned) {
                 return false;
             }
-            computer->serverCert = certificate;
+            isNews = *pinned;
         }
     }
-    handleComputerStateChanged(computer);
+    if (isNews) {
+        handleComputerStateChanged(computer);
+    }
 
     // More addresses than a computer has places for: the first that answers with this certificate becomes its address
     const auto found = std::make_shared<std::atomic_bool>(false);

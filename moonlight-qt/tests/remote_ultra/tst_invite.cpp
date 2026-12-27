@@ -383,6 +383,26 @@ private slots:
         QCOMPARE(answer, "17");
     }
 
+    void lostRequestLeavesTheOthersAlone()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QList<QTcpSocket*> sockets;
+        connect(&server, &QTcpServer::newConnection, this, [&]() { sockets.append(server.nextPendingConnection()); });
+        MailboxClient client(QUrl("http://127.0.0.1:" + QString::number(server.serverPort())));
+        QList<int> statuses;
+        for (int i = 0; i < 2; i++) {
+            client.post(Friend::keys().topic, "envelope", [&](int status, const QByteArray&) { statuses.append(status); });
+        }
+        QTRY_VERIFY(sockets.size() == 2 && sockets[0]->bytesAvailable() && sockets[1]->bytesAvailable());
+
+        sockets[1]->abort();
+        QTRY_COMPARE(statuses, QList<int>({ -1 }));
+        sockets[0]->write(FakeHost::answer("504 Gateway Timeout", ""));
+
+        QTRY_COMPARE(statuses, QList<int>({ -1, 504 }));
+    }
+
     void linkWithoutAnybodyBehindItIsOver()
     {
         Friend app;

@@ -57,6 +57,7 @@ void MailboxClient::post(const QString& topic, const QByteArray& envelope, std::
     request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
 
     QNetworkReply* reply = m_Network.post(request, envelope);
+    m_Posts++;
     // For all of it: the timeout of Qt starts again with each byte
     QTimer::singleShot(ANSWER_TIMEOUT_MS, reply, &QNetworkReply::abort);
     const auto sent = std::make_shared<bool>(false);
@@ -68,13 +69,14 @@ void MailboxClient::post(const QString& topic, const QByteArray& envelope, std::
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply, sent, done = std::move(done)]() {
         reply->deleteLater();
+        m_Posts--;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 200) {
             const bool complete = reply->error() == QNetworkReply::NoError;
             done(complete ? 200 : -2, complete ? reply->readAll() : QByteArray());
         }
         else {
-            if (status == 0) {
+            if (status == 0 && m_Posts == 0) { // it would leave the others without an answer
                 m_Network.clearConnectionCache(); // or the next request may go over the same dead connection
             }
             done(status == 0 && *sent ? -1 : status, status == 429 ? reply->rawHeader("Retry-After") : QByteArray());

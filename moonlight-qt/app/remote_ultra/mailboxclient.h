@@ -38,6 +38,7 @@ public:
 private:
     const QUrl m_Address;
     QNetworkAccessManager m_Network;
+    int m_Posts = 0; // on their way
 };
 
 // Answers what comes to the address of a secret, until it is destroyed.
