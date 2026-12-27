@@ -58,8 +58,8 @@ namespace tunnel {
       Step step;
     };
 
-    Path(bool host, std::vector<Address> peer, Time now);
-    void received(const Address &from, std::uint8_t step, Time now);  // a valid packet of LANE_PATH; once open only from peer()
+    Path(bool host, std::vector<Address> peer, Time now, bool test = false);
+    void received(const Address &from, std::uint8_t step, Time now);  // a valid packet of LANE_PATH; once open only from peer(), before that ignored unless usable()
     void heard(Time now);  // a valid packet of another lane from peer()
     void sent(Time now);  // any packet to peer()
     void used(Time now);  // traffic of the programs, either way
@@ -75,10 +75,12 @@ namespace tunnel {
     void open(const Address &address, Time now);
 
     bool host;
+    bool test;
     State current = State::probing;
     End reason = End::none;
     std::vector<Address> candidates;
     std::vector<Packet> answers;
+    int seen_left = max_candidates * 50;  // what an honest peer can need; the sender's address of a probe may be false
     Address chosen;
     bool confirmed = false;  // client: the host knows the choice
     Time deadline, next_probe, last_heard {}, last_sent {}, last_used {};

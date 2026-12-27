@@ -503,8 +503,8 @@ a number. A payload has at most 1,500 bytes.
 - **A reader checks**, in this order: the source address, once there is a path; the length; the counter, which must be new
   and less than 2,048 behind the newest; the tag. Anything else is dropped without an answer.
 
-**The path.** Both send a probe to each candidate every 200 ms, and answer each valid probe with *probe seen* to where it
-came from. The client takes the first address that a *probe seen* comes from, and repeats *chosen* to it every 200 ms until
+**The path.** Both send a probe to each candidate every 200 ms, and answer each valid probe, 200 at most, with *probe seen*
+to where it came from, if that could be a candidate. The client takes the first address that a *probe seen* comes from, and repeats *chosen* to it every 200 ms until
 anything but a probe or *probe seen* comes back; the host answers each *chosen* with a keep-alive. From then on both use only that
 address. Without a path after 10 s the attempt ends.
 

@@ -123,8 +123,9 @@ namespace tunnel {
     return length;
   }
 
-  Path::Path(bool host, std::vector<Address> peer, Time now):
+  Path::Path(bool host, std::vector<Address> peer, Time now, bool test):
       host(host),
+      test(test),
       candidates(std::move(peer)),
       deadline(now + probe_for),
       next_probe(now) {}
@@ -139,7 +140,11 @@ namespace tunnel {
 
   void Path::received(const Address &from, std::uint8_t step, Time now) {
     if (current == State::probing) {
-      if (step == STEP_PROBE) {
+      if (!usable(from, test)) {
+        return;
+      }
+      if (step == STEP_PROBE && seen_left > 0) {
+        seen_left--;
         answers.push_back({from, STEP_SEEN});
       } else if (step == (host ? STEP_CHOSEN : STEP_SEEN)) {
         open(from, now);
