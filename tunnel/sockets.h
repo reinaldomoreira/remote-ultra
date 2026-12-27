@@ -82,6 +82,9 @@ namespace tunnel {
     Endpoint() = default;
 
     explicit Endpoint(const Address &address) {
+      if (address.ip.find('%') != std::string::npos) {  // macOS takes a zone here
+        return;
+      }
       auto *v4 = reinterpret_cast<sockaddr_in *>(&storage);
       auto *v6 = reinterpret_cast<sockaddr_in6 *>(&storage);
       if (inet_pton(AF_INET, address.ip.c_str(), &v4->sin_addr) == 1) {
