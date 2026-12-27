@@ -10,12 +10,11 @@
 //
 // In those rows TunnelLabTest plays both ends of a direct connection and they swap what they know through files.
 //
-// In the others the host is NatLabTest in test_sunshine, which runs the real mapping code. A row passes when the host reports what it
-// should, the client reaches exactly the ports it should, and the host leaves nothing open on the router at the end.
+// In the others the host is NatLabTest in test_sunshine, which runs the real mapping code. A row passes when the host
+// reports what it should, the client reaches exactly the ports it should, and the host leaves nothing open on the router at the end.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import dgram from 'node:dgram';
-import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { isDeepStrictEqual, promisify } from 'node:util';
 
@@ -27,7 +26,6 @@ const OTHER = '192.168.1.20';
 const HOST_V6 = '2001:db8:2::10';
 const AWAY = '192.168.2.10';
 const STUN = [CLIENT, '2001:db8:1::2'];
-const STRANGER = '9.9.1.9';
 const VPN_HOST = '10.66.0.10';
 
 const TCP = [47984, 47989, 48010];
@@ -36,8 +34,6 @@ const WEB_UI = 47990; // the host never asks a router to open it
 
 const TEST_PROGRAM = (filter) => ['/libs/ld-linux-x86-64.so.2', '--library-path', '/libs', '/test_sunshine', `--gtest_filter=${filter}`];
 const CHANGES = 'random,fully-random'; // masquerade that takes another port for each destination
-
-const PUNCH = process.argv.includes('--punch');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -136,69 +132,6 @@ const parts = {
     });
     socket.close();
     console.log(JSON.stringify(Object.values(seen)));
-  },
-  // The stand-in of --punch: the same files as TunnelLabTest, without encryption
-  async punch(role) {
-    const folder = process.env.REMOTE_ULTRA_TEST_TUNNEL_LAB;
-    const read = (file) => existsSync(`${folder}/${file}`) && JSON.parse(readFileSync(`${folder}/${file}`, 'utf8') || 'null');
-    const write = (file, value) => {
-      writeFileSync(`${folder}/${file}.new`, JSON.stringify(value));
-      renameSync(`${folder}/${file}.new`, `${folder}/${file}`);
-    };
-    const sockets = { 4: dgram.createSocket('udp4'), 6: dgram.createSocket('udp6') };
-    const send = (text, { ip, port }) => sockets[net.isIP(ip)].send(text, port, ip, () => {}); // no route is no answer
-    const candidates = [];
-    let peer;
-    let answered = 0;
-    for (const [family, socket] of Object.entries(sockets)) {
-      socket.on('message', (data, from) => {
-        const text = String(data);
-        const sender = { ip: from.address, port: from.port };
-        if (data.length > 20 && data.readUInt16BE(0) === 0x0101) {
-          const bytes = data.subarray(28).map((byte, i) => byte ^ data[4 + i]);
-          const ip = family === '4' ? bytes.join('.') : bytes.toString('hex').match(/.{4}/g).map((group) => group.replace(/^0{1,3}/, '')).join(':');
-          if (!candidates.some((one) => one.ip === ip)) candidates.push({ ip, port: data.readUInt16BE(26) ^ 0x2112 });
-        } else if (text === 'probe') send('seen', sender);
-        else if (text === 'seen') {
-          if (role === 'client') peer ??= sender;
-          if (role === 'client' && isDeepStrictEqual(peer, sender)) send('chosen', sender);
-        } else if (text === 'chosen') peer ??= sender;
-        else if (text.startsWith('data') && isDeepStrictEqual(peer, sender)) {
-          if (role === 'host') send(text, sender);
-          else answered += text.startsWith('data ');
-        }
-      });
-      await new Promise((resolve) => socket.bind(0, resolve));
-    }
-    const request = Buffer.from([0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42, ...randomBytes(12)]);
-    for (let i = 0; i < 5; i++) {
-      for (const ip of STUN) send(request, { ip, port: 3478 });
-      await sleep(200);
-    }
-    write(`${role}.candidates`, candidates);
-    const other = role === 'host' ? 'client' : 'host';
-    await until('the other end has candidates', 20, () => read(`${other}.candidates`));
-    for (let i = 0; i < 50 && !peer; i++) {
-      for (const one of read(`${other}.candidates`)) send('probe', one);
-      await sleep(200);
-    }
-    write(`${role}.json`, { state: peer ? 'open' : 'ended', end: peer ? 'none' : 'no_path', candidates, peer });
-    const alive = setInterval(() => peer && send('alive', peer), 5000);
-    for (let move = 1; !existsSync(`${folder}/stop`); await sleep(50)) {
-      if (role !== 'client' || !existsSync(`${folder}/move-${move}`)) continue;
-      answered = 0;
-      await until('an answer', 20, () => answered || void send('data !', peer));
-      await sleep(500);
-      answered = 0;
-      for (let sent = 0; sent < 1000; sent++) {
-        send(`data ${'.'.repeat(1019)}`, peer);
-        if (sent % 20 === 19) await until('answers', 10, () => answered > sent - 20);
-      }
-      await until('all answers', 10, () => answered === 1000);
-      write(`moved-${move++}.json`, { stream: 1_048_576, datagrams: answered }); // it has no streams
-    }
-    clearInterval(alive);
-    for (const socket of Object.values(sockets)) socket.close();
   },
   other() {
     net.createServer((socket) => socket.end('other')).listen(TCP[1], OTHER);
@@ -407,7 +340,7 @@ class TunnelLab extends Lab {
     this.forward('client');
     this.forward('router2');
     this.run('client', `
-      ip addr add ${STRANGER}/24 dev eth0; ip addr add 9.9.3.1/24 dev eth1; ip addr add 2001:db8:4::1/64 dev eth1
+      ip addr add 9.9.3.1/24 dev eth1; ip addr add 2001:db8:4::1/64 dev eth1
       ip route add 2001:db8:5::/64 via 2001:db8:4::2`);
     if (carrier) this.run('carrier', `ip route add default via ${CLIENT}; ip route add default via 2001:db8:1::2`);
     this.run('router2', `
@@ -444,8 +377,7 @@ class TunnelLab extends Lab {
     writeFileSync(`${this.folder}/stun.json`, JSON.stringify(STUN.map((ip) => ({ ip, port: 3478 }))));
     this.ends = [['host', 'host'], ['away', 'client']].map(([space, role]) => {
       mkdirSync(`${this.folder}/${role}`);
-      const command = PUNCH ? ['node', '/lab.mjs', '--part', 'punch', role] : TEST_PROGRAM('TunnelLabTest.*');
-      return this.start(space, `tunnel-${role}`, command, {
+      return this.start(space, `tunnel-${role}`, TEST_PROGRAM('TunnelLabTest.*'), {
         REMOTE_ULTRA_TEST_TUNNEL_LAB: this.folder,
         REMOTE_ULTRA_TEST_TUNNEL_ROLE: role,
         GCOV_PREFIX: this.folder,
@@ -726,8 +658,7 @@ async function runRow(name) {
   return !error;
 }
 
-// --punch: a small stand-in plays both ends instead of the library, to check the network itself
-const args = process.argv.slice(2).filter((arg) => arg !== '--punch');
+const args = process.argv.slice(2);
 if (args[0] === '--part') {
   await parts[args[1]](...args.slice(2));
 } else {

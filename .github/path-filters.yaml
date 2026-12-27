@@ -19,6 +19,7 @@ sunshine:
   - 'packaging/linux/icon.svg'
   - 'tooling/check-dmg.sh'
   - 'sunshine/**'
+  - 'tunnel/**'
   - &version 'moonlight-qt/app/version.txt'
   - &account 'tooling/account-vectors/**' # what host, client and mailbox must agree on
 moonlight:
@@ -162,7 +163,8 @@ stream-android: # the unattended stream to a phone
   - 'moonlight-android/**'
   - 'tooling/e2e-android*.mjs'
   - 'tooling/e2e-stream.mjs'
-nat-lab: # the host's ports on a real router, which only the Linux host tests
+nat-lab: # the host's ports and direct connections on real routers, which only the Linux host tests
+  - 'tunnel/**'
   - 'tooling/nat-lab/**'
 packaging: # the Linux package with host and client
   - 'packaging/linux/**'
