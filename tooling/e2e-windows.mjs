@@ -2,7 +2,8 @@
 //   DISPLAY=:9 WAYLAND_DISPLAY=wayland-1 node tooling/e2e-windows.mjs --host /usr/bin/sunshine --client <AppImage>
 // Opens both monitors with one click in the app, moves mouse and keyboard between their windows, clicks after a change of
 // window that the mouse did not make, listens to which one plays, moves, closes and reopens them, unplugs the client's
-// second monitor, and uses the menu over the stream.
+// second monitor, and uses the menu over the stream. Then the host's second monitor is turned on its side while it streams:
+// the picture must stay upright, and a click land on what it shows.
 // The host's screen is a sway session with two 1280x720 monitors, each of its own color (MONITORS). The client's is an X
 // server of its own, with openbox and two 1920x1080 monitors side by side, DUMMY0 and DUMMY1. PulseAudio plays a tone of
 // 400 Hz into `speakers`, and has another sink as the default. .github/workflows/ci.yaml sets all that up.
@@ -74,6 +75,12 @@ export function colorAt(xwd, x, y) {
   return [...xwd.subarray(start, start + 3)].reverse();
 }
 
+// Where a window of 1280x720 shows a point of a host's 1280x720 monitor that is turned on its side: upright, in the middle.
+export const onItsSide = ({ x, y, width, height }, [left, top]) => [
+  Math.round(x + width / 2 + (left - 360) * (720 / 1280)),
+  Math.round(y + height / 2 + (top - 640) * (720 / 1280)),
+];
+
 const isColor = (found, wanted) => found.every((value, i) => Math.abs(value - parseInt(wanted.slice(i * 2, i * 2 + 2), 16)) < 24);
 
 // The bitrates that the clients asked for, in kbps
@@ -132,11 +139,12 @@ async function startProbe(probes, monitor) {
   probe.child.on('error', (error) => { probe.log = `wev: ${error.message}`; });
   probe.child.stdout.on('data', (part) => { probe.log += part; });
   await until('wev runs', 20, () => probe.log.includes('xdg_toplevel'));
-  const { left } = MONITORS[monitor];
   // Sway knows the window a moment after wev does
-  await until('sway places wev', 10, () => spawnSync('swaymsg', [`[pid=${probe.child.pid}] floating enable, border none, resize set ${PROBE.width} ${PROBE.height}, `
-    + `move absolute position ${left + (1280 - PROBE.width) / 2} ${(720 - PROBE.height) / 2}`]).status === 0);
+  await until('sway places wev', 10, () => placeProbe(probe, MONITORS[monitor].left + (1280 - PROBE.width) / 2, (720 - PROBE.height) / 2));
 }
+
+const placeProbe = ({ child }, x, y) => spawnSync('swaymsg', [`[pid=${child.pid}] floating enable, border none, resize set ${PROBE.width} ${PROBE.height}, `
+  + `move absolute position ${x} ${y}`]).status === 0;
 
 async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   const settings = join(dir, settingsFile(brand, process.platform));
@@ -310,6 +318,25 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   console.log('quality:', before.at(-1), 'to', bitrates(hostLog()).at(-1));
   if (!(bitrates(hostLog()).at(-1) < before.at(-1))) throw new Error('the quality is not lower');
   await use(2, open[2], clickInPlace);
+
+  run('xdotool', 'windowsize', '--sync', open[2], 1280, 720);
+  await sleep(500);
+  for (const transform of ['90', '270']) {
+    run('swaymsg', 'output', 'HEADLESS-2', 'transform', transform);
+    const probe = [200, 190]; // the middle of its window, now in the upper left of 720x1280
+    const window = place(open[2]);
+    let colors;
+    await until(`the picture of the monitor turned by ${transform} degrees`, 30, () => {
+      placeProbe(probes[2], MONITORS[2].left + probe[0] - PROBE.width / 2, probe[1] - PROBE.height / 2);
+      const screen = look('xwd', '-silent', '-root');
+      // The window, then where it would be if the picture was upside down or mirrored, then beside the upright picture
+      colors = [probe, [720 - probe[0], 1280 - probe[1]], [720 - probe[0], probe[1]], [probe[0], 1280 - probe[1]], [-300, 640]]
+        .map((point) => colorAt(screen, ...onItsSide(window, point)));
+      return !isColor(colors[0], MONITORS[2].color) && !isColor(colors[0], '000000')
+        && colors.slice(1, 4).every((color) => isColor(color, MONITORS[2].color)) && isColor(colors[4], '000000');
+    }).catch((error) => { throw new Error(`${error.message}: ${JSON.stringify(colors)}`); });
+    await use(2, open[2], () => click(...onItsSide(window, probe), '0'));
+  }
   await quit(open[2]);
   await until('the host ends the last stream', 20, () => hostLog().split('CLIENT CONNECTED').length === hostLog().split('CLIENT DISCONNECTED').length);
   if (gone(gui)) throw new Error('the app closed');
