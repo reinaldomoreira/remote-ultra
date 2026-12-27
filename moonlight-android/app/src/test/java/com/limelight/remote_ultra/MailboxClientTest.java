@@ -119,7 +119,7 @@ public class MailboxClientTest {
 
     @Test
     public void connectionCutAfterTheRequest_mayHaveArrived() throws Exception {
-        assertEquals(0, post(true, new MockResponse.Builder().onResponseStart(new SocketEffect.CloseSocket(true, false, false)).build()).status);
+        assertEquals(Account.Mailbox.UNANSWERED, post(true, new MockResponse.Builder().onResponseStart(new SocketEffect.CloseSocket(true, false, false)).build()).status);
     }
 
     @Test

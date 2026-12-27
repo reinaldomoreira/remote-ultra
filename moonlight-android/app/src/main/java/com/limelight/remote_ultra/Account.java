@@ -48,7 +48,7 @@ import java.util.function.Supplier;
  */
 final class Account {
     private static final int REFRESH_SECONDS = 60;
-    private static final long FIRST_TUNNEL_DELAY = 5, MAX_TUNNEL_DELAY = 300; // seconds
+    private static final long FIRST_TUNNEL_DELAY = 5, MAX_TUNNEL_DELAY = 300, UNANSWERED_TUNNEL_DELAY = 10; // seconds
     private static final int JOIN_INTERVAL_MS = 2000;
     private static final int LIMITED_INTERVAL_MS = 10000;
     private static final int JOINING_SECONDS = 5; // between two rings to a host that just joined
@@ -63,9 +63,9 @@ final class Account {
 
     /** Section 7. It is not trusted: every envelope is checked here. Both use the Loop. */
     interface Mailbox {
-        int UNSENT = -1;
+        int UNSENT = -1, UNANSWERED = -2;
 
-        /** Always answers later, with the status of the mailbox and the envelope if it is 200, or with 0. UNSENT: it surely got nothing. */
+        /** Always answers later, with the status of the mailbox and the envelope if it is 200, or with 0. UNSENT: it surely got nothing. UNANSWERED: it may have. */
         void post(String topic, byte[] envelope, Reply reply);
 
         /** Answers what comes to the address of a secret until it is closed. answer: null to give none. */
@@ -286,6 +286,7 @@ final class Account {
     private final Map<String, TunnelAttempt> attempts = new HashMap<>(); // the newest tunnel to each, until it ends
     private final Map<String, Long> tunnelled = new HashMap<>(); // the last ring for a tunnel that may have reached each, if none opened since
     private final Map<String, Long> tunnelDelays = new HashMap<>(); // seconds until the next attempt, if this one doesn't reach the host either
+    private final Set<String> unanswered = new HashSet<>(); // whose extra attempt is spent, until the mailbox answers one
     private final Set<String> tunnelsLater = new HashSet<>();
     private final Map<String, byte[]> tunnelKeys = new HashMap<>(); // private, until the host answers
     private final Set<String> located = new HashSet<>();
@@ -1159,6 +1160,7 @@ final class Account {
         attempts.clear();
         tunnelled.clear();
         tunnelDelays.clear();
+        unanswered.clear();
         tunnelsLater.clear();
         tunnelKeys.values().forEach(AccountCrypto::erase);
         tunnelKeys.clear();
@@ -1211,7 +1213,7 @@ final class Account {
             return;
         }
         post(host.text("topic"), envelope, (status, body) -> {
-            Json answer = Json.of("code", statusCode(status), "unreached", status == Mailbox.UNSENT || status == 404 || status == 429);
+            Json answer = Json.of("code", statusCode(status), "status", status);
             if (status == 200) {
                 try {
                     answer = AccountFormat.readAnswer(state.device, host.text("key"), id, body);
@@ -1323,7 +1325,7 @@ final class Account {
         private final String key;
         private final boolean again;
         private long rungAt;
-        private boolean reached, opened;
+        private boolean reached, opened, soon;
 
         TunnelAttempt(String key, boolean again) {
             this.key = key;
@@ -1340,9 +1342,18 @@ final class Account {
             rungAt = steady();
             reached = true; // until it is known that it did not
             tunnelled.put(key, rungAt);
-            askForTunnel(host, offer, () -> {
-                reached = false;
-                tunnelled.remove(key);
+            askForTunnel(host, offer, answer -> {
+                long status = answer.containsKey("reply_to") ? 200 : answer.number("status", 200);
+                if (status == Mailbox.UNANSWERED) {
+                    soon = unanswered.add(key); // the network may have dropped at that moment
+                }
+                else if (status != Mailbox.UNSENT) {
+                    unanswered.remove(key);
+                }
+                reached = status != Mailbox.UNSENT && status != 404 && status != 429;
+                if (!reached || soon) {
+                    tunnelled.remove(key);
+                }
             });
         }
 
@@ -1369,6 +1380,10 @@ final class Account {
                 return;
             }
             tunnelDelays.remove(key);
+            if (soon) {
+                tunnelLater(key, UNANSWERED_TUNNEL_DELAY, again);
+                return;
+            }
             // Also one that ended before a poll found the computer there: nothing would ask for the next
             if ((opened || !again) && !tunnelsLater.contains(key)) {
                 tunnelLater(key, Math.max(rungAt + REFRESH_SECONDS - steady(), 0), !opened);
@@ -1376,16 +1391,14 @@ final class Account {
         }
     }
 
-    private void askForTunnel(Json host, Offer offer, Runnable unreached) {
+    private void askForTunnel(Json host, Offer offer, Consumer<Json> answered) {
         String key = host.text("key");
         byte[] mine = AccountCrypto.random(32);
         tunnelKeys.put(key, mine);
         Json tunnel = AccountFormat.tunnelOffer(AccountFormat.publicOf(mine), offer.candidates(), offer.ports());
         ask(host, Json.of("type", "ring", "list_version", versionOf(list()), "tunnel", tunnel), answer -> {
             try {
-                if (!answer.containsKey("reply_to") && answer.flag("unreached")) {
-                    unreached.run();
-                }
+                answered.accept(answer);
                 Json theirs = answer.object("tunnel"); // none: it is too old, has them off or has too many
                 List<Address> candidates = AccountFormat.tunnelCandidates(theirs);
                 AccountFormat.TunnelKeys keys = AccountFormat.tunnelKeys(mine, raw(theirs.text("key")), state.device, raw(key));

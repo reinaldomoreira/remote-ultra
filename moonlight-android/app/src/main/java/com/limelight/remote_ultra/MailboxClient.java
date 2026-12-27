@@ -86,7 +86,7 @@ final class MailboxClient implements Account.Mailbox {
         client.newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                loop.post(() -> reply.take(sent.get() ? 0 : UNSENT, null), 0);
+                loop.post(() -> reply.take(sent.get() ? UNANSWERED : UNSENT, null), 0);
             }
 
             @Override

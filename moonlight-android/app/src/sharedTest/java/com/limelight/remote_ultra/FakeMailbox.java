@@ -55,12 +55,17 @@ final class FakeMailbox implements Account.Mailbox {
     final Map<String, List<Function<byte[], byte[]>>> members = new HashMap<>();
     /** The envelopes that came by, and what a test makes of the answers. */
     final List<byte[]> seen = new ArrayList<>();
+    boolean cut; // the connection is lost after each request
     UnaryOperator<byte[]> onAnswer = answer -> answer;
 
     @Override
     public void post(String topic, byte[] envelope, Reply reply) {
         loop.post(() -> {
             seen.add(envelope);
+            if (cut) {
+                loop.post(() -> reply.take(UNANSWERED, null), 0);
+                return;
+            }
             List<Function<byte[], byte[]>> listeners = members.getOrDefault(topic, new ArrayList<>());
             for (Function<byte[], byte[]> member : new ArrayList<>(listeners)) {
                 byte[] answer = member.apply(envelope);

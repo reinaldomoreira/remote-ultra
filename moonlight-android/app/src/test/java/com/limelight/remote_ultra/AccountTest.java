@@ -1195,6 +1195,39 @@ public class AccountTest {
     }
 
     @Test
+    public void connectionLostAfterTheRing_givesOneMoreTryAfterTenSeconds() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        mailbox.cut = true;
+        List<Long> times = attemptsWithin(client, offer -> {});
+        addressesFail(client, host);
+        mailbox.loop.advance(900);
+        assertEquals(List.of(0L, 10L, 70L), times);
+
+        host.tunnel = null;
+        mailbox.cut = false;
+        addressesFail(client, host); // answered: clear again
+        mailbox.cut = true;
+        mailbox.loop.advance(300);
+        assertEquals(List.of(0L, 10L, 70L, 900L, 960L, 970L), times);
+    }
+
+    @Test
+    public void connectionLostOnce_doesntCostTheMinute() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        mailbox.cut = true;
+        addressesFail(client, host);
+        mailbox.cut = false;
+        mailbox.loop.advance(10);
+
+        assertEquals(1, host.tunnelsAsked.size());
+        assertEquals(List.of(new Address("198.51.100.9", 40000)), client.offers.get(1).peer);
+    }
+
+    @Test
     public void tunnelThatOpened_endsTheWait() {
         Client client = create("laptop");
         FakeMailbox.Host host = hostWithTunnels(client);
