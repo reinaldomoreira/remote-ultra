@@ -199,6 +199,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
     const { x, y } = place(id);
     moveTo([x + 100, y + 100]);
     await press(id, MENU);
+    await sleep(500); // the host still gets the Ctrl, Alt and Shift of it
     forget();
     moveTo(point);
     await press(id, ...keys);
