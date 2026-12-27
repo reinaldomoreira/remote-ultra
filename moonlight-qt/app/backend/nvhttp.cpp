@@ -319,6 +319,7 @@ NvHTTP::startApp(QString verb,
                                    "&remoteControllersBitmap="+QString::number(gamepadMask)+
                                    "&gcmap="+QString::number(gamepadMask)+
                                    "&gcpersist="+QString::number(persistGameControllersOnDisconnect ? 1 : 0)+
+                                   (isGfe ? "" : "&remoteUltraSignOut=1")+ // we know Reconnect::HOST_SIGNED_OUT
                                    LiGetLaunchUrlQueryParameters(),
                                    qMin(LAUNCH_TIMEOUT_MS, timeLimitMs));
 

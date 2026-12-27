@@ -2,7 +2,8 @@
 //   node tooling/e2e-secure-desktop.mjs --host <installed sunshine.exe> --client <Moonlight.exe> [--pictures <folder>]
 // The host runs as its service. The client signs in, says yes to a UAC prompt and unlocks Windows with the keys that it
 // sends, and what it shows must be each of these screens and then the desktop again. Then: locking at the end of a virtual
-// monitor's stream (needs the virtual display driver), and signing out with a start of the service while nobody is signed in.
+// monitor's stream (needs the virtual display driver), a stream that comes back by itself after signing out and stays closed
+// when the service ends it, and a start of the service while nobody is signed in.
 // It adds an administrator and changes how Windows signs in: only for a throwaway Windows Server, started from its console.
 // That session loses the console and goes on without a screen, with the client in it. Not covered: a restart of Windows.
 import { spawnSync } from 'node:child_process';
@@ -178,8 +179,17 @@ async function secureDesktops({ dir, address, api, hostLog, startClient, gone },
   await same('locked-by-host', locked);
   windows('signout');
   const signedOut = await signInScreen(session);
-  await until('the client ends', 30, () => gone(client));
+  await until('the stream comes back by itself after the sign-out', 120, () => {
+    if (gone(client)) throw new Error('the client gave up after the sign-out');
+    return hostLog().includes('New streaming session started'); // the host that started since then has its own log
+  });
+  const back = await same('back-after-sign-out', signIn);
+  await capturing('sign-in screen after the sign-out', async () => {
+    type('{esc}');
+    await other('back-after-sign-out-form', back);
+  });
   serviceCommand('Restart-Service', SERVICE);
+  await until('the client stays closed after the host ended the stream', 30, () => gone(client));
   await until('the host answers after its start', 90, () => api('GET', 'clients/list').catch(() => null));
   if (state().session !== signedOut.session || state().user) throw new Error('somebody is signed in');
   await connect('signed-out');

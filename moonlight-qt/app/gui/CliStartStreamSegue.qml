@@ -5,7 +5,8 @@ import ComputerManager 1.0
 
 Item {
     function onSearchingComputer() {
-        stageLabel.text = qsTr("Establishing connection to PC...")
+        stageLabel.text = launcher.hostSignedOut() ? qsTr("The person signed out on the host. Reopening the stream...")
+                                                   : qsTr("Establishing connection to PC...")
     }
 
     function onSearchingApp() {

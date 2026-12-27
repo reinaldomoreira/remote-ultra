@@ -56,6 +56,15 @@ public class AttemptTest {
     }
 
     @Test
+    public void signOutOnTheHost_reopensOnceTheHostStarted() {
+        assertFalse(Attempt.endedByHost(Attempt.HOST_SIGNED_OUT, 50));
+        Attempt next = Attempt.afterTermination(null, Attempt.HOST_SIGNED_OUT, 5000, BITRATE, NOW);
+
+        assertEquals(NOW + Attempt.WINDOW_MS, next.deadline);
+        assertEquals(Attempt.SIGN_OUT_DELAY_MS, next.delay(NOW));
+    }
+
+    @Test
     public void disconnectWhileDataFlowed_isAnEnd() {
         assertTrue(Attempt.endedByHost(-1, 50));
         assertTrue(Attempt.endedByHost(-1, 2500));
