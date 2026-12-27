@@ -2,6 +2,7 @@
 #include "streaming/session.h"
 #include "cli/commandlineparser.h"
 #include "clipboardwindow.h"
+#include "ctrlaltdel.h"
 #include "launcher.h"
 #include "streamtext.h"
 #include "updater.h"
@@ -66,6 +67,10 @@ void Session::startHooks()
                                                GlobalCommandLineParser::NormalStartRequested);
     m_Menu = std::make_unique<StreamMenu>(names, m_App.isMonitor ? m_App.name : QString(),
                                           m_Preferences->bitrateKbps, m_CanReopen);
+    {
+        QReadLocker lock(&m_Computer->lock);
+        m_Menu->setCtrlAltDel(CtrlAltDel::isOffered(m_Computer->remoteUltraCtrlAltDel, m_Computer->remoteUltraAccess));
+    }
 
     m_MicrophoneCutOff = qEnvironmentVariableIsSet(MICROPHONE_VARIABLE);
     qunsetenv(MICROPHONE_VARIABLE); // not for the processes that this one starts
@@ -394,6 +399,14 @@ bool Session::handleMenuEvent(const SDL_Event& event)
     case StreamMenu::Action::CancelFiles:
         m_Files->cancel();
         break;
+    case StreamMenu::Action::CtrlAltDel: {
+        NvHTTP http(m_Computer.data());
+        // The answer may come after the end of this session
+        CtrlAltDel::send(http.m_BaseUrlHttps, NvHTTP::getSslConfig(http.serverCert()), http.serverCert(),
+                         QByteArray(m_StreamConfig.remoteInputAesKey, sizeof(m_StreamConfig.remoteInputAesKey)),
+                         [failed = m_CtrlAltDelFailed]() { *failed = true; });
+        break;
+    }
     case StreamMenu::Action::Quit:
         pushQuitEvent();
         break;
@@ -603,6 +616,9 @@ bool Session::checkConnection()
 
     if (!m_ClipboardNotice.isEmpty() && now - m_ClipboardNoticeTicks >= FILES_NOTICE_MS) {
         showClipboardNotice(QString());
+    }
+    if (m_CtrlAltDelFailed->exchange(false)) {
+        showClipboardNotice(StreamText::tr("The host did not press Ctrl+Alt+Del"));
     }
     if (!m_AccessChecked && lastFrame != 0) {
         m_AccessChecked = true;

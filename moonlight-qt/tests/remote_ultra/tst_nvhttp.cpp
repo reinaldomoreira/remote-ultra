@@ -464,6 +464,21 @@ private slots:
         QTEST(StreamMenu::accessNotice(host.remoteUltraAccess), "notice");
     }
 
+    void latestAnswerSaysWhetherTheHostSendsCtrlAltDel()
+    {
+        const KeyPair keys = newKeyPair();
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), 1), 1, certificate(keys, 1), true);
+        const QByteArray stock = serverInfo("host", "1");
+        NvComputer host(http, stock);
+        QVERIFY(!host.remoteUltraCtrlAltDel);
+
+        host.update(NvComputer(http, QByteArray(stock).replace("</root>", "<RemoteUltraCtrlAltDel>1</RemoteUltraCtrlAltDel></root>")));
+        QVERIFY(host.remoteUltraCtrlAltDel);
+
+        host.update(NvComputer(http, stock));
+        QVERIFY(!host.remoteUltraCtrlAltDel);
+    }
+
     void tellsWhyThePairedHostRefuses_data()
     {
         const QByteArray ended = "Your access to this computer has ended. Ask its owner to renew it.";

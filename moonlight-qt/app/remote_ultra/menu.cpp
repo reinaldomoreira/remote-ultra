@@ -38,6 +38,8 @@ namespace
             return StreamText::tr("Save copied files");
         case StreamMenu::Action::CancelFiles:
             return StreamText::tr("Cancel file transfer");
+        case StreamMenu::Action::CtrlAltDel:
+            return StreamText::tr("Send Ctrl+Alt+Del");
         case StreamMenu::Action::Quit:
             return StreamText::tr("Quit");
         case StreamMenu::Action::None:
@@ -73,6 +75,11 @@ void StreamMenu::setFiles(bool available, bool busy)
         m_FilesAvailable = available;
         m_FilesBusy = busy;
     }
+}
+
+void StreamMenu::setCtrlAltDel(bool available)
+{
+    m_CtrlAltDel = available;
 }
 
 StreamMenu::Result StreamMenu::handleEvent(const SDL_Event& event)
@@ -242,6 +249,9 @@ QList<StreamMenu::Action> StreamMenu::mainActions() const
         if (m_FilesBusy) {
             actions << Action::CancelFiles;
         }
+    }
+    if (m_CtrlAltDel) {
+        actions << Action::CtrlAltDel;
     }
     return actions << Action::Quit;
 }
