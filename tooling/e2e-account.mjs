@@ -11,10 +11,10 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { startMailbox } from '../mailbox/node.mjs';
 import { inviteKeys, readInvite } from './account-format.mjs';
 import { count, sentFrames } from './e2e-sessions.mjs';
 import { hostProblems, hostReport, problems, recordProblems, settingsFile, stream, until, videoStats } from './e2e-stream.mjs';
+import { awaySettings, lastRecord, portProblems, startRig, tunnelProblems, tunnelVariable } from './tunnel-rig.mjs';
 
 const CODEC = 'H.264';
 const FRAMES = 300; // 5 s of a stream
@@ -39,11 +39,13 @@ function newClient({ dir, startIn, gone }, program, name) {
   let child;
   const client = {
     home,
-    launch: (log, args) => startIn(home, log, args),
+    settings,
+    env: {}, // for what it starts from now on
+    launch: (log, args) => startIn(home, log, args, undefined, client.env),
     async open({ polls = true } = {}) {
       Object.assign(client, { state: undefined, finished: undefined, sheet: undefined });
       const log = openSync(join(dir, `${name}-account.out`), 'a');
-      child = spawn(program, { cwd: home, stdio: ['pipe', 'pipe', log] });
+      child = spawn(program, { cwd: home, env: { ...process.env, ...client.env }, stdio: ['pipe', 'pipe', log] });
       closeSync(log);
       child.on('error', (error) => { child.failure = error; });
       child.stdin.on('error', () => {}); // it stopped, which every wait notices
@@ -116,6 +118,7 @@ function streamTools({ dir, api, gone, hostLog }) {
       assert.deepEqual([
         ...problems(stats), ...recordProblems(readFileSync(report, 'utf8')), ...hostProblems(sent, last, { codec: CODEC, software: true }),
       ], [], log);
+      return { record: lastRecord(readFileSync(report, 'utf8')), encrypted: sent.encrypted };
     },
     // Tries to stream, and must fail for this reason, which the client shows
     async refused({ launch }, log, computer, reason) {
@@ -210,7 +213,44 @@ async function inviteTest({ api, dir }, streams, friend) {
   console.log('invitation: only the right number let the friend in, and nothing is left after the removal and the link');
 }
 
-async function accountTest(rig, program, clients) {
+// No address of the host answers any more, so only a tunnel leads to it. `client` has just joined; `remove` takes it out.
+async function tunnelTest({ api, auth, dir, crashHost }, introducer, streams, { client, id, trusts, hostListens, remove }) {
+  const conf = join(dir, 'sunshine.conf');
+  const listenOn = async (address) => {
+    await crashHost(() => writeFileSync(conf, readFileSync(conf, 'utf8').replace(/^bind_address = .*$/m, `bind_address = ${address}`)));
+    await hostListens();
+  };
+  const pem = readFileSync(join(dir, 'cert.pem'), 'utf8');
+  await listenOn('127.0.0.1');
+  introducer.hostKey = Buffer.from(JSON.parse(readFileSync(join(dir, 'account.json'), 'utf8')).private_key, 'hex');
+  writeFileSync(client.settings, awaySettings(readFileSync(client.settings, 'utf8')));
+  client.env = { REMOTE_ULTRA_MAILBOX: introducer.url };
+
+  // Its account program is the main window, which stays open beside the stream, each with a tunnel of its own
+  await client.open();
+  await client.wait('the host through a tunnel', ({ computers }) => computers.some(trusts), 60);
+  const { length } = introducer.tunnels;
+  assert(length > 0, 'the client reached the host without a tunnel');
+  assert.deepEqual(await portProblems(introducer.tunnels.at(-1), { auth, certificate: pem }), [], "the tunnel's local ports");
+  assert.deepEqual((await api('GET', 'pin')).pairings, [], 'requests to pair that came through the tunnel');
+
+  client.env = { ...client.env, REMOTE_ULTRA_TUNNEL: tunnelVariable(new X509Certificate(pem).raw.toString('base64')) };
+  const { record, encrypted } = await streams.stream(client, 'tunnel-stream', id);
+  assert(introducer.tunnels.length > length, 'the stream has no tunnel of its own');
+  assert.deepEqual(tunnelProblems({ record, encrypted, introducer, connections: (await api('GET', 'connections')).connections }), [], 'the stream through the tunnel');
+  assert(client.state.computers.some(trusts), 'the main window lost its tunnel');
+
+  const removed = await streams.open(client, 'tunnel-removed', id);
+  await remove();
+  await until('the stream of the removed client ends', 30, () => videoStats(streams.output('tunnel-removed')));
+  await streams.end('tunnel-removed', removed);
+  await client.wait('the host is out of reach', ({ computers }) => !computers.some(({ state }) => state === 'online'), 60);
+  await client.close();
+  await listenOn('0.0.0.0');
+  console.log('tunnel: it carries a stream and nothing else, and ends with the removal');
+}
+
+async function accountTest(rig, introducer, program, clients) {
   const { api, dir, address, startClient, crashHost } = rig;
   const streams = streamTools(rig);
   const account = () => api('GET', 'account');
@@ -338,6 +378,22 @@ async function accountTest(rig, program, clients) {
   console.log('restart: the host knows the list');
 
   await one.open();
+  const five = await clientJoins(one, words, 'five');
+  const { key: fiveKey } = five.state.devices.find(({ self }) => self);
+  await five.close();
+  await one.close();
+  await tunnelTest(rig, introducer, streams, {
+    client: five, id, trusts, hostListens,
+    async remove() {
+      await one.open();
+      await one.run('remove', fiveKey, words);
+      await one.wait('the host has the newest list', ({ unconfirmed }) => !unconfirmed.length);
+      await one.close();
+    },
+  });
+  assert.equal(await paired(), 3, 'the clients after the test of the tunnel');
+
+  await one.open();
   await (await clientJoins(one, words, 'four')).close();
   await one.close();
   uuids.four = await newest();
@@ -379,19 +435,18 @@ async function accountTest(rig, program, clients) {
 
 async function main() {
   const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, 'account-client': { type: 'string' } } });
-  const { server, url } = await startMailbox();
-  process.env.REMOTE_ULTRA_MAILBOX = url; // the host and every client inherit it, and it turns on the invitations of both
+  const { introducer, hostUrl, close } = await startRig();
+  process.env.REMOTE_ULTRA_MAILBOX = hostUrl; // the host and every client inherit it, and it turns on the invitations of both
   const clients = [];
   try {
     await stream({
       host: values.host, client: values.client, encoder: 'software',
       hostSettings: { bind_address: '0.0.0.0' }, // the account gives out the addresses of the network
-      run: (rig) => accountTest(rig, resolve(values['account-client']), clients),
+      run: (rig) => accountTest(rig, introducer, resolve(values['account-client']), clients),
     });
   } finally {
     for (const client of clients) client.kill();
-    server.close();
-    server.closeAllConnections();
+    close();
   }
   console.log('PASS');
 }

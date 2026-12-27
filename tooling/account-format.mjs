@@ -93,19 +93,22 @@ export const recoveryKeys = (key) => ({ listen: derive(key, 'recovery-listen'), 
 
 // Envelopes
 const pairKey = (secret, sender, receiver) => derive(secret, 'envelope', Buffer.concat([sender, receiver]));
-export function sealDevice({ from, to, nonce, text }) {
-  const sender = publicOf('x25519', from);
+// Both ends share the key of an envelope: `mine`, the private key of either one, writes and reads what both of them send
+export function sealBetween({ mine, sender, receiver, nonce, text }) {
   const head = Buffer.concat([Buffer.of(1), sender]);
-  return Buffer.concat([head, nonce, encrypt(pairKey(sharedSecret(from, to), sender, to), nonce, Buffer.concat([head, to]), Buffer.from(text))]);
+  const other = publicOf('x25519', mine).equals(sender) ? receiver : sender;
+  return Buffer.concat([head, nonce, encrypt(pairKey(sharedSecret(mine, other), sender, receiver), nonce, Buffer.concat([head, receiver]), Buffer.from(text))]);
 }
-export function openDevice(mine, envelope) {
+export const sealDevice = ({ from, to, nonce, text }) => sealBetween({ mine: from, sender: publicOf('x25519', from), receiver: to, nonce, text });
+export function openBetween({ mine, receiver }, envelope) {
   if (envelope.length > MAX.envelope) refuse('too_large');
   if (envelope[0] !== 1 || envelope.length < 61) refuse('unreadable');
   const sender = envelope.subarray(1, 33);
-  const receiver = publicOf('x25519', mine);
-  const text = decrypt(pairKey(agree(mine, sender), sender, receiver), envelope.subarray(33, 45), Buffer.concat([envelope.subarray(0, 33), receiver]), envelope.subarray(45));
+  const other = publicOf('x25519', mine).equals(sender) ? receiver : sender;
+  const text = decrypt(pairKey(agree(mine, other), sender, receiver), envelope.subarray(33, 45), Buffer.concat([envelope.subarray(0, 33), receiver]), envelope.subarray(45));
   return { sender: sender.toString('hex'), text };
 }
+export const openDevice = (mine, envelope) => openBetween({ mine, receiver: publicOf('x25519', mine) }, envelope);
 // kind: 2 for a join, 3 for a recovery, 4 for an invitation
 export const sealShared = ({ kind, key, nonce, text }) => Buffer.concat([Buffer.of(kind), nonce, encrypt(key, nonce, Buffer.of(kind), Buffer.from(text))]);
 export function openShared({ kind, key }, envelope) {

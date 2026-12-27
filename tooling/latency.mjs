@@ -1,6 +1,8 @@
 // Measures the time from screen capture to presentation, per frame, with our host and client streaming on one machine.
 //   node tooling/latency.mjs [--codec HEVC] [--resolution 2560x1440] [--fps 120] [--bitrate 150000] [--seconds 45] [--repeat 5]
 //   node tooling/latency.mjs --compare-encryption [--noise-floor] [the same options, except --repeat]
+//   node tooling/latency.mjs --compare-tunnel [--noise-floor] [the same]
+// --compare-tunnel: what the tunnel of tunnel/ adds to a direct stream, both encrypted and both with packets of 1024 bytes.
 // Windows only. Shows a flickering noise window and loads the GPU: not on a machine in use. Needs an unlocked session
 // with the display on. "Presented" is when Present() returns: GPU completion, compositor and scanout come after it.
 import { execFile, spawn } from 'node:child_process';
@@ -90,13 +92,16 @@ export function repeatable(p50s) {
 
 // What encryption may add at 150 Mbps and still be on by default.
 const LIMITS = { p50Ms: 0.2, p95Ms: 0.5, hostCpuPercent: 2, clientCpuPercent: 2, unpresentedPercent: 0.05 };
+// What the tunnel may add, where there is no direct connection. Raising it needs the owner's approval.
+export const TUNNEL_LIMITS = { p50Ms: 1, p95Ms: 2, unpresentedPercent: 0.1 };
+const TUNNEL_PACKET_BYTES = 1024; // what a client uses through a tunnel
 const LIMITS_KBPS = 150_000;
 const STUDENT_T_95 = { 8: 1.895, 16: 1.753 }; // one-sided, by number of pairs
 
 // The added cost over `pairs` of runs [{ off, on }], with one-sided 95% bounds. The run is the unit: the frames
 // within one are correlated.
-export function comparePairs(pairs) {
-  const costs = Object.entries(LIMITS).map(([name, limit]) => {
+export function comparePairs(pairs, limits = LIMITS) {
+  const costs = Object.entries(limits).map(([name, limit]) => {
     const added = pairs.map(({ off, on }) => on[name] - off[name]);
     const average = mean(added);
     const deviation = Math.sqrt(added.reduce((sum, value) => sum + (value - average) ** 2, 0) / (added.length - 1));
@@ -113,12 +118,13 @@ const tooling = dirname(fileURLToPath(import.meta.url));
 const powershell = (script, ...args) => ['powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(tooling, script), ...args.map(String)]];
 
 // One stream. `dir` keeps the logs of the last one.
-async function measure({ motion, ...opt }, dir, encryptionMode) {
+async function measure({ motion, ...opt }, dir, { encryptionMode, ...more } = {}) {
   const trace = join(dir, 'client.csv');
   rmSync(trace, { force: true }); // the client appends
   let cpu;
   const { hostLog, ...stats } = await stream({
     ...opt,
+    ...more,
     clientEnv: { REMOTE_ULTRA_LATENCY_TRACE: trace },
     hostSettings: encryptionMode === undefined ? {} : { lan_encryption_mode: encryptionMode },
     onStreaming: async ({ hostPid, launcherPid }) => {
@@ -132,7 +138,7 @@ async function measure({ motion, ...opt }, dir, encryptionMode) {
   if (encryptionMode !== undefined && stats.encrypted !== (encryptionMode === 1)) {
     throw new Error(`lan_encryption_mode ${encryptionMode}, but encrypted is ${stats.encrypted}`);
   }
-  const report = { ...analyse(hostLog, readFileSync(trace, 'utf8'), stats, opt.bitrateKbps), ...cpu, encrypted: stats.encrypted };
+  const report = { ...analyse(hostLog, readFileSync(trace, 'utf8'), stats, opt.bitrateKbps), ...cpu, encrypted: stats.encrypted, shownFps: stats.renderedFps, lostPercent: stats.networkDropPercent };
   console.log(report);
   return report;
 }
@@ -147,7 +153,12 @@ async function repeat(opt, dir, times) {
   if (!repeatable(p50s)) throw new Error('the runs do not agree');
 }
 
-async function compareEncryption(opt, dir, noiseFloor) {
+// What can be compared: how each side streams, as options of measure(), and what the second may add
+const encryption = { limits: LIMITS, off: { encryptionMode: 0 }, on: { encryptionMode: 1 } };
+const direct = { encryptionMode: 1, packetSize: TUNNEL_PACKET_BYTES };
+const tunnel = { limits: TUNNEL_LIMITS, off: direct, on: { ...direct, tunnel: 'direct' } };
+
+async function compare(sides, opt, dir, noiseFloor) {
   const judged = opt.bitrateKbps === LIMITS_KBPS;
   const pairs = [];
   let result;
@@ -156,14 +167,14 @@ async function compareEncryption(opt, dir, noiseFloor) {
       const pair = {};
       // ABBA, so that a drift of the machine weighs on both sides alike
       for (const side of pairs.length % 2 ? ['on', 'off'] : ['off', 'on']) {
-        const mode = side === 'on' && !noiseFloor ? 1 : 0;
-        console.log(`pair ${pairs.length + 1}/${target}, lan_encryption_mode ${mode}`);
-        const { present, ...run } = await measure(opt, dir, mode);
+        const how = noiseFloor ? sides.off : sides[side];
+        console.log(`pair ${pairs.length + 1}/${target}`, how);
+        const { present, ...run } = await measure(opt, dir, how);
         pair[side] = { ...run, p50Ms: present.p50, p95Ms: present.p95 };
       }
       pairs.push(pair);
     }
-    result = comparePairs(pairs);
+    result = comparePairs(pairs, sides.limits);
     console.table(result.costs);
     if (!judged || result.verdict !== 'inconclusive') break;
   }
@@ -181,7 +192,8 @@ async function main() {
       seconds: { type: 'string', default: '45' },
       repeat: { type: 'string', default: '5' },
       'compare-encryption': { type: 'boolean', default: false },
-      'noise-floor': { type: 'boolean', default: false }, // both sides unencrypted: what the comparison can't tell apart
+      'compare-tunnel': { type: 'boolean', default: false },
+      'noise-floor': { type: 'boolean', default: false }, // both sides as the first: what the comparison can't tell apart
       host: { type: 'string', default: HOST },
       client: { type: 'string', default: CLIENT },
     },
@@ -189,7 +201,9 @@ async function main() {
   for (const name of ['fps', 'bitrate', 'seconds', 'repeat']) {
     if (!/^[1-9]\d*$/.test(values[name])) throw new Error(`--${name} must be a positive whole number`);
   }
-  if (values['noise-floor'] && !values['compare-encryption']) throw new Error('--noise-floor needs --compare-encryption');
+  if (values['compare-encryption'] && values['compare-tunnel']) throw new Error('one comparison at a time');
+  const sides = values['compare-encryption'] ? encryption : values['compare-tunnel'] ? tunnel : undefined;
+  if (values['noise-floor'] && !sides) throw new Error('--noise-floor needs --compare-encryption or --compare-tunnel');
   const { codec, resolution, host, client } = values;
   const opt = { codec, resolution, host, client, fps: Number(values.fps), bitrateKbps: Number(values.bitrate), seconds: Number(values.seconds) };
   if (opt.seconds <= WARMUP_SECONDS) throw new Error(`--seconds must be more than the ${WARMUP_SECONDS} of warm-up`);
@@ -200,7 +214,7 @@ async function main() {
   motion.on('error', () => {}); // measure() notices that it doesn't run
   opt.motion = motion;
   try {
-    if (values['compare-encryption']) await compareEncryption(opt, dir, values['noise-floor']);
+    if (sides) await compare(sides, opt, dir, values['noise-floor']);
     else await repeat(opt, dir, Number(values.repeat));
   } catch (error) {
     console.error(`logs of the last complete stream, if any: ${dir}`);
