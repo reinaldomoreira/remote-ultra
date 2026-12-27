@@ -62,8 +62,20 @@ class TestMousePosition : public QObject
         m_Input->handleMouseMotionEvent(&event);
     }
 
+    // Where SDL and, on macOS, the system have the mouse, without a motion that the client sees
+    void place(int x, int y)
+    {
+        SDL_WarpMouseInWindow(m_Window, x, y);
+        SDL_PumpEvents();
+        SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+        int nowX, nowY;
+        SDL_GetMouseState(&nowX, &nowY);
+        QCOMPARE(QPoint(nowX, nowY), QPoint(x, y));
+    }
+
     void button(Uint32 time, bool down, int x, int y)
     {
+        place(x, y);
         SDL_MouseButtonEvent event = {};
         event.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
         event.timestamp = time;
@@ -130,6 +142,22 @@ private slots:
         QCOMPARE(s_Sent, QStringList({ "at 300,100 of 1280x720", "press" }));
     }
 
+    void eventAfterMergedMotionsDoesNotCount()
+    {
+        SDL_Event motion = {}, other = {};
+        motion.type = SDL_MOUSEMOTION;
+        motion.motion.timestamp = 5001;
+        motion.motion.x = 300;
+        motion.motion.y = 140;
+        other.type = SDL_USEREVENT;
+        other.user.timestamp = 1;
+        SDL_PeepEvents(&motion, 1, SDL_ADDEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT);
+        SDL_PeepEvents(&other, 1, SDL_ADDEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT);
+        move(5000, 200, 140);
+        button(5010, true, 300, 140);
+        QCOMPARE(s_Sent, QStringList({ "at 300,100 of 1280x720", "press" }));
+    }
+
     void clickOnBlackBarSendsNothing()
     {
         button(5000, true, 300, 10);
@@ -138,12 +166,7 @@ private slots:
 
     void scrollWithoutMotionSendsPositionOnce()
     {
-        int x, y;
-        SDL_WarpMouseInWindow(m_Window, 300, 140);
-        SDL_PumpEvents();
-        SDL_GetMouseState(&x, &y);
-        QCOMPARE(QPoint(x, y), QPoint(300, 140));
-
+        place(300, 140);
         scroll(5000);
         scroll(5010);
         QCOMPARE(s_Sent, QStringList({ "at 300,100 of 1280x720", "scroll", "scroll" }));

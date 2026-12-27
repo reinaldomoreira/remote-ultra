@@ -117,6 +117,8 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
         return;
     }
 
+    m_LastMotionTime = event->timestamp;
+
     // Batch only consecutive mouse motion events so motion isn't reordered past clicks
     Sint32 x = event->x, y = event->y, xrel = event->xrel, yrel = event->yrel;
     SDL_Event nextEvent;
@@ -133,8 +135,6 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
             yrel += event->yrel;
         }
     }
-
-    m_LastMotionTime = event->timestamp;
 
     // We should not reference the original event anymore
     event = nullptr;

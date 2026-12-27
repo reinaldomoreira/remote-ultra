@@ -17,6 +17,18 @@ void SdlInputHandler::sendPositionIfOld(Uint32 now, int x, int y)
     }
     m_LastMotionTime = now;
 
+#ifdef Q_OS_DARWIN
+    // SDL still has the place in the window as it was before a change to or from full screen
+    int windowX, windowY;
+    SDL_GetGlobalMouseState(&x, &y);
+    SDL_GetWindowPosition(m_Window, &windowX, &windowY);
+    x -= windowX;
+    y -= windowY;
+    if (!isMouseInVideoRegion(x, y)) {
+        return;
+    }
+#endif
+
     SDL_Rect src = { 0, 0, m_StreamWidth, m_StreamHeight };
     SDL_Rect dst = {};
     SDL_GetWindowSize(m_Window, &dst.w, &dst.h);

@@ -171,8 +171,9 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   };
 
   // What arrives on each monitor of the host after a click in the middle of a window and a key
+  const forget = () => { for (const probe of Object.values(probes)) probe.log = ''; };
   const use = async (monitor, id, clickIt = clickInMiddle) => {
-    for (const probe of Object.values(probes)) probe.log = '';
+    if (clickIt !== clickInPlace) forget(); // else choose() did, before the host heard of this place
     const packets = () => hostLog().split('--begin mouse button packet--').length;
     const before = packets();
     clickIt(place(id));
@@ -198,6 +199,7 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
     const { x, y } = place(id);
     moveTo([x + 100, y + 100]);
     await press(id, MENU);
+    forget();
     moveTo(point);
     await press(id, ...keys);
   };
