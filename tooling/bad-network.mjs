@@ -79,7 +79,7 @@ function pipe(way) {
 
 // Starts the proxy. `conditions` ({ loss, kbps, delay }) may be changed while it runs.
 // `outages`: [{ after, length }] and `changes`: [{ after, kbps }], in ms from the first UDP packet, when a stream starts.
-// The result's `udpFromHost` has the ms that each UDP packet of the host took through the proxy, Infinity for a lost one.
+// The result's `relay` is for programs that need no fixed port. Its `udpFromHost` has the ms that each UDP packet of the host took through the proxy, Infinity for a lost one.
 export async function startProxy({ tcp, udp, conditions = {}, outages = [], changes = [], seed = 1 }) {
   const links = [link(conditions, seed), link(conditions, seed + 1)];
   const [toHost, toClient] = links.map(pipe);
@@ -87,6 +87,19 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
   const closers = [toHost.stop, toClient.stop];
   let timers;
   const udpFromHost = [];
+
+  const startTimers = () => {
+    timers ??= [
+      ...outages.map(({ after, length }) => setTimeout(outage, after, length)),
+      ...changes.map(({ after, kbps }) => setTimeout(() => { conditions.kbps = kbps; }, after)),
+    ];
+  };
+  const udpSocket = (onMessage) => {
+    // The default buffer overflows at video rates, which would add losses the seed does not decide
+    const made = createSocket({ type: 'udp4', recvBufferSize: 4 << 20 }, onMessage);
+    closers.push(() => made.close());
+    return made;
+  };
 
   const listenTcp = async (port) => {
     const sockets = new Set();
@@ -117,22 +130,13 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
   };
 
   const listenUdp = async (port) => {
-    const socket = (onMessage) => {
-      // The default buffer overflows at video rates, which would add losses the seed does not decide
-      const made = createSocket({ type: 'udp4', recvBufferSize: 4 << 20 }, onMessage);
-      closers.push(() => made.close());
-      return made;
-    };
     const flows = new Map(); // the host tells clients apart by their port, so each gets its own
-    const server = socket((data, from) => {
-      timers ??= [
-        ...outages.map(({ after, length }) => setTimeout(outage, after, length)),
-        ...changes.map(({ after, kbps }) => setTimeout(() => { conditions.kbps = kbps; }, after)),
-      ];
+    const server = udpSocket((data, from) => {
+      startTimers();
       const key = `${from.address}:${from.port}`;
       let flow = flows.get(key);
       if (!flow) {
-        flow = socket((reply) => {
+        flow = udpSocket((reply) => {
           udpFromHost.push(toClient.send(reply.length, () => server.send(reply, from.port, from.address)));
         });
         flow.on('error', () => {}); // the host is not listening yet: the packet is lost, as on a real network
@@ -146,6 +150,30 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
     server.on('error', () => {}); // the client closed its port
   };
 
+  // Stands between two programs that send to each other over UDP: each gets a port of this proxy that stands for the other.
+  // `client`: { address, port } of one; the other one's is learned from its packets, as a later one of the client's is.
+  // `listen`: where the client's port is, if not on LISTEN. `seen(packet)` looks at everything from both.
+  const relay = async (client, { listen = LISTEN, seen } = {}) => {
+    let host;
+    const forClient = udpSocket((data, from) => {
+      startTimers();
+      seen?.(data);
+      client = from;
+      toHost.send(data.length, () => host && forHost.send(data, host.port, host.address));
+    });
+    const forHost = udpSocket((data, from) => {
+      startTimers();
+      seen?.(data);
+      host = from;
+      udpFromHost.push(toClient.send(data.length, () => forClient.send(data, client.port, client.address)));
+    });
+    forClient.bind(0, listen);
+    forHost.bind(0, LISTEN);
+    await Promise.all([once(forClient, 'listening'), once(forHost, 'listening')]);
+    for (const socket of [forClient, forHost]) socket.on('error', () => {}); // the program that it sent to has ended
+    return { forClient: forClient.address().port, forHost: forHost.address().port };
+  };
+
   const close = () => {
     timers?.forEach(clearTimeout);
     for (const closer of closers) closer();
@@ -156,7 +184,7 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
     close();
     throw error;
   }
-  return { conditions, outage, close, udpFromHost };
+  return { conditions, outage, close, relay, udpFromHost };
 }
 
 // The options of startProxy from the command line.

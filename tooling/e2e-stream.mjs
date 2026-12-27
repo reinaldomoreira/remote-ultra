@@ -1,9 +1,12 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
-//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--resolution 1280x720] [--fps 60] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client] [--pair-with <moonlight>]
+//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--resolution 1280x720] [--fps 60] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client] [--pair-with <moonlight>] [--tunnel]
 //   --pair-with pairs with a stock client, from which --client must take over the pairing and leave the original alone.
 //   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
 //   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to. It
 //   fails when the link is slower than the bitrate and the host never lowered it, so keep something moving on the screen.
+//   --tunnel puts both in one account, closes every address of the host to the client and streams through the tunnel that they
+//   then open; see tunnel-rig.mjs. Fails too if the stream took another way or was not encrypted, or if the host pairs or shows
+//   its web page through it. With --network the bad network is between the two ends of the tunnel.
 //   --wsl host|client runs that program in the default WSL distribution, and so between two systems over WSL's network:
 //   give it as a path in Linux. The other one runs on this Windows, whose firewall must let both
 //   programs be reached, as their installers arrange. With the host in Linux, Linux must have no default route: this PC
@@ -28,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { LISTEN, options as networkOptions, startProxy } from './bad-network.mjs';
 import { agentScript, allow, localNetworkRefused, macSide, missingPermissions, quote, ssh as overSsh } from './mac.mjs';
+import { awaySettings, certificateIn, clientCertificate, lastRecord, portProblems, readyAccount, savedHost, startRig, tunnelProblems, tunnelVariable } from './tunnel-rig.mjs';
 import { inLinux, kill, linuxPath, linuxSide } from './wsl.mjs';
 
 // The numbers of the "Global video stats" block Moonlight logs when a stream ends, or null without one.
@@ -193,6 +197,7 @@ async function main() {
       wsl: { type: 'string' },
       ssh: { type: 'string' },
       'ssh-to': { type: 'string' },
+      tunnel: { type: 'boolean', default: false },
       resolution: { type: 'string' },
       fps: { type: 'string' },
     },
@@ -215,11 +220,12 @@ export const exitReason = (code, signal) => signal ?? (code > 255 ? `code 0x${co
 // `ssh`: the same with the Mac `sshTo` (user@address) in the place of Linux.
 // `showClient`: on Windows too the client's window is on the desktop, where it gets the focus and real input.
 // `service`: the name of the Windows service that runs the host, which then replaces its settings.
+// `tunnel`: true for a stream through the tunnel, 'direct' for one without bad-network.mjs in the middle of it.
 // With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith, port, service, showClient = false, wsl, ssh, sshTo,
+  stockHost = false, stockClient = false, pairWith, port, service, showClient = false, wsl, ssh, sshTo, tunnel = false, packetSize,
 }) {
   if (service && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('only a throwaway machine may lose the settings of its installed host');
   if (![undefined, 'host', 'client'].includes(wsl)) throw new Error(`--wsl: expected host or client, got ${wsl}`);
@@ -227,6 +233,7 @@ export async function stream({
   if (![undefined, 'host', 'client'].includes(ssh)) throw new Error(`--ssh: expected host or client, got ${ssh}`);
   if (!ssh !== !sshTo) throw new Error('--ssh and --ssh-to go together');
   if (ssh && (wsl || network !== undefined || pairWith || service || run || stockClient)) throw new Error('--ssh does not go with --wsl, --network, --pair-with, --stock-client, a service or another test');
+  if (tunnel && (wsl || ssh || service || stockHost || stockClient || pairWith)) throw new Error('--tunnel does not go with --wsl, --ssh, a stock program or a service');
   const linux = wsl && linuxSide();
   const mac = ssh && await macSide(sshTo);
   const hostOnMac = ssh === 'host';
@@ -241,7 +248,7 @@ export async function stream({
   const badNetwork = network !== undefined;
   if (badNetwork) bitrateKbps ??= 10_000; // the client's own default for this resolution, needed to judge the host
   const conditions = badNetwork && networkOptions(['--port', String(port), ...network.split(/\s+/).filter(Boolean)]);
-  const address = `${badNetwork ? LISTEN : hostAddress}:${port}`;
+  const address = `${badNetwork && !tunnel ? LISTEN : hostAddress}:${port}`;
   const password = randomBytes(12).toString('hex');
   const made = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
   const dir = wsl ? realpathSync.native(made) : made; // Linux doesn't know the short name of a folder
@@ -326,8 +333,13 @@ export async function stream({
 
   let passed = false;
   let proxy;
+  let tunnelRig;
+  let tunnelEnv = {};
   try {
-    if (badNetwork) proxy = await startProxy(conditions);
+    if (tunnel) {
+      tunnelRig = await startRig({ network: conditions || {}, direct: tunnel === 'direct' });
+      proxy = tunnelRig.introducer?.proxy;
+    } else if (badNetwork) proxy = await startProxy(conditions);
     writeFileSync(join(dir, 'apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop' }] }));
     const conf = service ? join(dirname(hostExe), 'config/sunshine.conf') : join(dir, 'sunshine.conf');
     writeFileSync(conf, Object.entries({
@@ -354,7 +366,10 @@ export async function stream({
     const pairingSettings = settingsFile(stockClient || pairWith ? null : brand, clientPlatform); // of the client that pairs
 
     // Sunshine finds its assets relative to the working directory
-    const inBuild = { cwd: hostInLinux ? dir : dirname(hostExe) };
+    const inBuild = {
+      cwd: hostInLinux ? dir : dirname(hostExe),
+      ...(tunnel && { env: { ...process.env, REMOTE_ULTRA_MAILBOX: tunnelRig.hostUrl } }),
+    };
     const setLogin = [hostExe, [hostInLinux || hostOnMac ? forHost('sunshine.conf') : conf, '--creds', 'e2e', password], inBuild];
     const [exe, args, options] = hostOnMac
       ? [...overSsh(sshTo), { input: `cd ${quote(posix.dirname(hostExe))} && HOME=${quote(mac.dir)} exec ${[hostExe, ...setLogin[1]].map(quote).join(' ')} 2>&1` }]
@@ -408,13 +423,13 @@ export async function stream({
     };
 
     if (!clientPath) {
-      const result = await Promise.race([hostStopped, run({ address, api, hostLog })]);
+      const result = await Promise.race([hostStopped, run({ dir, address, api, hostLog, crashHost })]);
       passed = true;
       return result;
     }
 
     const startIn = (home, name, args, exe = clientExe, env = {}) => {
-      const settings = { SDL_AUDIODRIVER: 'dummy', ...clientEnv, ...env };
+      const settings = { SDL_AUDIODRIVER: 'dummy', ...clientEnv, ...tunnelEnv, ...env };
       if (clientOnMac) return startOnMac(name, exe, args, { env: settings });
       if (clientInLinux) return startInLinux(name, dirname(exe), exe, args, { cwd: home, env: settings });
       const hidden = { cwd: home, env: { ...process.env, ...settings } };
@@ -464,7 +479,7 @@ export async function stream({
       });
       await stop(pairing);
       console.log('pairing: ok');
-      if (proxy) {
+      if (proxy && !tunnel) {
         // The host reports 127.0.0.1 as its address, which the client would try first, around the proxy
         writeFileSync(settings, readFileSync(settings, 'utf8').replace(/(localaddress=)127\.0\.0\.1\b/g, `$1${LISTEN}`));
       }
@@ -472,17 +487,33 @@ export async function stream({
     };
     const startClient = await pairClient('e2e', dir);
 
+    let computer = address; // what the client is told to stream from
+    if (tunnel) {
+      const settings = join(dir, pairingSettings);
+      const ini = readFileSync(settings, 'utf8');
+      const hostCertificate = certificateIn(readFileSync(join(dir, 'cert.pem'), 'utf8'));
+      const account = readyAccount({ hostCertificate, clientCertificate: clientCertificate(ini) });
+      await crashHost(() => writeFileSync(join(dir, 'account.json'), JSON.stringify(account.host)));
+      await until('the host reaches the mailbox', 60, async () => (await api('GET', 'account')).connected);
+      if (tunnelRig.introducer) tunnelRig.introducer.hostKey = Buffer.from(account.host.private_key, 'hex');
+      writeFileSync(settings, awaySettings(ini, account.client));
+      computer = savedHost(ini);
+      tunnelEnv = { REMOTE_ULTRA_MAILBOX: tunnelRig.clientUrl, REMOTE_ULTRA_TUNNEL: tunnelVariable(hostCertificate) };
+      console.log('tunnel: both are in one account, and the client knows no address that answers');
+    }
+
     if (run) {
-      const result = await Promise.race([hostStopped, run({ dir, address, api, killHost, crashHost, startClient, startIn, pairClient, hostLog, hostPid: host?.pid, gone, proxy, linux })]);
+      const result = await Promise.race([hostStopped, run({ dir, address: computer, introducer: tunnelRig?.introducer, api, auth: `e2e:${password}`, killHost, crashHost, startClient, startIn, pairClient, hostLog, hostPid: host?.pid, gone, proxy, linux })]);
       passed = true;
       return result;
     }
 
     const paired = readFileSync(join(dir, pairingSettings), 'utf8');
     const streaming = startClient('stream', [
-      'stream', address, 'Desktop', '--resolution', resolution, '--fps', String(fps), '--display-mode', 'windowed',
+      'stream', computer, 'Desktop', '--resolution', resolution, '--fps', String(fps), '--display-mode', 'windowed',
       '--video-codec', codec, '--video-decoder', decoder, '--audio-on-host', '--no-vsync', '--no-frame-pacing',
       ...(bitrateKbps ? ['--bitrate', String(bitrateKbps)] : []),
+      ...(packetSize ? ['--packet-size', String(packetSize)] : []),
     ]);
     // On macOS Moonlight 6.2.0 misses a host that is online before it listens, and gives up (fixed in our client):
     // keep the host silent until it listens.
@@ -495,7 +526,8 @@ export async function stream({
       if (gone(streaming)) throw new Error('the client stopped before the first frame');
       return /Received first video packet/.test(clientLogs());
     }).catch((error) => { throw hostOnMac && localNetworkRefused(hostLog()) ? new Error(allow('Local Network', hostExe)) : error; });
-    await Promise.race([hostStopped, Promise.all([
+    const [atPorts] = await Promise.race([hostStopped, Promise.all([
+      tunnelRig?.introducer?.tunnels.length ? portProblems(tunnelRig.introducer.tunnels.at(-1), { auth: `e2e:${password}`, certificate: readFileSync(join(dir, 'cert.pem'), 'utf8') }) : [],
       sleep(Number(seconds) * 1000, undefined, { signal: waiting.signal }),
       onStreaming?.({ hostPid: host.pid, launcherPid: streaming.pid }),
     ])]);
@@ -525,8 +557,12 @@ export async function stream({
     const found = [
       ...problems(stats, { badNetwork }),
       ...(record ? recordProblems(record) : []),
-      ...(proxy ? networkProblems(conditions, { bitrates: after.bitrates, bitrateKbps: Number(bitrateKbps), seconds: Number(seconds) }) : []),
-      ...(proxy && proxy.udpFromHost.length < after.sent ? ['the stream went around the bad network'] : []),
+      ...atPorts,
+      ...(tunnel ? tunnelProblems({
+        record: lastRecord(record), encrypted: after.encrypted, introducer: tunnelRig.introducer, connections: (await api('GET', 'connections')).connections,
+      }) : []),
+      ...(badNetwork ? networkProblems(conditions, { bitrates: after.bitrates, bitrateKbps: Number(bitrateKbps), seconds: Number(seconds) }) : []),
+      ...(proxy && proxy.udpFromHost.length < after.sent ? ['the stream went around the proxy'] : []),
       ...hostProblems(after, after.sent - before.sent, {
         codec,
         software: encoder === 'software',
@@ -559,7 +595,8 @@ export async function stream({
     } catch (error) {
       console.error(error.message); // not thrown: it would hide why the test failed
     }
-    proxy?.close();
+    if (tunnelRig) tunnelRig.close();
+    else proxy?.close();
     if (mac) {
       try {
         if (!passed && clientOnMac) mac.pull(dir);
