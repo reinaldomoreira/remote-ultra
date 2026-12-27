@@ -82,6 +82,26 @@ final class Account {
          * stays, and null if that is not known now.
          */
         void add(byte[] certificate, String name, List<Address> addresses, Consumer<Boolean> pinned);
+
+        /** Makes this side of a tunnel to a computer. False if it is not offline or there are no tunnels; ready is not called if it fails. */
+        default boolean tunnel(byte[] certificate, Consumer<Offer> ready) {
+            return false;
+        }
+
+        /** Ends all of them, whatever they are at. */
+        default void closeTunnels() {}
+    }
+
+    /** This side of a tunnel, section 11, until the other one answers. It ends by itself if neither method is called. */
+    interface Offer {
+        List<Address> candidates();
+
+        int[] ports();
+
+        /** Erases the keys. */
+        void start(byte[] send, byte[] receive, List<Address> peer);
+
+        void cancel();
     }
 
     /** One value, so that a crash can't leave half of a change. */
@@ -248,6 +268,10 @@ final class Account {
     private final Map<String, String> codes = new HashMap<>(); // the last answer of each host
     private final Map<String, Long> sent = new HashMap<>(); // the version sent to each host since the last refresh
     private final Map<String, Long> rung = new HashMap<>();
+    private final Set<String> notReached = new HashSet<>(); // hosts that answered the last ring, but at none of their addresses
+    private final Map<String, Long> tunnelled = new HashMap<>(); // when the last tunnel to each was tried
+    private final Set<String> tunnelsLater = new HashSet<>();
+    private final Map<String, byte[]> tunnelKeys = new HashMap<>(); // private, until the host answers
     private final Set<String> located = new HashSet<>();
     private final Set<String> otherCertificate = new HashSet<>();
     private final Set<String> upToDate = new HashSet<>(); // hosts that answered with our list since the last refresh
@@ -465,8 +489,25 @@ final class Account {
         }
         Json host = withCertificate(list(), AccountFormat.base64(certificate));
         Long last = rung.get(host.text("key"));
-        if (host.text("kind").equals("host") && (last == null || steady() - last >= REFRESH_SECONDS)) {
-            ring(host);
+        if (host.text("kind").equals("host")) {
+            if (last == null || steady() - last >= REFRESH_SECONDS) {
+                ring(host);
+            }
+            else {
+                tunnel(host.text("key"));
+            }
+        }
+    }
+
+    /** It answered a ring, but not at any of the addresses that it gave. */
+    void addressesFailed(byte[] certificate) {
+        if (!available() || state.list == null) {
+            return;
+        }
+        Json host = withCertificate(list(), AccountFormat.base64(certificate));
+        if (host.text("kind").equals("host")) {
+            notReached.add(host.text("key"));
+            tunnel(host.text("key"));
         }
     }
 
@@ -1094,6 +1135,12 @@ final class Account {
         codes.clear();
         sent.clear();
         rung.clear();
+        notReached.clear();
+        tunnelled.clear();
+        tunnelsLater.clear();
+        tunnelKeys.values().forEach(AccountCrypto::erase);
+        tunnelKeys.clear();
+        config.hosts.closeTunnels();
         located.clear();
         otherCertificate.clear();
         upToDate.clear();
@@ -1172,6 +1219,7 @@ final class Account {
     private void ring(Json host) {
         String key = host.text("key");
         rung.put(key, steady());
+        notReached.remove(key);
         ask(host, Json.of("type", "ring", "list_version", versionOf(list())), answer -> {
             heard(key, answer.text("code"));
             Json mine = list();
@@ -1188,7 +1236,12 @@ final class Account {
                 if (join.state.equals("approved") && showing != null && showing.device.text("key").equals(key)) {
                     join.adding = false;
                 }
-                locate(host, AccountFormat.usableAddresses(answer.list("addresses")));
+                List<Address> addresses = AccountFormat.usableAddresses(answer.list("addresses"));
+                locate(host, addresses);
+                if (addresses.isEmpty()) {
+                    notReached.add(key);
+                    tunnel(key);
+                }
 
                 long version = answer.number("list_version", 0), ours = versionOf(mine);
                 boolean confirmed = Objects.equals(state.confirmed.get(key), ours);
@@ -1207,6 +1260,53 @@ final class Account {
                 }
             }
             emitChanged();
+        });
+    }
+
+    /** Only if no address leads to the host. Once a minute for each. */
+    private void tunnel(String key) {
+        Json host = deviceOf(list(), key);
+        String certificate = host.text("certificate");
+        if (!notReached.contains(key) || tunnelsLater.contains(key) || !config.internet.getAsBoolean() || !AccountFormat.isCertificate(certificate)) {
+            return;
+        }
+        Long last = tunnelled.get(key);
+        long wait = last == null ? 0 : last + REFRESH_SECONDS - steady();
+        if (wait > 0) {
+            // Nothing else asks for it again while the computer stays offline
+            tunnelsLater.add(key);
+            later(() -> {
+                tunnelsLater.remove(key);
+                tunnel(key);
+            }, wait * 1000);
+            return;
+        }
+        if (config.hosts.tunnel(AccountFormat.readBase64(certificate, AccountFormat.MAX_CERTIFICATE), guarded(offer -> askForTunnel(key, offer)))) {
+            tunnelled.put(key, steady());
+        }
+    }
+
+    private void askForTunnel(String key, Offer offer) {
+        Json host = deviceOf(list(), key);
+        if (host.isEmpty()) {
+            offer.cancel(); // it left meanwhile
+            return;
+        }
+        byte[] mine = AccountCrypto.random(32);
+        tunnelKeys.put(key, mine);
+        Json tunnel = AccountFormat.tunnelOffer(AccountFormat.publicOf(mine), offer.candidates(), offer.ports());
+        ask(host, Json.of("type", "ring", "list_version", versionOf(list()), "tunnel", tunnel), answer -> {
+            try {
+                Json theirs = answer.object("tunnel"); // none: it is too old, has them off or has too many
+                List<Address> candidates = AccountFormat.tunnelCandidates(theirs);
+                AccountFormat.TunnelKeys keys = AccountFormat.tunnelKeys(mine, raw(theirs.text("key")), state.device, raw(key));
+                offer.start(keys.fromClient(), keys.fromHost(), candidates);
+            } catch (Refusal refusal) {
+                offer.cancel();
+            } finally {
+                AccountCrypto.erase(mine);
+                tunnelKeys.remove(key, mine);
+            }
         });
     }
 

@@ -42,6 +42,7 @@ import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.remote_ultra.Monitors;
 import com.limelight.remote_ultra.PairingRefusal;
 import com.limelight.remote_ultra.Reconnect;
+import com.limelight.remote_ultra.Tunnel;
 
 public class NvConnection {
     // Context parameters
@@ -142,6 +143,7 @@ public class NvConnection {
     }
 
     private int detectServerConnectionType() {
+        if (Tunnel.owns(context.serverAddress)) return StreamConfiguration.STREAM_CFG_REMOTE;
         ConnectivityManager connMgr = (ConnectivityManager) appContext.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Network activeNetwork = connMgr.getActiveNetwork();
