@@ -88,6 +88,22 @@ TEST(UprightTests, TurnsThePixelsForEachTransform) {
   }
 }
 
+TEST(UprightTests, GivesAPictureLargerThanABlockBackAfterFourTurns) {
+  for (int transform = 1; transform < 8; ++transform) {
+    picture_t picture {300, 130};
+    for (std::size_t i = 0; i < picture.pixels.size(); ++i) {
+      picture.pixels[i] = i;
+    }
+    const auto original = picture.pixels;
+    for (int turn = 0; turn < 2; ++turn) {
+      picture_t turned {transform % 2 ? 130 : 300, transform % 2 ? 300 : 130};
+      upright::turn_pixels(picture, turned, transform);
+      upright::turn_pixels(turned, picture, transform);
+    }
+    EXPECT_EQ(picture.pixels, original) << "transform " << transform;
+  }
+}
+
 TEST(UprightTests, PlacesAPartWhereItsPixelsGo) {
   constexpr upright::rect_t part {5, 20, 7, 3};
   for (int transform = 0; transform < 8; ++transform) {
@@ -144,12 +160,10 @@ TEST(UprightTests, CapturesAnUnrotatedMonitorStraightIntoTheImage) {
 class UprightConversionTest: public ::testing::Test {
 protected:
   void SetUp() override {
-    if (!gladLoaderLoadEGL(nullptr) || !eglGetPlatformDisplayEXT) {
-      GTEST_SKIP() << "no EGL";
-    }
-    constexpr EGLenum surfaceless = 0x31DD;  // EGL_PLATFORM_SURFACELESS_MESA: needs neither a screen nor a GPU
-    display = egl::display_t {eglGetPlatformDisplayEXT(surfaceless, nullptr, nullptr)};
-    if (!display || !eglInitialize(display.get(), nullptr, nullptr) || !gladLoaderLoadEGL(display.get())) {
+    if (!open_display()) {
+      if (std::getenv("CI")) {
+        FAIL() << "CI has to have Mesa's EGL";
+      }
       GTEST_SKIP() << "no EGL display without a screen";
     }
     constexpr std::array config_attributes {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE};
@@ -164,6 +178,15 @@ protected:
     ASSERT_TRUE(eglMakeCurrent(display.get(), EGL_NO_SURFACE, EGL_NO_SURFACE, raw));
     ASSERT_TRUE(gladLoadGLContext(&gl::ctx, eglGetProcAddress));
     gl::ctx.PixelStorei(GL_PACK_ALIGNMENT, 1);
+  }
+
+  bool open_display() {
+    if (!gladLoaderLoadEGL(nullptr) || !eglGetPlatformDisplayEXT) {
+      return false;
+    }
+    constexpr EGLenum surfaceless = 0x31DD;  // EGL_PLATFORM_SURFACELESS_MESA: needs neither a screen nor a GPU
+    display = egl::display_t {eglGetPlatformDisplayEXT(surfaceless, nullptr, nullptr)};
+    return display && eglInitialize(display.get(), nullptr, nullptr) && gladLoaderLoadEGL(display.get());
   }
 
   static std::vector<std::uint8_t> read(const GLuint texture, const GLenum format, const std::size_t size) {

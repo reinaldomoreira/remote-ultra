@@ -801,8 +801,13 @@ namespace vk {
       comp_ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
       comp_ci.stage.module = compute.shader_module;
       comp_ci.stage.pName = "main";
-      const VkSpecializationMapEntry transform_entry {0, 0, sizeof(transform)};
-      const VkSpecializationInfo constants {1, &transform_entry, sizeof(transform), &transform};
+      const auto map = remote_ultra::upright::map(transform);
+      static_assert(sizeof(map) == 6 * sizeof(int32_t));
+      std::array<VkSpecializationMapEntry, 6> map_entries;
+      for (uint32_t i = 0; i < map_entries.size(); ++i) {
+        map_entries[i] = {i, i * (uint32_t) sizeof(int32_t), sizeof(int32_t)};
+      }
+      const VkSpecializationInfo constants {map_entries.size(), map_entries.data(), sizeof(map), &map};
       comp_ci.stage.pSpecializationInfo = &constants;
       comp_ci.layout = compute.pipeline_layout;
       VK_CHECK_BOOL(vkCreateComputePipelines(vk_dev.dev, VK_NULL_HANDLE, 1, &comp_ci, nullptr, &compute.pipeline));
