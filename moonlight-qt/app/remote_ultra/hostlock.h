@@ -24,7 +24,7 @@ public:
 private:
     const QString m_Path;
     const bool m_Temporary;
-    qintptr m_File = -1; // stays so if locks don't work there
+    qintptr m_File = -1;
     bool m_Locked = false;
 };
 

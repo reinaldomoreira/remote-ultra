@@ -51,24 +51,24 @@ bool FileLock::tryLock()
     // Two can't have it open to write. A virus scanner may read it meanwhile
     const HANDLE file = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(m_Path).utf16()), GENERIC_WRITE,
                                     FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION) {
+    const DWORD error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    // Access is denied while its holder deletes it
+    if (error == ERROR_SHARING_VIOLATION || (m_Temporary && error == ERROR_ACCESS_DENIED)) {
         return false;
     }
     m_File = qintptr(file);
 #else
-    int file = open(QFile::encodeName(m_Path).constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
-    if (file != -1 && flock(file, LOCK_EX | LOCK_NB) != 0) {
-        const bool held = errno == EWOULDBLOCK;
-        close(file);
-        if (held) {
+    const QByteArray path = QFile::encodeName(m_Path);
+    const int file = open(path.constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+    if (file != -1) {
+        const bool held = flock(file, LOCK_EX | LOCK_NB) != 0 && (errno == EWOULDBLOCK || errno == EACCES); // EACCES: SMB
+        struct stat opened, named;
+        // Its holder may have deleted it after open(), and then the next process would lock another file
+        if (held || fstat(file, &opened) != 0 || stat(path.constData(), &named) != 0 || opened.st_ino != named.st_ino ||
+                opened.st_dev != named.st_dev) {
+            close(file);
             return false;
         }
-        file = -1;
-    }
-    struct stat info;
-    if (file != -1 && fstat(file, &info) == 0 && info.st_nlink == 0) {
-        close(file); // its holder deleted it after open(), so the next process would lock another file
-        return false;
     }
     m_File = file;
 #endif
@@ -103,7 +103,7 @@ bool FileLock::isLocked() const
 }
 
 HostLock::HostLock(const QString& hostUuid, Purpose purpose, int appId)
-    : m_File(hostFilePath(hostUuid, QString("%1-%2").arg((int)purpose).arg(appId)) + ".lock")
+    : m_File(hostFilePath(hostUuid, QString("%1-%2").arg((int)purpose).arg(appId)))
 {
 }
 

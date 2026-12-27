@@ -72,7 +72,7 @@ private slots:
 
     void fileOfADeadProcessWhoseIdIsInUseAgainIsNotHeld()
     {
-        QFile file(hostFilePath("reused", "0-0") + ".lock");
+        QFile file(hostFilePath("reused", "0-0"));
         const QByteArray content = lockFileOfThisProcess(file.fileName());
         QVERIFY(!content.isEmpty());
         QVERIFY(file.open(QIODevice::WriteOnly));
@@ -92,7 +92,7 @@ private slots:
 
         QProcess child;
         child.start(QCoreApplication::applicationFilePath(),
-                    { "--has-open", hostFilePath("inherited", "0-0") + ".lock" }); // see main.cpp
+                    { "--has-open", hostFilePath("inherited", "0-0") }); // see main.cpp
         QVERIFY(child.waitForFinished());
         QCOMPARE(child.readAllStandardOutput().trimmed(), QByteArray("no"));
     }
