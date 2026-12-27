@@ -71,6 +71,8 @@ public:
     static quint16 port(const QUrl& host, quint16 audioPort);
     // Whether the last attempt found no way through both networks
     static bool refused(const QSslCertificate& certificate);
+    // In accounthosts.cpp. What to add to the message that a stream's computer was not found: empty unless refused(). id: its uuid
+    static QString explanation(ComputerManager* manager, const QString& id);
     // The computers on a tunnel now: SHA-256 of their certificates in hex, with commas. In the main thread
     static QByteArray openComputers();
 

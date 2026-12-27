@@ -4,6 +4,7 @@
 #include "remote_ultra/launcher.h"
 #include "remote_ultra/networkreport.h"
 #include "remote_ultra/reconnect.h"
+#include "remote_ultra/tunnelpath.h"
 #include "streaming/session.h"
 
 #include <QDateTime>
@@ -199,7 +200,8 @@ public:
             if (m_State == StateSeekComputer) {
                 m_State = StateFailure;
                 NetworkReport::addUnreachable(::Launcher::isContinuedStream());
-                emit q->failed(QObject::tr("Failed to connect to %1").arg(m_ComputerSeeker->computerName()));
+                emit q->failed(QObject::tr("Failed to connect to %1").arg(m_ComputerSeeker->computerName()) +
+                               TunnelPath::explanation(m_ComputerManager, m_ComputerName));
             }
             if (m_State == StateSeekApp) {
                 stopAppPolling();
