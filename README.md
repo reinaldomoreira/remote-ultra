@@ -95,6 +95,8 @@ If you install it during a stream, connect the gamepad again afterwards.
 
 A Mac host has no gamepads in this version: it ignores yours. Keyboard and mouse work.
 
+In both cases our desktop client and Android app tell you once per stream, when you have a gamepad connected.
+
 ## Clipboard, keyboard and privacy
 
 - **Clipboard:** text and images you copy on either side reach the other. With windows of two hosts open, what you copied on

@@ -17,6 +17,7 @@ public class GameHooks {
     public final Gestures gestures = new Gestures(this);
     public final StreamMenu menu = new StreamMenu(this);
     private final GuestNotice guestNotice = new GuestNotice(this);
+    public final GamepadNotice gamepadNotice = new GamepadNotice(this);
 
     public GameHooks(Game game) {
         this.game = game;
@@ -60,6 +61,7 @@ public class GameHooks {
         clipboard.onConnected();
         menu.onConnected();
         guestNotice.onConnected();
+        gamepadNotice.onConnected();
     }
 
     /** UI thread: the screen went away, whoever closed it. Also runs when nothing was ever connected. */
@@ -69,5 +71,6 @@ public class GameHooks {
         keyboard.onStop();
         gestures.onStop();
         menu.onStop();
+        gamepadNotice.onStop();
     }
 }
