@@ -701,12 +701,33 @@ private slots:
     void onlyOneWindowSavesAFile()
     {
         Transfer t;
-        QLockFile other(t.partPath("a.txt") + ".lock");
-        QVERIFY(other.tryLock(0));
+        FileLock other(t.partPath("a.txt") + ".lock");
+        QVERIFY(other.tryLock());
         t.offered = {{ "a.txt", "a" }};
         t.worker->save();
         t.worker->start();
         QTRY_COMPARE(t.outcome(), QString("a.txt:\nanother window is saving it"));
+    }
+
+    void lockThatCannotBeOpenedIsNotTaken()
+    {
+        Transfer t;
+        QVERIFY(QDir().mkdir(t.partPath("a.txt") + ".lock"));
+        t.offered = {{ "a.txt", "a" }};
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("a.txt:\nanother window is saving it"));
+    }
+
+    void unusableDownloadsFolderIsNotTakenForAnotherWindow()
+    {
+        Transfer t;
+        QVERIFY(QDir().rmdir(t.directory.filePath("in")));
+        write(t.directory.filePath("in"), "a file");
+        t.offered = {{ "a.txt", "a" }};
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("a.txt:\ncan't write in Downloads"));
     }
 
     void savesSeveralFiles()
@@ -846,21 +867,42 @@ private slots:
         QVERIFY(t.host.requests[2].line.contains("offset=100&"));
     }
 
+    void saveResumesAfterACrash()
+    {
+        Transfer t;
+        write(t.partPath("a.txt"), content().left(100));
+        // Names a process that runs, as when another one has the id of the crashed one by now
+        write(t.partPath("a.txt") + ".lock", lockFileOfThisProcess(t.directory.filePath("lock")));
+        t.offered = {{ "a.txt", content() }};
+        t.worker->save();
+        t.worker->start();
+        QTRY_COMPARE(t.outcome(), QString("Saved in Downloads: a.txt"));
+        QVERIFY(t.host.requests[2].line.contains("offset=100&"));
+        QCOMPARE(t.files(), QStringList("a.txt"));
+    }
+
     void onlyOldPartsAreRemoved()
     {
         Transfer t;
         write(t.partPath("old"), "old");
         write(t.partPath("recent"), "recent");
-        QFile file(t.partPath("old"));
-        QVERIFY(file.open(QIODevice::ReadWrite));
-        QVERIFY(file.setFileTime(QDateTime::currentDateTime().addDays(-8), QFileDevice::FileModificationTime));
-        file.close();
+        write(t.partPath("old") + ".lock", {});
+        write(t.partPath("recent") + ".lock", {});
+        for (const QString& path : { t.partPath("old"), t.partPath("old") + ".lock", t.partPath("recent") + ".lock" }) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(QDateTime::currentDateTime().addDays(-8), QFileDevice::FileModificationTime));
+        }
+        FileLock held(t.partPath("recent") + ".lock"); // by a window that went on with a part of long ago
+        QVERIFY(held.tryLock());
         t.offered = {{ "a.txt", "a" }};
         t.worker->save();
         t.worker->start();
         QTRY_VERIFY(t.ended());
         QVERIFY(!QFile::exists(t.partPath("old")));
+        QVERIFY(!QFile::exists(t.partPath("old") + ".lock"));
         QVERIFY(QFile::exists(t.partPath("recent")));
+        QVERIFY(QFile::exists(t.partPath("recent") + ".lock"));
     }
 
     void saveKeepsDiskSpaceFree()

@@ -2,6 +2,7 @@
 #include "remote_ultra/hostlock.h"
 
 #include <QDir>
+#include <QFile>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -68,6 +69,34 @@ private slots:
         QVERIFY(!lockedWhileAlive);
         QVERIFY(lock.tryLock());
     }
+
+    void fileOfADeadProcessWhoseIdIsInUseAgainIsNotHeld()
+    {
+        QFile file(hostFilePath("reused", "0-0"));
+        const QByteArray content = lockFileOfThisProcess(file.fileName());
+        QVERIFY(!content.isEmpty());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(content);
+        file.close();
+
+        HostLock lock("reused", HostLock::Purpose::Launch);
+        QVERIFY(lock.tryLock());
+    }
+
+#ifndef Q_OS_WIN32
+    // It would hold the lock on, once its parent has crashed
+    void childDoesNotInheritTheLock()
+    {
+        HostLock lock("inherited", HostLock::Purpose::Launch);
+        QVERIFY(lock.tryLock());
+
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(),
+                    { "--has-open", hostFilePath("inherited", "0-0") }); // see main.cpp
+        QVERIFY(child.waitForFinished());
+        QCOMPARE(child.readAllStandardOutput().trimmed(), QByteArray("no"));
+    }
+#endif
 
     void onlyTheFirstWindowThatOpensIsFirst()
     {

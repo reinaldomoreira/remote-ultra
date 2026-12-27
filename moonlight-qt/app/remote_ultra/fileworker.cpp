@@ -14,6 +14,7 @@
 #include <QNetworkProxy>
 #include <QRegularExpression>
 #include <QStorageInfo>
+#include <QTemporaryFile>
 
 #include <cmath>
 
@@ -251,7 +252,13 @@ static void removeOldParts(const QString& directory)
     const QDateTime limit = QDateTime::currentDateTime().addDays(-PART_DAYS);
     const auto files = QDir(directory).entryInfoList({ "*" PART_SUFFIX "*" }, QDir::Files | QDir::Hidden | QDir::System);
     for (const QFileInfo& file : files) {
-        if (part.match(file.fileName()).hasMatch() && file.lastModified() < limit) {
+        if (!part.match(file.fileName()).hasMatch() || file.lastModified() >= limit) {
+            continue;
+        }
+        if (file.fileName().endsWith(".lock")) {
+            FileLock(file.filePath(), true).tryLock(); // deletes it, unless a window holds it
+        }
+        else {
             QFile::remove(file.filePath());
         }
     }
@@ -346,12 +353,15 @@ void FileWorker::cancel()
     }
 
     // With the lock the file is a part, closed while it waits for its name. Otherwise it is one of the user's own.
-    const QString part = m_PartLock ? m_File.fileName() : QString();
+    // The lock is held until the part is gone, or another window could start to save the same file meanwhile.
+    auto lock = std::move(m_PartLock);
+    const QString part = lock ? m_File.fileName() : QString();
     reset();
     if (!part.isEmpty()) {
         // shortcut: Windows keeps a part that another program has open, until removeOldParts(); try again if that is too long
         QFile::remove(part);
     }
+    lock.reset();
     emit status(StreamText::tr("File transfer cancelled"), false);
     if (!m_Ready) {
         probe();
@@ -635,11 +645,10 @@ void FileWorker::openDownload()
     const QString path = QDir(m_Downloads).filePath("." + QString::fromLatin1(part) + PART_SUFFIX);
 
     // Another window may be saving the same file
-    m_PartLock = std::make_unique<QLockFile>(path + ".lock");
-    m_PartLock->setStaleLockTime(0);
-    if (!m_PartLock->tryLock(0)) {
-        fail(m_PartLock->error() == QLockFile::LockFailedError ? StreamText::tr("another window is saving it") :
-                                                                 StreamText::tr("can't write in Downloads"));
+    m_PartLock = std::make_unique<FileLock>(path + ".lock", true);
+    if (!m_PartLock->tryLock()) {
+        const bool writable = QTemporaryFile(QDir(m_Downloads).filePath(".ru-test")).open();
+        fail(writable ? StreamText::tr("another window is saving it") : StreamText::tr("can't write in Downloads"));
         return;
     }
 

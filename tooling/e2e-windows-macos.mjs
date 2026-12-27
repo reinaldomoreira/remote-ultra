@@ -82,9 +82,12 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
   });
   const [own] = displays();
   const added = keep('display', SECOND.width, SECOND.height);
-  const screens = await until('the second monitor', 15, () => displays().length === 2 && displays());
-  console.log('monitors:', screens);
-  if (screens[0].id !== own.id || screens.some(({ mirrored }) => mirrored)) throw new Error('the second monitor is not to the right of the first');
+  let screens;
+  // macOS first puts it where it likes, on the left at times, and only then it is moved
+  await until('the second monitor to the right of the first', 15, () => {
+    screens = displays();
+    return screens.length === 2 && screens[0].id === own.id && !screens.some(({ mirrored }) => mirrored);
+  }).finally(() => console.log('monitors:', screens));
 
   const windows = () => streamWindows(ask('windows').windows);
   const windowOf = (pid) => {
