@@ -394,8 +394,20 @@ private slots:
         for (int i = 0; i < 2; i++) {
             client.post(Friend::keys().topic, "envelope", [&](int status, const QByteArray&) { statuses.append(status); });
         }
-        QTRY_VERIFY(sockets.size() == 2 && sockets[0]->bytesAvailable() && sockets[1]->bytesAvailable());
+        const auto whole = [&](int i) { return sockets[i]->peek(sockets[i]->bytesAvailable()).endsWith("envelope"); };
+        QTRY_VERIFY(sockets.size() == 2 && whole(0) && whole(1));
 
+        // Qt may send a request again by itself when its connection is lost: each new connection is lost too
+        const auto lose = [](QTcpSocket* socket) {
+            if (socket->peek(socket->bytesAvailable()).endsWith("envelope")) {
+                socket->abort();
+            }
+        };
+        connect(&server, &QTcpServer::newConnection, this, [&]() {
+            QTcpSocket* again = sockets.last();
+            connect(again, &QTcpSocket::readyRead, this, [=]() { lose(again); });
+            lose(again);
+        });
         sockets[1]->abort();
         QTRY_COMPARE(statuses, QList<int>({ -1 }));
         sockets[0]->write(FakeHost::answer("504 Gateway Timeout", ""));
