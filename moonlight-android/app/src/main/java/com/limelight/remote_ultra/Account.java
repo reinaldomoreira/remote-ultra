@@ -86,6 +86,11 @@ final class Account {
          */
         void add(byte[] certificate, String name, List<Address> addresses, Consumer<Boolean> pinned);
 
+        /** Whether a computer is offline while somebody looks at the app. */
+        default boolean isMissed(byte[] certificate) {
+            return false;
+        }
+
         /** Makes this side of a tunnel to a computer. False if it is not offline, nobody looks at the app or there are no tunnels. */
         default boolean tunnel(byte[] certificate, TunnelListener listener) {
             return false;
@@ -283,6 +288,10 @@ final class Account {
     private final Map<String, Long> sent = new HashMap<>(); // the version sent to each host since the last refresh
     private final Map<String, Long> rung = new HashMap<>();
     private final Set<String> notReached = new HashSet<>(); // hosts that answered the last ring, but at none of their addresses
+    private final Map<String, Long> ringDue = new HashMap<>(); // when to repeat a ring that failed. Stays while nobody looks
+    private final Map<String, Long> ringDelays = new HashMap<>(); // like tunnelDelays
+    private final Map<String, Integer> ringsUnanswered = new HashMap<>(); // since the mailbox last answered one
+    private final Set<String> ringsLater = new HashSet<>();
     private final Map<String, TunnelAttempt> attempts = new HashMap<>(); // the newest tunnel to each, until it ends
     private final Map<String, Long> tunnelled = new HashMap<>(); // the last ring for a tunnel that may have reached each, if none opened since
     private final Map<String, Long> tunnelDelays = new HashMap<>(); // seconds until the next attempt, if this one doesn't reach the host either
@@ -489,7 +498,9 @@ final class Account {
             return;
         }
         if (refreshedAt != null && steady() - refreshedAt < REFRESH_SECONDS) {
-            new ArrayList<>(notReached).forEach(this::tunnel); // what was planned ended if the app was not on screen
+            // What was planned ended if the app was not on screen
+            new ArrayList<>(ringDue.keySet()).forEach(this::ringLater);
+            new ArrayList<>(notReached).forEach(this::tunnel);
             return;
         }
         refreshedAt = steady();
@@ -515,6 +526,7 @@ final class Account {
                 ring(host);
             }
             else {
+                ringLater(host.text("key")); // that one may have failed before the computer was known to be offline
                 tunnel(host.text("key"));
             }
         }
@@ -1157,6 +1169,10 @@ final class Account {
         sent.clear();
         rung.clear();
         notReached.clear();
+        ringDue.clear();
+        ringDelays.clear();
+        ringsUnanswered.clear();
+        ringsLater.clear();
         attempts.clear();
         tunnelled.clear();
         tunnelDelays.clear();
@@ -1244,12 +1260,14 @@ final class Account {
         String key = host.text("key");
         rung.put(key, steady());
         notReached.remove(key);
+        ringDue.remove(key);
         ask(host, Json.of("type", "ring", "list_version", versionOf(list())), answer -> {
             heard(key, answer.text("code"));
             Json mine = list();
             if (!deviceOf(mine, key).text("kind").equals("host")) {
                 return; // it left meanwhile
             }
+            planRing(key, statusOf(answer));
             if (answer.text("code").equals("unknown_sender")) {
                 notKnownBy(key);
                 sendList(host); // it may not know this device yet
@@ -1285,6 +1303,65 @@ final class Account {
             }
             emitChanged();
         });
+    }
+
+    /** After a ring: whether and when to repeat it, with the delays of the tunnels. */
+    private void planRing(String key, long status) {
+        if (status == Mailbox.UNANSWERED) { // it may have reached the host: soon once, once after the minute, and no more
+            int before = ringsUnanswered.merge(key, 1, Integer::sum) - 1;
+            if (before > 1) {
+                return;
+            }
+            ringDue.put(key, steady() + (before == 0 ? UNANSWERED_TUNNEL_DELAY : REFRESH_SECONDS));
+        }
+        else {
+            if (status != Mailbox.UNSENT) {
+                ringsUnanswered.remove(key);
+            }
+            if (isReached(status)) {
+                ringDelays.remove(key);
+                ringDue.remove(key);
+                return;
+            }
+            long delay = ringDelays.getOrDefault(key, FIRST_TUNNEL_DELAY);
+            ringDelays.put(key, Math.min(delay * 2, MAX_TUNNEL_DELAY));
+            ringDue.put(key, steady() + delay);
+        }
+        ringLater(key);
+    }
+
+    private void ringLater(String key) {
+        Long due = ringDue.get(key);
+        if (due == null || !ringsLater.add(key)) {
+            return;
+        }
+        later(() -> {
+            ringsLater.remove(key);
+            Long now = ringDue.get(key);
+            if (now == null) {
+                return; // another ring took its place
+            }
+            if (now > steady()) {
+                ringLater(key);
+                return;
+            }
+            Json host = deviceOf(list(), key);
+            String certificate = host.text("certificate");
+            if (host.text("kind").equals("host") && config.internet.getAsBoolean() && AccountFormat.isCertificate(certificate) &&
+                    config.hosts.isMissed(AccountFormat.readBase64(certificate, AccountFormat.MAX_CERTIFICATE))) {
+                ring(host);
+            }
+        }, Math.max(due - steady(), 0) * 1000);
+    }
+
+    /** What the mailbox said to a question: 200 if the host answered. */
+    private static long statusOf(Json answer) {
+        return answer.containsKey("reply_to") ? 200 : answer.number("status", 200);
+    }
+
+    /** Whether the question may have reached the host. */
+    private static boolean isReached(long status) {
+        return status != Mailbox.UNSENT && status != 404 && status != 429;
     }
 
     /** Only if no address leads to the host. One ring a minute that reaches it, unless a tunnel opened since. */
@@ -1343,14 +1420,14 @@ final class Account {
             reached = true; // until it is known that it did not
             tunnelled.put(key, rungAt);
             askForTunnel(host, offer, answer -> {
-                long status = answer.containsKey("reply_to") ? 200 : answer.number("status", 200);
+                long status = statusOf(answer);
                 if (status == Mailbox.UNANSWERED) {
                     soon = unanswered.add(key); // the network may have dropped at that moment
                 }
                 else if (status != Mailbox.UNSENT) {
                     unanswered.remove(key);
                 }
-                reached = status != Mailbox.UNSENT && status != 404 && status != 429;
+                reached = isReached(status);
                 if (!reached || soon) {
                     tunnelled.remove(key);
                 }

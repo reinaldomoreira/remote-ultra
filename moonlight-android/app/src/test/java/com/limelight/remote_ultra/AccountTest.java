@@ -154,6 +154,11 @@ public class AccountTest {
                         }
 
                         @Override
+                        public boolean isMissed(byte[] certificate) {
+                            return offline;
+                        }
+
+                        @Override
                         public boolean tunnel(byte[] certificate, Account.TunnelListener listener) {
                             if (offline) {
                                 Offer offer = new Offer(listener);
@@ -1051,6 +1056,105 @@ public class AccountTest {
         mailbox.loop.settle();
 
         assertEquals(1, client.added.size());
+        assertEquals(List.of("ring"), host.received);
+    }
+
+    /** The seconds at which the mailbox got a question, from the moment that a computer is found offline. */
+    private List<Long> ringsWithin(Client client, FakeMailbox.Host host, int seconds) {
+        List<Long> times = new ArrayList<>();
+        int before = mailbox.seen.size();
+        client.account.hostUnreachable(AccountFormat.readBase64(host.certificate, 2048));
+        for (long second = 0; second <= seconds; second++) {
+            mailbox.loop.advance(second == 0 ? 0 : 1);
+            for (; before < mailbox.seen.size(); before++) {
+                times.add(second);
+            }
+        }
+        return times;
+    }
+
+    private FakeMailbox.Host quietHost(Client client) {
+        FakeMailbox.Host host = addHost(client, "desk");
+        mailbox.loop.advance(60);
+        host.received.clear();
+        client.added.clear();
+        return host;
+    }
+
+    @Test
+    public void ringWithoutInternet_isRepeatedUntilItIsBack() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = quietHost(client);
+        mailbox.refusal = Account.Mailbox.UNSENT;
+        mailbox.loop.post(() -> mailbox.refusal = 0, 40_000);
+
+        assertEquals(List.of(0L, 5L, 15L, 35L, 75L), ringsWithin(client, host, 1000));
+        assertEquals(List.of("ring"), host.received);
+        assertEquals(1, client.added.size());
+    }
+
+    private void assertRefusedRingWaitsLonger(int status) {
+        Client client = create("laptop");
+        FakeMailbox.Host host = quietHost(client);
+        mailbox.refusal = status;
+
+        assertEquals(List.of(0L, 5L, 15L, 35L, 75L, 155L, 315L, 615L, 915L), ringsWithin(client, host, 1000));
+    }
+
+    @Test
+    public void ringForAnAbsentHost_waitsLongerEachTime() {
+        assertRefusedRingWaitsLonger(404);
+    }
+
+    @Test
+    public void ringOverTheLimit_waitsLongerEachTime() {
+        assertRefusedRingWaitsLonger(429);
+    }
+
+    @Test
+    public void ringWithoutAnyAnswer_isRepeatedTwice() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = quietHost(client);
+        mailbox.cut = true;
+
+        assertEquals(List.of(0L, 10L, 70L), ringsWithin(client, host, 1000));
+    }
+
+    @Test
+    public void ringThatTheHostDoesNotAnswer_isNotRepeated() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = quietHost(client);
+        mailbox.refusal = 504;
+
+        assertEquals(List.of(0L), ringsWithin(client, host, 1000));
+    }
+
+    @Test
+    public void failedRing_isRepeatedOnlyWhileTheComputerIsMissed() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = quietHost(client);
+        mailbox.refusal = Account.Mailbox.UNSENT;
+        client.offline = false;
+
+        assertEquals(List.of(0L), ringsWithin(client, host, 30));
+
+        client.offline = true; // the poll finds out after the ring failed
+        assertEquals(List.of(0L, 10L), ringsWithin(client, host, 20));
+    }
+
+    @Test
+    public void reopenedList_repeatsTheRingThatFailed() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = quietHost(client);
+        mailbox.refusal = Account.Mailbox.UNSENT;
+        client.offline = false;
+        client.refresh();
+        mailbox.loop.advance(10);
+        mailbox.refusal = 0;
+        client.offline = true;
+
+        client.refresh();
+
         assertEquals(List.of("ring"), host.received);
     }
 
