@@ -35,6 +35,7 @@ extern "C" {
 #include "cuda_gl_textures.h"
 #include "graphics.h"
 #include "src/logging.h"
+#include "src/remote_ultra/linux/upright.h"
 #include "src/utility.h"
 #include "src/video.h"
 #include "wayland.h"
@@ -1241,6 +1242,9 @@ namespace cuda {
       }
 
       this->sws = std::move(*sws_opt);
+      if (remote_ultra::upright::turn(sws, transform, new_frame->width, new_frame->height, is_yuv444)) {
+        return -1;
+      }
 
       auto cuda_ctx = (AVCUDADeviceContext *) hw_frames_ctx->device_ctx->hwctx;
 

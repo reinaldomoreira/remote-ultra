@@ -23,10 +23,26 @@ layout(push_constant) uniform PushConstants {
   int y_invert;
 } pc;
 
+// Wayland output transform of a monitor whose picture has to be turned upright
+layout(constant_id = 0) const int TRANSFORM = 0;
+
+// The place in the captured picture of a point of the upright one, both from 0 to 1. The same map is in upright.h
+vec2 captured(vec2 p) {
+  if ((TRANSFORM & 4) != 0)
+    p.x = 1.0 - p.x;
+  if ((TRANSFORM & 3) == 1)
+    return vec2(p.y, 1.0 - p.x);
+  if ((TRANSFORM & 3) == 2)
+    return 1.0 - p;
+  if ((TRANSFORM & 3) == 3)
+    return vec2(1.0 - p.y, p.x);
+  return p;
+}
+
 vec3 blend_cursor(vec3 rgb, ivec2 pos) {
   ivec2 cp = pos - pc.cursor_pos;
   if (cp.x >= 0 && cp.y >= 0 && cp.x < pc.cursor_size.x && cp.y < pc.cursor_size.y) {
-    vec4 c = texture(cursor_in, (vec2(cp) + 0.5) / vec2(pc.cursor_size));
+    vec4 c = texture(cursor_in, captured((vec2(cp) + 0.5) / vec2(pc.cursor_size)));
     rgb = mix(rgb, c.bgr, c.a);
   }
   return rgb;
@@ -55,6 +71,8 @@ void main() {
   vec2 scale = vec2(pc.src_size) / vec2(pc.dst_size);
 
   vec2 uv = (vec2(pc.src_offset) + (vec2(d) + 0.5) * scale) * inv_tex;
+  if (TRANSFORM != 0)
+    uv = (vec2(pc.src_offset) + captured((vec2(d) + 0.5) / vec2(pc.dst_size)) * vec2(pc.src_size)) * inv_tex;
   if (pc.y_invert != 0)
     uv.y = 1.0 - uv.y;
   vec3 rgb = texture(rgb_in, uv).rgb;
@@ -71,10 +89,17 @@ void main() {
     vec2 step = scale * inv_tex;
     if (pc.y_invert != 0)
       step.y = -step.y;
+    vec2 right = vec2(step.x, 0);
+    vec2 down = vec2(0, step.y);
+    if (TRANSFORM != 0) {  // never together with y_invert: only KMS and wlr capture ask for it
+      vec2 size = vec2(pc.src_size) * inv_tex;
+      right = (captured(vec2(1.0 / float(pc.dst_size.x), 0)) - captured(vec2(0))) * size;
+      down = (captured(vec2(0, 1.0 / float(pc.dst_size.y))) - captured(vec2(0))) * size;
+    }
 
-    vec3 rgb_r  = texture(rgb_in, uv + vec2(step.x, 0)).rgb;
-    vec3 rgb_b  = texture(rgb_in, uv + vec2(0, step.y)).rgb;
-    vec3 rgb_br = texture(rgb_in, uv + vec2(step.x, step.y)).rgb;
+    vec3 rgb_r  = texture(rgb_in, uv + right).rgb;
+    vec3 rgb_b  = texture(rgb_in, uv + down).rgb;
+    vec3 rgb_br = texture(rgb_in, uv + right + down).rgb;
     if (pc.cursor_size.x > 0) {
       rgb_r  = blend_cursor(rgb_r,  pos + ivec2(1, 0));
       rgb_b  = blend_cursor(rgb_b,  pos + ivec2(0, 1));

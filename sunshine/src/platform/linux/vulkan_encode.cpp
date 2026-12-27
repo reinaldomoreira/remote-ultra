@@ -30,6 +30,7 @@ extern "C" {
 #include "graphics.h"
 #include "src/config.h"
 #include "src/logging.h"
+#include "src/remote_ultra/linux/upright.h"
 #include "src/video_colorspace.h"
 #include "vulkan_encode.h"
 
@@ -704,9 +705,10 @@ namespace vk {
 
       // Preserve aspect ratio: fit src into dst, center with black bars.
       // UV plane is subsampled 2x, so keep effective size and offset even.
-      float scalar = std::min((float) frame->width / width, (float) frame->height / height);
-      int32_t eff_w = std::min<int32_t>(((int32_t) (width * scalar)) & ~1, frame->width & ~1);
-      int32_t eff_h = std::min<int32_t>(((int32_t) (height * scalar)) & ~1, frame->height & ~1);
+      const auto [upright_x, upright_y, upright_w, upright_h] = remote_ultra::upright::place({0, 0, width, height}, width, height, transform);
+      float scalar = std::min((float) frame->width / upright_w, (float) frame->height / upright_h);
+      int32_t eff_w = std::min<int32_t>(((int32_t) (upright_w * scalar)) & ~1, frame->width & ~1);
+      int32_t eff_h = std::min<int32_t>(((int32_t) (upright_h * scalar)) & ~1, frame->height & ~1);
       int32_t dst_off_x = ((frame->width - eff_w) / 2) & ~1;
       int32_t dst_off_y = ((frame->height - eff_h) / 2) & ~1;
       eff_w = std::min(eff_w, (frame->width - dst_off_x) & ~1);
@@ -726,12 +728,13 @@ namespace vk {
       push.y_invert = descriptor.y_invert ? 1 : 0;
 
       if (descriptor.data) {
-        float scale_x = (float) eff_w / width;
-        float scale_y = (float) eff_h / height;
-        push.cursor_pos[0] = (int32_t) ((descriptor.x - offset_x) * scale_x) + dst_off_x;
-        push.cursor_pos[1] = (int32_t) ((descriptor.y - offset_y) * scale_y) + dst_off_y;
-        push.cursor_size[0] = (int32_t) (descriptor.width * scale_x);
-        push.cursor_size[1] = (int32_t) (descriptor.height * scale_y);
+        float scale_x = (float) eff_w / upright_w;
+        float scale_y = (float) eff_h / upright_h;
+        const auto place = remote_ultra::upright::place({descriptor.x - offset_x, descriptor.y - offset_y, descriptor.width, descriptor.height}, width, height, transform);
+        push.cursor_pos[0] = (int32_t) (place.x * scale_x) + dst_off_x;
+        push.cursor_pos[1] = (int32_t) (place.y * scale_y) + dst_off_y;
+        push.cursor_size[0] = (int32_t) (place.width * scale_x);
+        push.cursor_size[1] = (int32_t) (place.height * scale_y);
       } else {
         push.cursor_size[0] = 0;
       }
@@ -798,6 +801,9 @@ namespace vk {
       comp_ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
       comp_ci.stage.module = compute.shader_module;
       comp_ci.stage.pName = "main";
+      const VkSpecializationMapEntry transform_entry {0, 0, sizeof(transform)};
+      const VkSpecializationInfo constants {1, &transform_entry, sizeof(transform), &transform};
+      comp_ci.stage.pSpecializationInfo = &constants;
       comp_ci.layout = compute.pipeline_layout;
       VK_CHECK_BOOL(vkCreateComputePipelines(vk_dev.dev, VK_NULL_HANDLE, 1, &comp_ci, nullptr, &compute.pipeline));
 

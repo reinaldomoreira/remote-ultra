@@ -34,6 +34,7 @@ extern "C" {
 #ifdef SUNSHINE_BUILD_WAYLAND
   #include "src/platform/linux/display_geometry.h"
   #include "src/platform/linux/wayland.h"
+  #include "src/remote_ultra/linux/upright.h"
 #endif
 
 namespace {
@@ -1222,13 +1223,15 @@ TEST_F(InputGamepadSessionTest, FollowsAWlrOutputThroughARotationOnlyReinit) {
   monitor.wl_listener.geometry(&monitor, nullptr, 0, 0, 0, 0, WL_OUTPUT_SUBPIXEL_UNKNOWN, "", "", WL_OUTPUT_TRANSFORM_90);
 
   video::config_t config {};
-  config.width = 3000;
-  config.height = 1920;
+  config.width = 1920;
+  config.height = 3000;
 
   // What wlr capture initialization does with the selected monitor, then the port the video pipeline publishes.
   geometry_display_t display;
+  remote_ultra::upright::captured_t captured;
   const auto initialize_capture = [&] {
     wl::apply_monitor_geometry(display, monitor);
+    captured = remote_ultra::upright::turn(display);
     platf::desktop_geometry_t desktop;
     desktop.add(monitor.viewport);
     desktop.apply(display);
@@ -1240,29 +1243,28 @@ TEST_F(InputGamepadSessionTest, FollowsAWlrOutputThroughARotationOnlyReinit) {
   ASSERT_NE(stream_input, nullptr);
   const auto tap = [&](const input::touch_port_t &port) {
     session_mail->event<input::touch_port_t>(mail::touch_port)->raise(port);
-    input::testing::send_absolute_mouse_packet(stream_input, 300, 200, 3000, 1920);
+    input::testing::send_absolute_mouse_packet(stream_input, 300, 200, 1920, 3000);
     return context().mouse->last_submitted_event();
   };
 
+  // The picture is upright, so the pointer is where it was in the stream, whichever way the monitor is turned.
   auto port = initialize_capture();
-  EXPECT_EQ(port.transform, WL_OUTPUT_TRANSFORM_90);
   auto mouse_event = tap(port);
-  EXPECT_FLOAT_EQ(mouse_event.absolute_x, 860.0F);
-  EXPECT_FLOAT_EQ(mouse_event.absolute_y, 150.0F);
+  EXPECT_FLOAT_EQ(mouse_event.absolute_x, 150.0F);
+  EXPECT_FLOAT_EQ(mouse_event.absolute_y, 100.0F);
 
   // A same-sized frame keeps capture going while the transform is unchanged.
-  EXPECT_FALSE(wl::capture_needs_reinit(3000, 1920, display.width, display.height, monitor.viewport.transform, display.transform));
+  EXPECT_FALSE(wl::capture_needs_reinit(3000, 1920, captured.width, captured.height, monitor.viewport.transform, captured.transform));
 
   // Turning on to 270 degrees changes neither size, so only the geometry event asks for a reinit.
   monitor.wl_listener.geometry(&monitor, nullptr, 0, 0, 0, 0, WL_OUTPUT_SUBPIXEL_UNKNOWN, "", "", WL_OUTPUT_TRANSFORM_270);
-  EXPECT_TRUE(wl::capture_needs_reinit(3000, 1920, display.width, display.height, monitor.viewport.transform, display.transform));
+  EXPECT_TRUE(wl::capture_needs_reinit(3000, 1920, captured.width, captured.height, monitor.viewport.transform, captured.transform));
 
   port = initialize_capture();
-  EXPECT_EQ(port.transform, WL_OUTPUT_TRANSFORM_270);
   EXPECT_FLOAT_EQ(port.scalar_tpcoords, 2.0F);
   mouse_event = tap(port);
-  EXPECT_FLOAT_EQ(mouse_event.absolute_x, 100.0F);
-  EXPECT_FLOAT_EQ(mouse_event.absolute_y, 1350.0F);
+  EXPECT_FLOAT_EQ(mouse_event.absolute_x, 150.0F);
+  EXPECT_FLOAT_EQ(mouse_event.absolute_y, 100.0F);
 }
 #endif
 
