@@ -183,6 +183,28 @@ namespace tunnel_cases {
     return {};
   }
 
+  inline std::string probes_get_two_hundred_answers() {
+    Path path {true, {}, 0ms};
+    for (int i = 0; i < 300; i++) {
+      path.received(A, STEP_PROBE, 0ms);
+    }
+    TUNNEL_CHECK(path.due(0ms).size() == 200);
+    return {};
+  }
+
+  inline std::string only_a_usable_address_becomes_the_path() {
+    for (const bool host : {true, false}) {
+      Path path {host, {}, 0ms};
+      for (const auto &from : {Address {"192.168.1.5", 50000}, Address {"127.0.0.1", 50000}, Address {"203.0.113.7", 53}}) {
+        path.received(from, STEP_PROBE, 0ms);
+        path.received(from, STEP_SEEN, 0ms);
+        path.received(from, STEP_CHOSEN, 0ms);
+      }
+      TUNNEL_CHECK(path.due(0ms).empty() && path.state() == State::probing);
+    }
+    return {};
+  }
+
   inline std::string no_path_ends_after_ten_seconds() {
     Path path {false, {A}, 0ms};
     int probes = 0;
@@ -385,6 +407,14 @@ namespace tunnel_cases {
     return data;
   }
 
+  // Undoes what a case changed for all tunnels
+  struct Restore {
+    ~Restore() {
+      clock_ahead = 0;
+      may_join = true;
+    }
+  };
+
   struct Pair {
     bool started = start_sockets();
     std::array<Socket, 3> streams {service(), service(), service()};
@@ -469,44 +499,208 @@ namespace tunnel_cases {
     return {};
   }
 
-  inline std::string a_seventeenth_program_takes_the_oldest_flow() {
+  inline std::string a_seventeenth_program_waits_for_an_idle_flow() {
+    Restore restore;
     Pair pair;
     TUNNEL_CHECK(pair.open());
     const auto to = local(pair.port(CONTROL));
     std::vector<Socket> programs;
     std::vector<std::uint16_t> seen;
+    const auto passes = [&](int i, const std::string &text) {
+      Endpoint from;
+      const bool passed = programs[i].send(text.data(), text.size(), &to) > 0 && datagram(pair.datagrams[1], &from) == text;
+      seen.push_back(from.port());
+      return passed;
+    };
     for (int i = 0; i < 17; i++) {
       programs.push_back(program(SOCK_DGRAM));
-      TUNNEL_CHECK(programs.back().send("hi", 2, &to) == 2);
-      Endpoint from;
-      TUNNEL_CHECK(datagram(pair.datagrams[1], &from) == "hi");
-      TUNNEL_CHECK(i == 16 || std::count(seen.begin(), seen.end(), from.port()) == 0);
-      seen.push_back(from.port());
     }
-    TUNNEL_CHECK(std::count(seen.begin(), seen.end(), seen[16]) == 2);
+    for (int i = 0; i < 16; i++) {
+      TUNNEL_CHECK(passes(i, "hi"));
+      TUNNEL_CHECK(std::count(seen.begin(), seen.end(), seen[i]) == 1);
+    }
+    TUNNEL_CHECK(programs[16].send("early", 5, &to) == 5);
+    TUNNEL_CHECK(passes(0, "after it"));  // and "early" didn't come
+    clock_ahead += 11'000;
+    for (int i = 1; i < 16; i++) {
+      if (i != 7) {
+        TUNNEL_CHECK(passes(i, "still here"));
+      }
+    }
+    TUNNEL_CHECK(passes(0, "still here"));
+    TUNNEL_CHECK(passes(16, "late"));
+    TUNNEL_CHECK(seen.back() == seen[7]);
     return {};
   }
 
-  inline std::string a_large_frame_arrives_whole() {
-    Pair pair;
-    TUNNEL_CHECK(pair.open());
+  // Sends frames as the host does, in joined parts, and says how many of the packets arrive. Each has its number
+  inline std::string send_frames(Pair &pair, const std::vector<int> &frames, int &arrived) {
     auto receiver = program(SOCK_DGRAM);
     const auto to = local(pair.port(VIDEO));
     TUNNEL_CHECK(receiver.send("PING", 4, &to) == 4);
     Endpoint from;
     TUNNEL_CHECK(datagram(pair.datagrams[0], &from) == "PING");
-    // What fits in the buffers of any system, however slow this machine is now
-    constexpr int packets = 60;
-    std::set<std::string> missing;
-    for (int i = 0; i < packets; i++) {
-      const auto packet = pattern(1040, unsigned(i));
-      missing.insert(packet);
-      TUNNEL_CHECK(pair.datagrams[0].send(packet.data(), packet.size(), &from) == 1040);
+
+    std::mutex mutex;
+    std::condition_variable heard;
+    int ends = 0;  // frames that the receiver saw the end of
+    bool wrong = false;
+    std::set<int> numbers;
+    std::thread receives {[&] {
+      while (true) {
+        const auto packet = datagram(receiver);
+        const std::lock_guard lock {mutex};
+        int number = 0;
+        std::memcpy(&number, packet.data(), std::min(packet.size(), sizeof(number)));
+        if (packet.size() == 5) {
+          ends = std::max(ends, number);
+          heard.notify_all();
+          if (number == int(frames.size())) {
+            return;
+          }
+        } else if (packet.size() != 1040 || packet.substr(4) != pattern(1036, unsigned(number)) || !numbers.insert(number).second) {
+          wrong = true;
+          if (packet == "!") {
+            return;
+          }
+        }
+      }
+    }};
+    const auto numbered = [](int number, const std::string &rest) {
+      Bytes packet(4);
+      std::memcpy(packet.data(), &number, 4);
+      packet.insert(packet.end(), rest.begin(), rest.end());
+      return packet;
+    };
+    int number = 0;
+    for (std::size_t frame = 1; frame <= frames.size(); frame++) {
+      Outbox outbox;
+      for (int i = 0; i < frames[frame - 1]; i++, number++) {
+        const auto packet = numbered(number, pattern(1036, unsigned(number)));
+        outbox.push(packet.data(), packet.size());
+      }
+      while (!outbox.empty()) {
+        outbox.flush(pair.datagrams[0], from);
+      }
+      const auto end = numbered(int(frame), "e");
+      std::unique_lock lock {mutex};
+      do {
+        pair.datagrams[0].send(end.data(), end.size(), &from);
+      } while (!heard.wait_for(lock, 20ms, [&] {
+        return ends >= int(frame) || wrong;
+      }));
+      if (wrong) {
+        break;
+      }
     }
-    for (int i = 0; i < packets; i++) {
-      TUNNEL_CHECK(missing.erase(datagram(receiver)) == 1);
+    if (wrong) {
+      receiver.send("!", 1, &to);
+      const auto last = numbered(int(frames.size()), "e");
+      pair.datagrams[0].send(last.data(), last.size(), &from);
     }
+    receives.join();
+    TUNNEL_CHECK(!wrong);
+    arrived = int(numbers.size());
     return {};
+  }
+
+  inline std::string small_frames_arrive_whole() {
+    Pair pair;
+    TUNNEL_CHECK(pair.open());
+    int arrived = 0;
+    const auto failed = send_frames(pair, std::vector<int>(20, 60), arrived);
+    TUNNEL_CHECK(failed.empty());
+    TUNNEL_CHECK(arrived == 20 * 60);
+    return {};
+  }
+
+  inline std::string frames_arrive_whole_without_joining() {
+    Restore restore;
+    may_join = false;
+    return small_frames_arrive_whole();
+  }
+
+  // 150 Mbit/s at 60 fps, and a key frame. Without any gap and with the buffers that Linux gives, a busy machine may lose some:
+  // what the stream's own error correction repairs is accepted
+  inline std::string large_frames_arrive_nearly_whole() {
+    Pair pair;
+    TUNNEL_CHECK(pair.open());
+    std::vector<int> frames(30, 300);
+    frames[10] = 1500;
+    int arrived = 0;
+    const auto failed = send_frames(pair, frames, arrived);
+    TUNNEL_CHECK(failed.empty());
+    TUNNEL_CHECK(arrived >= (29 * 300 + 1500) * 9 / 10);
+    return {};
+  }
+
+  // Passes the packets of two tunnels on, but not every 20th of the streams
+  inline void lossy_way(Socket &way, const Endpoint &host, const std::atomic<bool> &stop) {
+    Endpoint client;
+    Bytes packet(2000);
+    for (int streams = 0; !stop;) {
+      Endpoint from;
+      const int size = way.receive(packet.data(), packet.size(), &from);
+      if (size <= 0 || (packet[0] == LANE_STREAMS && ++streams % 20 == 0)) {
+        continue;
+      }
+      if (!(from == host)) {
+        client = from;
+      }
+      const auto &to = from == host ? client : host;
+      if (to.size != 0) {
+        way.send(packet.data(), std::size_t(size), &to);
+      }
+    }
+  }
+
+  inline std::string lost_stream_packets_come_again_beside_datagrams() {
+    Pair pair;
+    TUNNEL_CHECK(pair.host && pair.client && !pair.candidates[0].empty());
+    auto way = program(SOCK_DGRAM);
+    const Endpoint host {pair.candidates[0][0]};
+    std::atomic<bool> stop {false};
+    std::thread passes {[&] {
+      lossy_way(way, host, stop);
+    }};
+    pair.candidates = {std::vector {way.local().address()}, std::vector {way.local().address()}};
+    const auto run = [&]() -> std::string {
+      TUNNEL_CHECK(pair.open());
+      auto caller = connected(pair.port(HTTP));
+      auto callee = accepted(pair.streams[HTTP]);
+      TUNNEL_CHECK(caller && callee);
+      const auto data = pattern(300'000, 4);
+      std::atomic<bool> done {false};
+      std::string got;
+      std::thread reads {[&] {
+        send_all(callee, data);
+        got = read_up_to(caller, data.size());
+        done = true;
+      }};
+      // One datagram always on its way, so that no end of the tunnel ever rests
+      auto player = program(SOCK_DGRAM);
+      const auto to = local(pair.port(CONTROL));
+      bool lost = false;
+      const auto start = std::chrono::steady_clock::now();
+      while (!done && !lost) {
+        Endpoint from;
+        lost = player.send("a", 1, &to) != 1 || datagram(pair.datagrams[1], &from) != "a" || pair.datagrams[1].send("b", 1, &from) != 1 || datagram(player) != "b";
+      }
+      const auto took = std::chrono::steady_clock::now() - start;
+      reads.join();
+      TUNNEL_CHECK(!lost);
+      TUNNEL_CHECK(got == data);
+      TUNNEL_CHECK(took < DEADLINE);
+      return {};
+    };
+    const auto result = run();
+    stop = true;
+    pair.client.reset();
+    pair.host.reset();
+    const auto to = way.local();
+    way.send("", 0, &to);
+    passes.join();
+    return result;
   }
 
   inline std::string streams_carry_five_megabytes_both_ways() {
@@ -604,6 +798,30 @@ namespace tunnel_cases {
     return {};
   }
 
+  inline std::string idle_streams_make_room_when_all_places_are_taken() {
+    Restore restore;
+    Pair pair;
+    TUNNEL_CHECK(pair.open());
+    std::vector<Socket> callers;
+    std::vector<Socket> callees;
+    for (int i = 0; i < 32; i++) {
+      callers.push_back(connected(pair.port(HTTP)));
+      callees.push_back(accepted(pair.streams[HTTP]));
+      TUNNEL_CHECK(callers.back() && callees.back());
+    }
+    auto last = connected(pair.port(HTTP));
+    TUNNEL_CHECK(last && send_all(last, "last"));
+    for (int i = 0; i < 2; i++) {  // in two steps: the path itself must not fall silent
+      clock_ahead += 15'500;
+      TUNNEL_CHECK(send_all(callers[0], "a") && read_up_to(callees[0], 1) == "a");
+      TUNNEL_CHECK(send_all(callees[0], "b") && read_up_to(callers[0], 1) == "b");
+    }
+    auto last_callee = accepted(pair.streams[HTTP]);
+    TUNNEL_CHECK(last_callee && read_up_to(last_callee, 4) == "last");
+    TUNNEL_CHECK(send_all(callers[0], "c") && read_up_to(callees[0], 1) == "c");
+    return {};
+  }
+
   inline std::string a_service_that_is_off_ends_the_stream() {
     Pair pair;
     TUNNEL_CHECK(pair.open());
@@ -665,6 +883,150 @@ namespace tunnel_cases {
     return {};
   }
 
+  inline std::string only_our_socket_speaks_to_enet() {
+    std::uint16_t port = htons(1234);
+    ENetPeer peer {};
+    peer.data = &port;
+    auto host = std::make_unique<ENetHost>();
+    host->peers = &peer;
+    const auto ignored = [&](const Address &from) {
+      const Endpoint endpoint {from};
+      std::memcpy(&host->receivedPeerAddress.address, endpoint.get(), endpoint.size);
+      return only_relay(host.get(), nullptr) == 1;
+    };
+    TUNNEL_CHECK(!ignored({"127.0.0.1", 1234}));
+    TUNNEL_CHECK(ignored({"127.0.0.1", 1235}));
+    TUNNEL_CHECK(ignored({"127.0.0.2", 1234}));
+    TUNNEL_CHECK(ignored({"::1", 1234}));
+    return {};
+  }
+
+  // A client that has the keys and speaks to the host's end as it likes
+  struct RawClient {
+    Socket outside = make_socket(SOCK_DGRAM, local(0));
+    Socket relay = make_socket(SOCK_DGRAM, local(0));
+    Sealer sealer {KEY};
+    Opener opener {OTHER_KEY};
+    Endpoint to;
+    ENetHost *enet = nullptr;
+    ENetPeer *peer = nullptr;
+    bool connected = false;
+    bool deaf = false;  // nothing of the host arrives any more
+
+    ~RawClient() {
+      enet_host_destroy(enet);
+    }
+
+    void send(std::uint8_t lane, const std::string &text) {
+      const auto packet = sealed(sealer, text, lane);
+      outside.send(packet.data(), packet.size(), &to);
+    }
+
+    // One round; it waits 5 ms at most
+    void pump() {
+      PollEntry entries[] {{outside.get(), POLLIN, 0}, {relay.get(), POLLIN, 0}};
+      poll_sockets(entries, 2, 5);
+      Bytes packet(2000);
+      for (int size; (size = outside.receive(packet.data(), packet.size())) >= 0;) {
+        const auto text = opened(opener, Bytes(packet.begin(), packet.begin() + size));
+        if (packet[0] == LANE_STREAMS && !deaf) {
+          relay.send(text.data(), text.size());
+        } else if (packet[0] == LANE_PATH && text[0] == STEP_SEEN && !enet) {
+          send(LANE_PATH, std::string(1, char(STEP_CHOSEN)));
+          connect();
+        }
+      }
+      ENetEvent event;
+      while (enet && enet_host_service(enet, &event, 0) > 0) {
+        connected = connected || event.type == ENET_EVENT_TYPE_CONNECT;
+        if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+          enet_packet_destroy(event.packet);
+        }
+      }
+      for (int size; (size = relay.receive(packet.data(), packet.size())) >= 0;) {
+        send(LANE_STREAMS, std::string(packet.begin(), packet.begin() + size));
+      }
+    }
+
+    void connect() {
+      const auto address_of = [](const Endpoint &endpoint) {
+        ENetAddress address {};
+        std::memcpy(&address.address, endpoint.get(), endpoint.size);
+        address.addressLength = endpoint.size;
+        return address;
+      };
+      const auto any = address_of(local(0));
+      const auto to_relay = address_of(relay.local());
+      enet = enet_host_create(AF_INET, &any, 1, 32, 0, 0);
+      peer = enet_host_connect(enet, &to_relay, 32, 0);
+      Socket own {enet->socket};
+      relay.connect(own.local());
+      own.release();
+    }
+
+    template<typename Done>
+    bool pump_until(const Done &done) {
+      const auto deadline = std::chrono::steady_clock::now() + DEADLINE;
+      while (!done()) {
+        if (std::chrono::steady_clock::now() > deadline) {
+          return false;
+        }
+        pump();
+      }
+      return true;
+    }
+
+    bool open(Pair &pair) {
+      if (!pair.host || pair.candidates[0].empty()) {
+        return false;
+      }
+      to = Endpoint {pair.candidates[0][0]};
+      pair.host->start(OTHER_KEY, KEY, {outside.local().address()});
+      send(LANE_PATH, std::string(1, char(STEP_PROBE)));
+      return pump_until([&] {
+        return connected;
+      });
+    }
+  };
+
+  inline std::string refused_streams_cant_pile_up() {
+    Pair pair;
+    RawClient client;
+    TUNNEL_CHECK(client.open(pair));
+    client.deaf = true;  // so it confirms nothing
+    client.peer->windowSize = 1 << 24;
+    for (int i = 0; i < 40'000; i++) {
+      const std::uint8_t message[] {1, std::uint8_t(i >> 8), std::uint8_t(i), 9};
+      TUNNEL_CHECK(enet_peer_send(client.peer, enet_uint8(i % 32), enet_packet_create(message, sizeof(message), ENET_PACKET_FLAG_RELIABLE)) == 0);
+    }
+    TUNNEL_CHECK(client.pump_until([&] {
+      return pair.host->state() == State::ended;
+    }));
+    TUNNEL_CHECK(pair.host->end() == End::error);
+    return {};
+  }
+
+#ifdef __cpp_exceptions
+  inline std::string an_exception_ends_only_the_tunnel() {
+    Pair pair;
+    Config config;
+    config.test = true;
+    const auto note = pair.note(1);
+    config.changed = [&](State state, End end) {
+      note(state, end);
+      if (state == State::probing) {
+        throw std::bad_alloc {};
+      }
+    };
+    auto tunnel = Tunnel::create(config);
+    TUNNEL_CHECK(tunnel);
+    tunnel->start(KEY, KEY, {});
+    TUNNEL_CHECK(pair.wait_for(1, State::ended));
+    TUNNEL_CHECK(tunnel->state() == State::ended && tunnel->end() == End::error);
+    return {};
+  }
+#endif
+
   inline std::string a_tunnel_can_end_before_it_starts() {
     Pair pair;
     TUNNEL_CHECK(pair.host && pair.client);
@@ -717,6 +1079,8 @@ namespace tunnel_cases {
       TUNNEL_CASE(a_jump_forgets_only_what_is_too_old),
       TUNNEL_CASE(client_takes_the_first_path_that_works),
       TUNNEL_CASE(host_waits_for_the_choice),
+      TUNNEL_CASE(probes_get_two_hundred_answers),
+      TUNNEL_CASE(only_a_usable_address_becomes_the_path),
       TUNNEL_CASE(no_path_ends_after_ten_seconds),
       TUNNEL_CASE(silence_ends_after_twenty_seconds),
       TUNNEL_CASE(an_unused_path_is_kept_for_two_minutes),
@@ -724,12 +1088,21 @@ namespace tunnel_cases {
       TUNNEL_CASE(stun_answers_are_read),
       TUNNEL_CASE(bad_stun_answers_are_refused),
       TUNNEL_CASE(datagrams_find_their_program),
-      TUNNEL_CASE(a_seventeenth_program_takes_the_oldest_flow),
-      TUNNEL_CASE(a_large_frame_arrives_whole),
+      TUNNEL_CASE(a_seventeenth_program_waits_for_an_idle_flow),
+      TUNNEL_CASE(small_frames_arrive_whole),
+      TUNNEL_CASE(frames_arrive_whole_without_joining),
+      TUNNEL_CASE(large_frames_arrive_nearly_whole),
+      TUNNEL_CASE(lost_stream_packets_come_again_beside_datagrams),
       TUNNEL_CASE(streams_carry_five_megabytes_both_ways),
       TUNNEL_CASE(an_answer_comes_after_the_question_is_closed),
       TUNNEL_CASE(a_slow_reader_stops_only_its_own_stream),
       TUNNEL_CASE(the_33rd_stream_waits_for_a_free_place),
+      TUNNEL_CASE(idle_streams_make_room_when_all_places_are_taken),
+      TUNNEL_CASE(only_our_socket_speaks_to_enet),
+      TUNNEL_CASE(refused_streams_cant_pile_up),
+#ifdef __cpp_exceptions
+      TUNNEL_CASE(an_exception_ends_only_the_tunnel),
+#endif
       TUNNEL_CASE(a_service_that_is_off_ends_the_stream),
       TUNNEL_CASE(a_program_that_breaks_off_ends_the_service_side),
       TUNNEL_CASE(destroying_one_end_closes_the_other),

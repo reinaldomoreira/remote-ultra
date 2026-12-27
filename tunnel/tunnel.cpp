@@ -1,7 +1,6 @@
 #include "packets.h"
 #include "sockets.h"
 
-#include <atomic>
 #include <map>
 #include <mutex>
 #include <openssl/rand.h>
@@ -20,6 +19,9 @@ namespace tunnel {
     constexpr std::uint32_t max_credit = 256 * 1024;
     constexpr std::uint32_t credit_step = max_credit / 4;
     constexpr std::size_t max_waiting = 4096;  // messages that ENet holds because one before them is missing
+    constexpr std::size_t max_queued = 16384;  // parts of messages that the peer has not confirmed; 32 full streams have 9,700
+    constexpr milliseconds flow_idle {10000};  // before another program may have it
+    constexpr milliseconds stream_idle {30000};  // before it makes room when all places are taken
     constexpr milliseconds stun_for {1000};
     constexpr milliseconds stun_every {250};
     constexpr milliseconds route_every {5000};
@@ -28,13 +30,7 @@ namespace tunnel {
     enum Message : std::uint8_t { OPEN = 1, DATA, CREDIT, CLOSE, RESET };
 
     Time now() {
-      return std::chrono::duration_cast<milliseconds>(std::chrono::steady_clock::now().time_since_epoch());
-    }
-
-    // ENet knows its peer by number only. Nobody but our own socket may speak to it
-    int ENET_CALLBACK only_relay(ENetHost *host, ENetEvent *) {
-      const auto *from = reinterpret_cast<const sockaddr_in *>(&host->receivedPeerAddress.address);
-      return from->sin_port == *static_cast<const std::uint16_t *>(host->peers[0].data) ? 0 : 1;
+      return std::chrono::duration_cast<milliseconds>(std::chrono::steady_clock::now().time_since_epoch()) + milliseconds {clock_ahead};
     }
 
     struct Stream {
@@ -47,6 +43,7 @@ namespace tunnel {
       bool got_close = false;
       bool shut = false;  // the program knows of the close
       std::uint16_t port = 0;  // ours, on the host
+      Time used {};
       bool over = false;
     };
 
@@ -74,8 +71,10 @@ namespace tunnel {
     ENetPeer *enet_peer = nullptr;
     bool connected = false;
     Time enet_next {};
+    bool enet_served = false;  // since enet_next was planned
     std::map<std::uint16_t, Stream> streams;
     std::uint16_t next_stream = 0;
+    std::uint32_t messages = 0;
 
     std::optional<Sealer> sealer;
     std::optional<Opener> opener;
@@ -114,6 +113,8 @@ namespace tunnel {
       ENetAddress address {};
       std::memcpy(&address.address, loopback.get(), loopback.size);
       address.addressLength = loopback.size;
+      // shortcut: on Windows ENet has one QoS flow for the whole process, and this socket takes it if it sends first after a
+      // direct client's asked for one, which then goes without; give ENet a flow per socket when that shows
       enet = enet_host_create(AF_INET, &address, 1, max_streams, 0, 0);
       if (!enet) {
         return false;
@@ -377,7 +378,8 @@ namespace tunnel {
       }
     }
 
-    std::uint8_t flow_of(int lane, const Endpoint &program) {
+    // Nothing if 16 other programs use the lane now
+    std::optional<std::uint8_t> flow_of(int lane, const Endpoint &program) {
       auto &known = senders[lane];
       auto found = std::find_if(known.begin(), known.end(), [&](const Sender &sender) {
         return sender.program == program;
@@ -386,6 +388,9 @@ namespace tunnel {
         found = std::min_element(known.begin(), known.end(), [](const Sender &a, const Sender &b) {
           return a.used < b.used;
         });
+        if (found->program.size != 0 && now() - found->used < flow_idle) {
+          return std::nullopt;
+        }
         *found = {};
         found->program = program;
       }
@@ -397,8 +402,11 @@ namespace tunnel {
     void read_lane(Socket &socket, int lane, std::optional<std::uint8_t> fixed_flow) {
       if (socket.readable) {
         drain(socket, [&](const std::uint8_t *data, std::size_t size, const Endpoint &from) {
-          path->used(now());
-          send(remote, std::uint8_t(LANE_VIDEO + lane), fixed_flow ? *fixed_flow : flow_of(lane, from), data, size);
+          const auto flow = fixed_flow ? fixed_flow : flow_of(lane, from);
+          if (flow) {
+            path->used(now());
+            send(remote, std::uint8_t(LANE_VIDEO + lane), *flow, data, size);
+          }
         });
       }
     }
@@ -428,6 +436,7 @@ namespace tunnel {
       if (!enet_socket.readable && now() < enet_next) {
         return;
       }
+      enet_served = true;
       ENetEvent event;
       int result = 0;
       while (is_open() && (result = enet_host_service(enet, &event, 0)) > 0) {
@@ -463,10 +472,17 @@ namespace tunnel {
       if (enet_peer) {
         enet_host_flush(enet);
         const bool quiet = enet_list_empty(&enet_peer->sentReliableCommands) && enet_list_empty(&enet_peer->outgoingSendReliableCommands) && enet_list_empty(&enet_peer->outgoingCommands);
-        enet_next = now() + milliseconds {quiet ? 1000 : 10};
+        plan_enet(milliseconds {quiet ? 1000 : 10});
       } else {
-        enet_next = now() + milliseconds {1000};
+        plan_enet(milliseconds {1000});
       }
+    }
+
+    // Never later than planned before, or steady datagrams would put it off for ever
+    void plan_enet(milliseconds wait) {
+      const auto next = now() + wait;
+      enet_next = enet_served ? next : std::min(enet_next, next);
+      enet_served = false;
     }
 
     // --- streams
@@ -487,6 +503,13 @@ namespace tunnel {
         enet_packet_destroy(message);
         path->finish(End::error);
       }
+      if (++messages % 1024 == 0 && queued_parts() > max_queued) {
+        path->finish(End::error);
+      }
+    }
+
+    std::size_t queued_parts() const {
+      return enet_list_size(&enet_peer->outgoingCommands) + enet_list_size(&enet_peer->outgoingSendReliableCommands) + enet_list_size(&enet_peer->sentReliableCommands);
     }
 
     void take_message(const std::uint8_t *data, std::size_t size) {
@@ -515,6 +538,7 @@ namespace tunnel {
           return;
         }
         path->used(now());
+        stream.used = now();
         stream.incoming.insert(stream.incoming.end(), data, data + size);
         write_stream(id, stream);
       } else if (type == CREDIT && size == 4) {
@@ -533,6 +557,7 @@ namespace tunnel {
     }
 
     void open_stream(std::uint16_t id, std::uint8_t service) {
+      remove_finished();  // the client counts their places as free
       Stream stream;
       if (streams.size() < max_streams && service < listeners) {
         stream.tcp = make_socket(SOCK_STREAM, Endpoint {Address {config.service_address, 0}});
@@ -549,6 +574,7 @@ namespace tunnel {
         return;
       }
       stream.connecting = true;
+      stream.used = now();
       streams.emplace(id, std::move(stream));
     }
 
@@ -570,6 +596,7 @@ namespace tunnel {
           send_message(OPEN, next_stream, &number, 1);
           Stream stream;
           stream.tcp = std::move(program);
+          stream.used = now();
           stream.tcp.readable = true;  // most programs have written already
           streams.emplace(next_stream++, std::move(stream));
         }
@@ -602,6 +629,7 @@ namespace tunnel {
         const int size = stream.tcp.receive(data.data(), std::min<std::size_t>(data.size(), stream.may_send));
         if (size > 0) {
           path->used(now());
+          stream.used = now();
           stream.may_send -= std::uint32_t(size);
           send_message(DATA, id, data.data(), std::size_t(size));
         } else if (size == 0) {
@@ -660,20 +688,39 @@ namespace tunnel {
       write_stream(id, stream);
     }
 
+    // Else a program that only keeps connections would shut the others out
+    void make_room() {
+      if (config.host || streams.size() < max_streams) {
+        return;
+      }
+      const auto oldest = std::min_element(streams.begin(), streams.end(), [](const auto &a, const auto &b) {
+        return a.second.used < b.second.used;
+      });
+      if (!oldest->second.over && now() - oldest->second.used >= stream_idle) {
+        abort_stream(oldest->first, oldest->second);
+      }
+    }
+
     void serve_streams() {
       if (connected) {
         accept_streams();
+        make_room();
       }
-      for (auto entry = streams.begin(); entry != streams.end();) {
-        auto &[id, stream] = *entry;
+      for (auto &[id, stream] : streams) {
         if (stream.tcp.writable && !stream.over) {
           stream.connecting ? finish_connecting(id, stream) : write_stream(id, stream);
         }
         if (stream.tcp.readable && !stream.over) {
           read_stream(id, stream);
         }
-        stream.over = stream.over || (stream.shut && stream.sent_close);
-        if (stream.over) {
+      }
+      remove_finished();
+    }
+
+    void remove_finished() {
+      for (auto entry = streams.begin(); entry != streams.end();) {
+        const auto &stream = entry->second;
+        if (stream.over || (stream.shut && stream.sent_close)) {
           disown(stream);
           entry = streams.erase(entry);
         } else {
@@ -754,7 +801,21 @@ namespace tunnel {
       }
     }
 
+#ifdef __cpp_exceptions
+    // Memory ran out, or the caller's function threw
+    void fail() {
+      path->finish(End::error);
+      close_all();
+      try {
+        publish(State::ended);
+      } catch (...) {
+        // state() tells it too
+      }
+    }
+#endif
+
     void run() {
+      publish(State::probing);
       while (path->state() != State::ended) {
         for (const auto &step : path->due(now())) {
           send_step(step.to, step.step);
@@ -840,10 +901,17 @@ namespace tunnel {
     peer.resize(std::min(peer.size(), max_candidates));
     impl->sealer.emplace(send);
     impl->opener.emplace(receive);
-    impl->path.emplace(impl->config.host, std::move(peer), now());
+    impl->path.emplace(impl->config.host, std::move(peer), now(), impl->config.test);
     impl->thread = std::thread {[impl = impl.get()] {
-      impl->publish(State::probing);
+#ifdef __cpp_exceptions  // Android builds without
+      try {
+        impl->run();
+      } catch (...) {
+        impl->fail();
+      }
+#else
       impl->run();
+#endif
     }};
   }
 

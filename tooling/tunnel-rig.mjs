@@ -93,10 +93,12 @@ async function rewrite(envelope, hostKey, receiver, change) {
 
 // A mailbox for the client that stands before the one of the host. `network`: what startProxy takes. `listen`: see its relay.
 // In the result `hostKey` must be set once the host is in the account. `tunnels` has the client's local ports of each tunnel
-// that the host answered, `strange` counts what went through them and is no packet of a tunnel.
+// that the host answered, `strange` counts what went through them and is no packet of a tunnel. `outage(ms)` takes the client's
+// internet away: its tunnels and the mailbox.
 export async function startIntroducer({ mailbox, network = {}, listen }) {
   const proxy = await startProxy({ ...network, tcp: [], udp: [] });
   const introducer = { proxy, hostKey: undefined, tunnels: [], strange: 0 };
+  let offlineUntil = 0;
   const seen = (data) => { introducer.strange += !isTunnelPacket(data); };
 
   const post = async (url, envelope) => {
@@ -119,6 +121,11 @@ export async function startIntroducer({ mailbox, network = {}, listen }) {
   };
 
   const server = createServer(async (incoming, response) => {
+    if (performance.now() < offlineUntil) {
+      console.log('introducer: a request during the outage');
+      incoming.destroy();
+      return;
+    }
     try {
       const { status, headers, body } = await post(incoming.url, Buffer.concat(await incoming.toArray()));
       response.writeHead(status, headers).end(body);
@@ -131,6 +138,10 @@ export async function startIntroducer({ mailbox, network = {}, listen }) {
   await once(server, 'listening');
   return Object.assign(introducer, {
     url: `http://127.0.0.1:${server.address().port}`,
+    outage(ms) {
+      offlineUntil = performance.now() + ms;
+      proxy.outage(ms);
+    },
     close() {
       server.close();
       server.closeAllConnections();

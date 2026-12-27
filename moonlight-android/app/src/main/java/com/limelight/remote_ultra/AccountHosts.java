@@ -107,8 +107,8 @@ public final class AccountHosts {
         }
 
         @Override
-        public boolean tunnel(byte[] certificate, Consumer<Account.Offer> ready) {
-            return openTunnel(context, main, certificate, ready);
+        public boolean tunnel(byte[] certificate, Account.TunnelListener listener) {
+            return openTunnel(context, main, certificate, listener);
         }
 
         @Override
@@ -208,7 +208,7 @@ public final class AccountHosts {
 
     // Tunnels
 
-    private static boolean openTunnel(Context context, Account.Loop main, byte[] der, Consumer<Account.Offer> ready) {
+    private static boolean openTunnel(Context context, Account.Loop main, byte[] der, Account.TunnelListener listener) {
         ComputerManagerService running = service;
         X509Certificate certificate = decoded(der);
         boolean test = !MAILBOX.isHttps(); // then nothing outside of this device may be asked
@@ -228,12 +228,13 @@ public final class AccountHosts {
 
             @Override
             public void ready(Tunnel tunnel) {
-                main.post(() -> ready.accept(tunnel), 0);
+                main.post(() -> listener.ready(tunnel), 0);
             }
 
             @Override
             public void opened(AddressTuple address) {
                 setAddress(certificate, null, address);
+                main.post(listener::opened, 0);
             }
 
             @Override
@@ -242,6 +243,7 @@ public final class AccountHosts {
                 if (tunnel.address() != null) {
                     setAddress(certificate, tunnel.address(), null);
                 }
+                main.post(listener::ended, 0);
                 if (noPath && isVisible()) {
                     main.post(() -> Toast.makeText(context, context.getString(R.string.remote_ultra_tunnel_no_path, name), Toast.LENGTH_LONG).show(), 0);
                 }

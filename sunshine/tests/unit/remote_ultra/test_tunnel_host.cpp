@@ -121,6 +121,7 @@ namespace {
     void TearDown() override {
       tunnel_host::close_all();
       tunnel_host::closing_time = closing_time;
+      tunnel_host::fail_to_start = false;
       set_mailbox("");
       access::sync({});
       config::nvhttp.pair_from_internet = pair_from_internet;
@@ -300,6 +301,27 @@ namespace {
     access::sync({device("laptop")});
     tunnel_host::check();
     EXPECT_FALSE(tunnel_host::any());
+  }
+
+  TEST_F(TunnelHostTest, ATunnelThatCannotStartTakesNoPlace) {
+    tunnel_host::fail_to_start = true;
+    for (std::size_t i = 0; i <= tunnel_host::max_per_device; ++i) {
+      EXPECT_TRUE(offer(plain_request()).is_null());
+    }
+    EXPECT_FALSE(tunnel_host::any());
+    tunnel_host::fail_to_start = false;
+    EXPECT_FALSE(offer(plain_request()).is_null());
+  }
+
+  TEST_F(TunnelHostTest, OnlyPublicAddressesAreAskedForOurs) {
+    // Numbers, so no name is looked up.
+    for (const auto *const server : {"127.0.0.1:3478", "10.0.0.1:3478", "192.168.1.1:3478", "169.254.169.254:3478", "100.64.0.1:3478"}) {
+      EXPECT_TRUE(tunnel_host::resolve_stun(server).empty()) << server;
+    }
+    const auto found = tunnel_host::resolve_stun("203.0.113.7:3478");
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_EQ(found.front().ip, "203.0.113.7");
+    EXPECT_EQ(found.front().port, 3478);
   }
 
   TEST_F(TunnelHostTest, ADeviceGetsOnlyItsShare) {

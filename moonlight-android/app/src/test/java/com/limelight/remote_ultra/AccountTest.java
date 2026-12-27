@@ -86,9 +86,14 @@ public class AccountTest {
     private record Added(String certificate, String name, List<Address> addresses) {}
 
     private static final class Offer implements Account.Offer {
+        final Account.TunnelListener listener;
         byte[] send, receive;
         List<Address> peer;
         boolean cancelled;
+
+        Offer(Account.TunnelListener listener) {
+            this.listener = listener;
+        }
 
         @Override
         public List<Address> candidates() {
@@ -110,6 +115,7 @@ public class AccountTest {
         @Override
         public void cancel() {
             cancelled = true;
+            listener.ended();
         }
     }
 
@@ -123,7 +129,9 @@ public class AccountTest {
         String words = "", code = ""; // of the last sheet
         boolean answersSheet = true, keepsWords = true;
         boolean offline = true; // whether no known address of a computer answers
+        boolean stun = true; // whether its server answers
         final List<Offer> offers = new ArrayList<>();
+        Consumer<Offer> onOffer = offer -> {};
         int tunnelsClosed;
         int removed;
         private String finished;
@@ -146,11 +154,12 @@ public class AccountTest {
                         }
 
                         @Override
-                        public boolean tunnel(byte[] certificate, Consumer<Account.Offer> ready) {
+                        public boolean tunnel(byte[] certificate, Account.TunnelListener listener) {
                             if (offline) {
-                                Offer offer = new Offer();
+                                Offer offer = new Offer(listener);
                                 offers.add(offer);
-                                loop.post(() -> ready.accept(offer), 0);
+                                loop.post(stun ? () -> listener.ready(offer) : listener::ended, 0);
+                                onOffer.accept(offer);
                             }
                             return offline;
                         }
@@ -1108,21 +1117,125 @@ public class AccountTest {
         assertEquals(1, client.offers.size());
     }
 
+    /** Seconds from the first attempt to each. */
+    private List<Long> attemptsWithin(Client client, Consumer<Offer> each) {
+        List<Long> times = new ArrayList<>();
+        long start = mailbox.loop.nowMs;
+        client.onOffer = offer -> {
+            times.add((mailbox.loop.nowMs - start) / 1000);
+            each.accept(offer);
+        };
+        return times;
+    }
+
     @Test
-    public void tunnel_isTriedOnceAMinute() {
+    public void tunnelThatFails_isTriedOnceMoreAfterAMinute() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        List<Long> times = attemptsWithin(client, offer -> mailbox.loop.post(offer.listener::ended, 10_000));
+        addressesFail(client, host);
+        mailbox.loop.advance(5);
+        addressesFail(client, host); // while it runs
+        mailbox.loop.advance(10);
+        addressesFail(client, host); // while the next one waits
+        mailbox.loop.advance(900);
+
+        assertEquals(List.of(0L, 60L), times);
+        assertEquals(2, host.tunnelsAsked.size());
+
+        addressesFail(client, host); // something new
+        assertEquals(3, times.size());
+    }
+
+    @Test
+    public void attemptThatDoesntReachTheHost_isRepeatedSoonerAndSlowsDown() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        client.stun = false;
+        List<Long> times = attemptsWithin(client, offer -> {});
+        addressesFail(client, host);
+        mailbox.loop.advance(1000);
+
+        assertEquals(List.of(0L, 5L, 15L, 35L, 75L, 155L, 315L, 615L, 915L), times);
+        assertTrue(host.tunnelsAsked.isEmpty());
+
+        client.stun = true;
+        mailbox.loop.advance(300);
+        assertEquals(1, host.tunnelsAsked.size());
+    }
+
+    @Test
+    public void hostThatIsNotAtTheMailbox_spendsNoMinute() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        host.setOnline(false);
+        List<Long> times = attemptsWithin(client, offer -> {});
+        addressesFail(client, host);
+        host.setOnline(true);
+        mailbox.loop.advance(5);
+
+        assertEquals(List.of(0L, 5L), times);
+        assertEquals(1, host.tunnelsAsked.size());
+    }
+
+    @Test
+    public void hostThatGivesNoAnswer_mayHaveBeenReached() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        mailbox.onAnswer = answer -> null;
+        List<Long> times = attemptsWithin(client, offer -> {});
+        addressesFail(client, host);
+        mailbox.loop.advance(900);
+
+        assertEquals(List.of(0L, 60L), times);
+    }
+
+    @Test
+    public void tunnelThatOpened_endsTheWait() {
         Client client = create("laptop");
         FakeMailbox.Host host = hostWithTunnels(client);
         client.refresh();
         addressesFail(client, host);
+        client.offers.get(0).listener.opened();
         mailbox.loop.advance(10);
+
+        addressesFail(client, host); // it is lost
+
+        assertEquals(2, client.offers.size());
+    }
+
+    @Test
+    public void tunnelThatOpensAndEndsAtOnce_waitsForTheMinute() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        List<Long> times = attemptsWithin(client, offer -> {
+            mailbox.loop.post(offer.listener::opened, 1000);
+            mailbox.loop.post(offer.listener::ended, 2000);
+        });
         addressesFail(client, host);
+        mailbox.loop.advance(130);
+
+        assertEquals(List.of(0L, 60L, 120L), times);
+    }
+
+    @Test
+    public void listThatIsOpenedAgain_goesOnWithWhatTheBackgroundEnded() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        client.stun = false;
         addressesFail(client, host);
-        mailbox.loop.advance(49);
+        client.offline = false; // or not on screen
+        mailbox.loop.advance(20);
         assertEquals(1, client.offers.size());
 
-        mailbox.loop.advance(1);
-        assertEquals(2, client.offers.size());
-        mailbox.loop.advance(600);
+        client.offline = true;
+        client.account.refresh();
         assertEquals(2, client.offers.size());
     }
 

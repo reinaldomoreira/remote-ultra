@@ -29,6 +29,7 @@ import com.limelight.remote_ultra.AccountFormat.Signed;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -340,6 +341,17 @@ public class AccountFormatTest {
 
         assertEquals(Json.parse(utf8(vectors.object("ring"), "text")).object("tunnel"), Json.parse(AccountFormat.tunnelOffer(AccountFormat.publicOf(mine),
                 List.of(new Address("203.0.113.7", 51234), new Address("2001:db8:1::7", 51235)), new int[] {50001, 50002, 50003, 50004, 50005, 50006}).write()));
+    }
+
+    @Test
+    public void publicAddresses_matchTheVectors() throws IOException {
+        for (Json row : AccountVectors.read("tunnel").objects("addresses")) {
+            String ip = row.text("ip");
+            // Not what a DNS server gives
+            if (row.number("port", 0) == 51234 && (AccountFormat.isIpv4(ip) || ip.contains(":")) && !ip.contains("%") && !ip.startsWith("::ffff:")) {
+                assertEquals(ip, row.flag("usable"), AccountFormat.isPublic(InetAddress.getByName(ip)));
+            }
+        }
     }
 
     @Test

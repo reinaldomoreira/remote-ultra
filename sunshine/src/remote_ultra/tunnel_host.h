@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // lib includes
 #include <boost/asio/ip/tcp.hpp>
@@ -20,12 +21,20 @@
 // local includes
 #include "mailbox_client.h"
 
+namespace tunnel {
+  struct Address;
+}
+
 namespace remote_ultra::tunnel_host {
   constexpr std::size_t max_tunnels = 16;  ///< Tunnels of this host.
   constexpr std::size_t max_per_device = 8;  ///< Tunnels of one device.
 
   /// How long any() stays true after the last tunnel: a request can still wait in the host when its connection is gone. Tests shorten it.
   inline std::chrono::steady_clock::duration closing_time = std::chrono::seconds {30};
+
+#ifdef SUNSHINE_TESTS
+  inline bool fail_to_start = false;  ///< Whether tunnels fail to start, as when the system gives no thread.
+#endif
 
   /**
    * @brief Tell whether this host may offer tunnels.
@@ -36,6 +45,14 @@ namespace remote_ultra::tunnel_host {
    * @return Whether it may. With the mailbox of a test, everything stays on this computer and needs neither of the others.
    */
   bool allowed(const std::optional<mailbox_client::origin_t> &origin, bool from_internet, std::string_view stun);
+
+  /**
+   * @brief Get the addresses of the STUN server.
+   *
+   * @param server Server, `name:port`.
+   * @return At most one for each family, and only public ones; none when it takes longer than 1 s.
+   */
+  std::vector<tunnel::Address> resolve_stun(std::string_view server);
 
   /**
    * @brief Open this end of a tunnel that a device asked for. Blocks up to 2 s.

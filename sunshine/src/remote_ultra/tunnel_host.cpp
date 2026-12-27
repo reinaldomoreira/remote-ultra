@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -98,16 +99,26 @@ namespace remote_ultra::tunnel_host {
        * @brief Keep a tunnel and start it, in this order: any() must be true before it carries anything.
        */
       void start(entry_t entry, const format::tunnel_keys_t &keys, std::vector<tunnel::Address> peer) {
-        {
-          const std::scoped_lock lock {mutex};
-          auto &tunnel = *entry.tunnel;
-          entries.push_back(std::move(entry));
-          tunnel.start(keys.host, keys.client, std::move(peer));
-        }
+        // First, so that nothing is open without it if the system gives no thread.
         if (!watcher.joinable()) {
           watcher = std::thread {[this]() {
             watch();
           }};
+        }
+        {
+          const std::scoped_lock lock {mutex};
+          entries.push_back(std::move(entry));
+          try {
+#ifdef SUNSHINE_TESTS
+            if (fail_to_start) {
+              throw std::system_error {std::make_error_code(std::errc::resource_unavailable_try_again)};
+            }
+#endif
+            entries.back().tunnel->start(keys.host, keys.client, std::move(peer));
+          } catch (...) {
+            entries.pop_back();
+            throw;
+          }
         }
         wake.notify_all();
       }
@@ -163,6 +174,7 @@ namespace remote_ultra::tunnel_host {
         std::vector<entry_t> ended;
         {
           const std::scoped_lock lock {mutex};
+          ended.reserve(entries.size());  // so that nothing can fail halfway
           const auto [first, last] = std::ranges::stable_partition(entries, [is_over](const entry_t &entry) {
             return !is_over(entry);
           });
@@ -185,7 +197,11 @@ namespace remote_ultra::tunnel_host {
             wake.wait(lock);
           } else if (wake.wait_for(lock, check_interval) == std::cv_status::timeout) {
             lock.unlock();
-            check();
+            try {
+              check();
+            } catch (const std::exception &) {
+              // Again at the next look.
+            }
             lock.lock();
           }
         }
@@ -260,38 +276,6 @@ namespace remote_ultra::tunnel_host {
     }
 
     /**
-     * @brief Get the addresses of the STUN server.
-     *
-     * @param server Server, `name:port`.
-     * @return At most one for each family; none when it takes too long.
-     */
-    std::vector<tunnel::Address> resolve(std::string_view server) {
-      const auto colon = server.find(':');
-      std::promise<std::vector<tunnel::Address>> promise;
-      auto result = promise.get_future();
-      // On its own, as nothing can interrupt the system's resolver.
-      std::thread {[promise = std::move(promise), name = std::string {server.substr(0, colon)}, port = std::string {server.substr(colon + 1)}]() mutable {
-        std::vector<tunnel::Address> found;
-        try {
-          boost::asio::io_context context;
-          boost::system::error_code ec;
-          for (const auto &entry : ip::udp::resolver {context}.resolve(name, port, ec)) {
-            const auto endpoint = entry.endpoint();
-            if (std::ranges::none_of(found, [&endpoint](const tunnel::Address &other) {
-                  return other.ip.contains(':') == endpoint.address().is_v6();
-                })) {
-              found.push_back({endpoint.address().to_string(), endpoint.port()});
-            }
-          }
-        } catch (const std::exception &) {
-          found.clear();
-        }
-        promise.set_value(std::move(found));
-      }}.detach();
-      return result.wait_for(resolve_time) == std::future_status::ready ? result.get() : std::vector<tunnel::Address> {};
-    }
-
-    /**
      * @brief Get the address where the services of this host listen.
      */
     std::string service_address() {
@@ -303,6 +287,33 @@ namespace remote_ultra::tunnel_host {
 
   bool allowed(const std::optional<mailbox_client::origin_t> &origin, bool from_internet, std::string_view stun) {
     return origin && (!origin->tls || (from_internet && !stun.empty()));
+  }
+
+  std::vector<tunnel::Address> resolve_stun(std::string_view server) {
+    const auto colon = server.find(':');
+    std::promise<std::vector<tunnel::Address>> promise;
+    auto result = promise.get_future();
+    // On its own, as nothing can interrupt the system's resolver.
+    std::thread {[promise = std::move(promise), name = std::string {server.substr(0, colon)}, port = std::string {server.substr(colon + 1)}]() mutable {
+      std::vector<tunnel::Address> found;
+      try {
+        boost::asio::io_context context;
+        boost::system::error_code ec;
+        for (const auto &entry : ip::udp::resolver {context}.resolve(name, port, ec)) {
+          const auto endpoint = entry.endpoint();
+          tunnel::Address address {endpoint.address().to_string(), endpoint.port()};
+          if (tunnel::usable(address, false) && std::ranges::none_of(found, [&endpoint](const tunnel::Address &other) {
+                return other.ip.contains(':') == endpoint.address().is_v6();
+              })) {
+            found.push_back(std::move(address));
+          }
+        }
+      } catch (const std::exception &) {
+        found.clear();
+      }
+      promise.set_value(std::move(found));
+    }}.detach();
+    return result.wait_for(resolve_time) == std::future_status::ready ? result.get() : std::vector<tunnel::Address> {};
   }
 
   json offer(std::string_view own_private, std::string_view sender, const std::string &certificate_pem, const json &request) {
@@ -332,7 +343,7 @@ namespace remote_ultra::tunnel_host {
         .host = true,
         .service_address = service_address(),
         .services = services,
-        .stun = test ? std::vector<tunnel::Address> {} : resolve(REMOTE_ULTRA_STUN),
+        .stun = test ? std::vector<tunnel::Address> {} : resolve_stun(REMOTE_ULTRA_STUN),
         .test = test,
         .changed = [](tunnel::State state, tunnel::End end) {
           if (state == tunnel::State::open) {
