@@ -107,7 +107,15 @@ public class Keyboard {
             });
         }
         // Clicks come from any thread
-        hooks.conn.clickListener = () -> handler.post(this::finishText);
+        hooks.conn.clickListener = () -> {
+            if (Looper.myLooper() == handler.getLooper()) {
+                sender.onClick();
+            }
+            else {
+                handler.post(sender::onClick); // shortcut: after this click, wait for it if such clicks come with a keyboard
+            }
+            handler.post(this::finishText);
+        };
         inputManager().registerInputDeviceListener(deviceListener, handler);
     }
 

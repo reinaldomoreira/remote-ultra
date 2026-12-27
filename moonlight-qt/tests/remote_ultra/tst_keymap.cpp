@@ -49,7 +49,7 @@ namespace {
     }
 
     // Everything the host gets for one key: "+LAlt/4" is the left Alt down, with the modifiers 1 Shift, 2 Ctrl, 4 Alt, 8 Meta
-    QString toHost(KeyMap& map, SDL_Scancode scancode, int mod, bool pressed = true, bool captured = true)
+    QString described(const QList<KeyMap::ModifierKey>& keys)
     {
         static const QHash<int, QString> names = {
             {SDL_SCANCODE_LCTRL, "LCtrl"}, {SDL_SCANCODE_RCTRL, "RCtrl"}, {SDL_SCANCODE_LALT, "LAlt"},
@@ -57,24 +57,25 @@ namespace {
             {SDL_SCANCODE_ESCAPE, "Esc"}, {SDL_SCANCODE_LEFT, "Left"}, {SDL_SCANCODE_RIGHT, "Right"},
             {SDL_SCANCODE_UP, "Up"}, {SDL_SCANCODE_DOWN, "Down"}};
         QStringList events;
-        const auto add = [&events](SDL_Scancode key, bool down, int with) {
-            const int bits = (with & KMOD_SHIFT ? 1 : 0) | (with & KMOD_CTRL ? 2 : 0) |
-                             (with & KMOD_ALT ? 4 : 0) | (with & KMOD_GUI ? 8 : 0);
-            events += (down ? "+" : "-") + names.value(key, "?") + "/" + QString::number(bits);
-        };
+        for (const auto& key : keys) {
+            const int bits = (key.mod & KMOD_SHIFT ? 1 : 0) | (key.mod & KMOD_CTRL ? 2 : 0) |
+                             (key.mod & KMOD_ALT ? 4 : 0) | (key.mod & KMOD_GUI ? 8 : 0);
+            events += (key.pressed ? "+" : "-") + names.value(key.scancode, "?") + "/" + QString::number(bits);
+        }
+        return events.join(' ');
+    }
+
+    QString toHost(KeyMap& map, SDL_Scancode scancode, int mod, bool pressed = true, bool captured = true)
+    {
         SDL_Keysym key = {};
         key.scancode = scancode;
         key.mod = (Uint16)mod;
         bool nonNormalized = false;
-        QList<KeyMap::ModifierKey> modifiers;
-        const bool sent = map.translate(key, pressed, captured, nonNormalized, modifiers);
-        for (const auto& modifier : modifiers) {
-            add(modifier.scancode, modifier.pressed, modifier.mod);
+        QList<KeyMap::ModifierKey> events;
+        if (map.translate(key, pressed, captured, nonNormalized, events)) {
+            events.append({key.scancode, pressed, key.mod});
         }
-        if (sent) {
-            add(key.scancode, pressed, key.mod);
-        }
-        return events.join(' ');
+        return described(events);
     }
 
     const Result swallowed = {false, SDL_SCANCODE_UNKNOWN, 0, false};
@@ -208,7 +209,8 @@ private slots:
             toHost(map, SDL_SCANCODE_LSHIFT, KMOD_LSHIFT);
             toHost(map, modifier, mod | KMOD_LSHIFT);
             QCOMPARE(toHost(map, SDL_SCANCODE_TAB, mod | KMOD_LSHIFT),
-                     "-" + usualName + "/1 +" + tabName + "/" + shifted + " +Tab/" + shifted);
+                     key == SDL_SCANCODE_LGUI ? QString("+LAlt/7 -RCtrl/5 +Tab/5")
+                                              : "-" + usualName + "/1 +" + tabName + "/" + shifted + " +Tab/" + shifted);
             toHost(map, SDL_SCANCODE_TAB, mod | KMOD_LSHIFT, false);
             toHost(map, SDL_SCANCODE_LSHIFT, mod, false);
             QCOMPARE(toHost(map, modifier, 0, false), "-" + tabName + "/0");
@@ -235,6 +237,40 @@ private slots:
         QCOMPARE(toHost(map, SDL_SCANCODE_TAB, mod, false), "-Tab/" + usualBit);
         QCOMPARE(toHost(map, SDL_SCANCODE_C, mod, false), "-C/" + usualBit);
         QCOMPARE(toHost(map, modifier, 0, false), "-" + usualName + "/0");
+    }
+
+    void noShiftWithOneModifierAloneOnTheWayBack()
+    {
+        KeyMap map(Os::MacOS, Os::Windows, true, false);
+        toHost(map, SDL_SCANCODE_LGUI, KMOD_LGUI);
+        toHost(map, SDL_SCANCODE_TAB, KMOD_LGUI);
+        toHost(map, SDL_SCANCODE_LSHIFT, KMOD_LGUI | KMOD_LSHIFT);
+        QCOMPARE(toHost(map, SDL_SCANCODE_C, KMOD_LGUI | KMOD_LSHIFT), QString("+RCtrl/7 -LAlt/3 +C/3"));
+        QCOMPARE(toHost(map, SDL_SCANCODE_LGUI, KMOD_LSHIFT, false), QString("-RCtrl/1"));
+    }
+
+    void mouseButtonSwapsBackAfterABrowserTabOnly_data() { tabModifier_data(); }
+
+    void mouseButtonSwapsBackAfterABrowserTabOnly()
+    {
+        QFETCH(Os, client);
+        QFETCH(Os, host);
+        QFETCH(int, key);
+        QFETCH(int, mod);
+        QFETCH(QString, usual);
+        QFETCH(QString, withTab);
+        const bool browser = key == SDL_SCANCODE_LCTRL;
+        KeyMap map(client, host, true, false);
+        QList<KeyMap::ModifierKey> before;
+        toHost(map, (SDL_Scancode)key, mod);
+        map.mousePressed((Uint16)mod, before);
+        QCOMPARE(described(before), QString()); // no Tab yet
+
+        toHost(map, SDL_SCANCODE_TAB, mod);
+        map.mousePressed((Uint16)mod, before);
+        QCOMPARE(described(before), browser ? QString("-LCtrl/0 +LGui/8") : QString());
+        QCOMPARE(toHost(map, (SDL_Scancode)key, 0, false),
+                 "-" + (browser ? usual : withTab).section('/', 0, 0) + "/0");
     }
 
     void escAndArrowsKeepTheModifierOfAWindowSwitch_data() { tabModifier_data(); }

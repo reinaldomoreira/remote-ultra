@@ -233,15 +233,20 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
     QList<KeyMap::ModifierKey> modifierKeys;
     const bool send = m_KeyMap.translate(event->keysym, event->state == SDL_PRESSED, isSystemKeyCaptureActive(),
                                          shouldNotConvertToScanCodeOnServer, modifierKeys);
-    for (const auto& key : std::as_const(modifierKeys)) {
-        SDL_KeyboardEvent modifierEvent = *event;
-        modifierEvent.state = key.pressed ? SDL_PRESSED : SDL_RELEASED;
-        modifierEvent.keysym.scancode = key.scancode;
-        modifierEvent.keysym.mod = key.mod;
-        sendKeyEvent(&modifierEvent, false);
-    }
+    sendModifierKeys(modifierKeys);
     if (send) {
         sendKeyEvent(event, shouldNotConvertToScanCodeOnServer);
+    }
+}
+
+void SdlInputHandler::sendModifierKeys(const QList<KeyMap::ModifierKey>& keys)
+{
+    for (const auto& key : keys) {
+        SDL_KeyboardEvent event = {};
+        event.state = key.pressed ? SDL_PRESSED : SDL_RELEASED;
+        event.keysym.scancode = key.scancode;
+        event.keysym.mod = key.mod;
+        sendKeyEvent(&event, false);
     }
 }
 

@@ -96,6 +96,11 @@ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
     if (m_AbsoluteMouseMode && event->state == SDL_PRESSED) {
         sendPositionIfOld(event->timestamp, event->x, event->y);
     }
+    if (event->state == SDL_PRESSED) {
+        QList<KeyMap::ModifierKey> modifierKeys;
+        m_KeyMap.mousePressed((Uint16)SDL_GetModState(), modifierKeys);
+        sendModifierKeys(modifierKeys);
+    }
     LiSendMouseButtonEvent(event->state == SDL_PRESSED ?
                                BUTTON_ACTION_PRESS :
                                BUTTON_ACTION_RELEASE,
