@@ -63,7 +63,7 @@ public class Keyboard {
         @Override
         public void onInputDeviceRemoved(int deviceId) {
             if (deviceId == lastDevice) {
-                sender.releaseHolder(KeySender.DEVICE);
+                sender.releaseDevice();
             }
         }
 
@@ -195,14 +195,14 @@ public class Keyboard {
             onSoftKey(key, down, flags, modifiers);
         }
         else if (!down) {
-            sender.release(KeySender.DEVICE, key);
+            sender.releaseDevice(key);
         }
         else if (event.getRepeatCount() == 0) { // the host repeats keys itself
             if (KeyMap.modifierOf(key) != KeyboardPacket.MODIFIER_SHIFT) {
                 finishText();
             }
             lastDevice = event.getDeviceId();
-            sender.press(KeySender.DEVICE, key, flags, modifiers);
+            sender.pressDevice(key, flags, modifiers, host);
         }
         return true;
     }

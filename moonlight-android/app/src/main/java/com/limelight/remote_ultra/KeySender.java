@@ -31,6 +31,7 @@ final class KeySender {
 
     // Who holds a key. It is up on the host when nobody does.
     static final int DEVICE = 1, BAR = 2, TYPING = 4, SOFT = 8;
+    private static final int WITH_TAB = 16; // instead of DEVICE, for the modifier that a Mac needs with Tab
 
     // The protocol library drops what does not fit in its queue of 150 packets, releases included
     static final int EVENTS_PER_WINDOW = 50;
@@ -85,6 +86,73 @@ final class KeySender {
         if (KeyMap.modifierOf(key) == 0) {
             releaseBarModifiers(false);
         }
+    }
+
+    /**
+     * A key of a hardware keyboard, after {@link KeyMap#swapForHost}. As in the desktop's keymap.cpp, Alt+Tab is Cmd+Tab
+     * on a Mac and Ctrl+Tab stays, so the modifier that is down there changes for Tab, and back for another key.
+     */
+    void pressDevice(int key, byte flags, byte modifiers, KeyMap.Os host) {
+        final boolean tab = key == KeyMap.TAB;
+        int withTab = keyWithTab();
+        if (withTab != 0) {
+            final int usual = usualFor(withTab);
+            // Not down any more, or pressed anew: its release never came
+            final boolean down = key != usual && (modifiers & KeyMap.modifierOf(usual)) != 0;
+            if (!down || !(tab || KeyMap.modifierOf(key) == KeyboardPacket.MODIFIER_SHIFT)) {
+                release(WITH_TAB, withTab);
+                withTab = 0;
+                if (down) {
+                    press(DEVICE, usual, (byte) 0, (byte) 0);
+                }
+            }
+        }
+        if (tab && withTab == 0 && host == KeyMap.Os.MACOS) {
+            final int shortcut = (modifiers | modifiersDown()) & KeyMap.SHORTCUT;
+            for (int candidate : new int[]{KeyMap.LEFT_WIN, KeyMap.LEFT_CTRL}) {
+                final int usual = usualFor(candidate);
+                final Held entry = held.get(usual);
+                // With a second modifier it is another shortcut
+                if (entry != null && entry.holders == DEVICE && shortcut == KeyMap.modifierOf(usual)) {
+                    release(DEVICE, usual);
+                    press(WITH_TAB, candidate, (byte) 0, (byte) 0);
+                    withTab = candidate;
+                    break;
+                }
+            }
+        }
+        if (withTab != 0) {
+            modifiers = (byte) (modifiers & ~KeyMap.modifierOf(usualFor(withTab)));
+        }
+        press(DEVICE, key, flags, modifiers);
+    }
+
+    void releaseDevice(int key) {
+        final int withTab = keyWithTab();
+        if (withTab != 0 && key == usualFor(withTab)) {
+            release(WITH_TAB, withTab);
+        }
+        release(DEVICE, key);
+    }
+
+    /** The keyboard went away. */
+    void releaseDevice() {
+        releaseHolder(DEVICE);
+        releaseHolder(WITH_TAB);
+    }
+
+    private int keyWithTab() {
+        for (Map.Entry<Integer, Held> entry : held.entrySet()) {
+            if ((entry.getValue().holders & WITH_TAB) != 0) {
+                return entry.getKey();
+            }
+        }
+        return 0;
+    }
+
+    /** What a Mac gets with other keys from the modifier that is this one with Tab: Option for Alt, Command for Ctrl. */
+    private static int usualFor(int withTab) {
+        return withTab == KeyMap.LEFT_WIN ? KeyMap.LEFT_ALT : KeyMap.LEFT_WIN;
     }
 
     void tap(int key, byte flags, byte modifiers) {
