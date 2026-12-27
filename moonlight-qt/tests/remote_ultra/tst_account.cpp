@@ -70,6 +70,7 @@ public:
     bool pins = true; // whether the computers' certificates are the ones known
     bool answers = true; // whether one of their addresses does
     QList<QByteArray> tunnels; // to which computers
+    int closings = 0; // of all tunnels
 
     QString words, code; // of the last sheet
     bool answersSheet = true, keepsWords = true;
@@ -116,6 +117,7 @@ private:
             return client->pins;
         };
         config.openTunnel = [client](const QSslCertificate& certificate) { client->tunnels.append(certificate.toDer()); };
+        config.closeTunnels = [client] { client->closings++; };
         config.now = [] { return s_Now; };
         config.steady = [] { return s_Steady; };
         config.setting = "account-" + name;
@@ -1548,6 +1550,28 @@ private slots:
 
         QTRY_VERIFY(!host.received.isEmpty() && !changed.isEmpty()); // the answer has been handled
         QCOMPARE(int(client->tunnels.size()), tunnels);
+    }
+
+    void leavingClosesTheTunnels()
+    {
+        const auto client = create("laptop");
+        client->closings = 0;
+
+        client->leave();
+
+        QCOMPARE(client->closings, 1);
+    }
+
+    void accountThatAnotherWindowLeftClosesTheTunnels()
+    {
+        const auto client = create("laptop");
+        client->closings = 0;
+        QSettings().remove("account-laptop");
+        s_Steady += 60;
+
+        client->refresh();
+
+        QCOMPARE(client->closings, 1);
     }
 
     void logHasNoSecrets()

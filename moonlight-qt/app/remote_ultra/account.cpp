@@ -346,6 +346,9 @@ void Account::load()
         state = State();
         m_Damaged = true;
     }
+    if (!m_State.list.isEmpty() && state.device != m_State.device && m_Config.closeTunnels) { // another window left the account
+        m_Config.closeTunnels();
+    }
     if (state.list != m_State.list) {
         m_Generation++;
         m_Others.clear();
@@ -390,6 +393,9 @@ bool Account::save(const State& state)
 void Account::erase(const QString& code)
 {
     m_Generation++;
+    if (m_Config.closeTunnels) {
+        m_Config.closeTunnels();
+    }
     QSettings settings;
     settings.sync();
     const Secret saved = settings.value(m_Config.setting).toByteArray();

@@ -131,7 +131,7 @@ TunnelPath::TunnelPath(const Config& config, QObject* parent)
           }
           return complete;
       }()),
-      m_Mailbox(config.mailbox)
+      m_Mailbox(std::make_unique<MailboxClient>(config.mailbox))
 {
     s_Instance = this;
 }
@@ -150,6 +150,28 @@ TunnelPath::~TunnelPath()
     opened.clear();
     m_Open.clear();
     m_Attempts.clear();
+}
+
+void TunnelPath::closeAll()
+{
+    m_Mailbox = std::make_unique<MailboxClient>(m_Config.mailbox); // drops the requests
+    m_Waiting.clear();
+    for (const auto& attempt : m_Attempts.values()) {
+        attempt->key = Secret();
+        attempt->device = Secret();
+        drop(attempt);
+    }
+    for (const auto& attempt : m_Open.values()) {
+        changed(attempt, tunnel::State::ended, tunnel::End::closed);
+    }
+    QMutexLocker lock(&s_Lock);
+    s_Refused.clear();
+}
+
+// False once closeAll() dropped it
+bool TunnelPath::isCurrent(const std::shared_ptr<Attempt>& attempt) const
+{
+    return m_Attempts.value(attempt->host["key"].toString()) == attempt;
 }
 
 // MailboxClient::address() allows such an address only on this computer
@@ -263,6 +285,9 @@ void TunnelPath::resolve(std::function<void(const Addresses&)> done)
 
 void TunnelPath::prepare(const std::shared_ptr<Attempt>& attempt, const Addresses& stun)
 {
+    if (!isCurrent(attempt)) {
+        return;
+    }
     tunnel::Config config;
     config.stun = stun;
     config.test = isTest();
@@ -277,6 +302,10 @@ void TunnelPath::prepare(const std::shared_ptr<Attempt>& attempt, const Addresse
         const std::shared_ptr<tunnel::Tunnel> tunnel = tunnel::Tunnel::create(config);
         const Addresses candidates = tunnel ? tunnel->candidates() : Addresses();
         QMetaObject::invokeMethod(this, [this, attempt, tunnel, candidates]() {
+            if (!isCurrent(attempt)) {
+                release(tunnel);
+                return;
+            }
             attempt->tunnel = tunnel;
             if (candidates.empty()) {
                 fail(attempt, tunnel ? tunnel::End::no_path : tunnel::End::error);
@@ -300,7 +329,7 @@ void TunnelPath::ask(const std::shared_ptr<Attempt>& attempt, const Addresses& c
         ports[QLatin1String(NAMES[i])] = local[i];
     }
     const QJsonObject offer { { "key", hex(publicOf(KeyType::Agree, attempt->key)) }, { "candidates", addresses }, { "ports", ports } };
-    m_Mailbox.ask(attempt->device, attempt->host, { { "type", "ring" }, { "list_version", attempt->listVersion }, { "tunnel", offer } }, m_Config.now(),
+    m_Mailbox->ask(attempt->device, attempt->host, { { "type", "ring" }, { "list_version", attempt->listVersion }, { "tunnel", offer } }, m_Config.now(),
                   [this, attempt](const QJsonObject& answer) { take(attempt, answer); });
 }
 
@@ -331,7 +360,7 @@ void TunnelPath::take(const std::shared_ptr<Attempt>& attempt, const QJsonObject
 void TunnelPath::changed(const std::shared_ptr<Attempt>& attempt, tunnel::State state, tunnel::End end)
 {
     const QString key = attempt->host["key"].toString();
-    const bool attempting = m_Attempts.value(key) == attempt;
+    const bool attempting = isCurrent(attempt);
     if (state == tunnel::State::open && attempting) {
         const tunnel::Ports ports = attempt->tunnel->ports();
         {

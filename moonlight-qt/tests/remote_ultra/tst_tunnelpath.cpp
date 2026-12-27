@@ -447,6 +447,47 @@ private slots:
         QCOMPARE(computer.uniqueAddresses(), QVector<NvAddress>({ NvAddress(QString("192.0.2.7"), 47989) }));
     }
 
+    void closingEndsAnOpenTunnel()
+    {
+        openOne();
+
+        m_Path->closeAll();
+
+        QTRY_VERIFY(!FakeTunnel::last);
+        QVERIFY(!TunnelPath::lost("127.0.0.1", 50001));
+    }
+
+    void closingEndsAnAttempt()
+    {
+        QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
+        start();
+
+        m_Path->closeAll();
+
+        QTRY_VERIFY(!FakeTunnel::last);
+        QVERIFY(failed.isEmpty() && m_Added.isEmpty());
+    }
+
+    void closingWhileTheAddressesAreAskedSendsNothing()
+    {
+        m_Path->open(certificate());
+        m_Path->closeAll(); // what the other thread made waits for this one
+
+        QTRY_VERIFY(FakeTunnel::created == 1 && !FakeTunnel::last);
+        QVERIFY(m_Rings.isEmpty());
+    }
+
+    void closingDropsTheQuestionToTheHost()
+    {
+        m_Mailbox->onRequest = [this](QByteArray&) { m_Path->closeAll(); };
+
+        m_Path->open(certificate());
+
+        QTRY_COMPARE(m_Rings.size(), 1);
+        QTRY_VERIFY(!FakeTunnel::last);
+        QVERIFY(m_Added.isEmpty());
+    }
+
     void newTunnelReplacesTheOneThatEnded()
     {
         openOne();

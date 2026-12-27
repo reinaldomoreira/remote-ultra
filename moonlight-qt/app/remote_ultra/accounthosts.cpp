@@ -124,6 +124,7 @@ void Account::registerType()
         };
         auto tunnels = TunnelPath::of(manager);
         config.openTunnel = [tunnels](const QSslCertificate& certificate) { tunnels->open(certificate); };
+        config.closeTunnels = [tunnels] { tunnels->closeAll(); };
 
         auto account = new Account(config);
         if (account->available()) {

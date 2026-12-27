@@ -61,6 +61,8 @@ public:
     void open(const QSslCertificate& certificate);
     // None of the saved addresses answers either
     void wentOffline(const QSslCertificate& certificate);
+    // Ends all, also those on their way, and forgets their keys. For an account that is gone
+    void closeAll();
     // computers: what openComputers() gave
     void openAgain(const QByteArray& computers);
 
@@ -93,9 +95,10 @@ private:
     void fail(const std::shared_ptr<Attempt>& attempt, tunnel::End end);
     void release(std::shared_ptr<tunnel::Tunnel> tunnel);
     bool isTest() const;
+    bool isCurrent(const std::shared_ptr<Attempt>& attempt) const;
 
     const Config m_Config;
-    MailboxClient m_Mailbox;
+    std::unique_ptr<MailboxClient> m_Mailbox; // its requests hold keys
     QThreadPool m_Pool; // for what blocks
     // By the host's key
     QHash<QString, std::shared_ptr<Attempt>> m_Attempts; // until they open or fail

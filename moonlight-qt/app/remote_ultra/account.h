@@ -71,6 +71,8 @@ public:
                            const std::function<void(bool answered)>& done)> addHost;
         // Called when none did, or the computer has none
         std::function<void(const QSslCertificate& certificate)> openTunnel;
+        // Called when the account is gone from this device
+        std::function<void()> closeTunnels;
         std::function<qint64()> now; // UTC seconds
         std::function<qint64()> steady; // seconds of a clock that nobody sets
         QString setting = "account"; // where it is saved
