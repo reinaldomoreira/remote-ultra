@@ -107,7 +107,7 @@ void Invite::send(bool first)
         : write({ { "type", "open" }, { "id", parse(m_Session.ask)["id"] }, { "nonce", hex(m_Session.nonce) } });
     const InviteKeys keys = inviteKeys(m_Session.code);
     m_Config.post(keys.topic, sealShared(INVITE, keys.request, text), guarded([this, first](int status, const QByteArray& body) {
-        if (status != 0 && !m_Answered) {
+        if (status > 0 && !m_Answered) {
             m_Answered = true;
             m_Silent = false;
             emit changed();

@@ -139,6 +139,8 @@ Account::Account(const Config& config, QObject* parent)
     m_Pool.setMaxThreadCount(1);
     m_Tick.setInterval(1000);
     connect(&m_Tick, &QTimer::timeout, this, &Account::tick);
+    m_Retry.setInterval(1000);
+    connect(&m_Retry, &QTimer::timeout, this, &Account::retry);
     if (available()) {
         load();
     }
@@ -346,6 +348,9 @@ void Account::load()
         state = State();
         m_Damaged = true;
     }
+    if (!m_State.list.isEmpty() && state.device != m_State.device && m_Config.closeTunnels) { // another window left the account
+        m_Config.closeTunnels();
+    }
     if (state.list != m_State.list) {
         m_Generation++;
         m_Others.clear();
@@ -390,6 +395,9 @@ bool Account::save(const State& state)
 void Account::erase(const QString& code)
 {
     m_Generation++;
+    if (m_Config.closeTunnels) {
+        m_Config.closeTunnels();
+    }
     QSettings settings;
     settings.sync();
     const Secret saved = settings.value(m_Config.setting).toByteArray();
@@ -413,6 +421,7 @@ void Account::erase(const QString& code)
     m_Codes.clear();
     m_Sent.clear();
     m_Rung.clear();
+    m_Turns = Turns();
     m_Located.clear();
     m_OtherCertificate.clear();
     m_UpToDate.clear();
@@ -483,9 +492,30 @@ void Account::hostUnreachable(const QSslCertificate& certificate)
         return;
     }
     const QJsonObject host = withCertificate(list(), QString::fromLatin1(certificate.toDer().toBase64()));
-    const auto last = m_Rung.constFind(host["key"].toString());
-    if (host["kind"] == "host" && (last == m_Rung.constEnd() || m_Config.steady() - *last >= REFRESH_SECONDS)) {
+    if (host["kind"] != "host") {
+        return;
+    }
+    if (m_Turns.mayStart(host["key"].toString(), m_Config.steady())) {
         ring(host);
+    }
+    m_Turns.want(host["key"].toString()); // once more after the minute, if it is still away
+    m_Retry.start();
+}
+
+void Account::retry()
+{
+    if (m_State.list.isEmpty() || !Internet::allowed()) {
+        m_Turns.wantNone();
+    }
+    const QStringList due = m_Turns.take(m_Config.steady());
+    for (const QString& key : due) {
+        const QJsonObject host = deviceOf(list(), key);
+        if (host["kind"] == "host" && m_Config.isOffline && m_Config.isOffline(QSslCertificate(der(host), QSsl::Der))) {
+            ring(host);
+        }
+    }
+    if (!m_Turns.isWaiting()) {
+        m_Retry.stop();
     }
 }
 
@@ -493,8 +523,16 @@ void Account::ring(const QJsonObject& host)
 {
     const QString key = host["key"].toString();
     m_Rung[key] = m_Config.steady();
+    m_Turns.started(key, m_Config.steady());
     ask(host, { { "type", "ring" }, { "list_version", versionOf(list()) } }, [this, host, key](const QJsonObject& answer) {
         heard(key, answer["code"].toString());
+        if (answer["unreached"].toBool()) {
+            m_Turns.missed(key, m_Config.steady());
+            m_Retry.start();
+        }
+        else {
+            m_Turns.reached(key);
+        }
         const QJsonObject mine = list();
         if (deviceOf(mine, key)["kind"] != "host") {
             return; // it left meanwhile

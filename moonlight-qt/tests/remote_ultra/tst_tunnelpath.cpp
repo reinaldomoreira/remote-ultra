@@ -102,6 +102,21 @@ class TestTunnelPath : public QObject
         QTRY_COMPARE(m_Added.size(), added + 1);
     }
 
+    // For an attempt that never reaches the host
+    void waitForAMiss(int created)
+    {
+        QTRY_VERIFY(FakeTunnel::created == created && !FakeTunnel::last);
+        QCoreApplication::processEvents();
+    }
+
+    void refuse(QSignalSpy& failed)
+    {
+        const auto before = failed.size();
+        QTRY_VERIFY(FakeTunnel::last && FakeTunnel::last->state == tunnel::State::probing);
+        FakeTunnel::last->change(tunnel::State::ended, tunnel::End::no_path);
+        QTRY_COMPARE(failed.size(), before + 1);
+    }
+
 private slots:
     void initTestCase()
     {
@@ -295,6 +310,47 @@ private slots:
         QCOMPARE(m_Mailbox->connections, 0);
     }
 
+    void asksOnlyPublicStunServers()
+    {
+        const auto servers = TunnelPath::stunServers({ QHostAddress("127.0.0.1"), QHostAddress("::1"), QHostAddress("203.0.113.7"),
+                                                       QHostAddress("203.0.113.8") }, 3478);
+
+        QCOMPARE(int(servers.size()), 1);
+        QCOMPARE(QString::fromStdString(servers[0].ip), QString("203.0.113.7"));
+        QCOMPARE(int(servers[0].port), 3478);
+    }
+
+    void launchedProcessReplacesATunnelThatEnded()
+    {
+        m_Path->openAgain(fingerprints());
+        QTRY_VERIFY(FakeTunnel::last && FakeTunnel::last->state == tunnel::State::probing);
+        FakeTunnel::last->change(tunnel::State::open);
+        QTRY_COMPARE(m_Added.size(), 1);
+        FakeTunnel::last->change(tunnel::State::ended, tunnel::End::silent);
+        QTRY_VERIFY(!FakeTunnel::last);
+
+        m_Steady += 60;
+        m_Path->retry();
+
+        QTRY_COMPARE(m_Rings.size(), 2);
+    }
+
+    void launchedProcessLooksAgainAfterItsComputerWasOnline()
+    {
+        QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
+        m_Path->openAgain(fingerprints());
+        refuse(failed);
+        m_Online = true;
+        m_Steady += 60;
+        m_Path->retry();
+
+        m_Online = false;
+        m_Steady += 60;
+        m_Path->retry();
+
+        QTRY_COMPARE(m_Rings.size(), 2);
+    }
+
     void waitsForTheSavedAddresses()
     {
         m_Online = std::nullopt;
@@ -316,20 +372,146 @@ private slots:
         QCOMPARE(FakeTunnel::created, 0);
     }
 
-    void triesOnceAMinute()
+    void waitsForTheMinute()
     {
         QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
-        start();
-        FakeTunnel::last->change(tunnel::State::ended, tunnel::End::no_path);
-        QTRY_COMPARE(failed.size(), 1);
+        m_Path->open(certificate());
+        refuse(failed);
 
         m_Steady += 59;
         m_Path->open(certificate());
+        m_Path->retry();
         QCOMPARE(FakeTunnel::created, 1);
         m_Steady += 1;
+        m_Path->retry();
+
+        QTRY_COMPARE(m_Rings.size(), 2);
+    }
+
+    void networksThatRefuseGetOneMoreAttempt()
+    {
+        QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
+        m_Path->open(certificate());
+        refuse(failed);
+        m_Steady += 60;
+        m_Path->retry();
+        refuse(failed);
+
+        m_Steady += 600;
+        m_Path->retry();
+
+        QCOMPARE(FakeTunnel::created, 2);
+    }
+
+    void launchedProcessGoesOnTrying()
+    {
+        QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
+        m_Path->openAgain(fingerprints());
+        for (int i = 0; i < 3; i++) {
+            refuse(failed);
+            m_Steady += 60;
+            m_Path->retry();
+        }
+
+        QTRY_COMPARE(m_Rings.size(), 4);
+    }
+
+    void computerThatCameBackGetsNoMoreAttempts()
+    {
+        QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
+        m_Path->open(certificate());
+        refuse(failed);
+
+        m_Online = true;
+        m_Steady += 60;
+        m_Path->retry();
+
+        QCOMPARE(FakeTunnel::created, 1);
+    }
+
+    void attemptWithoutANetworkIsRepeatedSoon()
+    {
+        FakeTunnel::candidates.clear(); // no STUN server answered
+        QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
+        m_Path->open(certificate());
+        waitForAMiss(1);
+
+        int created = 1;
+        for (const int wait : { 5, 10, 20, 40, 80, 160, 300, 300 }) {
+            m_Steady += wait - 1;
+            m_Path->retry();
+            QCOMPARE(FakeTunnel::created, created);
+            m_Steady += 1;
+            m_Path->retry();
+            waitForAMiss(++created);
+        }
+
+        QVERIFY(failed.isEmpty()); // it says nothing about the networks
+        QVERIFY(!TunnelPath::refused(certificate()));
+        QVERIFY(m_Rings.isEmpty());
+    }
+
+    void attemptThatFoundNobodyIsRepeatedSoon()
+    {
+        const auto members = std::exchange(m_Mailbox->members, {});
+        m_Path->open(certificate());
+        waitForAMiss(1);
+        m_Mailbox->members = members;
+
+        m_Steady += 5;
+        m_Path->retry();
+
+        QTRY_COMPARE(m_Rings.size(), 1);
+    }
+
+    void attemptThatMayHaveArrivedCounts()
+    {
+        m_Mailbox->members.clear();
+        m_Mailbox->members.insert(m_Host["topic"].toString(), [](const QByteArray&) { return QByteArray(); }); // 504
+        m_Path->open(certificate());
+        waitForAMiss(1);
+
+        m_Steady += 59;
+        m_Path->retry();
+
+        QCOMPARE(FakeTunnel::created, 1);
+    }
+
+    void tunnelThatOpenedLiftsTheLimit()
+    {
+        openOne();
+        m_Online = true;
+        FakeTunnel::last->change(tunnel::State::ended, tunnel::End::moved);
+        QTRY_VERIFY(!FakeTunnel::last);
+
+        m_Online = false;
         m_Path->open(certificate());
 
         QTRY_COMPARE(m_Rings.size(), 2);
+    }
+
+    void tunnelThatNobodyUsedKeepsTheLimit()
+    {
+        openOne();
+        FakeTunnel::last->change(tunnel::State::ended, tunnel::End::silent);
+        QTRY_VERIFY(!FakeTunnel::last);
+
+        m_Path->open(certificate());
+
+        QCOMPARE(FakeTunnel::created, 1);
+    }
+
+    void closingForgetsWhatWaits()
+    {
+        FakeTunnel::candidates.clear();
+        m_Path->open(certificate());
+        waitForAMiss(1);
+
+        m_Path->closeAll();
+        m_Steady += 600;
+        m_Path->retry();
+
+        QCOMPARE(FakeTunnel::created, 1);
     }
 
     void launchedProcessDoesNotWaitForOtherAddresses()
@@ -354,18 +536,6 @@ private slots:
         QVERIFY(m_Added.isEmpty());
         const ConnectionPath path { ConnectionPath::Kind::NotReachable, {}, true };
         QCOMPARE(path.explanation("1;v4=unmapped;v6=none"), QString("These two networks don't allow a direct connection. A VPN works."));
-    }
-
-    void noPublicAddressIsAFailureOfTheNetworks()
-    {
-        FakeTunnel::candidates.clear();
-        QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
-
-        m_Path->open(certificate());
-
-        QTRY_COMPARE(failed.size(), 1);
-        QVERIFY(TunnelPath::refused(certificate()));
-        QVERIFY(m_Rings.isEmpty());
     }
 
     void hostWithoutATunnelIsNoFailure_data()
@@ -429,6 +599,7 @@ private slots:
         TunnelPath::giveAddress(computer);
 
         QCOMPARE(computer.uniqueAddresses().size(), 1);
+        QVERIFY(computer.uniqueAddresses().first().address() != "127.0.0.1"); // which a user may type
         QCOMPARE(computer.serverCert, certificate()); // what the account finds it by
         computer.serialize(settings, false);
         for (const char* address : { "localaddress", "remoteaddress", "ipv6address", "manualaddress" }) {
@@ -445,6 +616,59 @@ private slots:
         TunnelPath::giveAddress(computer);
 
         QCOMPARE(computer.uniqueAddresses(), QVector<NvAddress>({ NvAddress(QString("192.0.2.7"), 47989) }));
+    }
+
+    void closingEndsAnOpenTunnel()
+    {
+        openOne();
+
+        m_Path->closeAll();
+
+        QTRY_VERIFY(!FakeTunnel::last);
+        QVERIFY(!TunnelPath::lost("127.0.0.1", 50001));
+    }
+
+    void tunnelEndsWhenContactWithTheInternetIsTurnedOff()
+    {
+        openOne();
+        m_Path->internetChanged();
+        QVERIFY(FakeTunnel::last);
+
+        StreamingPreferences::get()->contactInternet = false;
+        m_Path->internetChanged();
+
+        QTRY_VERIFY(!FakeTunnel::last);
+    }
+
+    void closingEndsAnAttempt()
+    {
+        QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
+        start();
+
+        m_Path->closeAll();
+
+        QTRY_VERIFY(!FakeTunnel::last);
+        QVERIFY(failed.isEmpty() && m_Added.isEmpty());
+    }
+
+    void closingWhileTheAddressesAreAskedSendsNothing()
+    {
+        m_Path->open(certificate());
+        m_Path->closeAll(); // what the other thread made waits for this one
+
+        QTRY_VERIFY(FakeTunnel::created == 1 && !FakeTunnel::last);
+        QVERIFY(m_Rings.isEmpty());
+    }
+
+    void closingDropsTheQuestionToTheHost()
+    {
+        m_Mailbox->onRequest = [this](QByteArray&) { m_Path->closeAll(); };
+
+        m_Path->open(certificate());
+
+        QTRY_COMPARE(m_Rings.size(), 1);
+        QTRY_VERIFY(!FakeTunnel::last);
+        QVERIFY(m_Added.isEmpty());
     }
 
     void newTunnelReplacesTheOneThatEnded()

@@ -3,6 +3,7 @@
 #include "accountformat.h"
 #include "backend/nvaddress.h"
 #include "mailboxclient.h"
+#include "turns.h"
 
 #include "../../../tunnel/tunnel.h"
 
@@ -11,6 +12,7 @@
 #include <QSet>
 #include <QSslCertificate>
 #include <QThreadPool>
+#include <QTimer>
 #include <QUrl>
 
 #include <functional>
@@ -57,12 +59,22 @@ public:
     // Once the saved computers are loaded. Opens the tunnels that the variable names, if it is set
     static void openInherited(ComputerManager* manager);
 
-    // Call it when none of the addresses that the computer gave answered. Once a minute for each computer
+    // Call it when none of the addresses that the computer gave answered. At most once a minute for each computer: before that
+    // it waits. An attempt that can't have reached the computer is repeated sooner
     void open(const QSslCertificate& certificate);
     // None of the saved addresses answers either
     void wentOffline(const QSslCertificate& certificate);
+    // Ends all, also those on their way, and forgets their keys. For an account that is gone
+    void closeAll();
+    // Call it when the user changed whether servers on the internet may be contacted
+    void internetChanged();
     // computers: what openComputers() gave
     void openAgain(const QByteArray& computers);
+
+    // The first public address of each family
+    static std::vector<tunnel::Address> stunServers(const QList<QHostAddress>& found, quint16 port);
+    // Starts what waits for its time. A timer calls it
+    void retry();
 
     static bool owns(const QString& address, quint16 port);
     // Whether it is of a tunnel that ended, and not because the host closed it
@@ -90,16 +102,23 @@ private:
     void take(const std::shared_ptr<Attempt>& attempt, const QJsonObject& answer);
     void changed(const std::shared_ptr<Attempt>& attempt, tunnel::State state, tunnel::End end);
     void drop(const std::shared_ptr<Attempt>& attempt);
+    void miss(const std::shared_ptr<Attempt>& attempt);
+    void want(const QString& key);
+    void repeatOnce(const QString& key);
     void fail(const std::shared_ptr<Attempt>& attempt, tunnel::End end);
     void release(std::shared_ptr<tunnel::Tunnel> tunnel);
     bool isTest() const;
+    bool isCurrent(const std::shared_ptr<Attempt>& attempt) const;
 
     const Config m_Config;
-    MailboxClient m_Mailbox;
+    std::unique_ptr<MailboxClient> m_Mailbox; // its requests hold keys
     QThreadPool m_Pool; // for what blocks
     // By the host's key
     QHash<QString, std::shared_ptr<Attempt>> m_Attempts; // until they open or fail
     QHash<QString, std::shared_ptr<Attempt>> m_Open;
-    QHash<QString, qint64> m_Tried;
+    Turns m_Turns;
+    QSet<QString> m_Repeated; // no more attempts until open()
+    QSet<QString> m_Inherited; // of openAgain(): tried as long as this process looks for its computer
+    QTimer m_Retry;
     QSet<QSslCertificate> m_Waiting; // for wentOffline()
 };

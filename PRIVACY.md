@@ -27,8 +27,9 @@ portable copies.
 
 With the [optional account](#the-optional-account-not-available-yet), not available yet, there will be one more:
 `stun.cloudflare.com`, of Cloudflare, which already runs the account's server. The app asks it for this computer's public
-address when none of the addresses of a computer of the account answers, once a minute at most for each computer, and when a
-stream window opens to one that was reached this way. It gets nothing else. The other computer gets that address, sealed, and both
+address when none of the addresses of a computer of the account answers, and when a stream window opens to one that was
+reached this way: once a minute at most for each computer, or again after a few seconds if that didn't reach the computer.
+It gets nothing else. The other computer gets that address, sealed, and both
 then send each other packets directly. Without it, a computer whose router opens no port needs a VPN.
 
 The app keeps trying every address saved for a computer, including a public one that may have changed since.

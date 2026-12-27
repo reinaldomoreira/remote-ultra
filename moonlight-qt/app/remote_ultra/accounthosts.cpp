@@ -76,6 +76,7 @@ TunnelPath* TunnelPath::of(ComputerManager* manager)
     };
 
     auto path = new TunnelPath(config, manager);
+    connect(StreamingPreferences::get(), &StreamingPreferences::contactInternetChanged, path, &TunnelPath::internetChanged);
     connect(path, &TunnelPath::failed, path, [](const QSslCertificate&, int end) { NetworkReport::addTunnelFailure(end); });
     return path;
 }
@@ -122,8 +123,17 @@ void Account::registerType()
                                    const std::function<void(bool)>& done) {
             return manager->addAccountHost(certificate, name, addresses, inMainThread(manager, done));
         };
+        config.isOffline = [manager](const QSslCertificate& certificate) {
+            const auto computer = findComputer(manager, certificate);
+            if (!computer) {
+                return false;
+            }
+            QReadLocker lock(&computer->lock);
+            return computer->state == NvComputer::CS_OFFLINE;
+        };
         auto tunnels = TunnelPath::of(manager);
         config.openTunnel = [tunnels](const QSslCertificate& certificate) { tunnels->open(certificate); };
+        config.closeTunnels = [tunnels] { tunnels->closeAll(); };
 
         auto account = new Account(config);
         if (account->available()) {
