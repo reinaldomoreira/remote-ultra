@@ -20,6 +20,9 @@ namespace remote_ultra::sign_out {
   /**
    * @brief Tell a sign-out from a shutdown, a restart and a request to close.
    *
+   * Microsoft doesn't say what a shutdown with Fast Startup reports. If it looks like a sign-out, our clients look for this
+   * host for 2 minutes in vain.
+   *
    * @param ending `wParam` of `WM_ENDSESSION`: zero when something kept the session open.
    * @param flags `lParam` of `WM_ENDSESSION`.
    * @return Whether the person signs out.

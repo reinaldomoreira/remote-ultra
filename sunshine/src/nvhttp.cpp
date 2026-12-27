@@ -1630,6 +1630,15 @@ namespace nvhttp {
       return;
     }
 
+    // Before the check for a running app, which the other device may just have started: this answer has the client try again
+    if (rtsp_stream::launch_pending_by_another(last_verified_client_cert)) {
+      tree.put("root.gamesession", 0);
+      tree.put("root.<xmlattr>.status_code", 503);
+      tree.put("root.<xmlattr>.status_message", "Another device is connecting. Try again in a moment.");
+
+      return;
+    }
+
     auto appid = util::from_view(get_arg(args, "appid"));
 
     const auto monitor = remote_ultra::monitors::find((int) appid);
@@ -1647,14 +1656,6 @@ namespace nvhttp {
       tree.put("root.gamesession", 0);
       tree.put("root.<xmlattr>.status_code", 403);
       tree.put("root.<xmlattr>.status_message", "The owner of this computer gave you limited access, which cannot start games or apps. You can join what is running, or open the desktop or a monitor.");
-
-      return;
-    }
-
-    if (rtsp_stream::launch_pending_by_another(last_verified_client_cert)) {
-      tree.put("root.gamesession", 0);
-      tree.put("root.<xmlattr>.status_code", 503);
-      tree.put("root.<xmlattr>.status_message", "Another device is connecting. Try again in a moment.");
 
       return;
     }

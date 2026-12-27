@@ -297,6 +297,9 @@ VOID WINAPI ServiceMain(DWORD, LPTSTR *) {
     // Start Sunshine.exe inside our job object
     UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job_handle, sizeof(job_handle), nullptr, nullptr);
 
+    // A press that the last host asked for too late is not for this one
+    ResetEvent(attention_event);
+
     PROCESS_INFORMATION process_info;
     if (!CreateProcessAsUserW(console_token, L"Sunshine.exe", nullptr, nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, (LPSTARTUPINFOW) &startup_info, &process_info)) {
       CloseHandle(console_token);

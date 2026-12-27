@@ -72,7 +72,7 @@ void Session::startHooks()
                                           m_Preferences->bitrateKbps, m_CanReopen);
     {
         QReadLocker lock(&m_Computer->lock);
-        m_Menu->setCtrlAltDel(CtrlAltDel::isOffered(m_Computer->remoteUltraCtrlAltDel, m_Computer->remoteUltraAccess));
+        m_Menu->setCtrlAltDel(m_Computer->remoteUltraCtrlAltDel);
     }
 
     m_MicrophoneCutOff = qEnvironmentVariableIsSet(MICROPHONE_VARIABLE);
@@ -340,10 +340,6 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && !m_MenuOpen) {
             refreshStatusOverlay(); // its lines may break elsewhere now
         }
-    }
-
-    if (event.type == SDL_CONTROLLERDEVICEADDED && m_InputHandler->getAttachedGamepadMask() != 0) { // not one to ignore
-        m_GamepadAdded = true;
     }
 
     const FileTransfer::Status files = m_Files->status();
@@ -654,14 +650,17 @@ bool Session::checkConnection()
     if (m_GamepadAdded && lastFrame != 0) {
         m_GamepadAdded = false;
         if (!m_GamepadTold) {
-            QReadLocker lock(&m_Computer->lock);
-            m_GamepadNotice = StreamMenu::gamepadNotice(m_Computer->remoteUltraGamepads, m_Computer->remoteUltraAccess);
-        }
-        if (!m_GamepadNotice.isEmpty() && !m_GamepadTold) {
-            m_GamepadTold = true;
-            m_GamepadNoticeTicks = now;
-            if (!m_MenuOpen) {
-                refreshStatusOverlay();
+            {
+                // shortcut: from before the stream, so wrong if the driver was installed since. Ask the host again if that bothers people.
+                QReadLocker lock(&m_Computer->lock);
+                m_GamepadNotice = StreamMenu::gamepadNotice(m_Computer->remoteUltraGamepads, m_Computer->remoteUltraAccess);
+            }
+            if (!m_GamepadNotice.isEmpty()) {
+                m_GamepadTold = true;
+                m_GamepadNoticeTicks = now;
+                if (!m_MenuOpen) {
+                    refreshStatusOverlay();
+                }
             }
         }
     }

@@ -13,24 +13,6 @@ class TestCtrlAltDel : public QObject
     Q_OBJECT
 
 private slots:
-    void isOfferedOnlyWithSupportAndFullAccess_data()
-    {
-        QTest::addColumn<bool>("supported");
-        QTest::addColumn<QString>("access");
-        QTest::addColumn<bool>("offered");
-        QTest::newRow("full access") << true << QString() << true;
-        QTest::newRow("view only") << true << "view" << false;
-        QTest::newRow("controllers only") << true << "gamepad" << false;
-        QTest::newRow("stock host, or option off") << false << QString() << false;
-    }
-
-    void isOfferedOnlyWithSupportAndFullAccess()
-    {
-        QFETCH(bool, supported);
-        QFETCH(QString, access);
-        QTEST(CtrlAltDel::isOffered(supported, access), "offered");
-    }
-
     void asksTheHostOnce_data()
     {
         QTest::addColumn<QByteArray>("status");

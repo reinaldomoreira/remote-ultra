@@ -12,11 +12,6 @@
 
 #define TIMEOUT_MS 5000
 
-bool CtrlAltDel::isOffered(bool supported, const QString& access)
-{
-    return supported && access.isEmpty();
-}
-
 void CtrlAltDel::send(const QUrl& hostUrl, const QSslConfiguration& sslConfig, const QSslCertificate& serverCert,
                       const QByteArray& rikey, std::function<void()> failed)
 {

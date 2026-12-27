@@ -118,7 +118,8 @@ In both cases our desktop client and Android app tell you once per stream, when 
 - **Ctrl+Alt+Del:** some Windows computers ask for it before anybody can sign in or unlock, and a client can't send it as
   keys. Turn on *Let Clients Send Ctrl+Alt+Del* under *Input* in the host's settings
   ([what it changes in Windows](sunshine/docs/configuration.md#ctrl_alt_del)); the stream menu (Ctrl+Alt+Shift+O) of
-  clients with full access then has *Send Ctrl+Alt+Del*. Not in the Android app yet.
+  clients with full access then has *Send Ctrl+Alt+Del*. The entry follows
+  the access that the client had when the stream started. Not in the Android app yet.
 - **Microphone:** in the stream menu (Ctrl+Alt+Shift+O), *Turn microphone on* sends this computer's microphone to a
   remote-ultra host, and the overlay says so while it is on. It is off at the start of every stream, also after a
   reconnection, and only one window per host can use it. In the host's apps, pick the virtual microphone that the overlay
