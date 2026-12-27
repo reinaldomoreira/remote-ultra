@@ -527,7 +527,7 @@ export async function stream({
       return /Received first video packet/.test(clientLogs());
     }).catch((error) => { throw hostOnMac && localNetworkRefused(hostLog()) ? new Error(allow('Local Network', hostExe)) : error; });
     const [atPorts] = await Promise.race([hostStopped, Promise.all([
-      tunnelRig?.introducer ? portProblems(tunnelRig.introducer.tunnels.at(-1), { auth: `e2e:${password}`, certificate: readFileSync(join(dir, 'cert.pem'), 'utf8') }) : [],
+      tunnelRig?.introducer?.tunnels.length ? portProblems(tunnelRig.introducer.tunnels.at(-1), { auth: `e2e:${password}`, certificate: readFileSync(join(dir, 'cert.pem'), 'utf8') }) : [],
       sleep(Number(seconds) * 1000, undefined, { signal: waiting.signal }),
       onStreaming?.({ hostPid: host.pid, launcherPid: streaming.pid }),
     ])]);
