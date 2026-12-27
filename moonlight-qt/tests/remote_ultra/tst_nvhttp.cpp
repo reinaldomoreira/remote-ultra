@@ -482,7 +482,7 @@ private slots:
     void tellsWhoHasAGamepadWhatTheHostLacks_data()
     {
         const QByteArray noDriver = "<RemoteUltraGamepads>no-driver</RemoteUltraGamepads>";
-        const QString install = "No gamepad driver on this computer: see the host's settings page.";
+        const QString install = "The host has no gamepad driver: see its settings page.";
         QTest::addColumn<QByteArray>("fields");
         QTest::addColumn<QString>("notice");
         QTest::newRow("no driver") << noDriver << install;
