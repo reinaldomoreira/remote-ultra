@@ -36,6 +36,7 @@
 #include "remote_ultra/microphone.h"
 #include "remote_ultra/sign_out.h"
 #include "remote_ultra/stream_access.h"
+#include "remote_ultra/tunnel_host.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "stream.h"
 #include "sync.h"
@@ -2812,7 +2813,7 @@ namespace stream {
       session.videoThread = std::jthread {videoThread, &session};
 
       session.state.store(state_e::RUNNING, std::memory_order_relaxed);
-      session.visit = remote_ultra::connection_log::visit(session.client_cert, addr_string);
+      session.visit = remote_ultra::connection_log::visit(session.client_cert, remote_ultra::tunnel_host::shown_address(session.client_cert, addr_string));
 
       if (!session.is_monitor) {
         ++running_app_sessions;

@@ -49,6 +49,7 @@
 #include "remote_ultra/secure_attention.h"
 #include "remote_ultra/sign_out.h"
 #include "remote_ultra/state_file.h"
+#include "remote_ultra/tunnel_host.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
 #include "stream.h"
@@ -1142,7 +1143,7 @@ namespace nvhttp {
       fresh_sess.client.cert = util::from_hex_vec(get_arg(args, "clientcert"), true);
       fresh_sess.async_insert_pin.salt = get_arg(args, "salt");
       fresh_sess.async_insert_pin.device_name = get_arg(args, "devicename");
-      fresh_sess.async_insert_pin.address = net::addr_to_normalized_string(request->remote_endpoint().address());
+      fresh_sess.async_insert_pin.address = remote_ultra::tunnel_host::address_of(request->remote_endpoint());
       if (!pin_stdin) {
         fresh_sess.async_insert_pin.response = response;
       }
@@ -1153,7 +1154,7 @@ namespace nvhttp {
 
     std::string pairing_id;
     auto insert_result = insert_pair_session(make_session(), pairing_id);
-    if (insert_result == pair_session_insert_e::ALREADY_EXISTS && evict_abandoned_pair_session(unique_id, net::addr_to_normalized_string(request->remote_endpoint().address()))) {
+    if (insert_result == pair_session_insert_e::ALREADY_EXISTS && evict_abandoned_pair_session(unique_id, remote_ultra::tunnel_host::address_of(request->remote_endpoint()))) {
       // The previous handshake was abandoned mid-flight; the old session cannot resume,
       // so replace it with a fresh one and retry the insert once.
       insert_result = insert_pair_session(make_session(), pairing_id);
@@ -1263,7 +1264,7 @@ namespace nvhttp {
     expire_pair_sessions_unlocked(std::chrono::steady_clock::now());
     auto sess_it = map_id_sess.find(uniqID);
     // Clients share one uniqueid, so anyone could end the session of another device.
-    if (sess_it == std::end(map_id_sess) || remote_ultra::pairing::source(sess_it->second.async_insert_pin.address) != remote_ultra::pairing::source(net::addr_to_normalized_string(request->remote_endpoint().address()))) {
+    if (sess_it == std::end(map_id_sess) || remote_ultra::pairing::source(sess_it->second.async_insert_pin.address) != remote_ultra::pairing::source(remote_ultra::tunnel_host::address_of(request->remote_endpoint()))) {
       tree.put("root.<xmlattr>.status_code", 400);
       tree.put("root.<xmlattr>.status_message", "Invalid uniqueid");
 
@@ -1419,7 +1420,7 @@ namespace nvhttp {
     tree.put("root.appversion", VERSION);
     tree.put("root.GfeVersion", GFE_VERSION);
     tree.put("root.uniqueid", http::unique_id);
-    tree.put("root.HttpsPort", net::map_port(PORT_HTTPS));
+    tree.put("root.HttpsPort", remote_ultra::tunnel_host::port_for(request->remote_endpoint(), PORT_HTTPS));
     tree.put("root.ExternalPort", net::map_port(PORT_HTTP));
     tree.put("root.MaxLumaPixelsHEVC", video::active_hevc_mode > 1 ? "1869449984" : "0");
 
@@ -1447,7 +1448,7 @@ namespace nvhttp {
     // have that implemented. For now, we will emulate the behavior of GFE+GS-IPv6-Forwarder,
     // which returns 127.0.0.1 as LocalIP for IPv6 connections. Moonlight clients with IPv6
     // support know to ignore this bogus address.
-    if (local_endpoint.address().is_v6() && !local_endpoint.address().to_v6().is_v4_mapped()) {
+    if (remote_ultra::tunnel_host::is_peer(request->remote_endpoint()) || (local_endpoint.address().is_v6() && !local_endpoint.address().to_v6().is_v4_mapped())) {
       tree.put("root.LocalIP", "127.0.0.1");
     } else {
       tree.put("root.LocalIP", net::addr_to_normalized_string(local_endpoint.address()));
@@ -1470,7 +1471,9 @@ namespace nvhttp {
     tree.put("root.state", current_appid > 0 ? "SUNSHINE_SERVER_BUSY" : "SUNSHINE_SERVER_FREE");
     if constexpr (!std::is_same_v<SunshineHTTPS, T>) {
       remote_ultra::reachability::redact_server_info(request->remote_endpoint().address(), local_endpoint.address(), tree);
-      remote_ultra::reachability::add_streaming(request->remote_endpoint().address(), rtsp_stream::session_count, tree);
+      if (!remote_ultra::tunnel_host::is_peer(request->remote_endpoint())) {
+        remote_ultra::reachability::add_streaming(request->remote_endpoint().address(), rtsp_stream::session_count, tree);
+      }
     }
 
     std::ostringstream data;
@@ -1742,7 +1745,7 @@ namespace nvhttp {
         "{}{}:{}",
         launch_session->rtsp_url_scheme,
         net::addr_to_url_escaped_string(request->local_endpoint().address()),
-        static_cast<int>(net::map_port(rtsp_stream::RTSP_SETUP_PORT))
+        static_cast<int>(remote_ultra::tunnel_host::port_for(request->remote_endpoint(), rtsp_stream::RTSP_SETUP_PORT))
       )
     );
     tree.put("root.gamesession", 1);
@@ -1869,7 +1872,7 @@ namespace nvhttp {
         "{}{}:{}",
         launch_session->rtsp_url_scheme,
         net::addr_to_url_escaped_string(request->local_endpoint().address()),
-        static_cast<int>(net::map_port(rtsp_stream::RTSP_SETUP_PORT))
+        static_cast<int>(remote_ultra::tunnel_host::port_for(request->remote_endpoint(), rtsp_stream::RTSP_SETUP_PORT))
       )
     );
     tree.put("root.resume", 1);
