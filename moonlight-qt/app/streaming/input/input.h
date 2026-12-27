@@ -202,6 +202,8 @@ private:
 
     void releasePendingMouseCapture();
 
+    void sendPositionIfOld(Uint32 now, int x, int y);
+
     void performSpecialKeyCombo(KeyCombo combo);
 
     static
@@ -266,6 +268,7 @@ private:
     SDL_TimerID m_DragTimer;
     char m_DragButton;
     int m_NumFingersDown;
+    Uint32 m_LastMotionTime = 0;
 
     static const int k_ButtonMap[];
 };
