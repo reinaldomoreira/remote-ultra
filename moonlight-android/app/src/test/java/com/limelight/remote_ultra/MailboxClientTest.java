@@ -19,6 +19,7 @@ import java.util.concurrent.Executors;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
+import mockwebserver3.SocketEffect;
 import okio.Buffer;
 
 public class MailboxClientTest {
@@ -117,6 +118,11 @@ public class MailboxClientTest {
     }
 
     @Test
+    public void connectionCutAfterTheRequest_mayHaveArrived() throws Exception {
+        assertEquals(0, post(true, new MockResponse.Builder().onResponseStart(new SocketEffect.CloseSocket(true, false, false)).build()).status);
+    }
+
+    @Test
     public void otherStatus_hasNoEnvelope() throws Exception {
         Answer answer = post(true, answer(404, 5));
 
@@ -176,7 +182,7 @@ public class MailboxClientTest {
     }
 
     @Test
-    public void unreachableMailbox_givesNoStatus() throws Exception {
+    public void unreachableMailbox_gotNothing() throws Exception {
         MockWebServer gone = new MockWebServer();
         gone.start();
         MailboxClient client = new MailboxClient(gone.url("/"), () -> true, loop);
@@ -187,6 +193,6 @@ public class MailboxClientTest {
 
         Answer answer = answers.take();
         assertNotNull(answer);
-        assertEquals(0, answer.status);
+        assertEquals(Account.Mailbox.UNSENT, answer.status);
     }
 }

@@ -48,6 +48,7 @@ import java.util.function.Supplier;
  */
 final class Account {
     private static final int REFRESH_SECONDS = 60;
+    private static final long FIRST_TUNNEL_DELAY = 5, MAX_TUNNEL_DELAY = 300; // seconds
     private static final int JOIN_INTERVAL_MS = 2000;
     private static final int LIMITED_INTERVAL_MS = 10000;
     private static final int JOINING_SECONDS = 5; // between two rings to a host that just joined
@@ -62,7 +63,9 @@ final class Account {
 
     /** Section 7. It is not trusted: every envelope is checked here. Both use the Loop. */
     interface Mailbox {
-        /** Always answers later, with the status of the mailbox and the envelope if it is 200, or with 0. */
+        int UNSENT = -1;
+
+        /** Always answers later, with the status of the mailbox and the envelope if it is 200, or with 0. UNSENT: it surely got nothing. */
         void post(String topic, byte[] envelope, Reply reply);
 
         /** Answers what comes to the address of a secret until it is closed. answer: null to give none. */
@@ -83,13 +86,24 @@ final class Account {
          */
         void add(byte[] certificate, String name, List<Address> addresses, Consumer<Boolean> pinned);
 
-        /** Makes this side of a tunnel to a computer. False if it is not offline or there are no tunnels; ready is not called if it fails. */
-        default boolean tunnel(byte[] certificate, Consumer<Offer> ready) {
+        /** Makes this side of a tunnel to a computer. False if it is not offline, nobody looks at the app or there are no tunnels. */
+        default boolean tunnel(byte[] certificate, TunnelListener listener) {
             return false;
         }
 
         /** Ends all of them, whatever they are at. */
         default void closeTunnels() {}
+    }
+
+    /** Later and on the Loop. */
+    interface TunnelListener {
+        /** The computer can be asked now. */
+        void ready(Offer offer);
+
+        void opened();
+
+        /** Always, and last. */
+        void ended();
     }
 
     /** This side of a tunnel, section 11, until the other one answers. It ends by itself if neither method is called. */
@@ -269,7 +283,9 @@ final class Account {
     private final Map<String, Long> sent = new HashMap<>(); // the version sent to each host since the last refresh
     private final Map<String, Long> rung = new HashMap<>();
     private final Set<String> notReached = new HashSet<>(); // hosts that answered the last ring, but at none of their addresses
-    private final Map<String, Long> tunnelled = new HashMap<>(); // when the last tunnel to each was tried
+    private final Map<String, TunnelAttempt> attempts = new HashMap<>(); // the newest tunnel to each, until it ends
+    private final Map<String, Long> tunnelled = new HashMap<>(); // the last ring for a tunnel that may have reached each, if none opened since
+    private final Map<String, Long> tunnelDelays = new HashMap<>(); // seconds until the next attempt, if this one doesn't reach the host either
     private final Set<String> tunnelsLater = new HashSet<>();
     private final Map<String, byte[]> tunnelKeys = new HashMap<>(); // private, until the host answers
     private final Set<String> located = new HashSet<>();
@@ -468,7 +484,11 @@ final class Account {
 
     /** Call it when the list of computers opens. Asks the computers where they are, once a minute at most. */
     void refresh() {
-        if (!available() || state.list == null || (refreshedAt != null && steady() - refreshedAt < REFRESH_SECONDS)) {
+        if (!available() || state.list == null) {
+            return;
+        }
+        if (refreshedAt != null && steady() - refreshedAt < REFRESH_SECONDS) {
+            new ArrayList<>(notReached).forEach(this::tunnel); // what was planned ended if the app was not on screen
             return;
         }
         refreshedAt = steady();
@@ -1136,7 +1156,9 @@ final class Account {
         sent.clear();
         rung.clear();
         notReached.clear();
+        attempts.clear();
         tunnelled.clear();
+        tunnelDelays.clear();
         tunnelsLater.clear();
         tunnelKeys.values().forEach(AccountCrypto::erase);
         tunnelKeys.clear();
@@ -1189,7 +1211,7 @@ final class Account {
             return;
         }
         post(host.text("topic"), envelope, (status, body) -> {
-            Json answer = Json.of("code", statusCode(status));
+            Json answer = Json.of("code", statusCode(status), "unreached", status == Mailbox.UNSENT || status == 404 || status == 429);
             if (status == 200) {
                 try {
                     answer = AccountFormat.readAnswer(state.device, host.text("key"), id, body);
@@ -1263,40 +1285,107 @@ final class Account {
         });
     }
 
-    /** Only if no address leads to the host. Once a minute for each. */
+    /** Only if no address leads to the host. One ring a minute that reaches it, unless a tunnel opened since. */
     private void tunnel(String key) {
+        tunnel(key, false);
+    }
+
+    /** again: this follows an attempt that failed. */
+    private void tunnel(String key, boolean again) {
         Json host = deviceOf(list(), key);
         String certificate = host.text("certificate");
-        if (!notReached.contains(key) || tunnelsLater.contains(key) || !config.internet.getAsBoolean() || !AccountFormat.isCertificate(certificate)) {
+        TunnelAttempt running = attempts.get(key);
+        if (!notReached.contains(key) || tunnelsLater.contains(key) || (running != null && !running.opened) || !config.internet.getAsBoolean() ||
+                !AccountFormat.isCertificate(certificate)) {
             return;
         }
         Long last = tunnelled.get(key);
         long wait = last == null ? 0 : last + REFRESH_SECONDS - steady();
         if (wait > 0) {
-            // Nothing else asks for it again while the computer stays offline
-            tunnelsLater.add(key);
-            later(() -> {
-                tunnelsLater.remove(key);
-                tunnel(key);
-            }, wait * 1000);
+            tunnelLater(key, wait, true); // nothing else asks for it again while the computer stays offline
             return;
         }
-        if (config.hosts.tunnel(AccountFormat.readBase64(certificate, AccountFormat.MAX_CERTIFICATE), guarded(offer -> askForTunnel(key, offer)))) {
-            tunnelled.put(key, steady());
+        TunnelAttempt attempt = new TunnelAttempt(key, again);
+        if (config.hosts.tunnel(AccountFormat.readBase64(certificate, AccountFormat.MAX_CERTIFICATE), attempt)) {
+            attempts.put(key, attempt);
         }
     }
 
-    private void askForTunnel(String key, Offer offer) {
-        Json host = deviceOf(list(), key);
-        if (host.isEmpty()) {
-            offer.cancel(); // it left meanwhile
-            return;
+    private void tunnelLater(String key, long seconds, boolean again) {
+        tunnelsLater.add(key);
+        later(() -> {
+            tunnelsLater.remove(key);
+            tunnel(key, again);
+        }, seconds * 1000);
+    }
+
+    private final class TunnelAttempt implements TunnelListener {
+        private final String key;
+        private final boolean again;
+        private long rungAt;
+        private boolean reached, opened;
+
+        TunnelAttempt(String key, boolean again) {
+            this.key = key;
+            this.again = again;
         }
+
+        @Override
+        public void ready(Offer offer) {
+            Json host = attempts.get(key) == this ? deviceOf(list(), key) : new Json();
+            if (host.isEmpty()) {
+                offer.cancel(); // it or the account left meanwhile
+                return;
+            }
+            rungAt = steady();
+            reached = true; // until it is known that it did not
+            tunnelled.put(key, rungAt);
+            askForTunnel(host, offer, () -> {
+                reached = false;
+                tunnelled.remove(key);
+            });
+        }
+
+        @Override
+        public void opened() {
+            if (attempts.get(key) == this) {
+                opened = true;
+                tunnelled.remove(key);
+                tunnelDelays.remove(key);
+            }
+        }
+
+        @Override
+        public void ended() {
+            if (!attempts.remove(key, this)) {
+                return;
+            }
+            if (!reached) {
+                long delay = tunnelDelays.getOrDefault(key, FIRST_TUNNEL_DELAY);
+                tunnelDelays.put(key, Math.min(delay * 2, MAX_TUNNEL_DELAY));
+                if (!tunnelsLater.contains(key)) {
+                    tunnelLater(key, delay, again);
+                }
+                return;
+            }
+            tunnelDelays.remove(key);
+            // Also one that ended before a poll found the computer there: nothing would ask for the next
+            if ((opened || !again) && !tunnelsLater.contains(key)) {
+                tunnelLater(key, Math.max(rungAt + REFRESH_SECONDS - steady(), 0), !opened);
+            }
+        }
+    }
+
+    private void askForTunnel(Json host, Offer offer, Runnable unreached) {
+        String key = host.text("key");
         byte[] mine = AccountCrypto.random(32);
         tunnelKeys.put(key, mine);
         Json tunnel = AccountFormat.tunnelOffer(AccountFormat.publicOf(mine), offer.candidates(), offer.ports());
         ask(host, Json.of("type", "ring", "list_version", versionOf(list()), "tunnel", tunnel), answer -> {
             try {
+                if (!answer.containsKey("reply_to") && answer.flag("unreached")) {
+                    unreached.run();
+                }
                 Json theirs = answer.object("tunnel"); // none: it is too old, has them off or has too many
                 List<Address> candidates = AccountFormat.tunnelCandidates(theirs);
                 AccountFormat.TunnelKeys keys = AccountFormat.tunnelKeys(mine, raw(theirs.text("key")), state.device, raw(key));

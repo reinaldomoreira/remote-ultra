@@ -883,6 +883,17 @@ final class AccountFormat {
                 "video", ports[3], "control", ports[4], "audio", ports[5]));
     }
 
+    /** Whether a STUN server may be there: whoever answers for its name could send us to the local network. */
+    static boolean isPublic(InetAddress address) {
+        byte[] bytes = address.getAddress();
+        int first = bytes[0] & 0xff, second = bytes[1] & 0xff;
+        if (bytes.length != 4) {
+            return (first & 0xe0) == 0x20;
+        }
+        return first != 0 && first != 10 && first != 127 && first < 224 && !(first == 100 && (second & 0xc0) == 64) && !(first == 169 && second == 254) &&
+                !(first == 172 && (second & 0xf0) == 16) && !(first == 192 && second == 168);
+    }
+
     /** Of what a host answered. The tunnel itself leaves out those that are not public. */
     static List<Address> tunnelCandidates(Json tunnel) {
         List<Address> candidates = new ArrayList<>();

@@ -85,7 +85,7 @@ public class Tunnel implements Account.Offer, Runnable {
         /** The computer answers at this address of the phone. */
         void opened(AddressTuple address);
 
-        /** noPath: because of the networks. */
+        /** noPath: both computers tried, and the networks let nothing through. */
         void ended(Tunnel tunnel, boolean noPath);
     }
 
@@ -172,8 +172,8 @@ public class Tunnel implements Account.Offer, Runnable {
                 candidates.add(new Address(parts[0], Integer.parseInt(parts[1])));
             }
             if (candidates.isEmpty()) {
-                noPath = true; // this network lets no answer in
-                return;
+                LimeLog.warning("No answer from the STUN server");
+                return; // it says nothing about the network of the other computer
             }
             owner.ready(this);
             if (!begin(tunnel)) {
@@ -249,7 +249,7 @@ public class Tunnel implements Account.Offer, Runnable {
         List<InetAddress> found = new ArrayList<>();
         try {
             for (InetAddress address : task.get(LOOKUP_MS, TimeUnit.MILLISECONDS)) {
-                if (found.stream().noneMatch(other -> other.getClass() == address.getClass())) {
+                if (AccountFormat.isPublic(address) && found.stream().noneMatch(other -> other.getClass() == address.getClass())) {
                     found.add(address);
                 }
             }
