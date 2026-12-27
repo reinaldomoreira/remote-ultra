@@ -28,6 +28,7 @@ public:
     Q_INVOKABLE void execute(ComputerManager *manager);
     Q_INVOKABLE void quitRunningApp();
     Q_INVOKABLE bool isExecuted() const;
+    Q_INVOKABLE bool hostSignedOut() const;
 
 signals:
     void searchingComputer();

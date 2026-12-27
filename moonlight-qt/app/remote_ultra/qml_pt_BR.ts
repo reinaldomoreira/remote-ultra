@@ -816,6 +816,13 @@
     </message>
 </context>
 <context>
+    <name>CliStartStreamSegue</name>
+    <message>
+        <source>The person signed out on the host. Reopening the stream...</source>
+        <translation>A pessoa saiu da sessão no host. Reabrindo a transmissão...</translation>
+    </message>
+</context>
+<context>
     <name>ComputerModel</name>
     <message>
         <source>Connection: %1</source>

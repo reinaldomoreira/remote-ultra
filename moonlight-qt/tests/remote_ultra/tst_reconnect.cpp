@@ -52,6 +52,8 @@ private slots:
         QTest::newRow("protected content") << ML_ERROR_PROTECTED_CONTENT << true << true << false;
         QTest::newRow("frame conversion") << ML_ERROR_FRAME_CONVERSION << true << true << false;
         QTest::newRow("host asks to reopen") << Reconnect::HOST_ASKS_TO_REOPEN << true << false << true;
+        QTest::newRow("signed out on the host") << Reconnect::HOST_SIGNED_OUT << true << false << true;
+        QTest::newRow("signed out before the first frame") << Reconnect::HOST_SIGNED_OUT << false << false << true;
         QTest::newRow("another reason from the host") << (int)0x800e9999 << true << true << false;
     }
 
@@ -94,6 +96,7 @@ private slots:
         QTest::newRow("firewall, reported as a disconnect") << -1 << 50u << false << false;
         // Left to afterTermination()
         QTest::newRow("host asks to reopen while audio flows") << Reconnect::HOST_ASKS_TO_REOPEN << 50u << true << false;
+        QTest::newRow("signed out while video flows") << Reconnect::HOST_SIGNED_OUT << 50u << true << false;
         QTest::newRow("no whole frame") << ML_ERROR_NO_VIDEO_FRAME << 50u << true << false;
     }
 
@@ -156,6 +159,28 @@ private slots:
         QCOMPARE(retry->attempt.deadline, NOW + Reconnect::WINDOW_MS);
         QCOMPARE(retry->attempt.delay(NOW), qint64(0));
         QCOMPARE(retry->bitrateKbps, 0);
+    }
+
+    void signOutWaitsForTheHostToStart()
+    {
+        const auto retry = Reconnect::afterTermination(std::nullopt, Reconnect::HOST_SIGNED_OUT, 5000, BITRATE, NOW);
+
+        QVERIFY(retry);
+        QCOMPARE(retry->attempt.deadline, NOW + Reconnect::WINDOW_MS);
+        QCOMPARE(retry->attempt.delay(NOW), Reconnect::SIGN_OUT_DELAY_MS);
+    }
+
+    void signOutIsRememberedUntilTheStreamIsBack()
+    {
+        const auto lost = Reconnect::afterTermination(std::nullopt, Reconnect::HOST_SIGNED_OUT, 5000, BITRATE, NOW);
+        QVERIFY(lost);
+        const auto attempt = Attempt::decode(lost->attempt.encode(), NOW);
+        QVERIFY(attempt && attempt->hostSignedOut);
+
+        const auto failed = Reconnect::afterFailedLaunch(attempt, NOW);
+        QVERIFY(failed && failed->attempt.hostSignedOut);
+        const auto outage = Reconnect::afterTermination(attempt, -1, 5000, BITRATE, NOW);
+        QVERIFY(outage && !outage->attempt.hostSignedOut);
     }
 
     void shortStreamKeepsTheWindow()
@@ -311,7 +336,7 @@ private slots:
 
     void otherTextIsNotAnAttempt()
     {
-        for (const char* text : { "", "1", "1,2", "1,x,0", "x,1,0", "1,2,x", "1,2,3,4" }) {
+        for (const char* text : { "", "1", "1,2", "1,2,3", "1,x,0,0", "x,1,0,0", "1,2,x,0", "1,2,3,0,5" }) {
             QVERIFY2(!Attempt::decode(text, NOW), text);
         }
     }

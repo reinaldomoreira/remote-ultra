@@ -22,6 +22,9 @@ namespace Reconnect
 
     // The host's reason to end a stream that must connect again. Same as REOPEN_REASON in sunshine/src/stream.cpp.
     constexpr int HOST_ASKS_TO_REOPEN = (int)0xA0520001;
+    // The same because the person signed out. Same as in sunshine/src/remote_ultra/sign_out.h.
+    constexpr int HOST_SIGNED_OUT = (int)0xA0520002;
+    constexpr qint64 SIGN_OUT_DELAY_MS = 3000; // the host's service waits this long before it starts the host again
 
     // A process that exists to bring back a lost stream
     struct Attempt
@@ -29,6 +32,7 @@ namespace Reconnect
         qint64 deadline;
         qint64 notBefore;
         int fullBitrateKbps = 0; // what the user chose, if this process uses less. 0: not lowered
+        bool hostSignedOut = false; // why the stream was lost
 
         QString encode() const;
         static std::optional<Attempt> decode(const QString& text, qint64 now);

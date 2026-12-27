@@ -22,13 +22,13 @@
 
 QString Reconnect::Attempt::encode() const
 {
-    return QString("%1,%2,%3").arg(deadline).arg(notBefore).arg(fullBitrateKbps);
+    return QString("%1,%2,%3,%4").arg(deadline).arg(notBefore).arg(fullBitrateKbps).arg((int)hostSignedOut);
 }
 
 std::optional<Reconnect::Attempt> Reconnect::Attempt::decode(const QString& text, qint64 now)
 {
     const QStringList fields = text.split(',');
-    if (fields.size() != 3) {
+    if (fields.size() != 4) {
         return std::nullopt;
     }
 
@@ -41,7 +41,8 @@ std::optional<Reconnect::Attempt> Reconnect::Attempt::decode(const QString& text
     }
 
     // The clock may have been set back in between
-    return Attempt { qMin(deadline, now + WINDOW_MS), qMin(notBefore, now + FAILED_LAUNCH_DELAY_MS), fullBitrateKbps };
+    return Attempt { qMin(deadline, now + WINDOW_MS), qMin(notBefore, now + FAILED_LAUNCH_DELAY_MS), fullBitrateKbps,
+                     fields[3] == QLatin1String("1") };
 }
 
 qint64 Reconnect::Attempt::delay(qint64 now) const
@@ -138,6 +139,7 @@ std::optional<Reconnect::Retry> Reconnect::afterTermination(const std::optional<
         }
         break;
     case HOST_ASKS_TO_REOPEN:
+    case HOST_SIGNED_OUT:
         break;
     default:
         // Below -1 are the reasons that the host gave
@@ -153,7 +155,8 @@ std::optional<Reconnect::Retry> Reconnect::afterTermination(const std::optional<
     if (now >= deadline) {
         return std::nullopt;
     }
-    return Retry { { deadline, now, fullBitrateKbps }, newBitrateKbps };
+    const bool signedOut = errorCode == HOST_SIGNED_OUT;
+    return Retry { { deadline, signedOut ? now + SIGN_OUT_DELAY_MS : now, fullBitrateKbps, signedOut }, newBitrateKbps };
 }
 
 std::optional<Reconnect::Retry> Reconnect::afterFailedLaunch(const std::optional<Attempt>& current, qint64 now)
@@ -161,7 +164,8 @@ std::optional<Reconnect::Retry> Reconnect::afterFailedLaunch(const std::optional
     if (!current || now + FAILED_LAUNCH_DELAY_MS >= current->deadline) {
         return std::nullopt;
     }
-    return Retry { { current->deadline, now + FAILED_LAUNCH_DELAY_MS, current->fullBitrateKbps }, 0 };
+    return Retry { { current->deadline, now + FAILED_LAUNCH_DELAY_MS, current->fullBitrateKbps,
+                     current->hostSignedOut }, 0 };
 }
 
 bool Reconnect::mayStart(const QString& appName, bool isMonitor)

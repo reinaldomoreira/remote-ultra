@@ -293,6 +293,12 @@ bool Launcher::isExecuted() const
     return d->m_State != StateInit;
 }
 
+bool Launcher::hostSignedOut() const
+{
+    const auto& attempt = Reconnect::currentAttempt();
+    return attempt && attempt->hostSignedOut;
+}
+
 void Launcher::onComputerFound(QSharedPointer<NvComputer> computer)
 {
     Q_D(Launcher);
