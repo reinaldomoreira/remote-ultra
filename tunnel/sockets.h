@@ -8,6 +8,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <deque>
 #include <enet/enet.h>
@@ -66,6 +67,12 @@ namespace tunnel {
     return errno == EAGAIN || errno == EWOULDBLOCK;
   }
 #endif
+
+  // Milliseconds that the tunnels' clock is ahead. Only tests change it
+  inline std::atomic<std::int64_t> clock_ahead {0};
+
+  // Off: datagrams leave one by one, as on kernels that can't join them. Only tests change it
+  inline std::atomic<bool> may_join {true};
 
   // An address as the system takes it. Empty for one that is not literal
   struct Endpoint {
@@ -292,10 +299,17 @@ namespace tunnel {
         if (would_block()) {
           return 0;
         }
-        joins = false;  // not on this kernel or network card
+        joins = false;  // not on this network card
       }
 #endif
       return send(queue.front().data(), queue.front().size(), &to) < 0 && would_block() ? 0 : 1;
+    }
+
+    // Asked once: older kernels ignore the request in a message, and would send one large datagram
+    void allow_joining() {
+#ifdef __linux__
+      joins = may_join && set(IPPROTO_UDP, UDP_SEGMENT, 0);
+#endif
     }
 
   private:
@@ -310,8 +324,15 @@ namespace tunnel {
 #endif
 
     ENetSocket handle = ENET_SOCKET_NULL;
-    bool joins = true;
+    bool joins = false;
   };
+
+  // ENet's intercept: it knows its peer by number only, so nobody but our own socket may speak to it.
+  // The first peer's data is that socket's port, as in the packet
+  inline int ENET_CALLBACK only_relay(ENetHost *host, ENetEvent *) {
+    const auto *from = reinterpret_cast<const sockaddr_in *>(&host->receivedPeerAddress.address);
+    return from->sin_family == AF_INET && from->sin_addr.s_addr == htonl(INADDR_LOOPBACK) && from->sin_port == *static_cast<const std::uint16_t *>(host->peers[0].data) ? 0 : 1;
+  }
 
   // Datagrams for one address. They stay here while the system has no room for them
   class Outbox {
@@ -365,8 +386,9 @@ namespace tunnel {
       // A large frame comes at once. Linux gives at most net.core.rmem_max
       made.set(SOL_SOCKET, SO_RCVBUF, 2 * 1024 * 1024);
       made.set(SOL_SOCKET, SO_SNDBUF, 2 * 1024 * 1024);
+      made.allow_joining();
 #ifdef __linux__
-      if (joined) {
+      if (joined && may_join) {
         made.set(IPPROTO_UDP, UDP_GRO, 1);
       }
 #endif
