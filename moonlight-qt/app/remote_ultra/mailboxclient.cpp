@@ -66,14 +66,17 @@ void MailboxClient::post(const QString& topic, const QByteArray& envelope, std::
             reply->abort();
         }
     });
-    connect(reply, &QNetworkReply::finished, this, [reply, sent, done = std::move(done)]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, sent, done = std::move(done)]() {
         reply->deleteLater();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 200) {
             const bool complete = reply->error() == QNetworkReply::NoError;
-            done(complete ? 200 : -1, complete ? reply->readAll() : QByteArray());
+            done(complete ? 200 : -2, complete ? reply->readAll() : QByteArray());
         }
         else {
+            if (status == 0) {
+                m_Network.clearConnectionCache(); // or the next request may go over the same dead connection
+            }
             done(status == 0 && *sent ? -1 : status, status == 429 ? reply->rawHeader("Retry-After") : QByteArray());
         }
     });
@@ -106,6 +109,10 @@ void MailboxClient::ask(const Secret& device, const QJsonObject& host, QJsonObje
             }
         }
         answer.remove("unreached"); // not for the host to say
+        answer.remove("unanswered");
+        if (status == -1) {
+            answer["unanswered"] = true;
+        }
         if (status == 0 || status == 404 || status == 429) {
             answer["unreached"] = true;
         }

@@ -1609,6 +1609,28 @@ private slots:
         QTRY_COMPARE(client->added.size(), 1);
     }
 
+    void computerIsAskedAgainSoonIfTheMailboxSaidNothing()
+    {
+        const auto client = create("laptop");
+        AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*client, host);
+        client->offline = true;
+        s_Steady += 60;
+        client->added.clear();
+        m_Mailbox->drops = true;
+        client->hostUnreachable(QSslCertificate(QByteArray::fromBase64(host.certificate.toLatin1()), QSsl::Der));
+        QTRY_COMPARE(deviceNamed(*client, "desk")["code"].toString(), QString("no_mailbox"));
+        m_Mailbox->drops = false;
+
+        s_Steady += 9;
+        client->retry();
+        QVERIFY(client->added.isEmpty());
+        s_Steady += 1;
+        client->retry();
+
+        QTRY_COMPARE(client->added.size(), 1);
+    }
+
     void leavingClosesTheTunnels()
     {
         const auto client = create("laptop");
