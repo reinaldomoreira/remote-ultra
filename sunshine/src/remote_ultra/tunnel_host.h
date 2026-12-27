@@ -34,6 +34,11 @@ namespace remote_ultra::tunnel_host {
 
 #ifdef SUNSHINE_TESTS
   inline bool fail_to_start = false;  ///< Whether tunnels fail to start, as when the system gives no thread.
+
+  /**
+   * @brief Forget that a tunnel closed, so that the next test finds this computer local again.
+   */
+  void forget_closed();
 #endif
 
   /**

@@ -109,6 +109,7 @@ namespace {
     void SetUp() override {
       BaseTest::SetUp();
       tunnel_host::close_all();
+      tunnel_host::forget_closed();
       tunnel_host::closing_time = 0s;
       set_mailbox("http://127.0.0.1:1");
       config::nvhttp.pair_from_internet = false;
@@ -120,6 +121,7 @@ namespace {
 
     void TearDown() override {
       tunnel_host::close_all();
+      tunnel_host::forget_closed();
       tunnel_host::closing_time = closing_time;
       tunnel_host::fail_to_start = false;
       set_mailbox("");
@@ -137,7 +139,7 @@ namespace {
     }
 
     [[nodiscard]] json offer(const json &request, const std::string &certificate = "phone") const {
-      return tunnel_host::offer(host_key, format::public_key(device_key), certificate, request);
+      return tunnel_host::offer(host_key, format::public_key(device_key), certificate, json::parse(request.dump()));  // read from text, as from the mailbox: that decides the type of its numbers
     }
 
     /**
