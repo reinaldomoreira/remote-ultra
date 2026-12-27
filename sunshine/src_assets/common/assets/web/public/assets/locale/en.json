@@ -481,7 +481,7 @@
     "update_source_custom": "Custom command",
     "update_source_desc": "Choose where you installed Sunshine. Tray and background checks also report newer GitHub releases while you wait for your package.",
     "upnp": "Allow connections from the internet",
-    "upnp_desc": "Let paired devices connect from other networks. Asks the router to open the streaming ports (UPnP, PCP or NAT-PMP) and turns IPv6 on. Never opens the port of the web UI. Takes effect after a restart.",
+    "upnp_desc": "Let paired devices connect from other networks. Asks the router to open the streaming ports (UPnP, PCP or NAT-PMP) and turns IPv6 on. Devices of the account can also connect when the router opens none, once the account is available. Never opens the port of the web UI. Takes effect after a restart.",
     "vaapi_blbrc": "Block level based bitrate control (BLBRC)",
     "vaapi_blbrc_desc": "Enable block level rate control, which assigns different bitrate block by block. Can be combined with CBR/VBR-type rate control methods on supported encoders.",
     "vaapi_quality": "VA-API Quality",

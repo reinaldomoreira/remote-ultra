@@ -33,6 +33,7 @@ extern "C" {
 #include "network.h"
 #include "nvhttp.h"
 #include "process.h"
+#include "remote_ultra/tunnel_host.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
 #include "stream.h"
@@ -1088,11 +1089,11 @@ namespace rtsp_stream {
 
     std::uint16_t port;
     if (type == "audio"sv) {
-      port = net::map_port(stream::AUDIO_STREAM_PORT);
+      port = remote_ultra::tunnel_host::port_for(sock, stream::AUDIO_STREAM_PORT);
     } else if (type == "video"sv) {
-      port = net::map_port(stream::VIDEO_STREAM_PORT);
+      port = remote_ultra::tunnel_host::port_for(sock, stream::VIDEO_STREAM_PORT);
     } else if (type == "control"sv) {
-      port = net::map_port(stream::CONTROL_PORT);
+      port = remote_ultra::tunnel_host::port_for(sock, stream::CONTROL_PORT);
     } else {
       cmd_not_found(sock, session, std::move(req));
 
