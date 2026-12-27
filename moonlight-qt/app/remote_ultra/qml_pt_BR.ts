@@ -1230,8 +1230,8 @@
         <translation>Somente controle de jogo: seu mouse e teclado não têm efeito aqui.</translation>
     </message>
     <message>
-        <source>No gamepad driver on this computer: see the host&apos;s settings page.</source>
-        <translation>Este computador não tem driver de gamepad: veja a página do host.</translation>
+        <source>The host has no gamepad driver: see its settings page.</source>
+        <translation>O host não tem driver de gamepad: veja a página de configurações dele.</translation>
     </message>
     <message>
         <source>Gamepads don&apos;t work with a Mac host yet.</source>
