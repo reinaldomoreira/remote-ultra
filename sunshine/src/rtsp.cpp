@@ -33,6 +33,7 @@ extern "C" {
 #include "network.h"
 #include "nvhttp.h"
 #include "process.h"
+#include "remote_ultra/socket_ends.h"
 #include "remote_ultra/tunnel_host.h"
 #include "remote_ultra/virtual_display_manager.h"
 #include "rtsp.h"
@@ -1003,8 +1004,12 @@ namespace rtsp_stream {
     uint32_t encryption_flags_supported = SS_ENC_CONTROL_V2 | SS_ENC_AUDIO;
     uint32_t encryption_flags_requested = SS_ENC_CONTROL_V2;
 
+    const auto ends = remote_ultra::socket_ends(sock);
+    if (!ends) {
+      return;
+    }
     // Determine the encryption desired for this remote endpoint
-    if (auto encryption_mode = net::encryption_mode_for_address(sock.remote_endpoint().address(), sock.local_endpoint().address()); encryption_mode != config::ENCRYPTION_MODE_NEVER) {
+    if (auto encryption_mode = net::encryption_mode_for_address(ends->remote, ends->local); encryption_mode != config::ENCRYPTION_MODE_NEVER) {
       // Advertise support for video encryption if it's not disabled
       encryption_flags_supported |= SS_ENC_VIDEO;
 
@@ -1383,8 +1388,12 @@ namespace rtsp_stream {
       return;
     }
 
+    const auto ends = remote_ultra::socket_ends(sock);
+    if (!ends) {
+      return;
+    }
     // Check that any required encryption is enabled
-    auto encryption_mode = net::encryption_mode_for_address(sock.remote_endpoint().address(), sock.local_endpoint().address());
+    auto encryption_mode = net::encryption_mode_for_address(ends->remote, ends->local);
     if (encryption_mode == config::ENCRYPTION_MODE_MANDATORY && (config.encryptionFlagsEnabled & (SS_ENC_VIDEO | SS_ENC_AUDIO)) != (SS_ENC_VIDEO | SS_ENC_AUDIO)) {
       BOOST_LOG(error) << "Rejecting client that cannot comply with mandatory encryption requirement"sv;
 
@@ -1393,7 +1402,7 @@ namespace rtsp_stream {
     }
 
     auto stream_session = stream::session::alloc(config, session);
-    const auto status = rtsp_server->start_session(stream_session, sock.remote_endpoint().address().to_string());
+    const auto status = rtsp_server->start_session(stream_session, ends->remote.to_string());
     if (status == 403) {
       BOOST_LOG(warning) << "Rejecting a client that is no longer paired and enabled"sv;
 
