@@ -1,7 +1,8 @@
 // What a person does with the client's windows, one per monitor of the host, unattended, on one Linux machine:
 //   DISPLAY=:9 WAYLAND_DISPLAY=wayland-1 node tooling/e2e-windows.mjs --host /usr/bin/sunshine --client <AppImage>
-// Opens both monitors with one click in the app, moves mouse and keyboard between their windows, listens to which one
-// plays, moves, closes and reopens them, unplugs the client's second monitor, and uses the menu over the stream.
+// Opens both monitors with one click in the app, moves mouse and keyboard between their windows, clicks after a change of
+// window that the mouse did not make, listens to which one plays, moves, closes and reopens them, unplugs the client's
+// second monitor, and uses the menu over the stream.
 // The host's screen is a sway session with two 1280x720 monitors, each of its own color (MONITORS). The client's is an X
 // server of its own, with openbox and two 1920x1080 monitors side by side, DUMMY0 and DUMMY1. PulseAudio plays a tone of
 // 400 Hz into `speakers`, and has another sink as the default. .github/workflows/ci.yaml sets all that up.
@@ -117,6 +118,11 @@ const place = (id) => geometry(run('xwininfo', '-id', id));
 
 // The mouse as slow as a hand: in one jump, the window that it leaves may report its edge after the other its position
 const click = (x, y, seconds = '0.1') => run('xdotool', 'mousemove', x - 30, y, 'sleep', '0.1', 'mousemove', x, y, 'sleep', '0.1', 'mousedown', '1', 'sleep', seconds, 'mouseup', '1');
+const middle = ({ x, y, width, height }) => [x + width / 2, y + height / 2];
+const clickInMiddle = (window) => click(...middle(window), '0'); // shorter than the window manager's answer, which SDL3 makes two clicks of
+const moveTo = (point) => run('xdotool', 'mousemove', ...point);
+// Where the mouse already is, as after a change of window with the keyboard
+const clickInPlace = () => run('xdotool', 'mousedown', '1', 'mouseup', '1');
 
 // A window in the middle of a monitor of the host, which tells the input that arrives there
 async function startProbe(probes, monitor) {
@@ -164,12 +170,11 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   };
 
   // What arrives on each monitor of the host after a click in the middle of a window and a key
-  const use = async (monitor, id) => {
+  const use = async (monitor, id, clickIt = clickInMiddle) => {
     for (const probe of Object.values(probes)) probe.log = '';
-    const { x, y, width, height } = place(id);
     const packets = () => hostLog().split('--begin mouse button packet--').length;
     const before = packets();
-    click(x + width / 2, y + height / 2, '0'); // shorter than the window manager's answer, which SDL3 makes two clicks of
+    clickIt(place(id));
     await sleep(500);
     run('xdotool', 'key', 'a');
     await sleep(1000);
@@ -185,6 +190,15 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
       throw new Error(`the click or the key did not arrive on monitor ${monitor}`);
     }
     if (other.buttons || other.keys) throw new Error(`input for monitor ${monitor} arrived on the other one`);
+  };
+
+  // The host sees the mouse in a corner of the window, not that it then moves to a point while the menu is open
+  const choose = async (id, point, ...keys) => {
+    const { x, y } = place(id);
+    moveTo([x + 100, y + 100]);
+    await press(id, MENU);
+    moveTo(point);
+    await press(id, ...keys);
   };
 
   // The windows that play the host's sound
@@ -227,6 +241,20 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   await use(2, open[2]);
   await use(1, open[1]);
 
+  // One window over the other, and the mouse stays in the middle of both
+  for (const id of [open[1], open[2]]) run('xdotool', 'windowmove', '--sync', id, 200, 100);
+  await sleep(500);
+  const shared = place(open[1]);
+  if (!isDeepStrictEqual(place(open[2]), shared)) throw new Error('the windows are not over each other');
+  moveTo(middle(shared));
+  for (const monitor of [2, 1, 2, 1]) {
+    run('xdotool', 'windowactivate', '--sync', open[monitor]);
+    await sleep(500);
+    await use(monitor, open[monitor], clickInPlace);
+  }
+  await choose(open[1], middle(shared), 'Escape');
+  await use(1, open[1], clickInPlace);
+
   const [player, ...others] = playing(open);
   console.log('plays the sound:', player, others);
   if (!player || others.length) throw new Error('the sound does not play exactly once');
@@ -249,10 +277,11 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
     return (await opened(`a click opens monitor ${monitor}`, [monitor]))[monitor];
   };
   const targets = { 1: [2300, 200, 960, 540], 2: [150, 120, 1100, 620] };
+  const last = {};
   let id = open[other];
   for (const monitor of [other, player]) {
     id ??= await reopen(monitor);
-    const left = await moveAndQuit(id, ...targets[monitor]);
+    const left = last[monitor] = await moveAndQuit(id, ...targets[monitor]);
     if (screenOf(left) !== 2 - monitor) throw new Error(`could not move the window: ${JSON.stringify(left)}`);
     id = await reopen(monitor);
     const back = place(id);
@@ -268,16 +297,17 @@ async function useWindows({ dir, startClient, hostLog, gone }, probes) {
   if (screenOf(place(id)) !== 0) throw new Error('the window opened where no monitor is');
   run('xrandr', '--output', 'DUMMY1', '--mode', '1920x1080', '--right-of', 'DUMMY0');
 
-  await press(id, MENU, 'Return', 'Down', 'Return');
+  await choose(id, middle(last[2]), 'Return', 'Down', 'Return'); // where the next window opens
   open = await opened('the menu switches to monitor 2', [2]);
+  await use(2, open[2], clickInPlace);
   const before = bitrates(hostLog());
-  await press(open[2], MENU, 'Down', 'Return', 'Return'); // *Quality*, and its first item
+  await choose(open[2], middle(last[2]), 'Down', 'Return', 'Return'); // *Quality*, and its first item
   await closed(open[2]);
   await until('the menu changes the quality', 30, () => bitrates(hostLog()).length > before.length);
   open = await opened('the stream comes back', [2]);
   console.log('quality:', before.at(-1), 'to', bitrates(hostLog()).at(-1));
   if (!(bitrates(hostLog()).at(-1) < before.at(-1))) throw new Error('the quality is not lower');
-  await use(2, open[2]);
+  await use(2, open[2], clickInPlace);
   await quit(open[2]);
   await until('the host ends the last stream', 20, () => hostLog().split('CLIENT CONNECTED').length === hostLog().split('CLIENT DISCONNECTED').length);
   if (gone(gui)) throw new Error('the app closed');
