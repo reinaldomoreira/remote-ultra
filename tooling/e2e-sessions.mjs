@@ -241,7 +241,7 @@ async function reconnectTest(rig, { codec }) {
   const before = introducer?.tunnels.length;
   if (introducer) {
     await sleep(OUTAGE.after * 1000);
-    introducer.outage(OUTAGE.seconds * 1000);
+    await introducer.outage(OUTAGE.seconds * 1000);
   }
   if (LINUX && !introducer) {
     const firewall = (action) => execFileSync('sudo', ['-n', 'iptables', '-w', action, 'OUTPUT', '-d', LISTEN, '-j', 'DROP']);

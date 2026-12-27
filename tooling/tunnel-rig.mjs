@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { createServer, request } from 'node:http';
 import { request as requestTls } from 'node:https';
 import { isIPv4 } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { openBetween, parse, publicOf, recoveryCheck, recoveryKey, sealBetween, sealSecret, signList, topicOf } from './account-format.mjs';
 import { LISTEN, startProxy } from './bad-network.mjs';
 
@@ -93,11 +94,11 @@ async function rewrite(envelope, hostKey, receiver, change) {
 // A mailbox for the client that stands before the one of the host. `network`: what startProxy takes. `listen`: see its relay.
 // In the result `hostKey` must be set once the host is in the account. `tunnels` has the client's local ports of each tunnel
 // that the host answered, `strange` counts what went through them and is no packet of a tunnel. `outage(ms)` takes the client's
-// internet away: its tunnels and the mailbox.
+// internet away, its tunnels and the mailbox, and returns once it is back.
 export async function startIntroducer({ mailbox, network = {}, listen }) {
   const proxy = await startProxy({ ...network, tcp: [], udp: [] });
   const introducer = { proxy, hostKey: undefined, tunnels: [], strange: 0 };
-  let offlineUntil = 0;
+  let closed = false;
   const seen = (data) => { introducer.strange += !isTunnelPacket(data); };
 
   const post = async (url, envelope) => {
@@ -120,11 +121,6 @@ export async function startIntroducer({ mailbox, network = {}, listen }) {
   };
 
   const server = createServer(async (incoming, response) => {
-    if (performance.now() < offlineUntil) {
-      console.log('introducer: a request during the outage');
-      incoming.destroy();
-      return;
-    }
     try {
       const { status, headers, body } = await post(incoming.url, Buffer.concat(await incoming.toArray()));
       response.writeHead(status, headers).end(body);
@@ -135,13 +131,21 @@ export async function startIntroducer({ mailbox, network = {}, listen }) {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
+  const { port } = server.address();
   return Object.assign(introducer, {
-    url: `http://127.0.0.1:${server.address().port}`,
-    outage(ms) {
-      offlineUntil = performance.now() + ms;
+    url: `http://127.0.0.1:${port}`,
+    async outage(ms, over = sleep(ms)) {
       proxy.outage(ms);
+      // Not only without an answer: a client that could send its request must take it for one that arrived
+      server.close();
+      server.closeAllConnections();
+      await over;
+      if (closed) return;
+      server.listen(port, '127.0.0.1');
+      await once(server, 'listening');
     },
     close() {
+      closed = true;
       server.close();
       server.closeAllConnections();
       proxy.close();

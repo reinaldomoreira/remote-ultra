@@ -176,12 +176,14 @@ test('the introducer passes a message without a tunnel on as it is', { timeout: 
   assert.deepEqual(introducer.tunnels, []);
 });
 
-test('the introducer answers nothing during an outage', { timeout: 30_000 }, async (t) => {
+test('the introducer takes no connection during an outage', { timeout: 30_000 }, async (t) => {
   const { introducer, ring, rung } = await introduced(t, () => ({ code: 'ring_ok' }));
-  introducer.outage(60_000);
-  await assert.rejects(ring({ type: 'ring' }));
+  const { promise: over, resolve: end } = Promise.withResolvers();
+  const outage = introducer.outage(0, over);
+  await assert.rejects(ring({ type: 'ring' }), ({ cause }) => cause.code === 'ECONNREFUSED');
   assert.deepEqual(rung, []);
-  introducer.outage(0);
+  end();
+  await outage;
   assert.deepEqual(await ring({ type: 'ring' }), { code: 'ring_ok' });
 });
 
