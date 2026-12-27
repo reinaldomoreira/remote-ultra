@@ -85,6 +85,34 @@ public class AccountTest {
 
     private record Added(String certificate, String name, List<Address> addresses) {}
 
+    private static final class Offer implements Account.Offer {
+        byte[] send, receive;
+        List<Address> peer;
+        boolean cancelled;
+
+        @Override
+        public List<Address> candidates() {
+            return List.of(new Address("203.0.113.7", 51234));
+        }
+
+        @Override
+        public int[] ports() {
+            return new int[] {1, 2, 3, 4, 5, 6};
+        }
+
+        @Override
+        public void start(byte[] send, byte[] receive, List<Address> peer) {
+            this.send = send;
+            this.receive = receive;
+            this.peer = peer;
+        }
+
+        @Override
+        public void cancel() {
+            cancelled = true;
+        }
+    }
+
     /** A client with its own storage. */
     private final class Client implements Account.Listener {
         final String name;
@@ -94,6 +122,9 @@ public class AccountTest {
         Boolean pins = true; // whether the computers' certificates are the ones known
         String words = "", code = ""; // of the last sheet
         boolean answersSheet = true, keepsWords = true;
+        boolean offline = true; // whether no known address of a computer answers
+        final List<Offer> offers = new ArrayList<>();
+        int tunnelsClosed;
         int removed;
         private String finished;
         private Account.Sheet seen;
@@ -107,9 +138,27 @@ public class AccountTest {
             this.store = store;
             FakeMailbox.Loop loop = AccountTest.this.mailbox.loop;
             account = new Account(new Account.Config(mailbox, () -> AccountFormat.readBase64(certificateOf(name), 2048), name, () -> false, () -> internet,
-                    (certificate, host, addresses, pinned) -> {
-                        added.add(new Added(AccountFormat.base64(certificate), host, addresses));
-                        loop.post(() -> pinned.accept(pins), 0);
+                    new Account.Hosts() {
+                        @Override
+                        public void add(byte[] certificate, String host, List<Address> addresses, Consumer<Boolean> pinned) {
+                            added.add(new Added(AccountFormat.base64(certificate), host, addresses));
+                            loop.post(() -> pinned.accept(pins), 0);
+                        }
+
+                        @Override
+                        public boolean tunnel(byte[] certificate, Consumer<Account.Offer> ready) {
+                            if (offline) {
+                                Offer offer = new Offer();
+                                offers.add(offer);
+                                loop.post(() -> ready.accept(offer), 0);
+                            }
+                            return offline;
+                        }
+
+                        @Override
+                        public void closeTunnels() {
+                            tunnelsClosed++;
+                        }
                     }, store, () -> loop.nowMs / 1000, () -> loop.nowMs / 1000, loop));
             account.listen(this);
         }
@@ -994,6 +1043,122 @@ public class AccountTest {
 
         assertEquals(1, client.added.size());
         assertEquals(List.of("ring"), host.received);
+    }
+
+    // Tunnels
+
+    private final byte[] tunnelKey = raw("02".repeat(32));
+
+    private FakeMailbox.Host hostWithTunnels(Client client) {
+        FakeMailbox.Host host = addHost(client, "desk");
+        host.tunnel = Json.of("key", hex(AccountFormat.publicOf(tunnelKey)), "candidates", List.of(Json.of("ip", "198.51.100.9", "port", 40000)));
+        mailbox.loop.advance(60);
+        return host;
+    }
+
+    private void addressesFail(Client client, FakeMailbox.Host host) {
+        client.account.addressesFailed(AccountFormat.readBase64(host.certificate, 2048));
+        mailbox.loop.settle();
+    }
+
+    @Test
+    public void computerThatNoAddressReaches_getsATunnel() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        assertTrue(client.offers.isEmpty()); // its address is being tried
+
+        addressesFail(client, host);
+
+        Offer offer = client.offers.get(0);
+        assertEquals(1, client.offers.size());
+        assertEquals(List.of(new Address("198.51.100.9", 40000)), offer.peer);
+        Json asked = host.tunnelsAsked.get(0);
+        assertEquals(6, asked.object("ports").number("audio", 0));
+        byte[] context = AccountCrypto.join(raw(asked.text("key")), AccountFormat.publicOf(tunnelKey), raw(client.key()), raw(host.key()));
+        byte[] secret = AccountCrypto.agree(tunnelKey, raw(asked.text("key")));
+        assertArrayEquals(AccountCrypto.derive(secret, "tunnel-client", context), offer.send);
+        assertArrayEquals(AccountCrypto.derive(secret, "tunnel-host", context), offer.receive);
+        assertFalse(offer.cancelled);
+    }
+
+    @Test
+    public void computerWithoutAddresses_getsATunnel() {
+        Client client = create("laptop");
+        hostWithTunnels(client).addresses = List.of();
+
+        client.refresh();
+
+        assertEquals(1, client.offers.size());
+    }
+
+    @Test
+    public void computerThatIsNotYetKnownToBeOffline_getsATunnelOnceItIs() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.offline = false;
+        client.refresh();
+        addressesFail(client, host);
+        assertTrue(client.offers.isEmpty());
+
+        client.offline = true;
+        client.account.hostUnreachable(AccountFormat.readBase64(host.certificate, 2048));
+        mailbox.loop.settle();
+
+        assertEquals(1, client.offers.size());
+    }
+
+    @Test
+    public void tunnel_isTriedOnceAMinute() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        addressesFail(client, host);
+        mailbox.loop.advance(10);
+        addressesFail(client, host);
+        addressesFail(client, host);
+        mailbox.loop.advance(49);
+        assertEquals(1, client.offers.size());
+
+        mailbox.loop.advance(1);
+        assertEquals(2, client.offers.size());
+        mailbox.loop.advance(600);
+        assertEquals(2, client.offers.size());
+    }
+
+    @Test
+    public void withoutTheInternet_noTunnelIsTried() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        client.refresh();
+        internet = false;
+
+        addressesFail(client, host);
+
+        assertTrue(client.offers.isEmpty());
+    }
+
+    @Test
+    public void hostWithoutTunnels_endsTheOffer() {
+        Client client = create("laptop");
+        FakeMailbox.Host host = hostWithTunnels(client);
+        host.tunnel = null; // as an older one
+        client.refresh();
+        addressesFail(client, host);
+
+        assertTrue(client.offers.get(0).cancelled);
+        assertNull(client.offers.get(0).send);
+    }
+
+    @Test
+    public void accountThatEnds_closesItsTunnels() {
+        Client client = create("laptop");
+        hostWithTunnels(client);
+        assertEquals(0, client.tunnelsClosed);
+
+        client.account.leave();
+
+        assertEquals(1, client.tunnelsClosed);
     }
 
     // Hostile ones

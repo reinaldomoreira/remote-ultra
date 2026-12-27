@@ -108,6 +108,8 @@ final class FakeMailbox implements Account.Mailbox {
         byte[] signature;
         long clockIsAhead;
         List<Object> addresses = List.of(Json.of("ip", "192.0.2.7", "port", 47989));
+        Json tunnel; // what it offers to a client that asks for one; null for none
+        final List<Json> tunnelsAsked = new ArrayList<>();
         final List<String> received = new ArrayList<>(); // the type of each request that it understood
         /** A bad host answers what it likes. */
         Function<Json, Json> instead;
@@ -190,7 +192,14 @@ final class FakeMailbox implements Account.Mailbox {
                 return Json.of("code", "clock", "now", now);
             }
             if (request.text("type").equals("ring")) {
-                return Json.of("code", "ring_ok", "list_version", mine.get("version"), "network", "", "addresses", addresses);
+                Json answer = Json.of("code", "ring_ok", "list_version", mine.get("version"), "network", "", "addresses", addresses);
+                if (request.containsKey("tunnel")) {
+                    tunnelsAsked.add(request.object("tunnel"));
+                    if (tunnel != null) {
+                        answer.put("tunnel", tunnel);
+                    }
+                }
+                return answer;
             }
             Json answer = Json.of("code", "current");
             if (brought != null) {

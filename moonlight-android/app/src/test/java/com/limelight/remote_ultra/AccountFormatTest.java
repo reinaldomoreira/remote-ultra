@@ -11,6 +11,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.limelight.remote_ultra.AccountFormat.Address;
@@ -321,6 +322,38 @@ public class AccountFormatTest {
     public void recoveryAnswers_matchTheVectors() {
         each("recovery", "answer", row -> assertEquals(row.text("expect"),
                 AccountFormat.recoveryAnswer(bytes(row, "private"), row.text("key"), row.text("id"), envelopeOf(row)).code()));
+    }
+
+    @Test
+    public void tunnel_matchesTheVectors() {
+        Json vectors = AccountVectors.read("tunnel"), keys = vectors.object("keys");
+        byte[] mine = bytes(keys, "client"), device = bytes(vectors.object("answer"), "private");
+        assertEquals(keys.text("client_public"), hex(AccountFormat.publicOf(mine)));
+
+        Json row = vectors.object("answer");
+        Json answer = AccountFormat.readAnswer(device, row.text("sender"), Json.parse(utf8(row, "text")).text("reply_to"), envelopeOf(row));
+        Json theirs = answer.object("tunnel");
+        assertEquals(List.of(new Address("198.51.100.9", 40000)), AccountFormat.tunnelCandidates(theirs));
+        AccountFormat.TunnelKeys made = AccountFormat.tunnelKeys(mine, raw(theirs.text("key")), device, raw(row.text("sender")));
+        assertEquals(keys.text("from_client"), hex(made.fromClient()));
+        assertEquals(keys.text("from_host"), hex(made.fromHost()));
+
+        assertEquals(Json.parse(utf8(vectors.object("ring"), "text")).object("tunnel"), Json.parse(AccountFormat.tunnelOffer(AccountFormat.publicOf(mine),
+                List.of(new Address("203.0.113.7", 51234), new Address("2001:db8:1::7", 51235)), new int[] {50001, 50002, 50003, 50004, 50005, 50006}).write()));
+    }
+
+    @Test
+    public void malformedTunnel_isRefused() {
+        String key = "01".repeat(32);
+        Json address = Json.of("ip", "198.51.100.9", "port", 40000);
+        assertEquals(4, AccountFormat.tunnelCandidates(Json.of("key", key, "candidates", Collections.nCopies(4, address))).size());
+        for (Json tunnel : new Json[] {new Json(), Json.of("key", key), Json.of("key", key, "candidates", new ArrayList<>()),
+                Json.of("key", "01", "candidates", List.of(address)), Json.of("key", key, "candidates", Collections.nCopies(5, address)),
+                Json.of("key", key, "candidates", List.of("198.51.100.9")), Json.of("key", key, "candidates", List.of(Json.of("port", 40000))),
+                Json.of("key", key, "candidates", List.of(address, Json.of("ip", "198.51.100.9", "port", 65536)))}) {
+            assertThrows(Refusal.class, () -> AccountFormat.tunnelCandidates(tunnel));
+        }
+        assertThrows(Refusal.class, () -> AccountFormat.tunnelKeys(raw(key), new byte[32], raw(key), raw(key))); // a key of low order
     }
 
     @Test

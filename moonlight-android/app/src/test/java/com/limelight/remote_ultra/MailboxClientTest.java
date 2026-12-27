@@ -72,6 +72,22 @@ public class MailboxClientTest {
     }
 
     @Test
+    public void releaseBuild_ignoresTheMailboxOfATest() {
+        assertNull(MailboxClient.address(false, () -> "http://127.0.0.1:8080", ""));
+        assertEquals("mail.example", MailboxClient.address(false, () -> "http://127.0.0.1:8080", "https://mail.example").host());
+        assertEquals("http://127.0.0.1:8080/", MailboxClient.address(true, () -> "http://127.0.0.1:8080", "https://mail.example").toString());
+    }
+
+    @Test
+    public void mailboxOfATest_isOnThisDevice() {
+        for (String other : new String[] {"", "http://127.0.0.1", "http://127.0.0.1:", "http://127.0.0.1:8080/", "http://127.0.0.1:8080@mail.example",
+                "http://127.0.0.10:8080", "http://127.0.0.1.example:8080", "http://127x0.0.1:8080", "http://localhost:8080", "http://192.0.2.7:8080",
+                "https://127.0.0.1:8080", "https://mail.example", " http://127.0.0.1:8080"}) {
+            assertNull(other, MailboxClient.address(true, () -> other, ""));
+        }
+    }
+
+    @Test
     public void onlyAnHttpsOrigin_isAMailbox() {
         assertEquals("https://mail.example:8443/v1/" + TOPIC, MailboxClient.topicUrl(MailboxClient.address("https://mail.example:8443"), TOPIC).toString());
         for (String other : new String[] {"", "http://mail.example", "https://mail.example/", "https://mail.example/a", "https://user@mail.example",
