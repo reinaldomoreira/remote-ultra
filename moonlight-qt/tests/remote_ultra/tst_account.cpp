@@ -71,6 +71,7 @@ public:
     bool answers = true; // whether one of their addresses does
     QList<QByteArray> tunnels; // to which computers
     int closings = 0; // of all tunnels
+    bool offline = false; // all computers
 
     QString words, code; // of the last sheet
     bool answersSheet = true, keepsWords = true;
@@ -117,6 +118,7 @@ private:
             return client->pins;
         };
         config.openTunnel = [client](const QSslCertificate& certificate) { client->tunnels.append(certificate.toDer()); };
+        config.isOffline = [client](const QSslCertificate&) { return client->offline; };
         config.closeTunnels = [client] { client->closings++; };
         config.now = [] { return s_Now; };
         config.steady = [] { return s_Steady; };
@@ -1550,6 +1552,61 @@ private slots:
 
         QTRY_VERIFY(!host.received.isEmpty() && !changed.isEmpty()); // the answer has been handled
         QCOMPARE(int(client->tunnels.size()), tunnels);
+    }
+
+    void computerThatStaysAwayIsAskedOnceMoreAfterTheMinute_data()
+    {
+        QTest::addColumn<bool>("offline");
+        QTest::addColumn<int>("rings");
+        QTest::newRow("still away") << true << 1;
+        QTest::newRow("back") << false << 0;
+    }
+
+    void computerThatStaysAwayIsAskedOnceMoreAfterTheMinute()
+    {
+        QFETCH(bool, offline);
+        QFETCH(int, rings);
+        const auto client = create("laptop");
+        AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*client, host);
+        client->offline = offline;
+        const QSslCertificate certificate(QByteArray::fromBase64(host.certificate.toLatin1()), QSsl::Der);
+        s_Steady += 60;
+        client->added.clear();
+        client->hostUnreachable(certificate);
+        QTRY_COMPARE(client->added.size(), 1);
+        host.received.clear();
+
+        s_Steady += 59;
+        client->retry();
+        QVERIFY(host.received.isEmpty());
+        s_Steady += 1;
+        client->retry();
+        QTRY_COMPARE(int(client->added.size()), 1 + rings);
+        s_Steady += 600;
+        client->retry();
+
+        QCOMPARE(int(host.received.count("ring")), rings);
+    }
+
+    void withoutTheMailboxAComputerIsAskedAgainSoon()
+    {
+        const auto client = create("laptop");
+        AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*client, host);
+        client->offline = true;
+        s_Steady += 60;
+        client->added.clear();
+        const quint16 port = m_Mailbox->serverPort();
+        m_Mailbox->close();
+        client->hostUnreachable(QSslCertificate(QByteArray::fromBase64(host.certificate.toLatin1()), QSsl::Der));
+        QTRY_COMPARE_WITH_TIMEOUT(deviceNamed(*client, "desk")["code"].toString(), QString("no_mailbox"), 10000);
+        QVERIFY(m_Mailbox->listen(QHostAddress::LocalHost, port));
+
+        s_Steady += 5;
+        client->retry();
+
+        QTRY_COMPARE(client->added.size(), 1);
     }
 
     void leavingClosesTheTunnels()

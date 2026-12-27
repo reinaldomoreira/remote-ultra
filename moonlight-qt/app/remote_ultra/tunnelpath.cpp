@@ -16,7 +16,6 @@
 
 using namespace AccountFormat;
 
-#define RETRY_SECONDS 60
 #define RESOLVE_TIMEOUT_MS 1000
 
 static const QString LOCAL_ADDRESS = QStringLiteral("127.0.0.1");
@@ -134,6 +133,8 @@ TunnelPath::TunnelPath(const Config& config, QObject* parent)
       m_Mailbox(std::make_unique<MailboxClient>(config.mailbox))
 {
     s_Instance = this;
+    m_Retry.setInterval(1000);
+    connect(&m_Retry, &QTimer::timeout, this, &TunnelPath::retry);
 }
 
 TunnelPath::~TunnelPath()
@@ -156,6 +157,9 @@ void TunnelPath::closeAll()
 {
     m_Mailbox = std::make_unique<MailboxClient>(m_Config.mailbox); // drops the requests
     m_Waiting.clear();
+    m_Turns.wantNone();
+    m_Repeated.clear();
+    m_Inherited.clear();
     for (const auto& attempt : m_Attempts.values()) {
         attempt->key = Secret();
         attempt->device = Secret();
@@ -201,6 +205,7 @@ void TunnelPath::open(const QSslCertificate& certificate)
     }
     for (const QJsonObject& host : devicesOf(account->list, "host")) {
         if (certificateOf(host) == certificate) {
+            m_Repeated.remove(host["key"].toString());
             begin(account->device, account->list, host);
         }
     }
@@ -223,19 +228,56 @@ void TunnelPath::openAgain(const QByteArray& computers)
     for (const QJsonObject& host : devicesOf(account->list, "host")) {
         // Without waiting for its other addresses: they didn't answer the process before, and the time is limited
         if (wanted.contains(fingerprint(host["certificate"].toString()).toLatin1()) && !m_Config.isOnline(certificateOf(host)).value_or(false)) {
+            m_Inherited.insert(host["key"].toString());
             begin(account->device, account->list, host);
         }
     }
-    // A lost stream is looked for longer than one attempt takes, and the network may come back meanwhile
-    QTimer::singleShot((RETRY_SECONDS + 1) * 1000, this, [this, computers]() { openAgain(computers); });
+}
+
+void TunnelPath::retry()
+{
+    const QStringList due = m_Turns.take(m_Config.steady());
+    const auto account = due.isEmpty() ? std::nullopt : readAccount(m_Config.setting);
+    if (account) {
+        for (const QString& key : due) {
+            const QJsonObject host = deviceOf(account->list, key);
+            if (host["kind"] != "host") {
+                continue;
+            }
+            if (!m_Config.isOnline(certificateOf(host)).value_or(false)) {
+                begin(account->device, account->list, host);
+            }
+            else if (m_Inherited.contains(key)) { // it may be lost again
+                m_Turns.started(key, m_Config.steady());
+                want(key);
+            }
+        }
+    }
+    if (!m_Turns.isWaiting()) {
+        m_Retry.stop();
+    }
+}
+
+void TunnelPath::want(const QString& key)
+{
+    m_Turns.want(key);
+    m_Retry.start();
+}
+
+// After an attempt that the computer heard of: the network may be another by then
+void TunnelPath::repeatOnce(const QString& key)
+{
+    if (m_Inherited.contains(key) || !m_Repeated.contains(key)) {
+        m_Repeated.insert(key);
+        want(key);
+    }
 }
 
 void TunnelPath::begin(const Secret& device, const QJsonObject& list, const QJsonObject& host)
 {
     const QString key = host["key"].toString();
-    const auto last = m_Tried.constFind(key);
     if (m_Config.mailbox.isEmpty() || (!isTest() && !stunServer().match(m_Config.stun).hasMatch()) || !Internet::allowed() ||
-            m_Attempts.contains(key) || (last != m_Tried.constEnd() && m_Config.steady() - *last < RETRY_SECONDS)) {
+            m_Attempts.contains(key)) {
         return;
     }
     const QSslCertificate certificate = certificateOf(host);
@@ -245,9 +287,16 @@ void TunnelPath::begin(const Secret& device, const QJsonObject& list, const QJso
         if (opened != s_Opened.constEnd() && opened->tunnel && opened->tunnel->state() == tunnel::State::open) {
             return;
         }
+    }
+    if (!m_Turns.mayStart(key, m_Config.steady())) {
+        repeatOnce(key);
+        return;
+    }
+    {
+        QMutexLocker lock(&s_Lock);
         s_Refused.remove(certificate);
     }
-    m_Tried[key] = m_Config.steady();
+    m_Turns.started(key, m_Config.steady());
 
     const auto attempt = std::make_shared<Attempt>(Attempt { host, certificate, device, randomBytes(32), list["version"].toInt(), nullptr });
     m_Attempts[key] = attempt;
@@ -259,7 +308,23 @@ void TunnelPath::begin(const Secret& device, const QJsonObject& list, const QJso
     }
 }
 
-// The first address of each family. Gives up after a second
+std::vector<tunnel::Address> TunnelPath::stunServers(const QList<QHostAddress>& found, quint16 port)
+{
+    Addresses servers;
+    for (const auto family : { QAbstractSocket::IPv4Protocol, QAbstractSocket::IPv6Protocol }) {
+        for (const QHostAddress& address : found) {
+            const tunnel::Address server { address.toString().toStdString(), port };
+            // Whoever answers for the name could send us to the local network
+            if (address.protocol() == family && tunnel::usable(server, false)) {
+                servers.push_back(server);
+                break;
+            }
+        }
+    }
+    return servers;
+}
+
+// Gives up after a second
 void TunnelPath::resolve(std::function<void(const Addresses&)> done)
 {
     const auto server = stunServer().match(m_Config.stun);
@@ -273,16 +338,7 @@ void TunnelPath::resolve(std::function<void(const Addresses&)> done)
         }
         timeout->stop();
         timeout->deleteLater();
-        const auto found = info.addresses();
-        Addresses addresses;
-        for (const auto family : { QAbstractSocket::IPv4Protocol, QAbstractSocket::IPv6Protocol }) {
-            const auto address = std::find_if(found.begin(), found.end(), [family](const QHostAddress& each) { return each.protocol() == family; });
-            // Whoever answers for the name could send us to the local network
-            if (address != found.end() && tunnel::usable({ address->toString().toStdString(), port }, false)) {
-                addresses.push_back({ address->toString().toStdString(), port });
-            }
-        }
-        done(addresses);
+        done(stunServers(info.addresses(), port));
     });
     connect(timeout, &QTimer::timeout, this, [timeout, lookup, done]() {
         QHostInfo::abortHostLookup(lookup);
@@ -315,8 +371,8 @@ void TunnelPath::prepare(const std::shared_ptr<Attempt>& attempt, const Addresse
                 return;
             }
             attempt->tunnel = tunnel;
-            if (candidates.empty()) {
-                fail(attempt, tunnel ? tunnel::End::no_path : tunnel::End::error);
+            if (candidates.empty()) { // no STUN server answered: there may be no network now
+                miss(attempt);
                 return;
             }
             ask(attempt, candidates);
@@ -343,9 +399,16 @@ void TunnelPath::ask(const std::shared_ptr<Attempt>& attempt, const Addresses& c
 
 void TunnelPath::take(const std::shared_ptr<Attempt>& attempt, const QJsonObject& answer)
 {
+    if (answer["unreached"].toBool()) {
+        miss(attempt);
+        return;
+    }
+    const QString key = attempt->host["key"].toString();
+    m_Turns.reached(key);
     const auto theirs = answer["code"] == "ring_ok" ? readTunnel(answer["tunnel"]) : std::nullopt;
     if (!theirs) {
-        drop(attempt); // asleep, older, turned off or full: none of it is about the networks
+        drop(attempt); // older, turned off or full: none of it is about the networks
+        repeatOnce(key);
         return;
     }
     tunnel::Key send, receive;
@@ -397,6 +460,12 @@ void TunnelPath::changed(const std::shared_ptr<Attempt>& attempt, tunnel::State 
         }
         m_Open.remove(key);
         release(std::move(attempt->tunnel));
+        if (m_Inherited.contains(key)) {
+            want(key);
+        }
+        else if (m_Config.isOnline(attempt->certificate).value_or(false)) { // it worked, so the next one needs no wait
+            m_Turns.lift(key);
+        }
     }
 }
 
@@ -404,6 +473,14 @@ void TunnelPath::drop(const std::shared_ptr<Attempt>& attempt)
 {
     m_Attempts.remove(attempt->host["key"].toString());
     release(std::move(attempt->tunnel));
+}
+
+// It can't have reached the computer, which says nothing about a path between both networks
+void TunnelPath::miss(const std::shared_ptr<Attempt>& attempt)
+{
+    drop(attempt);
+    m_Turns.missed(attempt->host["key"].toString(), m_Config.steady());
+    m_Retry.start();
 }
 
 void TunnelPath::fail(const std::shared_ptr<Attempt>& attempt, tunnel::End end)
@@ -414,6 +491,7 @@ void TunnelPath::fail(const std::shared_ptr<Attempt>& attempt, tunnel::End end)
         QMutexLocker lock(&s_Lock);
         s_Refused.insert(attempt->certificate);
     }
+    repeatOnce(attempt->host["key"].toString());
     emit failed(attempt->certificate, int(end));
 }
 
@@ -430,8 +508,9 @@ void TunnelPath::giveAddress(NvComputer& computer)
     QWriteLocker lock(&computer.lock);
     if (computer.activeAddress.isNull() && computer.localAddress.isNull() && computer.remoteAddress.isNull() && computer.ipv6Address.isNull() &&
             computer.manualAddress.isNull()) {
-        // NvComputer needs one. This one is never saved, and nothing answers there, so the account is asked
-        computer.activeAddress = NvAddress(LOCAL_ADDRESS, 1);
+        // NvComputer needs one. This one is never saved, and nothing answers there, so the account is asked. Not 127.0.0.1,
+        // which a user may type to stream from this computer
+        computer.activeAddress = NvAddress(QStringLiteral("127.255.255.254"), 1);
     }
 }
 

@@ -123,6 +123,14 @@ void Account::registerType()
                                    const std::function<void(bool)>& done) {
             return manager->addAccountHost(certificate, name, addresses, inMainThread(manager, done));
         };
+        config.isOffline = [manager](const QSslCertificate& certificate) {
+            const auto computer = findComputer(manager, certificate);
+            if (!computer) {
+                return false;
+            }
+            QReadLocker lock(&computer->lock);
+            return computer->state == NvComputer::CS_OFFLINE;
+        };
         auto tunnels = TunnelPath::of(manager);
         config.openTunnel = [tunnels](const QSslCertificate& certificate) { tunnels->open(certificate); };
         config.closeTunnels = [tunnels] { tunnels->closeAll(); };

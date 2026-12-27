@@ -15,7 +15,6 @@ struct FakeTunnel
     void change(tunnel::State state, tunnel::End end = tunnel::End::none);
 
     static std::vector<tunnel::Address> candidates; // of all
-    static std::vector<tunnel::Address> stun; // of the last
     static int created;
     static FakeTunnel* last; // null once it is gone
 };

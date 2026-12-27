@@ -3,6 +3,7 @@
 #include "accountformat.h"
 #include "backend/nvaddress.h"
 #include "mailboxclient.h"
+#include "turns.h"
 
 #include <QObject>
 #include <QSet>
@@ -69,6 +70,8 @@ public:
         // thread, tells whether one of the addresses answered
         std::function<bool(const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses,
                            const std::function<void(bool answered)>& done)> addHost;
+        // Whether none of its saved addresses answers. Only then is it asked again by itself
+        std::function<bool(const QSslCertificate& certificate)> isOffline;
         // Called when none did, or the computer has none
         std::function<void(const QSslCertificate& certificate)> openTunnel;
         // Called when the account is gone from this device
@@ -101,8 +104,11 @@ public:
 
     // Call it when the list of computers opens. Asks the computers where they are, once a minute at most
     Q_INVOKABLE void refresh();
-    // A computer didn't answer at any address that is known
+    // A computer didn't answer at any address that is known. It is asked where it is, once a minute at most: before that it waits.
+    // A question that can't have reached it is repeated sooner
     void hostUnreachable(const QSslCertificate& certificate);
+    // Asks those whose time has come. A timer calls it
+    void retry();
 
     Q_INVOKABLE void create();
     Q_INVOKABLE void showCode();
@@ -268,6 +274,8 @@ private:
     QHash<QString, QString> m_Codes; // the last answer of each host
     QHash<QString, int> m_Sent; // the version sent to each host since the last refresh
     QHash<QString, qint64> m_Rung;
+    Turns m_Turns;
+    QTimer m_Retry;
     QSet<QString> m_Located;
     QSet<QString> m_OtherCertificate;
     QSet<QString> m_UpToDate; // hosts that answered with our list since the last refresh

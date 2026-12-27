@@ -2,8 +2,9 @@
 
 #include <QHostAddress>
 
+#include <atomic>
+
 std::vector<tunnel::Address> FakeTunnel::candidates;
-std::vector<tunnel::Address> FakeTunnel::stun;
 int FakeTunnel::created = 0;
 FakeTunnel* FakeTunnel::last = nullptr;
 
@@ -33,12 +34,13 @@ std::unique_ptr<Tunnel> Tunnel::create(Config config)
 {
     auto impl = std::make_unique<Impl>();
     impl->config = std::move(config);
-    const auto first = std::uint16_t(50001 + 10 * FakeTunnel::created++);
+    const auto first = std::uint16_t(50001 + 10 * FakeTunnel::created);
     for (std::size_t i = 0; i < impl->ports.size(); i++) {
         impl->ports[i] = std::uint16_t(first + i);
     }
-    FakeTunnel::stun = impl->config.stun;
     FakeTunnel::last = impl.get();
+    std::atomic_thread_fence(std::memory_order_release);
+    FakeTunnel::created++; // after `last`, as a test waits for both from another thread
     return std::unique_ptr<Tunnel>(new Tunnel(std::move(impl)));
 }
 
