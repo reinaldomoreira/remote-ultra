@@ -1,5 +1,5 @@
 // Real stream on one machine, unattended: starts our host and client, pairs them, streams, checks the client's statistics.
-//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client] [--pair-with <moonlight>]
+//   node tooling/e2e-stream.mjs [--seconds 20] [--codec H.264] [--encoder software] [--decoder software] [--bitrate <kbps>] [--resolution 1280x720] [--fps 60] [--host <sunshine>] [--client <moonlight>] [--stock-host] [--stock-client] [--pair-with <moonlight>]
 //   --pair-with pairs with a stock client, from which --client must take over the pairing and leave the original alone.
 //   --network="--kbps 25000 --kbps-at 10:8000" puts bad-network.mjs in between, with its options except --port: then
 //   lost frames are expected and do not fail the test, and `bitrates` lists what the host changed its bitrate to. It
@@ -8,6 +8,10 @@
 //   give it as a path in Linux. The other one runs on this Windows, whose firewall must let both
 //   programs be reached, as their installers arrange. With the host in Linux, Linux must have no default route: this PC
 //   would be its router, and a host doesn't pair with one.
+//   --ssh host|client --ssh-to <user@address> runs that program on a Mac and the other one here, on this Windows, over the
+//   real network: mac.mjs says what the Mac needs, and its `check` whether it is ready. Give the program as a path there.
+//   The Mac's window shows, its screen stays on, and a person must have allowed there what macOS asks: a missing
+//   permission ends the test with its name.
 // macOS needs --host and --client: the programs inside the .app folders. So does Linux: the installed host, and AppRun of
 // the unpacked AppImage; run it under xvfb-run there, or the client's window shows.
 // Safe on a machine in use: own ports and settings, input off, and the client runs muted, on Windows
@@ -18,11 +22,12 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync,
 import { request } from 'node:https';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { LISTEN, options as networkOptions, startProxy } from './bad-network.mjs';
+import { agentScript, allow, localNetworkRefused, macSide, missingPermissions, quote, ssh as overSsh } from './mac.mjs';
 import { inLinux, kill, linuxPath, linuxSide } from './wsl.mjs';
 
 // The numbers of the "Global video stats" block Moonlight logs when a stream ends, or null without one.
@@ -43,6 +48,13 @@ export function videoStats(log) {
     queueMs: number('Average frame queue delay'),
     renderMs: number('Average rendering time \\(including monitor V-sync latency\\)'),
   };
+}
+
+// What the client received and with what it decoded, from its log.
+export function clientReport(log) {
+  const [, resolution = 'unknown', codec = 'unknown'] = /Video stream: (\d+x\d+) [\d.]+ FPS \(Codec: (.+?)\)/.exec(log.split('Global video stats').pop()) ?? [];
+  const [, renderer, backend] = [...log.matchAll(/Renderer '(.+?)'(?: with '(.+?)' backend)? chosen/g)].pop() ?? [];
+  return { resolution, codec, decoder: backend ?? renderer ?? 'unknown' };
 }
 
 // Moonlight 6.2.0 cuts the pairing key at its first zero byte and may then call the right PIN wrong (1 pairing in 16).
@@ -179,10 +191,15 @@ async function main() {
       'stock-client': { type: 'boolean', default: false },
       'pair-with': { type: 'string' },
       wsl: { type: 'string' },
+      ssh: { type: 'string' },
+      'ssh-to': { type: 'string' },
+      resolution: { type: 'string' },
+      fps: { type: 'string' },
     },
   });
   const { hostLog, ...report } = await stream({
     ...opt, bitrateKbps: opt.bitrate, stockHost: opt['stock-host'], stockClient: opt['stock-client'], pairWith: opt['pair-with'],
+    sshTo: opt['ssh-to'],
   });
   console.log('stream:', report);
   console.log('PASS');
@@ -195,24 +212,31 @@ export const exitReason = (code, signal) => signal ?? (code > 255 ? `code 0x${co
 // `onStreaming({ hostPid, launcherPid })` runs from the first frame on (the client is the launcher's child); the stream
 // lasts until it settles, and at least `seconds`.
 // `wsl`: 'host' or 'client', the one that runs in Linux while the other runs on this Windows.
+// `ssh`: the same with the Mac `sshTo` (user@address) in the place of Linux.
 // `showClient`: on Windows too the client's window is on the desktop, where it gets the focus and real input.
 // `service`: the name of the Windows service that runs the host, which then replaces its settings.
 // With `run(rig)`, this only prepares the paired host and client, and returns what `run` does; without `client`, the host alone.
 export async function stream({
   seconds, codec, encoder, decoder = 'hardware', host: hostPath, client: clientPath,
   resolution = '1280x720', fps = 60, bitrateKbps, hostSettings = {}, clientEnv = {}, onStreaming, network, run,
-  stockHost = false, stockClient = false, pairWith, port, service, showClient = false, wsl,
+  stockHost = false, stockClient = false, pairWith, port, service, showClient = false, wsl, ssh, sshTo,
 }) {
   if (service && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('only a throwaway machine may lose the settings of its installed host');
   if (![undefined, 'host', 'client'].includes(wsl)) throw new Error(`--wsl: expected host or client, got ${wsl}`);
   if (wsl && (network !== undefined || pairWith || service)) throw new Error('--wsl does not go with --network, --pair-with or a service');
+  if (![undefined, 'host', 'client'].includes(ssh)) throw new Error(`--ssh: expected host or client, got ${ssh}`);
+  if (!ssh !== !sshTo) throw new Error('--ssh and --ssh-to go together');
+  if (ssh && (wsl || network !== undefined || pairWith || service || run || stockClient)) throw new Error('--ssh does not go with --wsl, --network, --pair-with, --stock-client, a service or another test');
   const linux = wsl && linuxSide();
+  const mac = ssh && await macSide(sshTo);
+  const hostOnMac = ssh === 'host';
+  const clientOnMac = ssh === 'client';
   const hostInLinux = wsl === 'host';
   const clientInLinux = wsl === 'client';
-  const hostAddress = hostInLinux ? linux.address : linux?.windowsAddress ?? '127.0.0.1';
-  const clientPlatform = clientInLinux ? 'linux' : process.platform;
-  const hostExe = hostInLinux ? hostPath : resolve(hostPath);
-  const clientExe = clientInLinux ? clientPath : clientPath && resolve(clientPath);
+  const hostAddress = (hostOnMac && mac.address) || mac?.pcAddress || (hostInLinux ? linux.address : linux?.windowsAddress ?? '127.0.0.1');
+  const clientPlatform = clientOnMac ? 'darwin' : clientInLinux ? 'linux' : process.platform;
+  const hostExe = hostOnMac ? mac.path(hostPath) : hostInLinux ? hostPath : resolve(hostPath);
+  const clientExe = clientOnMac ? mac.path(clientPath) : clientInLinux ? clientPath : clientPath && resolve(clientPath);
   port ??= await freePort();
   const badNetwork = network !== undefined;
   if (badNetwork) bitrateKbps ??= 10_000; // the client's own default for this resolution, needed to judge the host
@@ -221,7 +245,7 @@ export async function stream({
   const password = randomBytes(12).toString('hex');
   const made = mkdtempSync(join(tmpdir(), 'remote-ultra-e2e-'));
   const dir = wsl ? realpathSync.native(made) : made; // Linux doesn't know the short name of a folder
-  const forHost = (file) => (hostInLinux ? linuxPath(join(dir, file)) : join(dir, file));
+  const forHost = (file) => (hostOnMac ? `${mac.dir}/${file}` : hostInLinux ? linuxPath(join(dir, file)) : join(dir, file));
   const children = [];
 
   let host;
@@ -229,13 +253,15 @@ export async function stream({
   const hostStopped = new Promise((_, fail) => { hostFailed = fail; }); // never with a service: it has no process to watch
   hostStopped.catch(() => {}); // seen by whatever waits for it
   let hostKilled = false;
-  const start = (name, exe, args, options) => {
+  const start = (name, exe, args, { input, ...options }) => {
     // What ran beside a host that stopped may go on, and nobody would stop a client it starts now
     if (host && gone(host)) throw new Error('the host is gone');
     const log = openSync(join(dir, `${name}.out`), 'a');
-    const child = spawn(exe, args, { ...options, stdio: ['ignore', log, log] });
+    const child = spawn(exe, args, { ...options, stdio: [input ? 'pipe' : 'ignore', log, log] });
     closeSync(log);
     child.on('error', (error) => { child.failure = error; });
+    child.stdin?.on('error', () => {}); // it ended first, which its exit tells
+    child.stdin?.write(input);
     children.push(child);
     return child;
   };
@@ -245,6 +271,12 @@ export async function stream({
     const untilTheLast = ['-c', '"$@"; while pgrep -f "^$0" > /dev/null; do sleep 0.2; done', pattern, exe, ...args];
     const child = start(name, ...inLinux('sh', untilTheLast, options));
     child.kill = (signal) => kill(pattern, signal);
+    return child;
+  };
+  const startOnMac = (name, exe, args, options) => {
+    const child = start(name, ...overSsh(sshTo), { input: agentScript(mac.dir, name, exe, args, options) });
+    const kill = child.kill.bind(child);
+    child.kill = (signal) => (signal === 'SIGKILL' ? kill() : child.stdin.end());
     return child;
   };
   const gone = (child) => child.failure || child.exitCode !== null || child.signalCode !== null;
@@ -277,9 +309,17 @@ export async function stream({
     req.on('error', fail);
     req.end(body && JSON.stringify(body));
   });
-  const clientLogs = () => readdirSync(dir)
-    .filter((file) => /^(.+-\d+\.log|stream\.out)$/.test(file))
-    .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
+  // A file that a client on a Mac writes
+  const readClient = (file) => {
+    if (clientOnMac) mac.pull(dir);
+    return readFileSync(file, 'utf8');
+  };
+  const clientLogs = () => {
+    if (clientOnMac) mac.pull(dir);
+    return readdirSync(dir)
+      .filter((file) => /^(.+-\d+\.log|stream\.out)$/.test(file))
+      .map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
+  };
 
   const hostLog = () => readFileSync(join(dir, service ? 'sunshine.log' : 'host.out'), 'utf8');
   const report = () => hostReport(hostLog());
@@ -309,19 +349,25 @@ export async function stream({
       ...(encoder && { encoder }),
       ...hostSettings,
     }).map(([key, value]) => `${key} = ${value}\n`).join(''));
+    if (hostOnMac) mac.push(dir, 'apps.json', 'sunshine.conf');
     const brand = JSON.parse(readFileSync(join(root, 'packaging/brand.json'), 'utf8'));
     const pairingSettings = settingsFile(stockClient || pairWith ? null : brand, clientPlatform); // of the client that pairs
 
     // Sunshine finds its assets relative to the working directory
     const inBuild = { cwd: hostInLinux ? dir : dirname(hostExe) };
-    const setLogin = [hostExe, [hostInLinux ? forHost('sunshine.conf') : conf, '--creds', 'e2e', password], inBuild];
-    const [exe, args, options] = hostInLinux ? inLinux(...setLogin) : setLogin;
+    const setLogin = [hostExe, [hostInLinux || hostOnMac ? forHost('sunshine.conf') : conf, '--creds', 'e2e', password], inBuild];
+    const [exe, args, options] = hostOnMac
+      ? [...overSsh(sshTo), { input: `cd ${quote(posix.dirname(hostExe))} && HOME=${quote(mac.dir)} exec ${[hostExe, ...setLogin[1]].map(quote).join(' ')} 2>&1` }]
+      : hostInLinux ? inLinux(...setLogin) : setLogin;
     const creds = spawnSync(exe, args, { ...options, timeout: 60_000 });
-    if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? creds.stdout}`);
+    if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? `${creds.stdout}${creds.stderr}`}`);
     const waiting = new AbortController();
     const startHost = () => {
-      host = hostInLinux
-        ? startInLinux('host', hostExe, hostExe, [forHost('sunshine.conf')], inBuild)
+      host = hostOnMac
+        ? startOnMac('host', hostExe, [forHost('sunshine.conf')], {
+          cwd: posix.dirname(hostExe), env: { HOME: mac.dir }, // where it keeps what has no setting, away from an installed Sunshine
+        })
+        : hostInLinux ? startInLinux('host', hostExe, hostExe, [forHost('sunshine.conf')], inBuild)
         : start('host', hostExe, [conf], inBuild);
       hostKilled = false;
       host.once('error', hostFailed);
@@ -340,6 +386,13 @@ export async function stream({
     if (service) serviceCommand('Restart-Service', service);
     else startHost();
     await hostAnswers();
+    if (hostOnMac) {
+      const answer = await api('GET', 'permissions').catch(() => ({ permissions: [] })); // a stock host may not know the question
+      console.log('permissions on the Mac:', Object.fromEntries(answer.permissions.map(({ id, status }) => [id, status])));
+      const missing = missingPermissions(answer);
+      if (missing.length) throw new Error(missing.map((permission) => allow(permission, hostExe)).join('; '));
+    }
+    if (clientOnMac && !mac.reaches(port)) throw new Error(`the Mac does not reach ${address}: the firewall of this PC must let ${hostExe} be reached`);
     // Kills the host as a crash would, and starts it again, after `whileGone()`. Its service does that by itself.
     const crashHost = async (whileGone) => {
       if (service) {
@@ -362,6 +415,7 @@ export async function stream({
 
     const startIn = (home, name, args, exe = clientExe, env = {}) => {
       const settings = { SDL_AUDIODRIVER: 'dummy', ...clientEnv, ...env };
+      if (clientOnMac) return startOnMac(name, exe, args, { env: settings });
       if (clientInLinux) return startInLinux(name, dirname(exe), exe, args, { cwd: home, env: settings });
       const hidden = { cwd: home, env: { ...process.env, ...settings } };
       // Only Windows has hidden desktops: elsewhere the client's window shows
@@ -383,11 +437,12 @@ export async function stream({
         // Keeps the test out of the user's Discord status and away from the other hosts on the network. Written for every
         // attempt: a client that already knows the host may miss it (see below).
         writeFileSync(settings, '[General]\nrichpresence=false\nmdns=false\n');
+        if (clientOnMac) mac.push(dir, 'portable.dat', pairingSettings);
         pairing = startIn(home, `pair-${name}`, ['pair', address, '--pin', pin], pairWith ? resolve(pairWith) : clientExe);
         const pending = await until('the client asks to pair', 60, async () => {
           if (gone(pairing)) throw new Error('the client stopped before pairing');
           return (await api('GET', 'pin')).pairings[0];
-        });
+        }).catch((error) => { throw clientOnMac ? new Error(`${error.message}; most likely a permission: ${allow('Local Network', clientExe)}`) : error; });
         const answer = await api('POST', 'pin', { pairing_id: pending.id, pin, name, ...access });
         if (answer.status) break;
         if (!(stockClient || pairWith) || !hitsKeyBug(hostLog(), pin)) throw new Error('the client and the host disagree on the PIN');
@@ -400,7 +455,7 @@ export async function stream({
       await until('the client saves the pairing', 30, () => {
         let saved;
         try {
-          saved = readFileSync(settings, 'utf8');
+          saved = readClient(settings);
         } catch (error) {
           if (error.code !== 'EBUSY') throw error; // Windows: the client is writing it right now
           return false;
@@ -439,7 +494,7 @@ export async function stream({
     await until('the first frame', 60, () => {
       if (gone(streaming)) throw new Error('the client stopped before the first frame');
       return /Received first video packet/.test(clientLogs());
-    });
+    }).catch((error) => { throw hostOnMac && localNetworkRefused(hostLog()) ? new Error(allow('Local Network', hostExe)) : error; });
     await Promise.race([hostStopped, Promise.all([
       sleep(Number(seconds) * 1000, undefined, { signal: waiting.signal }),
       onStreaming?.({ hostPid: host.pid, launcherPid: streaming.pid }),
@@ -453,7 +508,7 @@ export async function stream({
     // Written once the window closed, after the statistics
     const record = !stockClient && await until('the client records the stream', 30, () => {
       try {
-        return readFileSync(join(dir, 'network-report.jsonl'), 'utf8');
+        return readClient(join(dir, 'network-report.jsonl'));
       } catch (error) {
         if (!['ENOENT', 'EBUSY', 'EPERM'].includes(error.code)) throw error; // Windows: the client is replacing it right now
         return null;
@@ -476,15 +531,15 @@ export async function stream({
         codec,
         software: encoder === 'software',
         // Sunshine v2026.914 doesn't time its frames on macOS and so reports every one as a repeat
-        captureUnknown: stockHost && process.platform === 'darwin',
+        captureUnknown: stockHost && (hostOnMac || (!ssh && process.platform === 'darwin')),
       }),
     ];
     if (found.length) {
-      console.log('stream:', { ...after, ...stats });
+      console.log('stream:', { ...after, ...clientReport(clientLogs()), ...stats });
       throw new Error(found.join('; '));
     }
     passed = true;
-    return { ...after, ...stats, hostLog: hostLog() };
+    return { ...after, ...clientReport(clientLogs()), ...stats, hostLog: hostLog() };
   } catch (error) {
     // A host that dies shows first as a refused connection, a client that stops or a timeout
     if (host) await Promise.race([hostStopped, sleep(1000)]);
@@ -505,6 +560,14 @@ export async function stream({
       console.error(error.message); // not thrown: it would hide why the test failed
     }
     proxy?.close();
+    if (mac) {
+      try {
+        if (!passed && clientOnMac) mac.pull(dir);
+      } catch (error) {
+        console.error(error.message);
+      }
+      await mac.close();
+    }
     await sleep(1000); // Windows frees the files a moment after the exit
     if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     else console.error(`logs kept in ${dir}`);
