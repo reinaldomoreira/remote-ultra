@@ -82,6 +82,10 @@ TunnelPath* TunnelPath::of(ComputerManager* manager)
 
 void TunnelPath::openInherited(ComputerManager* manager)
 {
+    const auto saved = manager->getComputers();
+    for (const QSharedPointer<NvComputer>& computer : saved) {
+        giveAddress(*computer);
+    }
     const QByteArray computers = qgetenv(ENVIRONMENT_VARIABLE);
     if (!computers.isEmpty()) {
         of(manager)->openAgain(computers);

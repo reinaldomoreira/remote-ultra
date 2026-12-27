@@ -2,6 +2,7 @@
 #include "accountmailbox.h"
 #include "faketunnel.h"
 #include "runner.h"
+#include "backend/nvcomputer.h"
 #include "remote_ultra/connectionpath.h"
 #include "remote_ultra/tunnelpath.h"
 #include "settings/streamingpreferences.h"
@@ -416,6 +417,34 @@ private slots:
 
         QTRY_VERIFY(!FakeTunnel::last);
         QVERIFY(!TunnelPath::lost("127.0.0.1", 50001));
+    }
+
+    void computerWithoutASavedAddressSurvivesARestart()
+    {
+        QSettings settings(m_Dir.filePath("computer.ini"), QSettings::IniFormat);
+        settings.setValue("hostname", "desk");
+        settings.setValue("srvcert", certificate().toPem());
+        NvComputer computer(settings);
+
+        TunnelPath::giveAddress(computer);
+
+        QCOMPARE(computer.uniqueAddresses().size(), 1);
+        QCOMPARE(computer.serverCert, certificate()); // what the account finds it by
+        computer.serialize(settings, false);
+        for (const char* address : { "localaddress", "remoteaddress", "ipv6address", "manualaddress" }) {
+            QVERIFY2(settings.value(address).toString().isEmpty(), address);
+        }
+    }
+
+    void computerWithASavedAddressKeepsOnlyThat()
+    {
+        QSettings settings(m_Dir.filePath("other.ini"), QSettings::IniFormat);
+        settings.setValue("manualaddress", "192.0.2.7");
+        NvComputer computer(settings);
+
+        TunnelPath::giveAddress(computer);
+
+        QCOMPARE(computer.uniqueAddresses(), QVector<NvAddress>({ NvAddress(QString("192.0.2.7"), 47989) }));
     }
 
     void newTunnelReplacesTheOneThatEnded()
