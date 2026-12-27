@@ -2,11 +2,22 @@
 
 #include <QDeadlineTimer>
 #include <QDir>
+#include <QFile>
 #include <QStandardPaths>
 #include <QThread>
 #include <QUrl>
 
 #include <algorithm>
+
+#ifdef Q_OS_WIN32
+#include <qt_windows.h>
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #define RETRY_INTERVAL_MS 100
 #define OPENING_TIMEOUT_MS 5000 // longer than one process waits for its Window lock
@@ -20,46 +31,102 @@ QString hostFilePath(const QString& hostUuid, const QString& name)
     return dir.filePath("locks/" + name + "-" + QString::fromLatin1(QUrl::toPercentEncoding(hostUuid)));
 }
 
-HostLock::HostLock(const QString& hostUuid, Purpose purpose, int appId)
-    : m_File(hostFilePath(hostUuid, QString("%1-%2").arg((int)purpose).arg(appId)) + ".lock")
+FileLock::FileLock(const QString& path, bool temporary)
+    : m_Path(path),
+      m_Temporary(temporary)
 {
-    // By default a lock held for over 30 seconds may be taken from its owner
-    m_File.setStaleLockTime(0);
 }
 
-HostLock::~HostLock()
+FileLock::~FileLock()
 {
     unlock();
 }
 
+bool FileLock::tryLock()
+{
+    if (m_Locked) {
+        return true;
+    }
+#ifdef Q_OS_WIN32
+    // Two can't have it open to write. A virus scanner may read it meanwhile
+    const HANDLE file = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(m_Path).utf16()), GENERIC_WRITE,
+                                    FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION) {
+        return false;
+    }
+    m_File = qintptr(file);
+#else
+    int file = open(QFile::encodeName(m_Path).constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+    if (file != -1 && flock(file, LOCK_EX | LOCK_NB) != 0) {
+        const bool held = errno == EWOULDBLOCK;
+        close(file);
+        if (held) {
+            return false;
+        }
+        file = -1;
+    }
+    struct stat info;
+    if (file != -1 && fstat(file, &info) == 0 && info.st_nlink == 0) {
+        close(file); // its holder deleted it after open(), so the next process would lock another file
+        return false;
+    }
+    m_File = file;
+#endif
+    m_Locked = true;
+    return true;
+}
+
+void FileLock::unlock()
+{
+    m_Locked = false;
+    if (m_File == -1) {
+        return;
+    }
+#ifdef Q_OS_WIN32
+    CloseHandle(HANDLE(m_File));
+    if (m_Temporary) {
+        QFile::remove(m_Path); // fails if another process holds it by now
+    }
+#else
+    if (m_Temporary) {
+        QFile::remove(m_Path); // while no other process can hold it
+    }
+    flock(int(m_File), LOCK_UN); // a child that is just starting may still have the file open
+    close(int(m_File));
+#endif
+    m_File = -1;
+}
+
+bool FileLock::isLocked() const
+{
+    return m_Locked;
+}
+
+HostLock::HostLock(const QString& hostUuid, Purpose purpose, int appId)
+    : m_File(hostFilePath(hostUuid, QString("%1-%2").arg((int)purpose).arg(appId)) + ".lock")
+{
+}
+
 bool HostLock::tryLock(int timeoutMs)
 {
-    // QLockFile would wait up to 6 seconds between attempts
     QDeadlineTimer deadline(qMax(-1, timeoutMs));
-    while (!m_Locked) {
-        m_Locked = m_File.tryLock(0) || m_File.error() != QLockFile::LockFailedError;
-#ifdef Q_OS_WIN32
-        // The file of a client that crashed looks held once another client gets its process id. Windows refuses to
-        // delete a file that its holder has open; Unix doesn't, and this could take the lock from a new holder there.
-        m_Locked = m_Locked || (m_File.removeStaleLockFile() && m_File.tryLock(0));
-#endif
-        if (m_Locked || deadline.hasExpired()) {
-            break;
+    while (!m_File.tryLock()) {
+        if (deadline.hasExpired()) {
+            return false;
         }
         QThread::msleep(RETRY_INTERVAL_MS);
     }
-    return m_Locked;
+    return true;
 }
 
 void HostLock::unlock()
 {
     m_File.unlock();
-    m_Locked = false;
 }
 
 bool HostLock::isLocked() const
 {
-    return m_Locked;
+    return m_File.isLocked();
 }
 
 WindowOpening::WindowOpening(const QString& hostUuid, HostLock& window, const QList<int>& otherApps, int timeoutMs)

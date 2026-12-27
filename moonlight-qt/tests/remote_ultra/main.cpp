@@ -17,6 +17,10 @@
 #include <mach-o/dyld.h>
 #endif
 
+#ifndef Q_OS_WIN32
+#include <sys/stat.h>
+#endif
+
 #include <memory>
 
 #include <stdio.h>
@@ -36,6 +40,24 @@ static int holdLock()
     getchar();
     return 0;
 }
+
+#ifndef Q_OS_WIN32
+// The child of TestHostLock: did it inherit the file?
+static int hasOpen(const char* path)
+{
+    struct stat wanted;
+    if (stat(path, &wanted) != 0) {
+        return 1;
+    }
+    bool found = false;
+    for (int fd = 0; fd < 1024; fd++) {
+        struct stat info;
+        found = found || (fstat(fd, &info) == 0 && info.st_dev == wanted.st_dev && info.st_ino == wanted.st_ino);
+    }
+    puts(found ? "yes" : "no");
+    return 0;
+}
+#endif
 
 // A window that TestHostLock opens and kills
 static int openWindow(int id)
@@ -140,6 +162,11 @@ int main(int argc, char* argv[])
     if (argc == 2 && !strcmp(argv[1], "--hold-lock")) {
         return holdLock();
     }
+#ifndef Q_OS_WIN32
+    if (argc == 3 && !strcmp(argv[1], "--has-open")) {
+        return hasOpen(argv[2]);
+    }
+#endif
     if (argc == 3 && !strcmp(argv[1], "--open-window")) {
         return openWindow(atoi(argv[2]));
     }

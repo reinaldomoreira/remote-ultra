@@ -251,7 +251,13 @@ static void removeOldParts(const QString& directory)
     const QDateTime limit = QDateTime::currentDateTime().addDays(-PART_DAYS);
     const auto files = QDir(directory).entryInfoList({ "*" PART_SUFFIX "*" }, QDir::Files | QDir::Hidden | QDir::System);
     for (const QFileInfo& file : files) {
-        if (part.match(file.fileName()).hasMatch() && file.lastModified() < limit) {
+        if (!part.match(file.fileName()).hasMatch() || file.lastModified() >= limit) {
+            continue;
+        }
+        if (file.fileName().endsWith(".lock")) {
+            FileLock(file.filePath(), true).tryLock(); // deletes it, unless a window holds it
+        }
+        else {
             QFile::remove(file.filePath());
         }
     }
@@ -635,11 +641,9 @@ void FileWorker::openDownload()
     const QString path = QDir(m_Downloads).filePath("." + QString::fromLatin1(part) + PART_SUFFIX);
 
     // Another window may be saving the same file
-    m_PartLock = std::make_unique<QLockFile>(path + ".lock");
-    m_PartLock->setStaleLockTime(0);
-    if (!m_PartLock->tryLock(0)) {
-        fail(m_PartLock->error() == QLockFile::LockFailedError ? StreamText::tr("another window is saving it") :
-                                                                 StreamText::tr("can't write in Downloads"));
+    m_PartLock = std::make_unique<FileLock>(path + ".lock", true);
+    if (!m_PartLock->tryLock()) {
+        fail(StreamText::tr("another window is saving it"));
         return;
     }
 

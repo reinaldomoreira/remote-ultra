@@ -1,10 +1,10 @@
 #pragma once
 
+#include "hostlock.h"
 #include "hostrequest.h"
 
 #include <QElapsedTimer>
 #include <QFile>
-#include <QLockFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QSslCertificate>
@@ -167,7 +167,7 @@ private:
     QElapsedTimer m_ForbiddenTime;
     QStringList m_Forbidden; // what was left when the host refused, in case only the stream was ending
     QFile m_File; // read by an upload, the part of a download
-    std::unique_ptr<QLockFile> m_PartLock;
+    std::unique_ptr<FileLock> m_PartLock;
     qint64 m_Offset = -1; // -1: the host has not said where an upload goes on
     bool m_Corrected = false; // the host has just moved the offset
     int m_NameTries = 0; // of a finished download

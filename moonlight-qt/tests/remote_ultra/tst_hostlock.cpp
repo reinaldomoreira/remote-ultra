@@ -70,24 +70,31 @@ private slots:
         QVERIFY(lock.tryLock());
     }
 
-#ifdef Q_OS_WIN32
     void fileOfADeadProcessWhoseIdIsInUseAgainIsNotHeld()
     {
         QFile file(hostFilePath("reused", "0-0") + ".lock");
-        QByteArray content;
-        {
-            HostLock dead("reused", HostLock::Purpose::Launch);
-            QVERIFY(dead.tryLock());
-            QVERIFY(file.open(QIODevice::ReadOnly));
-            content = file.readAll();
-            file.close();
-        }
+        const QByteArray content = lockFileOfThisProcess(file.fileName());
+        QVERIFY(!content.isEmpty());
         QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write(content); // names this process, which doesn't hold it
+        file.write(content);
         file.close();
 
         HostLock lock("reused", HostLock::Purpose::Launch);
         QVERIFY(lock.tryLock());
+    }
+
+#ifndef Q_OS_WIN32
+    // It would hold the lock on, once its parent has crashed
+    void childDoesNotInheritTheLock()
+    {
+        HostLock lock("inherited", HostLock::Purpose::Launch);
+        QVERIFY(lock.tryLock());
+
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(),
+                    { "--has-open", hostFilePath("inherited", "0-0") + ".lock" }); // see main.cpp
+        QVERIFY(child.waitForFinished());
+        QCOMPARE(child.readAllStandardOutput().trimmed(), QByteArray("no"));
     }
 #endif
 
