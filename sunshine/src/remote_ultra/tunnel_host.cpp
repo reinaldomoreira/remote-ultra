@@ -169,6 +169,13 @@ namespace remote_ultra::tunnel_host {
         });
       }
 
+#ifdef SUNSHINE_TESTS
+      void forget_closed() {
+        const std::scoped_lock lock {mutex};
+        closed_at.reset();
+      }
+#endif
+
     private:
       void end_if(bool (*is_over)(const entry_t &)) {
         std::vector<entry_t> ended;
@@ -420,4 +427,10 @@ namespace remote_ultra::tunnel_host {
   void close_all() {
     tunnels().close();
   }
+
+#ifdef SUNSHINE_TESTS
+  void forget_closed() {
+    tunnels().forget_closed();
+  }
+#endif
 }  // namespace remote_ultra::tunnel_host
