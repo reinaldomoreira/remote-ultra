@@ -24,7 +24,7 @@ import { POINTS, inside, tile, withSettings } from './e2e-windows.mjs';
 
 const brand = JSON.parse(readFileSync(new URL('../packaging/brand.json', import.meta.url), 'utf8'));
 const COLORS = { 1: 'c06020', 2: '2060c0' };
-const SECOND = { width: 1024, height: 768 }; // the runner's own screen has this size or 1920x1080
+const SECOND = { width: 1024, height: 768 }; // as the runner's own screen, which macOS makes 1920x1080 while there is a second one
 const PICTURE = { width: 800, height: 600 }; // small enough to be the size of the window on both
 const MENU = 'ControlLeft+AltLeft+ShiftLeft+KeyO';
 const APP = { x: 0, y: 40, width: 1000, height: 600 }; // the app, whose window starts with that height, but wider than the screen
@@ -272,10 +272,11 @@ async function useWindows({ dir, startClient, hostLog, hostPid, gone }, { ask, k
   await quit(open[2]);
 
   drop(added);
-  await until('the second monitor goes away', 15, () => displays().length === 1);
-  // macOS may give the other one another size, which the tests after this one would keep
-  await until('the first monitor has its size', 15, () => displays()[0].points === own.points || (ask('resize', own.id, own.width, own.height), false));
-  screens.length = 1;
+  const rest = await until('the first monitor is alone and as before', 15, () => {
+    const now = displays();
+    return now.length === 1 && now[0].points === own.points && now;
+  });
+  screens.splice(0, 2, ...rest);
   const pid = await reopen(1);
   console.log('its monitor gone, reopened at', place(windowOf(pid)));
   if (!inside(windowOf(pid), screens[0])) throw new Error('the window opened where no monitor is');
