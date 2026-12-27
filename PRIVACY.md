@@ -25,6 +25,12 @@ portable copies.
 | `github.com` and `githubusercontent.com` | Once a day while the app shows your computers, unless this one is in a stream, and when you agree to an update. Only the installed Windows version (x64) and the single app for macOS, and not yet: they wait for the key that signs updates | Nothing else | You must look for new versions yourself. It also has its own switch, *Look for a newer version once a day* |
 | Discord, through its app on your computer | During a stream, if that app is running | The name of what you stream, and since when | Discord doesn't show it. It also has its own switch, *Discord Rich Presence integration* |
 
+With the [optional account](#the-optional-account-not-available-yet), not available yet, there will be one more:
+`stun.cloudflare.com`, of Cloudflare, which already runs the account's server. The app asks it for this computer's public
+address when none of the addresses of a computer of the account answers, once a minute at most for each computer, and when a
+stream window opens to one that was reached this way. It gets nothing else. The other computer gets that address, sealed, and both
+then send each other packets directly. Without it, a computer whose router opens no port needs a VPN.
+
 The app keeps trying every address saved for a computer, including a public one that may have changed since.
 
 ### The optional account (not available yet)
@@ -108,7 +114,7 @@ turns them off.
   iCloud may copy that folder to its servers. Print the file and delete it, there too. On Android the code goes where you
   choose in Android's own window, or to the printing service of the printer you pick, which may use a server of its maker.
 - **Client, the record of connections:** for each of the last 500 attempts to stream, when it was, the kind of path
-  (local network, IPv4, IPv6, VPN or not reachable), how the host says its router is set up, whether it continued
+  (local network, IPv4, IPv6, VPN, direct with no open ports or not reachable), how the host says its router is set up, whether it continued
   another stream, and how long the video took or where it failed, with the error number. It holds no name, address or
   identifier of a computer or network. It is the file `network-report.jsonl` in `%LOCALAPPDATA%\Remote Ultra\Remote
   Ultra` on Windows, `~/Library/Application Support/Remote Ultra/Remote Ultra` on macOS and `~/.local/share/Remote

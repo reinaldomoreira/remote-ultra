@@ -28,6 +28,12 @@ public:
     // what Retry-After says
     void post(const QString& topic, const QByteArray& envelope, std::function<void(int status, const QByteArray& answer)> done);
 
+    // Asks a host of the list at its own address, once more if its clock differs. device: our key, now: UTC seconds. done always
+    // gets a code: that of the host, or why there is none
+    void ask(const AccountFormat::Secret& device, const QJsonObject& host, QJsonObject request, qint64 now,
+             std::function<void(const QJsonObject&)> done, bool again = false);
+    static QString statusCode(int status);
+
 private:
     const QUrl m_Address;
     QNetworkAccessManager m_Network;

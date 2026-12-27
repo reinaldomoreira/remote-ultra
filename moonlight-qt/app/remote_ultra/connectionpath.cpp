@@ -1,4 +1,5 @@
 #include "connectionpath.h"
+#include "tunnelpath.h"
 
 #include <QNetworkInterface>
 #include <QNetworkProxy>
@@ -118,6 +119,10 @@ ConnectionPath ConnectionPath::classify(const QHostAddress& peerAddress, const I
 
 ConnectionPath ConnectionPath::probe(const QString& host, quint16 port)
 {
+    if (TunnelPath::owns(host, port)) {
+        return {Kind::Tunnel, {}};
+    }
+
     // Connecting a UDP socket only selects the route.
     // shortcut: a name with several addresses may resolve to another one than the poll used; pass the poll's
     // peer address here if that misreports a host.
@@ -164,6 +169,8 @@ QString ConnectionPath::text() const
         return tr("Internet (IPv6)");
     case Kind::Vpn:
         return vpnName.isEmpty() ? tr("Through a VPN") : tr("Through a VPN (%1)").arg(vpnName);
+    case Kind::Tunnel:
+        return tr("Direct, with no open ports");
     case Kind::NotReachable:
         return tr("Not reachable");
     case Kind::NotChecked:
@@ -176,6 +183,7 @@ QString ConnectionPath::explanation(const QString& hostNetwork) const
 {
     switch (kind) {
     case Kind::NotChecked:
+    case Kind::Tunnel:
         return {};
     case Kind::LocalNetwork:
     case Kind::InternetIPv4:
@@ -186,6 +194,10 @@ QString ConnectionPath::explanation(const QString& hostNetwork) const
         return tr("A VPN may send the stream through its own relay, which adds delay.");
     case Kind::NotReachable:
         break;
+    }
+
+    if (tunnelRefused) { // the computer is on: it answered through the account
+        return tr("These two networks don't allow a direct connection. A VPN works.");
     }
 
     const QString ipv4 = networkField(hostNetwork, "v4");

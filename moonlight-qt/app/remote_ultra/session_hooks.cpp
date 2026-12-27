@@ -4,6 +4,7 @@
 #include "clipboardwindow.h"
 #include "launcher.h"
 #include "streamtext.h"
+#include "tunnelpath.h"
 #include "updater.h"
 #include "utils.h"
 #include "windowstate.h"
@@ -561,7 +562,10 @@ bool Session::connectionLost(int errorCode, Uint32 lostTicks)
     const quint32 silentMs = Reconnect::silentMs(signsOfLife, now);
     const quint32 delayMs = now - lostTicks;
     // To the port of the control stream, the one whose failure ends a stream
-    const bool canSend = m_HostAddress.isNull() || Reconnect::canSend(m_HostAddress, m_Computer->activeAddress.port() + 10);
+    // To a tunnel it always can, so what counts is how that one ended
+    const NvAddress& address = m_Computer->activeAddress;
+    const bool canSend = TunnelPath::owns(address.address(), address.port()) ? !TunnelPath::lost(address.address(), address.port()) :
+                         m_HostAddress.isNull() || Reconnect::canSend(m_HostAddress, address.port() + 10);
     if (Reconnect::endedByHost(errorCode, silentMs - qMin(silentMs, delayMs), canSend)) {
         return false;
     }

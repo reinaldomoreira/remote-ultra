@@ -68,11 +68,13 @@ public:
     };
     QList<Added> added;
     bool pins = true; // whether the computers' certificates are the ones known
+    bool answers = true; // whether one of their addresses does
+    QList<QByteArray> tunnels; // to which computers
 
     QString words, code; // of the last sheet
     bool answersSheet = true, keepsWords = true;
 
-    Client(const QUrl& mailbox, const QString& name) : Account(config(mailbox, name, &added, &pins)), m_Name(name)
+    Client(const QUrl& mailbox, const QString& name) : Account(config(mailbox, name, this)), m_Name(name)
     {
         connect(this, &Account::sheetMade, this, [this](const QString& newWords, const QString& newCode) {
             words = newWords.isEmpty() ? words : newWords;
@@ -96,20 +98,24 @@ public:
     QString key() const { return hex(publicOf(KeyType::Agree, raw(saved()["device"].toString()))); }
 
 private:
-    static Config config(const QUrl& mailbox, const QString& name, QList<Added>* added, const bool* pins)
+    static Config config(const QUrl& mailbox, const QString& name, Client* client)
     {
         Config config;
         config.mailbox = mailbox;
         config.certificate = QByteArray::fromBase64(certificateOf(name).toLatin1());
         config.name = name;
-        config.addHost = [added, pins](const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses) {
+        config.addHost = [client](const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses, const std::function<void(bool)>& done) {
             QStringList texts;
             for (const NvAddress& address : addresses) {
                 texts.append(address.toString());
             }
-            added->append({ certificate.toDer(), name, texts });
-            return *pins;
+            client->added.append({ certificate.toDer(), name, texts });
+            if (client->pins) {
+                done(client->answers);
+            }
+            return client->pins;
         };
+        config.openTunnel = [client](const QSslCertificate& certificate) { client->tunnels.append(certificate.toDer()); };
         config.now = [] { return s_Now; };
         config.steady = [] { return s_Steady; };
         config.setting = "account-" + name;
@@ -1505,6 +1511,43 @@ private slots:
 
         QTRY_COMPARE(client->added.size(), 1);
         QCOMPARE(host.received, QStringList("ring"));
+    }
+
+    void tunnelIsOnlyForAComputerWithoutAnAddressThatAnswers_data()
+    {
+        QTest::addColumn<bool>("answers");
+        QTest::addColumn<bool>("pins");
+        QTest::addColumn<bool>("hasAddresses");
+        QTest::addColumn<int>("tunnels");
+        QTest::newRow("one answers") << true << true << true << 0;
+        QTest::newRow("none answers") << false << true << true << 1;
+        QTest::newRow("it has none") << true << true << false << 1;
+        QTest::newRow("another certificate is known") << false << false << true << 0;
+    }
+
+    void tunnelIsOnlyForAComputerWithoutAnAddressThatAnswers()
+    {
+        QFETCH(bool, answers);
+        QFETCH(bool, pins);
+        QFETCH(bool, hasAddresses);
+        QFETCH(int, tunnels);
+        const auto client = create("laptop");
+        AccountHost host(*m_Mailbox, "desk", certificateOf("desk"));
+        addHost(*client, host);
+        QVERIFY(client->tunnels.isEmpty());
+        client->answers = answers;
+        client->pins = pins;
+        if (!hasAddresses) {
+            host.addresses = {};
+        }
+        s_Steady += 60;
+        host.received.clear();
+        QSignalSpy changed(client.get(), &Account::changed);
+
+        client->hostUnreachable(QSslCertificate(QByteArray::fromBase64(host.certificate.toLatin1()), QSsl::Der));
+
+        QTRY_VERIFY(!host.received.isEmpty() && !changed.isEmpty()); // the answer has been handled
+        QCOMPARE(int(client->tunnels.size()), tunnels);
     }
 
     void logHasNoSecrets()

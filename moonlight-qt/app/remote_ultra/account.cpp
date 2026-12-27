@@ -19,11 +19,6 @@ using namespace AccountFormat;
 #define JOINING_SECONDS 5 // between two rings to a host that just joined
 #define JOIN_MISSES 3 // the other side may be connecting again
 
-static QString statusCode(int status)
-{
-    return status == 404 ? "offline" : status == 504 ? "no_answer" : status == 429 ? "limited" : "no_mailbox";
-}
-
 static QByteArray der(const QJsonObject& device)
 {
     return QByteArray::fromBase64(device["certificate"].toString().toLatin1());
@@ -454,35 +449,9 @@ qint64 Account::elapsed(const Watch& since) const
 }
 
 // Asks a host at its own address. done always gets a code: that of the host, or why there is none
-void Account::ask(const QJsonObject& host, QJsonObject request, std::function<void(const QJsonObject&)> done, std::optional<qint64> hostTime)
+void Account::ask(const QJsonObject& host, const QJsonObject& request, std::function<void(const QJsonObject&)> done)
 {
-    const QString id = hex(randomBytes(16));
-    request["id"] = id;
-    request["ts"] = hostTime.value_or(m_Config.now());
-    QByteArray envelope;
-    try {
-        envelope = sealDevice(m_State.device, raw(host["key"].toString()), write(request));
-    } catch (const Refusal&) {
-        QTimer::singleShot(0, this, guarded([done]() { done({ { "code", "no_answer" } }); })); // a key of low order
-        return;
-    }
-    m_Mailbox.post(host["topic"].toString(), envelope, guarded([=](int status, const QByteArray& body) {
-        QJsonObject answer { { "code", statusCode(status) } };
-        if (status == 200) {
-            try {
-                answer = readAnswer(m_State.device, host["key"].toString(), id, body);
-            } catch (const Refusal&) {
-                answer["code"] = "no_answer"; // somebody else's, or the mailbox made it up
-            }
-        }
-        const qint64 now = answer["now"].toInteger(-1);
-        if (answer["code"] == "clock" && now >= 0 && !hostTime) {
-            ask(host, request, done, now);
-        }
-        else {
-            done(answer);
-        }
-    }));
+    m_Mailbox.ask(m_State.device, host, request, m_Config.now(), guarded(std::move(done)));
 }
 
 void Account::refresh()
@@ -544,8 +513,17 @@ void Account::ring(const QJsonObject& host)
             for (const Address& address : usableAddresses(answer["addresses"])) {
                 addresses.append(NvAddress(address.ip, address.port));
             }
-            if (!addresses.isEmpty() && m_Config.addHost && isCertificate(host["certificate"].toString())) {
-                if (m_Config.addHost(QSslCertificate(der(host), QSsl::Der), host["name"].toString(), addresses)) {
+            if (isCertificate(host["certificate"].toString())) {
+                const QSslCertificate certificate(der(host), QSsl::Der);
+                const auto tried = [certificate, openTunnel = m_Config.openTunnel](bool answered) {
+                    if (!answered && openTunnel) {
+                        openTunnel(certificate);
+                    }
+                };
+                if (addresses.isEmpty()) {
+                    tried(false);
+                }
+                else if (m_Config.addHost && m_Config.addHost(certificate, host["name"].toString(), addresses, tried)) {
                     m_OtherCertificate.remove(key);
                 }
                 else {
@@ -1481,7 +1459,7 @@ void Account::sendJoin()
             receiveJoin(body);
         }
         else if (status != 429 && m_Typing->session.waiting.isEmpty() && ++m_Typing->misses == JOIN_MISSES) {
-            endTyping(status == 404 ? "nobody" : statusCode(status)); // nobody: a wrong or old code, or the other side is gone
+            endTyping(status == 404 ? "nobody" : MailboxClient::statusCode(status)); // nobody: a wrong or old code, or the other side is gone
         }
         if (m_Typing && m_Typing->list.list.isEmpty()) {
             QTimer::singleShot(status == 429 ? LIMITED_INTERVAL_MS : JOIN_INTERVAL_MS, this, guarded([this]() { sendJoin(); }));
@@ -1557,7 +1535,7 @@ void Account::askRecovery(const QString& topic, const Secret& recoveryKey, const
 {
     const QJsonObject request = recoveryRequest(accountKey, publicOf(KeyType::Agree, device));
     m_Mailbox.post(topic, sealShared(RECOVERY, recoveryKeys(recoveryKey).request, write(request)), guarded([=](int status, const QByteArray& body) {
-        JoinStep step { statusCode(status), {}, {} };
+        JoinStep step { MailboxClient::statusCode(status), {}, {} };
         if (status == 200) {
             try {
                 step = recoveryAnswer(device, hex(publicOf(KeyType::Sign, accountKey)), request["id"].toString(), body);

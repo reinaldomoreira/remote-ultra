@@ -75,6 +75,42 @@ void MailboxClient::post(const QString& topic, const QByteArray& envelope, std::
     });
 }
 
+QString MailboxClient::statusCode(int status)
+{
+    return status == 404 ? "offline" : status == 504 ? "no_answer" : status == 429 ? "limited" : "no_mailbox";
+}
+
+void MailboxClient::ask(const Secret& device, const QJsonObject& host, QJsonObject request, qint64 now, std::function<void(const QJsonObject&)> done, bool again)
+{
+    const QString id = hex(randomBytes(16));
+    request["id"] = id;
+    request["ts"] = now;
+    QByteArray envelope;
+    try {
+        envelope = sealDevice(device, raw(host["key"].toString()), write(request));
+    } catch (const Refusal&) {
+        QTimer::singleShot(0, this, [done]() { done({ { "code", "no_answer" } }); }); // a key of low order
+        return;
+    }
+    post(host["topic"].toString(), envelope, [=](int status, const QByteArray& body) {
+        QJsonObject answer { { "code", statusCode(status) } };
+        if (status == 200) {
+            try {
+                answer = readAnswer(device, host["key"].toString(), id, body);
+            } catch (const Refusal&) {
+                answer["code"] = "no_answer"; // somebody else's, or the mailbox made it up
+            }
+        }
+        const qint64 hostTime = answer["now"].toInteger(-1);
+        if (answer["code"] == "clock" && hostTime >= 0 && !again) {
+            ask(device, host, request, hostTime, done, true);
+        }
+        else {
+            done(answer);
+        }
+    });
+}
+
 MailboxListener::MailboxListener(const QUrl& address, const Secret& secret, std::function<QByteArray(const QByteArray&)> answer, QObject* parent)
     : QObject(parent),
       m_Address(address),

@@ -1,5 +1,6 @@
 #include "computermodel.h"
 #include "remote_ultra/internet.h"
+#include "remote_ultra/tunnelpath.h"
 
 #include <QRunnable>
 #include <QThreadPool>
@@ -25,7 +26,7 @@ static ConnectionPath connectionPath(const QSharedPointer<NvComputer>& computer)
     case NvComputer::CS_ONLINE:
         return computer->connectionPath;
     case NvComputer::CS_OFFLINE:
-        return {ConnectionPath::Kind::NotReachable, {}};
+        return {ConnectionPath::Kind::NotReachable, {}, TunnelPath::refused(computer->serverCert)};
     default:
         return {};
     }

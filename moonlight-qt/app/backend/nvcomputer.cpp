@@ -1,6 +1,7 @@
 #include "nvcomputer.h"
 #include "nvapp.h"
 #include "remote_ultra/accountformat.h"
+#include "remote_ultra/tunnelpath.h"
 #include "settings/compatfetcher.h"
 
 #include <QUdpSocket>
@@ -422,6 +423,10 @@ NvComputer::ReachabilityType NvComputer::getActiveAddressReachability() const
         // Grab a copy of the active address to avoid having to hold
         // the computer lock while doing socket operations
         copyOfActiveAddress = activeAddress;
+    }
+
+    if (TunnelPath::owns(copyOfActiveAddress.address(), copyOfActiveAddress.port())) {
+        return ReachabilityType::RI_VPN;
     }
 
     QTcpSocket s;

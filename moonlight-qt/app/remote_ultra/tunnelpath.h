@@ -1,0 +1,100 @@
+#pragma once
+
+#include "accountformat.h"
+#include "backend/nvaddress.h"
+#include "mailboxclient.h"
+
+#include "../../../tunnel/tunnel.h"
+
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <QSslCertificate>
+#include <QThreadPool>
+#include <QUrl>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+class ComputerManager;
+
+// Reaches computers of the account when no router opens a port: docs/account-format.md, section 11. The computer then has
+// an address of this one, which works as long as this object does. Needs the account's mailbox and a STUN server.
+// The static functions may be called from any thread, except of() and openComputers().
+class TunnelPath : public QObject
+{
+    Q_OBJECT
+
+public:
+    // Carries openComputers() to a new process
+    static constexpr const char* ENVIRONMENT_VARIABLE = "REMOTE_ULTRA_TUNNEL";
+
+    struct Config
+    {
+        QUrl mailbox;
+        QString stun; // name:port. Not asked if the mailbox is one for tests
+        QString setting = "account"; // where the account is saved
+        std::function<qint64()> now; // UTC seconds
+        std::function<qint64()> steady; // seconds of a clock that nobody sets
+        // False if another certificate is pinned for it
+        std::function<bool(const QSslCertificate& certificate, const QString& name, const QList<NvAddress>& addresses)> addHost;
+        // Nothing while its addresses are still being tried
+        std::function<std::optional<bool>(const QSslCertificate& certificate)> isOnline;
+        // Whether this is the last address that the computer answered at
+        std::function<bool(const QSslCertificate& certificate, const NvAddress& address)> isAt;
+    };
+
+    explicit TunnelPath(const Config& config, QObject* parent = nullptr);
+    ~TunnelPath() override;
+
+    // In accounthosts.cpp. The one of the program; the first call makes it
+    static TunnelPath* of(ComputerManager* manager);
+    // Opens those that the variable names, if it is set
+    static void openInherited(ComputerManager* manager);
+
+    // Call it when none of the addresses that the computer gave answered. Once a minute for each computer
+    void open(const QSslCertificate& certificate);
+    // None of the saved addresses answers either
+    void wentOffline(const QSslCertificate& certificate);
+    // computers: what openComputers() gave
+    void openAgain(const QByteArray& computers);
+
+    static bool owns(const QString& address, quint16 port);
+    // Whether it is of a tunnel that ended, and not because the host closed it
+    static bool lost(const QString& address, quint16 port);
+    // Where to send what the host wants at audioPort
+    static quint16 port(const QUrl& host, quint16 audioPort);
+    // Whether the last attempt found no way through both networks
+    static bool refused(const QSslCertificate& certificate);
+    // The computers on a tunnel now: SHA-256 of their certificates in hex, with commas. In the main thread
+    static QByteArray openComputers();
+
+signals:
+    void failed(const QSslCertificate& certificate, int end); // tunnel::End
+
+private:
+    struct Attempt;
+    using Addresses = std::vector<tunnel::Address>;
+
+    void begin(const AccountFormat::Secret& device, const QJsonObject& list, const QJsonObject& host);
+    void resolve(std::function<void(const Addresses&)> done);
+    void prepare(const std::shared_ptr<Attempt>& attempt, const Addresses& stun);
+    void ask(const std::shared_ptr<Attempt>& attempt, const Addresses& candidates);
+    void take(const std::shared_ptr<Attempt>& attempt, const QJsonObject& answer);
+    void changed(const std::shared_ptr<Attempt>& attempt, tunnel::State state, tunnel::End end);
+    void drop(const std::shared_ptr<Attempt>& attempt);
+    void fail(const std::shared_ptr<Attempt>& attempt, tunnel::End end);
+    void release(std::shared_ptr<tunnel::Tunnel> tunnel);
+    bool isTest() const;
+
+    const Config m_Config;
+    MailboxClient m_Mailbox;
+    QThreadPool m_Pool; // for what blocks
+    // By the host's key
+    QHash<QString, std::shared_ptr<Attempt>> m_Attempts; // until they open or fail
+    QHash<QString, std::shared_ptr<Attempt>> m_Open;
+    QHash<QString, qint64> m_Tried;
+    QSet<QSslCertificate> m_Waiting; // for wentOffline()
+};

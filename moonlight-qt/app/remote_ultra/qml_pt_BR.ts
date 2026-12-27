@@ -845,6 +845,14 @@
         <translation>Por uma VPN (%1)</translation>
     </message>
     <message>
+        <source>Direct, with no open ports</source>
+        <translation>Direta, sem portas abertas</translation>
+    </message>
+    <message>
+        <source>These two networks don't allow a direct connection. A VPN works.</source>
+        <translation>Estas duas redes não permitem uma conexão direta. Uma VPN funciona.</translation>
+    </message>
+    <message>
         <source>Not reachable</source>
         <translation>Sem acesso</translation>
     </message>
