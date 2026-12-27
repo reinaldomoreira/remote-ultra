@@ -88,6 +88,22 @@ TEST(UprightTests, TurnsThePixelsForEachTransform) {
   }
 }
 
+TEST(UprightTests, GivesAPictureLargerThanABlockBackAfterFourTurns) {
+  for (int transform = 1; transform < 8; ++transform) {
+    picture_t picture {300, 130};
+    for (std::size_t i = 0; i < picture.pixels.size(); ++i) {
+      picture.pixels[i] = i;
+    }
+    const auto original = picture.pixels;
+    for (int turn = 0; turn < 2; ++turn) {
+      picture_t turned {transform % 2 ? 130 : 300, transform % 2 ? 300 : 130};
+      upright::turn_pixels(picture, turned, transform);
+      upright::turn_pixels(turned, picture, transform);
+    }
+    EXPECT_EQ(picture.pixels, original) << "transform " << transform;
+  }
+}
+
 TEST(UprightTests, PlacesAPartWhereItsPixelsGo) {
   constexpr upright::rect_t part {5, 20, 7, 3};
   for (int transform = 0; transform < 8; ++transform) {
