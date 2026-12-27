@@ -90,7 +90,7 @@ export function repeatable(p50s) {
   return Math.max(...p50s) - Math.min(...p50s) <= Math.max(0.5, 0.1 * percentile(p50s, 50));
 }
 
-// What encryption may add at 150 Mbps and still be on by default.
+// What encryption may add at 150 Mbps and still count as cheap.
 const LIMITS = { p50Ms: 0.2, p95Ms: 0.5, hostCpuPercent: 2, clientCpuPercent: 2, unpresentedPercent: 0.05 };
 // What the tunnel may add, where there is no direct connection. Raising it needs the owner's approval.
 export const TUNNEL_LIMITS = { p50Ms: 1, p95Ms: 2, unpresentedPercent: 0.1 };

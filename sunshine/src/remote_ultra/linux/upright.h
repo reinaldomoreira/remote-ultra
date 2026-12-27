@@ -28,7 +28,7 @@ namespace remote_ultra::upright {
   };
 
   /**
-   * @brief Get the map for a monitor. The same is in Vulkan's rgb2yuv.comp.
+   * @brief Get the map for a monitor. Vulkan's rgb2yuv.comp gets its six numbers in this order.
    *
    * @param transform Wayland output transform of the monitor.
    * @return The map from the upright picture to the captured one.

@@ -58,13 +58,17 @@ namespace remote_ultra::upright {
     const std::ptrdiff_t step_down = down[0] + down[1] * row;
     const auto *const first = reinterpret_cast<const std::uint32_t *>(captured.data) + origin[0] * (captured.width - 1) + origin[1] * (captured.height - 1) * row;
 
-    // In blocks: a row of the one picture is a column of the other, which would miss the cache at every pixel
-    constexpr int block = 16;
-    for (int top = 0; top < upright.height; top += block) {
-      for (int left = 0; left < upright.width; left += block) {
-        for (int y = top; y < std::min(top + block, upright.height); ++y) {
+    // Copies: the compiler has to assume that writing pixels changes the picture's own fields, and reads them again for each
+    const int width = upright.width;
+    const int height = upright.height;
+    // In blocks: a row of the one picture is a column of the other, which would miss the cache at every pixel.
+    // This size was the fastest at 4K in both directions
+    constexpr int block = 128;
+    for (int top = 0; top < height; top += block) {
+      for (int left = 0; left < width; left += block) {
+        for (int y = top; y < std::min(top + block, height); ++y) {
           auto *const to = reinterpret_cast<std::uint32_t *>(upright.data + static_cast<std::ptrdiff_t>(y) * upright.row_pitch);
-          for (int x = left; x < std::min(left + block, upright.width); ++x) {
+          for (int x = left; x < std::min(left + block, width); ++x) {
             to[x] = first[x * step_right + y * step_down];
           }
         }

@@ -30,6 +30,7 @@ public class GameHooks {
         keyboard.onCreate();
         gestures.onCreate();
         menu.onCreate();
+        new CtrlAltDel(this).onCreate();
     }
 
     /** UI thread. May run before {@link #onCreate}. */

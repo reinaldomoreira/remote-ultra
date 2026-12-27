@@ -255,6 +255,20 @@ public class KeySenderTest {
     }
 
     @Test
+    public void click_swapsBackAfterABrowserTabOnly() {
+        for (int[] row : WITH_TAB) {
+            pressDevice(row[0], row[1]);
+            pressDevice(KeyMap.TAB, row[1]);
+            sender.releaseDevice(KeyMap.TAB);
+            host.take();
+            sender.onClick();
+            assertEquals(row[2] == LEFT_CTRL ? hex("-%x +%x/%d", row[2], row[0], row[1]) : "", host.take());
+            sender.releaseDevice(row[0]);
+            assertTrue(host.down.isEmpty());
+        }
+    }
+
+    @Test
     public void missedReleaseOfTheModifierWithTab_leavesNothingDown() {
         for (int next : new int[]{0x43, KeyMap.TAB}) {
             pressDevice(KeyMap.LEFT_ALT, KeyboardPacket.MODIFIER_ALT);

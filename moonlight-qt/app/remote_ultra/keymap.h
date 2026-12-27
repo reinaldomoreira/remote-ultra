@@ -40,6 +40,9 @@ public:
     bool translate(SDL_Keysym& key, bool pressed, bool systemKeysCaptured, bool& nonNormalized,
                    QList<ModifierKey>& modifiers);
 
+    // A mouse button goes down. mod: the modifiers held here; modifiers: what the host must get before the button.
+    void mousePressed(Uint16 mod, QList<ModifierKey>& modifiers);
+
     // The host was told that every key is up.
     void allKeysRaised();
 
@@ -69,6 +72,7 @@ private:
 
     bool keepsTabModifier(SDL_Scancode key) const;
     const TabModifier* tabModifier(Uint16 mod, bool systemKeysCaptured) const;
+    void changeTabModifier(bool withTab, Uint16 shift, QList<ModifierKey>& modifiers) const;
     void swapModifiers(const SDL_Keysym& key, bool pressed, bool systemKeysCaptured, QList<ModifierKey>& modifiers);
     bool isPrintable(const SDL_Keysym& key) const;
 

@@ -146,6 +146,8 @@ public:
 
     void raiseAllKeys();
 
+    void sendModifierKeys(const QList<KeyMap::ModifierKey>& keys);
+
     void sendKeyEvent(const SDL_KeyboardEvent* event, bool shouldNotConvertToScanCodeOnServer);
 
     void releaseAllEmulatedMouseButtons();

@@ -55,6 +55,7 @@ public class NvConnection {
     public volatile String remoteUltraPlatform; // null on a stock host, and until the connection starts
     public volatile String remoteUltraAccess; // the same, and null without a limit
     public volatile String remoteUltraGamepads; // as in ComputerDetails, null until the connection starts
+    public volatile boolean remoteUltraCtrlAltDel; // the same, false until the connection starts
     public volatile Runnable clickListener; // on any thread
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
@@ -258,6 +259,7 @@ public class NvConnection {
         remoteUltraPlatform = details.remoteUltraPlatform;
         remoteUltraAccess = details.remoteUltraAccess;
         remoteUltraGamepads = details.remoteUltraGamepads;
+        remoteUltraCtrlAltDel = details.remoteUltraCtrlAltDel;
 
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);

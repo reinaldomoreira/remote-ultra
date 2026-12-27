@@ -577,6 +577,7 @@ public class NvHTTP {
         details.remoteUltraPlatform = getXmlString(serverInfo, "RemoteUltraPlatform", false);
         details.remoteUltraAccess = getXmlString(serverInfo, "RemoteUltraAccess", false);
         details.remoteUltraGamepads = getXmlString(serverInfo, "RemoteUltraGamepads", false);
+        details.remoteUltraCtrlAltDel = "1".equals(getXmlString(serverInfo, "RemoteUltraCtrlAltDel", false));
 
         // We could reach it so it's online
         details.state = ComputerDetails.State.ONLINE;
