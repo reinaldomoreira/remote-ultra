@@ -345,6 +345,10 @@ namespace tunnel_cases {
   inline Socket accepted(Socket &service, Endpoint *from = nullptr) {
     Endpoint peer;
     peer.size = sizeof(peer.storage);
+    PollEntry entry {service.get(), POLLIN, 0};
+    if (poll_sockets(&entry, 1, 20'000) <= 0) {  // accept() of Windows knows no deadline
+      return {};
+    }
     Socket socket {::accept(service.get(), peer.get(), &peer.size)};
     if (socket) {
       make_blocking(socket);
@@ -690,7 +694,7 @@ namespace tunnel_cases {
       reads.join();
       TUNNEL_CHECK(!lost);
       TUNNEL_CHECK(got == data);
-      TUNNEL_CHECK(took < DEADLINE);
+      TUNNEL_CHECK(took < 5s);  // without ENet's timers it takes 15 s
       return {};
     };
     const auto result = run();
