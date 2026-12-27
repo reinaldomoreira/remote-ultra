@@ -353,7 +353,7 @@ void FileWorker::cancel()
     }
 
     // With the lock the file is a part, closed while it waits for its name. Otherwise it is one of the user's own.
-    // It is held until the part is gone, or another window could start to save the same file meanwhile.
+    // The lock is held until the part is gone, or another window could start to save the same file meanwhile.
     auto lock = std::move(m_PartLock);
     const QString part = lock ? m_File.fileName() : QString();
     reset();
