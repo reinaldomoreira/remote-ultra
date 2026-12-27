@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exitReason, hitsKeyBug, hostProblems, hostReport, identity, networkProblems, problems, recordProblems, settingsFile, stream, videoStats } from './e2e-stream.mjs';
+import { clientReport, exitReason, hitsKeyBug, hostProblems, hostReport, identity, networkProblems, problems, recordProblems, settingsFile, stream, videoStats } from './e2e-stream.mjs';
 
 const LOG = `00:00:15 - SDL Info (0):
 Global video stats
@@ -24,6 +24,15 @@ test('videoStats reads the numbers of the final block', () => {
 
 test('videoStats returns null for a stream that never showed a frame', () => {
   assert.equal(videoStats('V-sync disabled'), null);
+});
+
+test('clientReport names the decoder of the last start, not what draws', () => {
+  const log = "Renderer 'SDL' chosen\nRenderer 'Vulkan (libplacebo)' with 'VideoToolbox (Metal)' backend chosen\nGlobal video stats\n---\nVideo stream: 1920x1080 60.02 FPS (Codec: HEVC)\n";
+  assert.deepEqual(clientReport(log), { resolution: '1920x1080', codec: 'HEVC', decoder: 'VideoToolbox (Metal)' });
+});
+
+test('clientReport says when the log names nothing', () => {
+  assert.deepEqual(clientReport(LOG), { resolution: 'unknown', codec: 'unknown', decoder: 'unknown' });
 });
 
 test('settingsFile follows the name and, on macOS, the id backwards', () => {
