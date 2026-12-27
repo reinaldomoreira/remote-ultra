@@ -53,7 +53,9 @@ namespace {
     {
         static const QHash<int, QString> names = {
             {SDL_SCANCODE_LCTRL, "LCtrl"}, {SDL_SCANCODE_RCTRL, "RCtrl"}, {SDL_SCANCODE_LALT, "LAlt"},
-            {SDL_SCANCODE_LGUI, "LGui"}, {SDL_SCANCODE_LSHIFT, "LShift"}, {SDL_SCANCODE_TAB, "Tab"}, {SDL_SCANCODE_C, "C"}};
+            {SDL_SCANCODE_LGUI, "LGui"}, {SDL_SCANCODE_LSHIFT, "LShift"}, {SDL_SCANCODE_TAB, "Tab"}, {SDL_SCANCODE_C, "C"},
+            {SDL_SCANCODE_ESCAPE, "Esc"}, {SDL_SCANCODE_LEFT, "Left"}, {SDL_SCANCODE_RIGHT, "Right"},
+            {SDL_SCANCODE_UP, "Up"}, {SDL_SCANCODE_DOWN, "Down"}};
         QStringList events;
         const auto add = [&events](SDL_Scancode key, bool down, int with) {
             const int bits = (with & KMOD_SHIFT ? 1 : 0) | (with & KMOD_CTRL ? 2 : 0) |
@@ -233,6 +235,40 @@ private slots:
         QCOMPARE(toHost(map, SDL_SCANCODE_TAB, mod, false), "-Tab/" + usualBit);
         QCOMPARE(toHost(map, SDL_SCANCODE_C, mod, false), "-C/" + usualBit);
         QCOMPARE(toHost(map, modifier, 0, false), "-" + usualName + "/0");
+    }
+
+    void escAndArrowsKeepTheModifierOfAWindowSwitch_data() { tabModifier_data(); }
+
+    void escAndArrowsKeepTheModifierOfAWindowSwitch()
+    {
+        QFETCH(Os, client);
+        QFETCH(Os, host);
+        QFETCH(int, key);
+        QFETCH(int, mod);
+        QFETCH(QString, usual);
+        QFETCH(QString, withTab);
+        const bool windows = key != SDL_SCANCODE_LCTRL; // not browser tabs
+        const QString tabName = withTab.section('/', 0, 0);
+        const QHash<int, QString> keys = {{SDL_SCANCODE_ESCAPE, "Esc"}, {SDL_SCANCODE_LEFT, "Left"},
+                                          {SDL_SCANCODE_RIGHT, "Right"}, {SDL_SCANCODE_UP, "Up"}, {SDL_SCANCODE_DOWN, "Down"}};
+        for (auto it = keys.begin(); it != keys.end(); ++it) {
+            for (int shift : {0, int(KMOD_LSHIFT)}) {
+                const auto bits = [shift](const QString& name) {
+                    return "/" + QString::number(name.section('/', 1).toInt() | (shift ? 1 : 0));
+                };
+                const QString up = shift ? "/1" : "/0";
+                KeyMap map(client, host, true, false);
+                toHost(map, (SDL_Scancode)key, mod);
+                toHost(map, SDL_SCANCODE_TAB, mod);
+                QCOMPARE(toHost(map, (SDL_Scancode)it.key(), mod | shift),
+                         windows ? "+" + it.value() + bits(withTab)
+                                 : "-" + tabName + up + " +" + usual.section('/', 0, 0) + bits(usual) +
+                                   " +" + it.value() + bits(usual));
+                toHost(map, (SDL_Scancode)it.key(), mod | shift, false);
+                QCOMPARE(toHost(map, (SDL_Scancode)key, 0, false),
+                         "-" + (windows ? withTab : usual).section('/', 0, 0) + "/0");
+            }
+        }
     }
 
     void missedReleaseOfTheTabModifierLeavesNothingDown()

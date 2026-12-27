@@ -67,6 +67,7 @@ private:
     };
     static const TabModifier k_CommandTab, k_AltTab, k_CtrlTab;
 
+    bool keepsTabModifier(SDL_Scancode key) const;
     const TabModifier* tabModifier(Uint16 mod, bool systemKeysCaptured) const;
     void swapModifiers(const SDL_Keysym& key, bool pressed, bool systemKeysCaptured, QList<ModifierKey>& modifiers);
     bool isPrintable(const SDL_Keysym& key) const;

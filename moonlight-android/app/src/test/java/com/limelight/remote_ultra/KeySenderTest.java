@@ -234,6 +234,27 @@ public class KeySenderTest {
     }
 
     @Test
+    public void escAndArrowsAfterTab_keepTheModifierOfAnAppSwitch() {
+        for (int[] row : WITH_TAB) {
+            for (int key : new int[]{KeyMap.ESCAPE, KeyMap.LEFT, KeyMap.UP, KeyMap.RIGHT, KeyMap.DOWN}) {
+                for (int shift : new int[]{0, KeyboardPacket.MODIFIER_SHIFT}) {
+                    pressDevice(row[0], row[1]);
+                    pressDevice(KeyMap.TAB, row[1]);
+                    sender.releaseDevice(KeyMap.TAB);
+                    host.take();
+                    pressDevice(key, row[1] | shift);
+                    sender.releaseDevice(key);
+                    sender.releaseDevice(row[0]);
+                    assertEquals(row[2] == KeyMap.LEFT_WIN
+                            ? hex("+%x/%d -%x -%x", key, row[3] | shift, key, row[2])
+                            : hex("-%x +%x/%d +%x/%d -%x -%x", row[2], row[0], row[1], key, row[1] | shift, key, row[0]), host.take());
+                    sender.onTimer(); // or the next keys would wait
+                }
+            }
+        }
+    }
+
+    @Test
     public void missedReleaseOfTheModifierWithTab_leavesNothingDown() {
         for (int next : new int[]{0x43, KeyMap.TAB}) {
             pressDevice(KeyMap.LEFT_ALT, KeyboardPacket.MODIFIER_ALT);

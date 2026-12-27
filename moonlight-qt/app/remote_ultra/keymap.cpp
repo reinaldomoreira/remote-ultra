@@ -100,6 +100,25 @@ const KeyMap::TabModifier* KeyMap::tabModifier(Uint16 mod, bool systemKeysCaptur
     }
 }
 
+bool KeyMap::keepsTabModifier(SDL_Scancode key) const
+{
+    switch (key) {
+    case SDL_SCANCODE_TAB:
+    case SDL_SCANCODE_LSHIFT:
+    case SDL_SCANCODE_RSHIFT:
+        return true;
+    case SDL_SCANCODE_ESCAPE:
+    case SDL_SCANCODE_LEFT:
+    case SDL_SCANCODE_RIGHT:
+    case SDL_SCANCODE_UP:
+    case SDL_SCANCODE_DOWN:
+        // They cancel the switch of windows and move in its list. Browser tabs have none, and Ctrl+arrow is a Mac's own shortcut
+        return m_TabModifier != &k_CtrlTab;
+    default:
+        return false;
+    }
+}
+
 void KeyMap::swapModifiers(const SDL_Keysym& key, bool pressed, bool systemKeysCaptured, QList<ModifierKey>& modifiers)
 {
     if (!pressed) {
@@ -114,7 +133,7 @@ void KeyMap::swapModifiers(const SDL_Keysym& key, bool pressed, bool systemKeysC
     if (m_TabModifier) {
         // Not held any more, or pressed anew: its release was never seen here
         const bool held = (key.mod & m_TabModifier->physicalMod) && key.scancode != m_TabModifier->physical;
-        if (held && (tab || key.scancode == SDL_SCANCODE_LSHIFT || key.scancode == SDL_SCANCODE_RSHIFT)) {
+        if (held && keepsTabModifier(key.scancode)) {
             return;
         }
         modifiers.append({m_TabModifier->withTab, false, shift});

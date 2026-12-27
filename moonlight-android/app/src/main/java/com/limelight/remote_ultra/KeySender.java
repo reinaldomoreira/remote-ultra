@@ -99,7 +99,7 @@ final class KeySender {
             final int usual = usualFor(withTab);
             // Not down any more, or pressed anew: its release never came
             final boolean down = key != usual && (modifiers & KeyMap.modifierOf(usual)) != 0;
-            if (!down || !(tab || KeyMap.modifierOf(key) == KeyboardPacket.MODIFIER_SHIFT)) {
+            if (!down || !keepsWithTab(key, withTab)) {
                 release(WITH_TAB, withTab);
                 withTab = 0;
                 if (down) {
@@ -125,6 +125,14 @@ final class KeySender {
             modifiers = (byte) (modifiers & ~KeyMap.modifierOf(usualFor(withTab)));
         }
         press(DEVICE, key, flags, modifiers);
+    }
+
+    private static boolean keepsWithTab(int key, int withTab) {
+        if (key == KeyMap.ESCAPE || (key >= KeyMap.LEFT && key <= KeyMap.DOWN)) {
+            // They cancel the switch of apps and move in its list. Browser tabs have none, and Ctrl+arrow is a Mac's own shortcut
+            return withTab == KeyMap.LEFT_WIN;
+        }
+        return key == KeyMap.TAB || KeyMap.modifierOf(key) == KeyboardPacket.MODIFIER_SHIFT;
     }
 
     void releaseDevice(int key) {
