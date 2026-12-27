@@ -1,6 +1,9 @@
 #include "faketunnel.h"
 
+#include <QHostAddress>
+
 std::vector<tunnel::Address> FakeTunnel::candidates;
+std::vector<tunnel::Address> FakeTunnel::stun;
 int FakeTunnel::created = 0;
 FakeTunnel* FakeTunnel::last = nullptr;
 
@@ -34,6 +37,7 @@ std::unique_ptr<Tunnel> Tunnel::create(Config config)
     for (std::size_t i = 0; i < impl->ports.size(); i++) {
         impl->ports[i] = std::uint16_t(first + i);
     }
+    FakeTunnel::stun = impl->config.stun;
     FakeTunnel::last = impl.get();
     return std::unique_ptr<Tunnel>(new Tunnel(std::move(impl)));
 }
@@ -53,4 +57,6 @@ State Tunnel::state() const { return impl->state; }
 End Tunnel::end() const { return impl->end; }
 Address Tunnel::peer() const { return impl->peer.empty() ? Address() : impl->peer.front(); }
 bool Tunnel::owns(std::uint16_t) const { return false; }
+
+bool usable(const Address& address, bool test) { return QHostAddress(QString::fromStdString(address.ip)).isLoopback() == test; }
 }

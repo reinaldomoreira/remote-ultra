@@ -295,6 +295,31 @@ private slots:
         QCOMPARE(m_Mailbox->connections, 0);
     }
 
+    void asksOnlyAPublicStunServer_data()
+    {
+        QTest::addColumn<QString>("ip");
+        QTest::addColumn<int>("servers");
+        QTest::newRow("public") << "203.0.113.9" << 1;
+        QTest::newRow("this computer") << "127.0.0.1" << 0;
+    }
+
+    void asksOnlyAPublicStunServer()
+    {
+        QFETCH(QString, ip);
+        QFETCH(int, servers);
+        FakeTunnel::candidates.clear(); // so that it ends before it asks the mailbox
+        TunnelPath::Config other = config();
+        other.mailbox = QUrl("https://mailbox.invalid");
+        other.stun = ip + ":3478";
+        m_Path = std::make_unique<TunnelPath>(other);
+        QSignalSpy failed(m_Path.get(), &TunnelPath::failed);
+
+        m_Path->open(certificate());
+
+        QTRY_COMPARE(failed.size(), 1);
+        QCOMPARE(int(FakeTunnel::stun.size()), servers);
+    }
+
     void waitsForTheSavedAddresses()
     {
         m_Online = std::nullopt;

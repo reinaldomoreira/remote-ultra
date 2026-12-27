@@ -277,7 +277,8 @@ void TunnelPath::resolve(std::function<void(const Addresses&)> done)
         Addresses addresses;
         for (const auto family : { QAbstractSocket::IPv4Protocol, QAbstractSocket::IPv6Protocol }) {
             const auto address = std::find_if(found.begin(), found.end(), [family](const QHostAddress& each) { return each.protocol() == family; });
-            if (address != found.end()) {
+            // Whoever answers for the name could send us to the local network
+            if (address != found.end() && tunnel::usable({ address->toString().toStdString(), port }, false)) {
                 addresses.push_back({ address->toString().toStdString(), port });
             }
         }
