@@ -86,6 +86,11 @@ the desktop client. *Settings > Advanced Settings > Contact servers on the inter
 Android's cloud backup gets neither the list of your computers nor the key that opens them, nor anything of an
 [account](#the-optional-account-not-available-yet).
 
+*With an account, once there is one*: if a computer of the account is on but answers at none of its addresses, the app asks
+`stun.cloudflare.com`, of Cloudflare, for this phone's public address and port. At most once a minute for each computer, only
+while you look at the app, and it sends nothing else. It passes them on to that computer in a sealed message, and both then
+connect directly, encrypted. The same switch turns this off; without it you need open ports or a VPN.
+
 *Invitation links*: the same as in the desktop client, [described above](#invitation-links-not-available-yet). The same switch
 turns them off.
 
