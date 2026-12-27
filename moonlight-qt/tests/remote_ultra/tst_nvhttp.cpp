@@ -479,6 +479,36 @@ private slots:
         QVERIFY(!host.remoteUltraCtrlAltDel);
     }
 
+    void tellsWhoHasAGamepadWhatTheHostLacks_data()
+    {
+        const QByteArray noDriver = "<RemoteUltraGamepads>no-driver</RemoteUltraGamepads>";
+        const QString install = "This computer has no gamepad driver. Its owner can install it from the settings page of the host.";
+        QTest::addColumn<QByteArray>("fields");
+        QTest::addColumn<QString>("notice");
+        QTest::newRow("no driver") << noDriver << install;
+        QTest::newRow("Mac host") << QByteArray("<RemoteUltraGamepads>unsupported</RemoteUltraGamepads>")
+                                  << "Gamepads don't work with a Mac host yet.";
+        QTest::newRow("gamepad-only guest") << noDriver + "<RemoteUltraAccess>gamepad</RemoteUltraAccess>" << install;
+        QTest::newRow("view-only guest") << noDriver + "<RemoteUltraAccess>view</RemoteUltraAccess>" << QString();
+        QTest::newRow("driver there") << QByteArray("<RemoteUltraGamepads>yes</RemoteUltraGamepads>") << QString();
+        QTest::newRow("host that does not say") << QByteArray() << QString();
+    }
+
+    void tellsWhoHasAGamepadWhatTheHostLacks()
+    {
+        QFETCH(QByteArray, fields);
+        const KeyPair keys = newKeyPair();
+        NvHTTP http(NvAddress(QHostAddress(QHostAddress::LocalHost), 1), 1, certificate(keys, 1), true);
+        const auto answer = [&http](const QByteArray& extra) {
+            return NvComputer(http, serverInfo("host", "1").replace("</root>", extra + "</root>"));
+        };
+
+        NvComputer host = answer("<RemoteUltraGamepads>before</RemoteUltraGamepads>");
+        host.update(answer(fields));
+
+        QTEST(StreamMenu::gamepadNotice(host.remoteUltraGamepads, host.remoteUltraAccess), "notice");
+    }
+
     void tellsWhyThePairedHostRefuses_data()
     {
         const QByteArray ended = "Your access to this computer has ended. Ask its owner to renew it.";

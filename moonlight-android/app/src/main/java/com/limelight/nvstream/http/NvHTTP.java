@@ -576,6 +576,7 @@ public class NvHTTP {
         details.nvidiaServer = getXmlString(serverInfo, "state", true).contains("MJOLNIR");
         details.remoteUltraPlatform = getXmlString(serverInfo, "RemoteUltraPlatform", false);
         details.remoteUltraAccess = getXmlString(serverInfo, "RemoteUltraAccess", false);
+        details.remoteUltraGamepads = getXmlString(serverInfo, "RemoteUltraGamepads", false);
 
         // We could reach it so it's online
         details.state = ComputerDetails.State.ONLINE;

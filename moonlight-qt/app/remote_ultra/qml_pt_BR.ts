@@ -1230,6 +1230,14 @@
         <translation>Somente controle de jogo: seu mouse e teclado não têm efeito aqui.</translation>
     </message>
     <message>
+        <source>This computer has no gamepad driver. Its owner can install it from the settings page of the host.</source>
+        <translation>Este computador não tem o driver de controles. O dono pode instalá-lo pela página de configurações do host.</translation>
+    </message>
+    <message>
+        <source>Gamepads don&apos;t work with a Mac host yet.</source>
+        <translation>Controles de jogo ainda não funcionam com um host Mac.</translation>
+    </message>
+    <message>
         <source>Slow connection to PC
 Reduce your bitrate</source>
         <translation>Conexão lenta com o PC

@@ -40,6 +40,9 @@
 // Tells a process that continues a stream that its window was minimized
 #define MINIMIZED_VARIABLE "REMOTE_ULTRA_MINIMIZED"
 
+// Tells a process that continues a stream that the user knows that gamepads don't work
+#define GAMEPAD_TOLD_VARIABLE "REMOTE_ULTRA_GAMEPAD_TOLD"
+
 // How long the outcome of a file transfer stays, or a problem with the clipboard
 #define FILES_NOTICE_MS 10000
 
@@ -76,6 +79,8 @@ void Session::startHooks()
     qunsetenv(MICROPHONE_VARIABLE); // not for the processes that this one starts
     m_Minimized = qEnvironmentVariableIsSet(MINIMIZED_VARIABLE);
     qunsetenv(MINIMIZED_VARIABLE);
+    m_GamepadTold = qEnvironmentVariableIsSet(GAMEPAD_TOLD_VARIABLE);
+    qunsetenv(GAMEPAD_TOLD_VARIABLE);
     if (!m_Computer->remoteUltraPlatform.isEmpty()) {
         NvHTTP http(m_Computer.data());
         m_Microphone = std::make_unique<Microphone>(new MicrophoneWorker(
@@ -122,6 +127,7 @@ bool Session::acquireLaunchLocks()
         SentRecord(hostFilePath(m_Computer->uuid, "clipboard")).set({});
     }
     m_AccessChecked = !first; // one window tells it
+    m_GamepadTold |= !first;
     if (m_LaunchLock && !m_LaunchLock->tryLock(LAUNCH_LOCK_TIMEOUT_MS)) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "Another launch is taking too long; launching anyway");
@@ -336,6 +342,10 @@ bool Session::handleMenuEvent(const SDL_Event& event)
         }
     }
 
+    if (event.type == SDL_CONTROLLERDEVICEADDED && m_InputHandler->getAttachedGamepadMask() != 0) { // not one to ignore
+        m_GamepadAdded = true;
+    }
+
     const FileTransfer::Status files = m_Files->status();
     m_Menu->setFiles(files.available, files.busy);
 
@@ -494,11 +504,15 @@ void Session::finishHooks()
             if (m_Minimized) {
                 qputenv(MINIMIZED_VARIABLE, "1");
             }
+            if (m_GamepadTold) {
+                qputenv(GAMEPAD_TOLD_VARIABLE, "1");
+            }
             if (!m_Interrupted && !Launcher::start(m_RelaunchArguments, m_ReconnectAttempt, true)) {
                 emit displayLaunchError(tr("Unable to reopen the stream."));
             }
             qunsetenv(MICROPHONE_VARIABLE);
             qunsetenv(MINIMIZED_VARIABLE);
+            qunsetenv(GAMEPAD_TOLD_VARIABLE);
             emit sessionFinished(m_PortTestResults);
         }, Qt::QueuedConnection);
     }
@@ -637,6 +651,26 @@ bool Session::checkConnection()
             refreshStatusOverlay();
         }
     }
+    if (m_GamepadAdded && lastFrame != 0) {
+        m_GamepadAdded = false;
+        if (!m_GamepadTold) {
+            QReadLocker lock(&m_Computer->lock);
+            m_GamepadNotice = StreamMenu::gamepadNotice(m_Computer->remoteUltraGamepads, m_Computer->remoteUltraAccess);
+        }
+        if (!m_GamepadNotice.isEmpty() && !m_GamepadTold) {
+            m_GamepadTold = true;
+            m_GamepadNoticeTicks = now;
+            if (!m_MenuOpen) {
+                refreshStatusOverlay();
+            }
+        }
+    }
+    else if (!m_GamepadNotice.isEmpty() && now - m_GamepadNoticeTicks >= ACCESS_NOTICE_MS) {
+        m_GamepadNotice.clear();
+        if (!m_MenuOpen) {
+            refreshStatusOverlay();
+        }
+    }
     if (noVideo != m_NoVideo || loweredNotice != m_LoweredNotice || poorNotice != m_PoorNotice) {
         m_NoVideo = noVideo;
         m_PoorNotice = poorNotice;
@@ -757,6 +791,9 @@ void Session::refreshStatusOverlay()
     }
     if (!m_AccessNotice.isEmpty()) {
         lines << m_AccessNotice;
+    }
+    if (!m_GamepadNotice.isEmpty()) {
+        lines << m_GamepadNotice;
     }
     if (!m_MicrophoneText.isEmpty()) {
         lines << m_MicrophoneText;

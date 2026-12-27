@@ -247,6 +247,7 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
     this->remoteUltraPlatform = NvHTTP::getXmlString(serverInfo, "RemoteUltraPlatform");
     this->remoteUltraAccess = NvHTTP::getXmlString(serverInfo, "RemoteUltraAccess");
     this->remoteUltraCtrlAltDel = NvHTTP::getXmlString(serverInfo, "RemoteUltraCtrlAltDel") == "1";
+    this->remoteUltraGamepads = NvHTTP::getXmlString(serverInfo, "RemoteUltraGamepads");
     this->activeAddress = http.address();
     this->connectionPath = ConnectionPath::probe(this->activeAddress.address(), this->activeAddress.port());
     this->state = NvComputer::CS_ONLINE;
@@ -264,6 +265,7 @@ NvComputer::NvComputer(NvHTTP& http, QString serverInfo)
         this->remoteUltraPlatform.clear();
         this->remoteUltraAccess.clear();
         this->remoteUltraCtrlAltDel = false;
+        this->remoteUltraGamepads.clear();
         this->displayModes.clear();
     }
 }
@@ -650,6 +652,7 @@ bool NvComputer::update(const NvComputer& that)
     ASSIGN_IF_CHANGED_AND_NONEMPTY(remoteUltraPlatform); // only sent over HTTPS
     ASSIGN_IF_CHANGED(remoteUltraAccess); // empty once the access is full
     ASSIGN_IF_CHANGED(remoteUltraCtrlAltDel);
+    ASSIGN_IF_CHANGED(remoteUltraGamepads);
     if (this->isCaTrustedIdentity()) {
         if (!this->serverCert.isNull()) {
             this->serverCert = QSslCertificate();

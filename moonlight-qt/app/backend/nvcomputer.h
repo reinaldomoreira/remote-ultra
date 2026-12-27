@@ -126,6 +126,7 @@ public:
     QString remoteUltraPlatform; // windows, macos or linux; empty on a stock host
     QString remoteUltraAccess; // what the host allows this client: view or gamepad; empty if everything
     bool remoteUltraCtrlAltDel = false; // the host can press it for this client
+    QString remoteUltraGamepads; // whether the host can create gamepads: yes, no-driver or unsupported; empty if it doesn't say
     bool isSupportedServerVersion;
     ConnectionPath connectionPath;
     QString legacyUniqueId;
