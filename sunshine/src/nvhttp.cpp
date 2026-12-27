@@ -39,6 +39,7 @@
 #include "remote_ultra/clipboard.h"
 #include "remote_ultra/connection_log.h"
 #include "remote_ultra/files.h"
+#include "remote_ultra/gamepad_report.h"
 #include "remote_ultra/invite.h"
 #include "remote_ultra/keys.h"
 #include "remote_ultra/microphone.h"
@@ -1455,6 +1456,7 @@ namespace nvhttp {
     }
     if constexpr (std::is_same_v<SunshineHTTPS, T>) {
       remote_ultra::reachability::add_server_info(tree);
+      remote_ultra::gamepads::add_server_info(tree);
     }
 
     auto current_appid = proc::proc.running();
