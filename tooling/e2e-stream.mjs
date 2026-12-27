@@ -376,8 +376,10 @@ export async function stream({
       : hostInLinux ? inLinux(...setLogin) : setLogin;
     const creds = spawnSync(exe, args, { ...options, timeout: 60_000 });
     if (creds.status !== 0) throw new Error(`could not set the host's login: ${creds.error ?? `${creds.stdout}${creds.stderr}`}`);
-    const waiting = new AbortController();
+    let waiting; // of the host that runs now: crashHost() ends one before
     const startHost = () => {
+      const own = new AbortController();
+      waiting = own;
       host = hostOnMac
         ? startOnMac('host', hostExe, [forHost('sunshine.conf')], {
           cwd: posix.dirname(hostExe), env: { HOME: mac.dir }, // where it keeps what has no setting, away from an installed Sunshine
@@ -387,7 +389,7 @@ export async function stream({
       hostKilled = false;
       host.once('error', hostFailed);
       host.once('exit', (code, signal) => {
-        waiting.abort(); // it also stops at the end of every run
+        own.abort(); // it also stops at the end of every run
         if (!hostKilled) hostFailed(new Error(`the host stopped with ${exitReason(code, signal)}`));
       });
     };
@@ -528,7 +530,7 @@ export async function stream({
     }).catch((error) => { throw hostOnMac && localNetworkRefused(hostLog()) ? new Error(allow('Local Network', hostExe)) : error; });
     const [atPorts] = await Promise.race([hostStopped, Promise.all([
       tunnelRig?.introducer?.tunnels.length ? portProblems(tunnelRig.introducer.tunnels.at(-1), { auth: `e2e:${password}`, certificate: readFileSync(join(dir, 'cert.pem'), 'utf8') }) : [],
-      sleep(Number(seconds) * 1000, undefined, { signal: waiting.signal }),
+      sleep(Number(seconds) * 1000, undefined, { signal: waiting?.signal }).catch(() => { throw new Error(`the host stopped within the ${seconds} s of the stream`); }),
       onStreaming?.({ hostPid: host.pid, launcherPid: streaming.pid }),
     ])]);
     const before = report();

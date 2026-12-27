@@ -9,7 +9,6 @@ import { once } from 'node:events';
 import { createServer, request } from 'node:http';
 import { request as requestTls } from 'node:https';
 import { isIPv4 } from 'node:net';
-import { startMailbox } from '../mailbox/node.mjs';
 import { openBetween, parse, publicOf, recoveryCheck, recoveryKey, sealBetween, sealSecret, signList, topicOf } from './account-format.mjs';
 import { LISTEN, startProxy } from './bad-network.mjs';
 
@@ -153,6 +152,7 @@ export async function startIntroducer({ mailbox, network = {}, listen }) {
 // The mailbox of a test, and the way between the two programs unless `direct`. `hostUrl` and `clientUrl`: what each gets as
 // REMOTE_ULTRA_MAILBOX.
 export async function startRig({ network, listen, direct = false } = {}) {
+  const { startMailbox } = await import('../mailbox/node.mjs'); // here: a stream without a tunnel runs where only tooling/ is
   const { server, url } = await startMailbox();
   const introducer = direct ? undefined : await startIntroducer({ mailbox: url, network, listen });
   return {
