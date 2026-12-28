@@ -10,12 +10,16 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
-#include <deque>
 #include <enet/enet.h>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
   #include <mstcpip.h>
+  #include <mswsock.h>
+  #ifndef UDP_SEND_MSG_SIZE
+    #define UDP_SEND_MSG_SIZE 2
+  #endif
 #else
   #include <cerrno>
   #include <fcntl.h>
@@ -71,7 +75,7 @@ namespace tunnel {
   // Milliseconds that the tunnels' clock is ahead. Only tests change it
   inline std::atomic<std::int64_t> clock_ahead {0};
 
-  // Off: datagrams leave one by one, as on kernels that can't join them. Only tests change it
+  // Off: datagrams leave one by one, as on systems that can't join them. Only tests change it
   inline std::atomic<bool> may_join {true};
 
   // An address as the system takes it. Empty for one that is not literal
@@ -236,7 +240,8 @@ namespace tunnel {
       return int(::recvfrom(handle, bytes, buffer_size(size), 0, from->get(), &from->size));
     }
 
-    // On Linux the kernel passes datagrams of one sender on together, which costs far less than one by one.
+    // Linux passes datagrams of one sender on together, which costs far less than one by one. Windows can too, but didn't on
+    // its own loopback, and one by one costs little there.
     // segment: the length of each, but for a shorter last one; 0 if there is only one
     int receive_joined(void *data, std::size_t size, Endpoint &from, std::size_t &segment) {
       segment = 0;
@@ -265,52 +270,33 @@ namespace tunnel {
 #endif
     }
 
-    // Sends the first datagrams of a queue that isn't empty. How many it is done with, 0 if there is no room now
-    std::size_t send_joined(const std::deque<std::vector<std::uint8_t>> &queue, const Endpoint &to) {
-#ifdef __linux__
+    // Sends the first of count datagrams that lie one after the other. How many it is done with, 0 if there is no room now
+    std::size_t send_joined(const std::uint8_t *data, const std::uint16_t *sizes, std::size_t count, const Endpoint &to) {
       constexpr std::size_t max_joined = 60;
       constexpr std::size_t max_bytes = 65000;
-      const auto segment = queue.front().size();
-      std::array<iovec, max_joined> parts;
-      std::size_t count = 0;
-      for (std::size_t bytes = 0; joins && count < std::min(queue.size(), max_joined); count++) {
-        const auto &datagram = queue[count];
-        bytes += datagram.size();
-        if (datagram.size() > segment || bytes > max_bytes || (count > 0 && queue[count - 1].size() < segment)) {
-          break;
-        }
-        parts[count] = {const_cast<std::uint8_t *>(datagram.data()), datagram.size()};
+      const auto segment = sizes[0];
+      std::size_t bytes = segment;
+      std::size_t joined = 1;
+      while (joins && joined < std::min(count, max_joined) && sizes[joined - 1] == segment && sizes[joined] <= segment && sizes[joined] > 0 && bytes + sizes[joined] <= max_bytes) {
+        bytes += sizes[joined++];
       }
-      if (count > 1) {
-        alignas(cmsghdr) char control[CMSG_SPACE(sizeof(std::uint16_t))] {};
-        msghdr message {};
-        message.msg_name = const_cast<sockaddr *>(to.get());
-        message.msg_namelen = to.size;
-        message.msg_iov = parts.data();
-        message.msg_iovlen = count;
-        message.msg_control = control;
-        message.msg_controllen = sizeof(control);
-        auto *header = CMSG_FIRSTHDR(&message);
-        header->cmsg_level = IPPROTO_UDP;
-        header->cmsg_type = UDP_SEGMENT;
-        header->cmsg_len = CMSG_LEN(sizeof(std::uint16_t));
-        const auto length = std::uint16_t(segment);
-        std::memcpy(CMSG_DATA(header), &length, sizeof(length));
-        if (::sendmsg(handle, &message, MSG_NOSIGNAL) >= 0) {
-          return count;
+      if (joined > 1) {
+        if (send_segments(data, bytes, segment, to)) {
+          return joined;
         }
         if (would_block()) {
           return 0;
         }
         joins = false;  // not on this network card
       }
-#endif
-      return send(queue.front().data(), queue.front().size(), &to) < 0 && would_block() ? 0 : 1;
+      return send(data, segment, &to) < 0 && would_block() ? 0 : 1;
     }
 
-    // Asked once: older kernels ignore the request in a message, and would send one large datagram
+    // Asked once: older systems don't know it, and an older Linux would even send one large datagram
     void allow_joining() {
-#ifdef __linux__
+#ifdef _WIN32
+      joins = may_join && set(IPPROTO_UDP, UDP_SEND_MSG_SIZE, 0);
+#elif defined(__linux__)
       joins = may_join && set(IPPROTO_UDP, UDP_SEGMENT, 0);
 #endif
     }
@@ -325,6 +311,41 @@ namespace tunnel {
       return size;
     }
 #endif
+
+    // One datagram for each segment of the data
+    bool send_segments([[maybe_unused]] const std::uint8_t *data, [[maybe_unused]] std::size_t size, [[maybe_unused]] std::uint16_t segment, [[maybe_unused]] const Endpoint &to) {
+#ifdef _WIN32
+      const DWORD length = segment;
+      WSABUF part {ULONG(size), reinterpret_cast<char *>(const_cast<std::uint8_t *>(data))};
+      alignas(WSACMSGHDR) char control[WSA_CMSG_SPACE(sizeof(length))] {};
+      WSAMSG message {const_cast<sockaddr *>(to.get()), to.size, &part, 1, {sizeof(control), control}, 0};
+      auto *header = WSA_CMSG_FIRSTHDR(&message);
+      header->cmsg_level = IPPROTO_UDP;
+      header->cmsg_type = UDP_SEND_MSG_SIZE;
+      header->cmsg_len = WSA_CMSG_LEN(sizeof(length));
+      std::memcpy(WSA_CMSG_DATA(header), &length, sizeof(length));
+      DWORD sent = 0;
+      return WSASendMsg(handle, &message, 0, &sent, nullptr, nullptr) == 0;
+#elif defined(__linux__)
+      iovec part {const_cast<std::uint8_t *>(data), size};
+      alignas(cmsghdr) char control[CMSG_SPACE(sizeof(segment))] {};
+      msghdr message {};
+      message.msg_name = const_cast<sockaddr *>(to.get());
+      message.msg_namelen = to.size;
+      message.msg_iov = &part;
+      message.msg_iovlen = 1;
+      message.msg_control = control;
+      message.msg_controllen = sizeof(control);
+      auto *header = CMSG_FIRSTHDR(&message);
+      header->cmsg_level = IPPROTO_UDP;
+      header->cmsg_type = UDP_SEGMENT;
+      header->cmsg_len = CMSG_LEN(sizeof(segment));
+      std::memcpy(CMSG_DATA(header), &segment, sizeof(segment));
+      return ::sendmsg(handle, &message, MSG_NOSIGNAL) >= 0;
+#else
+      return false;
+#endif
+    }
 
     ENetSocket handle = ENET_SOCKET_NULL;
     bool joins = false;
@@ -341,33 +362,45 @@ namespace tunnel {
   class Outbox {
   public:
     void push(const std::uint8_t *data, std::size_t size) {
-      if (bytes + size <= max_bytes) {
-        queue.emplace_back(data, data + size);
-        bytes += size;
+      if (bytes.size() - bytes_done + size <= max_bytes) {
+        bytes.insert(bytes.end(), data, data + size);
+        sizes.push_back(std::uint16_t(size));
       }
     }
 
+    // Enough to leave: the next program works on these while more are read
+    bool full_batch() const {
+      return sizes.size() - sizes_done >= 16;
+    }
+
     void flush(Socket &socket, const Endpoint &to) {
-      while (!queue.empty()) {
-        auto done = socket.send_joined(queue, to);
+      while (!empty()) {
+        const auto done = socket.send_joined(bytes.data() + bytes_done, sizes.data() + sizes_done, sizes.size() - sizes_done, to);
         if (done == 0) {
-          return;
+          break;
         }
-        for (; done > 0; done--) {
-          bytes -= queue.front().size();
-          queue.pop_front();
+        for (const auto end = sizes_done + done; sizes_done < end; sizes_done++) {
+          bytes_done += sizes[sizes_done];
         }
+      }
+      // What was sent goes once it is the larger part, so little is moved
+      if (empty() || bytes_done > bytes.size() / 2) {
+        bytes.erase(bytes.begin(), bytes.begin() + std::ptrdiff_t(bytes_done));
+        sizes.erase(sizes.begin(), sizes.begin() + std::ptrdiff_t(sizes_done));
+        bytes_done = sizes_done = 0;
       }
     }
 
     bool empty() const {
-      return queue.empty();
+      return sizes_done == sizes.size();
     }
 
   private:
     static constexpr std::size_t max_bytes = 4 * 1024 * 1024;
-    std::deque<std::vector<std::uint8_t>> queue;
-    std::size_t bytes = 0;
+    std::vector<std::uint8_t> bytes;  // of all datagrams, one after the other
+    std::vector<std::uint16_t> sizes;
+    std::size_t bytes_done = 0;
+    std::size_t sizes_done = 0;
   };
 
   // A bound socket, or an empty one. type: SOCK_DGRAM or SOCK_STREAM.

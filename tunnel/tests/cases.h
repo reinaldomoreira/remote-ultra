@@ -608,6 +608,23 @@ namespace tunnel_cases {
     return {};
   }
 
+  inline std::string an_outbox_keeps_datagrams_of_all_lengths_apart() {
+    auto from = program(SOCK_DGRAM);
+    auto to = program(SOCK_DGRAM);
+    const std::vector<std::size_t> lengths {100, 100, 50, 200, 200, 300, 1, 1, 0, 200};
+    Outbox outbox;
+    for (std::size_t i = 0; i < lengths.size(); i++) {
+      const auto text = pattern(lengths[i], unsigned(i));
+      outbox.push(reinterpret_cast<const std::uint8_t *>(text.data()), text.size());
+    }
+    outbox.flush(from, to.local());
+    TUNNEL_CHECK(outbox.empty());
+    for (std::size_t i = 0; i < lengths.size(); i++) {
+      TUNNEL_CHECK(datagram(to) == pattern(lengths[i], unsigned(i)));
+    }
+    return {};
+  }
+
   inline std::string small_frames_arrive_whole() {
     Pair pair;
     TUNNEL_CHECK(pair.open());
@@ -1093,6 +1110,7 @@ namespace tunnel_cases {
       TUNNEL_CASE(bad_stun_answers_are_refused),
       TUNNEL_CASE(datagrams_find_their_program),
       TUNNEL_CASE(a_seventeenth_program_waits_for_an_idle_flow),
+      TUNNEL_CASE(an_outbox_keeps_datagrams_of_all_lengths_apart),
       TUNNEL_CASE(small_frames_arrive_whole),
       TUNNEL_CASE(frames_arrive_whole_without_joining),
       TUNNEL_CASE(large_frames_arrive_nearly_whole),

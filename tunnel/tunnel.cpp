@@ -356,6 +356,9 @@ namespace tunnel {
         if (sender.program.size != 0) {
           sender.used = now();
           sender.outbox.push(payload.data(), size);
+          if (sender.outbox.full_batch()) {
+            sender.outbox.flush(lane_sockets[lane], sender.program);
+          }
         }
         return;
       }
@@ -406,6 +409,9 @@ namespace tunnel {
           if (flow) {
             path->used(now());
             send(remote, std::uint8_t(LANE_VIDEO + lane), *flow, data, size);
+            if (outbox.full_batch()) {
+              flush_outside();
+            }
           }
         });
       }
