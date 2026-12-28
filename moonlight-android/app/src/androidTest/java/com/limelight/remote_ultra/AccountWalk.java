@@ -30,6 +30,7 @@ import android.preference.PreferenceManager;
 import android.util.Base64;
 import android.util.Log;
 import android.view.InputDevice;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -771,10 +772,14 @@ public final class AccountWalk extends Instrumentation {
         return null;
     }
 
-    /** Not to a dialog that is closing. */
+    /** Not to a dialog that is closing, nor to a window that is still turning, which loses the focus once more: this waits for both. */
     private void press(int key) {
         await("the focus of the window", () -> shown.hasWindowFocus());
-        sendKeyDownUpSync(key);
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+            assertTrue(getUiAutomation().injectInputEvent(new KeyEvent(now, now, action, key, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                    KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD), true));
+        }
     }
 
     private void type(String label, String text) {
