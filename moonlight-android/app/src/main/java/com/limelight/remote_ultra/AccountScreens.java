@@ -65,6 +65,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
 
     /** At the top of the settings. */
     public static void addTo(PreferenceScreen settings, Activity activity) {
+        ListPosition.keep(activity, android.R.id.list); // also without an account
         AccountScreens screens = of(activity);
         if (screens == null) {
             return;
@@ -84,6 +85,7 @@ public final class AccountScreens implements Application.ActivityLifecycleCallba
 
     /** Below "Searching for hosts", which goes when there is a computer. */
     public static void addTo(RelativeLayout emptyList, Activity activity) {
+        ListPosition.keep(activity, R.id.fragmentView); // also without an account
         AccountScreens screens = of(activity);
         if (screens == null) {
             return;

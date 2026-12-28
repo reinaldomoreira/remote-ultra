@@ -3,8 +3,9 @@
 //   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--test-app <file>] [--reopen] [--target37] [--tunnel]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
-// With our own app it also changes the display's density and size during the stream, which must go on, and opens the privacy
-// policy from the settings.
+// With our own app it also changes the display's density and size during the stream, which must go on, turns the displays of
+// two unfolded phones, where the whole picture must stay in its proportions, and opens the privacy policy from the settings.
+// Last, it gives the host many apps and turns their scrolled list.
 // `--target37`, for our own app built with `-Ptarget37`, on Android 17: first refuses the access to the local network,
 // allows it when the address of the host does not answer, and at the end takes it away for good, which leaves only the
 // settings. Without this option our app must search there without a question.
@@ -53,16 +54,24 @@ export function framesShown(timestats) {
 }
 
 // `screencap` without -p: width, height, format and color space (4 bytes each), then RGBA.
-// Off the middle, where the host's mouse pointer is.
-export function pixel(raw) {
+// Without a place, off the middle, where the host's mouse pointer is.
+export function pixel(raw, x, y) {
   const [width, height] = [raw.readUInt32LE(0), raw.readUInt32LE(4)];
-  const start = 16 + 4 * (width * (height >> 2) + (width >> 2));
+  const start = 16 + 4 * (width * (y ?? height >> 2) + (x ?? width >> 2));
   return [0, 1, 2].map((i) => raw[start + i]); // undefined, never a match, in a picture cut short
 }
 
 // Android and the video each shift colours a little
 export function isColor(measured, hex) {
   return [...Buffer.from(hex, 'hex')].every((value, i) => Math.abs(measured[i] - value) <= 40);
+}
+
+// Where the picture is, from `dumpsys activity top`; its window covers the screen.
+export function pictureBox(activity) {
+  const box = /\b(\d+),(\d+)-(\d+),(\d+) #\S+ app:id\/surfaceView\b/.exec(activity);
+  if (!box) return undefined;
+  const [left, top, right, bottom] = box.slice(1).map(Number);
+  return { left, top, width: right - left, height: bottom - top };
 }
 
 const sessions = (log) => log.split('New streaming session started').length - 1;
@@ -288,19 +297,96 @@ async function main() {
     } finally {
       shell('wm size reset; wm density reset');
     }
+    await turnLargeScreens();
     if (sessions(hostLog()) !== before) throw new Error('a change of the display ended the stream');
     console.log('phone: the stream goes on when the display changes');
+  };
+
+  const screenSize = (capture) => [capture.readUInt32LE(0), capture.readUInt32LE(4)];
+  const turnLargeScreens = async () => {
+    const free = shell('settings get system accelerometer_rotation').trim();
+    try {
+      shell('settings put system accelerometer_rotation 0');
+      for (const [width, height] of [[802, 802], [1024, 768]]) { // at 160 dpi a pixel is a dp
+        shell(`wm size ${width}x${height}; wm density 160`);
+        for (const rotation of [0, 1, 0]) {
+          shell(`settings put system user_rotation ${rotation}`);
+          const wanted = String(rotation ? [height, width] : [width, height]);
+          const what = `the whole picture on ${width}x${height} turned to ${rotation}`;
+          let seen;
+          await until(what, 30, () => {
+            const capture = adb('exec-out', 'screencap');
+            const turned = Number(/mOverrideDisplayInfo=.*?\brotation (\d)/.exec(shell('dumpsys display'))?.[1]);
+            const box = pictureBox(shell('dumpsys activity top'));
+            seen = { screen: String(screenSize(capture)), turned, box };
+            if (seen.screen !== wanted || turned !== rotation || !box) return false;
+            const at = (x, y) => pixel(capture, Math.round(box.left + box.width * x), box.top + y);
+            return box.width === screenSize(capture)[0] && Math.abs(box.width * 9 / 16 - box.height) <= 1
+              && isColor(at(0.1, 10), opt.color) && isColor(at(0.9, 10), opt.color) && isColor(at(0.1, -10), '000000');
+          }).catch((error) => { throw new Error(`${error.message}: ${JSON.stringify(seen)}`); });
+        }
+      }
+    } finally {
+      shell(`wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation ${free}`);
+    }
+    await until('the phone streams in landscape again', 30, () => {
+      const [width, height] = screenSize(adb('exec-out', 'screencap'));
+      return width > height && isColor(color(), opt.color);
+    });
+    console.log('phone: large screens turn freely and show the whole picture');
   };
 
   const openPrivacyPolicy = async () => {
     shell(`am start -W -n ${opt.package}/com.limelight.preferences.StreamSettings`);
     const policy = is('Privacy policy');
     await repeat('the settings show the privacy policy', 30, () => shell('input keyevent MOVE_END'), (all) => all.some(policy));
+    try {
+      shell('wm density 200'); // makes the screen anew, as unfolding may
+      await sleep(3000);
+      await find('the settings where they were', 20, policy);
+    } finally {
+      shell('wm density reset');
+    }
+    await sleep(3000);
+    await repeat('the settings show the privacy policy again', 30, () => shell('input keyevent MOVE_END'), (all) => all.some(policy));
     const { x, y } = await find('the privacy policy', 10, policy);
     shell(`input tap ${x} ${y}`);
     // The app's own page, on a phone without a browser
     await until('the privacy policy opens', 20, () => /VIEW dat=https:\/\/github\.com|ResumedActivity.*HelpActivity/.test(shell('dumpsys activity activities')));
     console.log('phone: opens the privacy policy');
+  };
+
+  const turnAppList = async (api) => {
+    const names = Array.from({ length: 60 }, (_, i) => `Filler ${String(i + 1).padStart(2, '0')}`);
+    for (const name of names) await api('POST', 'apps', { name, index: -1 });
+    shell(`am force-stop ${opt.package}`); // or a stream left for the settings would come back
+    shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+    await tap('the host', 60, isHost);
+    const first = () => dump().map(({ text }) => text).filter((text) => names.includes(text)).sort()[0];
+    const free = shell('settings get system accelerometer_rotation').trim();
+    try {
+      shell('settings put system accelerometer_rotation 0; settings put system user_rotation 0');
+      // By touch, as a list then restores its place in another way. Far enough that no turned list shows it at its top
+      let top;
+      await until('the list of apps is scrolled', 90, async () => {
+        shell('input swipe 360 900 360 500 500');
+        await sleep(2000);
+        top = first();
+        return top >= names[24];
+      });
+      for (const rotation of [1, 0]) {
+        shell(`settings put system user_rotation ${rotation}`);
+        await until(`the list turns to ${rotation}`, 20, () => {
+          const [width, height] = screenSize(adb('exec-out', 'screencap'));
+          return (width > height) === Boolean(rotation);
+        });
+        await sleep(3000);
+        await find(`${top} in the list turned to ${rotation}`, 20, is(top));
+      }
+    } finally {
+      shell(`settings put system user_rotation 0; settings put system accelerometer_rotation ${free}`);
+    }
+    console.log('phone: the list of apps stays where it was when turned');
   };
 
   // As a tap on the app's icon does: the first time opens the list of hosts, later whatever was in front
@@ -664,7 +750,10 @@ async function main() {
         await reopening(hostLog, api, Number(address.split(':')[1]), checkAgain);
         await guestEnds(api);
       }
-      if (ours) await openPrivacyPolicy();
+      if (ours) {
+        await openPrivacyPolicy();
+        if (!opt.tunnel) await turnAppList(api); // it ends the app, and with it the tunnel
+      }
       if (opt.target37) await localNetwork.openSettings();
       else if (ours && Number(shell('getprop ro.build.version.sdk')) >= 37) localNetwork.neverAsked();
       // Android shows the screen below a crashed one, which looks like a stream that ended
