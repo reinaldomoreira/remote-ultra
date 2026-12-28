@@ -66,4 +66,16 @@ public class MonitorsTest {
         assertEquals(Arrays.asList(
                 MonitorSections.MONITORS_HEADING, MonitorSections.EMPTY_HEADING, 0, 1), MonitorSections.cells(2, 2, 2));
     }
+
+    @Test
+    public void appFrom_skipsHeadingsAndEmptyTiles() {
+        assertEquals(0, MonitorSections.appFrom(MonitorSections.cells(1, 3, 2), 0));
+        assertEquals(1, MonitorSections.appFrom(MonitorSections.cells(1, 3, 2), 3));
+    }
+
+    @Test
+    public void appFrom_afterTheLastApp_isNone() {
+        assertEquals(-1, MonitorSections.appFrom(MonitorSections.cells(1, 1, 2), 3));
+        assertEquals(-1, MonitorSections.appFrom(MonitorSections.cells(0, 0, 2), 0));
+    }
 }

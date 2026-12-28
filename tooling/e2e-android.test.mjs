@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { framesShown, isColor, nodes, pixel } from './e2e-android.mjs';
+import { framesShown, isColor, nodes, pictureBox, pixel } from './e2e-android.mjs';
 
 test('nodes gives the text, id and center of each node', () => {
   const xml = '<hierarchy rotation="0"><node index="0" text="" resource-id="a:id/box" bounds="[0,0][720,1280]"><node text="Monitor 1" bounds="[10,20][30,60]" /></node></hierarchy>';
@@ -26,6 +26,23 @@ test('pixel reads the color a quarter into the picture', () => {
   raw.writeUInt32LE(4, 4);
   raw.set([32, 96, 192, 255], 16 + 4 * (4 + 1));
   assert.deepEqual(pixel(raw), [32, 96, 192]);
+});
+
+test('pixel reads the color at a place', () => {
+  const raw = Buffer.alloc(16 + 4 * 4 * 4);
+  raw.writeUInt32LE(4, 0);
+  raw.writeUInt32LE(4, 4);
+  raw.set([32, 96, 192, 255], 16 + 4 * (4 * 3 + 2));
+  assert.deepEqual(pixel(raw, 2, 3), [32, 96, 192]);
+});
+
+test('pictureBox finds the view of the stream', () => {
+  const view = (name, box) => `  android.view.View{1a2b VFED..... ........ ${box} #7f0a01 app:id/${name}}\n`;
+  assert.deepEqual(pictureBox(view('backgroundTouchView', '0,0-768,1024') + view('surfaceView', '0,296-768,728')), { left: 0, top: 296, width: 768, height: 432 });
+});
+
+test('pictureBox is undefined without a stream', () => {
+  assert.equal(pictureBox('TASK 1'), undefined);
 });
 
 test('pixel has no color for a picture cut short', () => {
