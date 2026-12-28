@@ -33,6 +33,7 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -92,6 +93,7 @@ public final class AccountWalk extends Instrumentation {
         } catch (Throwable e) {
             result.putString("failed", Log.getStackTraceString(e));
             try {
+                result.putString("screen", screen());
                 shoot("failed");
             } catch (Throwable again) {
                 // the first one tells
@@ -668,6 +670,41 @@ public final class AccountWalk extends Instrumentation {
             }
         }
         return null;
+    }
+
+    /** For the log of a failure. The two lists differ if Android gave a screen reader something old, or a window lies in front. */
+    private String screen() {
+        StringBuilder all = new StringBuilder();
+        runOnMainSync(() -> {
+            View focused = shown.getCurrentFocus();
+            all.append(shown.getClass().getSimpleName()).append(shown.hasWindowFocus() ? ", in front" : ", not in front").append(", focus on ")
+                    .append(focused instanceof TextView ? "\"" + ((TextView) focused).getText() + "\"" : focused).append("\nviews:");
+            addTexts(shown.getWindow().getDecorView(), all);
+        });
+        all.append("\nfor a screen reader:");
+        addTexts(getUiAutomation().getRootInActiveWindow(), all);
+        return all.toString();
+    }
+
+    private static void addTexts(View view, StringBuilder all) {
+        if (view instanceof TextView && view.isShown()) {
+            all.append("\n  ").append(((TextView) view).getText());
+        }
+        for (int i = 0; view instanceof ViewGroup && i < ((ViewGroup) view).getChildCount(); i++) {
+            addTexts(((ViewGroup) view).getChildAt(i), all);
+        }
+    }
+
+    private static void addTexts(AccessibilityNodeInfo node, StringBuilder all) {
+        if (node == null) {
+            return;
+        }
+        if (node.getText() != null) {
+            all.append("\n  ").append(node.getText());
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            addTexts(node.getChild(i), all);
+        }
     }
 
     private AccessibilityNodeInfo node(String text) {
