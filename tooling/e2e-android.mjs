@@ -374,6 +374,27 @@ async function main() {
         await finger;
         if (held()) throw new Error('A stays held after the screen turned');
       }
+
+      // A moved while editing, and the screen turned before the end of it: each window keeps its own places
+      const turn = async (rotation) => {
+        shell(`settings put system user_rotation ${rotation}`);
+        const [a] = await buttons(rotation);
+        await sleep(3000);
+        return a;
+      };
+      const [lying, upright] = [await turn(1), await turn(0)];
+      const edit = () => shell('input tap 50 50'); // the cogwheel: move, resize, done
+      edit();
+      const [x, y] = [(upright[0] + upright[2]) >> 1, (upright[1] + upright[3]) >> 1];
+      shell(`input swipe ${x} ${y} ${x - 100} ${y} 1000`);
+      const lyingAfter = await turn(1);
+      const moved = await turn(0);
+      if (String(lyingAfter) !== String(lying)) throw new Error(`an edit in portrait moved A in landscape: ${lying} to ${lyingAfter}`);
+      if (!(upright[0] - moved[0] > 50)) throw new Error(`the edit was lost when the screen turned: A from ${upright} to ${moved}`);
+      edit();
+      edit();
+      shell('wm size 768x1024');
+      await until('A is at its first place in a smaller window', 20, () => String(gamepadButtons(shell('dumpsys activity top'))[0]) === '592,616,672,696');
     } finally {
       shell(`wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation ${free}`);
     }

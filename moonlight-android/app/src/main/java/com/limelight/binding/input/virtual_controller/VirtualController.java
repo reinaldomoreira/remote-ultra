@@ -155,6 +155,9 @@ public class VirtualController {
     }
 
     public void refreshLayout() {
+        if (currentMode != ControllerMode.Active) {
+            VirtualControllerConfigurationLoader.saveProfile(this, context); // or turning the screen would lose the edits
+        }
         removeElements();
 
         DisplayMetrics screen = context.getResources().getDisplayMetrics();

@@ -12,16 +12,18 @@ import org.junit.Test;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class PortraitGamepadTest {
     private static final int L3 = VirtualControllerElement.EID_LSB;
     private static final int R3 = VirtualControllerElement.EID_RSB;
     private static final int GUIDE = VirtualControllerElement.EID_GDB;
 
-    // Width, height, pixels per dp. The last three: Android took its bars off a square, a low window, a narrow window
+    // Width, height, pixels per dp. The last three: a square and half of a split screen without Android's bars, a narrow window
     private static final int[][] WINDOWS = {
-            {800, 1280, 1}, {802, 802, 1}, {768, 1024, 1}, {1600, 2560, 2}, {600, 960, 1}, {802, 742, 1}, {800, 640, 1}, {400, 1280, 1}};
+            {800, 1280, 1}, {802, 802, 1}, {768, 1024, 1}, {1600, 2560, 2}, {600, 960, 1}, {802, 742, 1}, {640, 728, 1}, {400, 1280, 1}};
 
     private static List<Integer> upstreamIds() throws IllegalAccessException {
         List<Integer> ids = new ArrayList<>();
@@ -34,7 +36,7 @@ public class PortraitGamepadTest {
     }
 
     private static int[] box(int upstreamId, int[] window) {
-        return PortraitGamepad.box(upstreamId + 100, window[0], window[1]);
+        return PortraitGamepad.box(PortraitGamepad.id(upstreamId, true, window[0], window[1]), window[0], window[1]);
     }
 
     private static boolean overlap(int[] a, int[] b) {
@@ -121,7 +123,29 @@ public class PortraitGamepadTest {
 
     @Test
     public void squareDisplay_isPortraitWithAndWithoutItsBars() {
-        assertEquals(L3 + 100, PortraitGamepad.id(L3, true, 802, 802));
-        assertEquals(L3 + 100, PortraitGamepad.id(L3, true, 802, 742));
+        assertTrue(PortraitGamepad.id(L3, true, 802, 802) != L3);
+        assertTrue(PortraitGamepad.id(L3, true, 802, 742) != L3);
+    }
+
+    @Test
+    public void eachWindowSize_hasItsOwnKeys() throws IllegalAccessException {
+        Set<Integer> keys = new HashSet<>();
+        int[][] sizes = {{800, 1280}, {640, 800}, {640, 752}, {800, 1232}, {801, 1280}, {1600, 2560}};
+        for (int[] size : sizes) {
+            for (int id : upstreamIds()) {
+                assertTrue(keys.add(PortraitGamepad.id(id, true, size[0], size[1])));
+            }
+        }
+    }
+
+    @Test
+    public void portraitKey_staysPositiveOnA8kDisplay() {
+        assertTrue(PortraitGamepad.id(GUIDE, true, 4320, 7680) > 0);
+    }
+
+    @Test
+    public void lowerBar_movesTheGamepadUp() {
+        int id = PortraitGamepad.id(GUIDE, true, 640, 800);
+        assertEquals(PortraitGamepad.box(id, 640, 800)[1] - 48, PortraitGamepad.box(id, 640, 752)[1]);
     }
 }

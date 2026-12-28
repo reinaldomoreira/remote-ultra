@@ -2,18 +2,26 @@ package com.limelight.remote_ultra;
 
 import static com.limelight.binding.input.virtual_controller.VirtualControllerElement.*;
 
+import android.app.Activity;
 import android.content.Context;
+import android.graphics.Insets;
+import android.os.Build;
 import android.util.DisplayMetrics;
+import android.view.WindowInsets;
+import android.view.WindowMetrics;
 import android.widget.FrameLayout;
 
 /** The gamepad on an upright large screen: the lower part, with positions of its own. Elsewhere upstream places it. */
 public final class PortraitGamepad {
-    /** Added to upstream's ids, which are the keys of the saved positions, so that each orientation keeps its own. */
-    private static final int PORTRAIT_IDS = 100;
+    /**
+     * Upstream's ids are the keys of the saved positions, which are in pixels. In portrait a multiple of this, made of the
+     * window's size, is added to them, so that each size of window keeps its own. Fits an int up to 5242 pixels of width.
+     */
+    private static final int WINDOW_IDS = 100;
 
     // The grid of upstream's 16:9 layout is 128 by 72
     private static final int COLUMNS = 96;
-    private static final int ROWS = 72;
+    private static final int ROWS = 72; // less than any portrait window has
 
     private PortraitGamepad() {
     }
@@ -27,7 +35,7 @@ public final class PortraitGamepad {
     /** Moves an element that {@link #id} made for portrait; others stay where upstream put them. */
     public static void place(Context context, int id, FrameLayout.LayoutParams params) {
         DisplayMetrics window = context.getResources().getDisplayMetrics();
-        int[] box = box(id, window.widthPixels, window.heightPixels);
+        int[] box = box(id, window.widthPixels, Math.min(window.heightPixels, bottom(context)));
         if (box != null) {
             params.setMargins(box[0], box[1], 0, 0);
             params.width = box[2];
@@ -35,23 +43,34 @@ public final class PortraitGamepad {
         }
     }
 
+    /** Where the bars of Android begin that stay over a window in split screen; the full screen has none. */
+    private static int bottom(Context context) {
+        // shortcut: before Android 11 a status bar pushes the lowest row out of a split screen, use the view's insets if it matters
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !((Activity) context).isInMultiWindowMode()) {
+            return Integer.MAX_VALUE;
+        }
+        WindowMetrics window = ((Activity) context).getWindowManager().getCurrentWindowMetrics();
+        Insets bars = window.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars());
+        // Until Android 15 Game's views start below the status bar there
+        int above = Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM ? bars.top : 0;
+        return window.getBounds().height() - bars.bottom - above;
+    }
+
     static int id(int upstreamId, boolean largeScreen, int width, int height) {
         // A square display counts as upright, also where Android takes its bars off the height
-        return largeScreen && width * 10 <= height * 11 ? upstreamId + PORTRAIT_IDS : upstreamId;
+        return largeScreen && width * 10 <= height * 11 ? upstreamId + WINDOW_IDS * (width * 4096 + height) : upstreamId;
     }
 
     /** Left, top, width and height; null leaves the element to upstream. */
-    static int[] box(int id, int width, int height) {
-        int[] cells = cells(id - PORTRAIT_IDS);
+    static int[] box(int id, int width, int bottom) {
+        int[] cells = id < WINDOW_IDS ? null : cells(id % WINDOW_IDS);
         if (cells == null) {
             return null;
         }
-        float cell = Math.min((float) width / COLUMNS, (float) height / ROWS);
-        // On a low, wide window the right half stays at the right edge
-        float left = cells[0] < COLUMNS / 2 ? 0 : width - COLUMNS * cell;
+        float cell = (float) width / COLUMNS;
         return new int[] {
-                (int) (left + cells[0] * cell),
-                (int) (height - ROWS * cell + cells[1] * cell),
+                (int) (cells[0] * cell),
+                (int) (bottom - ROWS * cell + cells[1] * cell),
                 (int) (cells[2] * cell),
                 (int) (cells[3] * cell),
         };
