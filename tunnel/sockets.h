@@ -287,9 +287,12 @@ namespace tunnel {
         if (would_block()) {
           return 0;
         }
-        joins = false;  // not on this network card
       }
-      return send(data, segment, &to) < 0 && would_block() ? 0 : 1;
+      if (send(data, segment, &to) < 0) {
+        return would_block() ? 0 : 1;
+      }
+      joins = joins && joined == 1;  // one by one works where joined failed: not on this network card
+      return 1;
     }
 
     // Asked once: older systems don't know it, and an older Linux would even send one large datagram
@@ -368,15 +371,18 @@ namespace tunnel {
       }
     }
 
-    // Enough to leave: the next program works on these while more are read
+    // Enough to leave: the next program works on these while more are read. Not while the system has no room
     bool full_batch() const {
-      return sizes.size() - sizes_done >= 16;
+      return !blocked && sizes.size() - sizes_done >= 16;
     }
 
-    void flush(Socket &socket, const Endpoint &to) {
+    template<typename Sender>  // a Socket, but in tests
+    void flush(Sender &socket, const Endpoint &to) {
+      blocked = false;
       while (!empty()) {
         const auto done = socket.send_joined(bytes.data() + bytes_done, sizes.data() + sizes_done, sizes.size() - sizes_done, to);
         if (done == 0) {
+          blocked = true;
           break;
         }
         for (const auto end = sizes_done + done; sizes_done < end; sizes_done++) {
@@ -401,6 +407,7 @@ namespace tunnel {
     std::vector<std::uint16_t> sizes;
     std::size_t bytes_done = 0;
     std::size_t sizes_done = 0;
+    bool blocked = false;  // at the last flush
   };
 
   // A bound socket, or an empty one. type: SOCK_DGRAM or SOCK_STREAM.

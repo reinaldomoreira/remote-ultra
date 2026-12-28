@@ -625,6 +625,60 @@ namespace tunnel_cases {
     return {};
   }
 
+#if defined(_WIN32) || defined(__linux__)
+  inline std::string datagrams_leave_joined_also_after_a_failure() {
+    auto from = program(SOCK_DGRAM);
+    auto to = program(SOCK_DGRAM);
+    const Bytes data(250);
+    const std::uint16_t sizes[] {100, 100, 50};
+    TUNNEL_CHECK(from.send_joined(data.data(), sizes, 3, Endpoint {Address {"::1", 50000}}) == 1);  // fails on an IPv4 socket
+    TUNNEL_CHECK(from.send_joined(data.data(), sizes, 3, to.local()) == 3);
+    return {};
+  }
+#endif
+
+  // Has room for some datagrams, then for none
+  struct NarrowSocket {
+    std::size_t room = 0;
+    std::string sent;
+
+    std::size_t send_joined(const std::uint8_t *data, const std::uint16_t *sizes, std::size_t count, const Endpoint &) {
+      const auto taken = std::min(room, count);
+      for (std::size_t i = 0; i < taken; data += sizes[i++]) {
+        sent.append(data, data + sizes[i]);
+      }
+      room -= taken;
+      return taken;
+    }
+  };
+
+  inline std::string an_outbox_goes_on_where_it_was_blocked() {
+    NarrowSocket socket;
+    Outbox outbox;
+    std::string all;
+    const auto push = [&](int count) {
+      for (int i = 0; i < count; i++) {
+        const auto text = pattern(all.size() % 90 + 10, unsigned(all.size()));
+        outbox.push(reinterpret_cast<const std::uint8_t *>(text.data()), text.size());
+        all += text;
+      }
+    };
+    push(20);
+    TUNNEL_CHECK(outbox.full_batch());
+    for (const std::size_t room : {2, 15, 1}) {  // less than half is sent, then more, then less again
+      socket.room = room;
+      outbox.flush(socket, {});
+      push(20);
+      TUNNEL_CHECK(!outbox.empty() && !outbox.full_batch());
+    }
+    socket.room = 1000;
+    outbox.flush(socket, {});
+    TUNNEL_CHECK(outbox.empty() && socket.sent == all);
+    push(16);
+    TUNNEL_CHECK(outbox.full_batch());
+    return {};
+  }
+
   inline std::string small_frames_arrive_whole() {
     Pair pair;
     TUNNEL_CHECK(pair.open());
@@ -1111,6 +1165,10 @@ namespace tunnel_cases {
       TUNNEL_CASE(datagrams_find_their_program),
       TUNNEL_CASE(a_seventeenth_program_waits_for_an_idle_flow),
       TUNNEL_CASE(an_outbox_keeps_datagrams_of_all_lengths_apart),
+#if defined(_WIN32) || defined(__linux__)
+      TUNNEL_CASE(datagrams_leave_joined_also_after_a_failure),
+#endif
+      TUNNEL_CASE(an_outbox_goes_on_where_it_was_blocked),
       TUNNEL_CASE(small_frames_arrive_whole),
       TUNNEL_CASE(frames_arrive_whole_without_joining),
       TUNNEL_CASE(large_frames_arrive_nearly_whole),
