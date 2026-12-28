@@ -3,13 +3,20 @@
 //
 //   client (9.9.1.2) --- [carrier] --- router --- host (192.168.1.10) and another computer (192.168.1.20)
 //
-// The host is NatLabTest in test_sunshine, which runs the real mapping code. A row passes when the host reports what it
-// should, the client reaches exactly the ports it should, and the host leaves nothing open on the router at the end.
-import { execFileSync, spawn } from 'node:child_process';
+// The rows named tunnel-* put a second router and a computer behind it on the other side. "client" is then the internet
+// between the two, with a STUN server:
+//
+//   away (192.168.2.10) --- router2 (9.9.3.2) --- client (9.9.1.2) --- [carrier] --- router --- host
+//
+// In those rows TunnelLabTest plays both ends of a direct connection and they swap what they know through files.
+//
+// In the others the host is NatLabTest in test_sunshine, which runs the real mapping code. A row passes when the host
+// reports what it should, the client reaches exactly the ports it should, and the host leaves nothing open on the router at the end.
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import dgram from 'node:dgram';
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 
 const CLIENT = '9.9.1.2';
 const ROUTER = '9.9.1.1'; // not a documentation address: miniupnpd takes those for private ones
@@ -17,11 +24,16 @@ const NEW_ROUTER = '9.9.1.3';
 const HOST = '192.168.1.10';
 const OTHER = '192.168.1.20';
 const HOST_V6 = '2001:db8:2::10';
+const AWAY = '192.168.2.10';
+const STUN = [CLIENT, '2001:db8:1::2'];
 const VPN_HOST = '10.66.0.10';
 
 const TCP = [47984, 47989, 48010];
 const UDP = [47998, 47999, 48000];
 const WEB_UI = 47990; // the host never asks a router to open it
+
+const TEST_PROGRAM = (filter) => ['/libs/ld-linux-x86-64.so.2', '--library-path', '/libs', '/test_sunshine', `--gtest_filter=${filter}`];
+const CHANGES = 'random,fully-random'; // masquerade that takes another port for each destination
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -36,7 +48,7 @@ async function until(what, seconds, check) {
 // --- The parts that run inside a namespace, each as its own process ---
 
 // Resolves to the answer of a port, 'closed' when something said so, or 'silent'.
-function knock(udp, address, port) {
+function knock(udp, address, port, data = '?') {
   return new Promise((resolve) => {
     const socket = udp ? dgram.createSocket(net.isIPv6(address) ? 'udp6' : 'udp4') : net.connect(port, address);
     const timer = setTimeout(() => done('silent'), 3000);
@@ -48,9 +60,16 @@ function knock(udp, address, port) {
     };
     socket.once('error', () => done('closed'));
     socket.once(udp ? 'message' : 'data', (data) => done(String(data)));
-    if (udp) socket.connect(port, address, () => socket.send('?'));
+    if (udp) socket.connect(port, address, () => socket.send(data));
     else socket.once('end', () => done('silent'));
   });
+}
+
+function addressBytes(address) {
+  if (net.isIPv4(address)) return address.split('.').map(Number);
+  const [left, right] = address.split('::').map((half) => (half ? half.split(':') : []));
+  const groups = right ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
+  return groups.flatMap((group) => [parseInt(group, 16) >> 8, parseInt(group, 16) & 255]);
 }
 
 const parts = {
@@ -59,13 +78,48 @@ const parts = {
     const results = await Promise.all(ports.map(async ([proto, port]) => [`${proto} ${port}`, await knock(proto === 'UDP', address, port)]));
     console.log(JSON.stringify(Object.fromEntries(results)));
   },
-  // Tells each sender the port it seems to come from
-  mirror() {
+  // Tells each sender the port it seems to come from. With an address, it first sends something unexpected there.
+  mirror(address, unexpected) {
     for (const port of [5001, 5002]) {
       const socket = dgram.createSocket('udp4');
       socket.on('message', (_, from) => socket.send(String(from.port), from.port, from.address));
-      socket.bind(port);
+      socket.bind(port, CLIENT, () => address && socket.send('unexpected', Number(unexpected), address));
     }
+  },
+  // The port that the mirror sees for a socket on this one
+  async seen(port) {
+    const socket = dgram.createSocket('udp4');
+    let seen;
+    socket.on('message', (data) => (seen = String(data)));
+    socket.bind(Number(port));
+    await until('the mirror answers', 10, () => {
+      if (!seen) socket.send('?', 5001, CLIENT);
+      return seen;
+    });
+    socket.close();
+    console.log(seen);
+  },
+  // Answers binding requests (RFC 8489) with the address that the sender seems to have
+  stun() {
+    for (const own of STUN) {
+      const socket = dgram.createSocket(net.isIPv6(own) ? 'udp6' : 'udp4');
+      socket.on('message', (request, from) => {
+        if (request.length < 20 || request.readUInt16BE(0) !== 1 || request.readUInt32BE(4) !== 0x2112a442) return;
+        const address = addressBytes(from.address).map((byte, i) => byte ^ request[4 + i]);
+        const attribute = Buffer.from([0, 0x20, 0, 4 + address.length, 0, address.length === 4 ? 1 : 2, (from.port >> 8) ^ 0x21, (from.port & 255) ^ 0x12, ...address]);
+        const answer = Buffer.concat([request.subarray(0, 20), attribute]);
+        answer.writeUInt16BE(0x0101, 0);
+        answer.writeUInt16BE(attribute.length, 2);
+        socket.send(answer, from.port, from.address);
+      });
+      socket.bind(3478, own);
+    }
+  },
+  // Sends what a stranger could to one port and prints the answer: something random and something shaped like a probe
+  async stranger(address, port) {
+    const answers = await Promise.all([Buffer.from('?'), Buffer.concat([Buffer.from([0x15, 0, 0, 0, 0, 0, 0, 0, 0, 1]), Buffer.alloc(17)])].map(
+      (data) => knock(true, address, Number(port), data)));
+    console.log(answers.join(' '));
   },
   // The ports that two destinations see for one socket
   async ports() {
@@ -99,9 +153,9 @@ class Lab {
     return execFileSync('ip', ['netns', 'exec', `${this.name}-${space}`, 'sh', '-ec', script], { encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
   }
 
-  start(space, log, command, env = {}) {
+  start(space, log, command, env = {}, cwd = this.folder) {
     const output = openSync(`${this.folder}/${log}.log`, 'a');
-    const child = spawn('ip', ['netns', 'exec', `${this.name}-${space}`, ...command], { cwd: this.folder, env: { ...process.env, ...env }, stdio: ['ignore', output, output] });
+    const child = spawn('ip', ['netns', 'exec', `${this.name}-${space}`, ...command], { cwd, env: { ...process.env, ...env }, stdio: ['ignore', output, output] });
     child.ended = new Promise((resolve) => child.on('close', (code, signal) => resolve(code ?? signal)));
     this.processes.push(child);
     return child;
@@ -213,7 +267,7 @@ class Lab {
   }
 
   startHost() {
-    this.host = this.start('host', 'host', ['/libs/ld-linux-x86-64.so.2', '--library-path', '/libs', '/test_sunshine', '--gtest_filter=NatLabTest.*'], {
+    this.host = this.start('host', 'host', TEST_PROGRAM('NatLabTest.*'), {
       REMOTE_ULTRA_TEST_NAT_LAB: this.folder,
       GCOV_PREFIX: this.folder, // the build directory the coverage counters go to does not exist here
     });
@@ -246,9 +300,9 @@ class Lab {
   }
 
   // Whether two destinations see the same port for one socket of the host
-  keepsPort() {
-    this.start('client', 'mirror', ['node', '/lab.mjs', '--part', 'mirror']);
-    const [first, second] = JSON.parse(this.run('host', 'node /lab.mjs --part ports'));
+  keepsPort(space = 'host') {
+    this.mirror ??= this.start('client', 'mirror', ['node', '/lab.mjs', '--part', 'mirror']);
+    const [first, second] = JSON.parse(this.run(space, 'node /lab.mjs --part ports'));
     return first === second;
   }
 
@@ -270,6 +324,117 @@ class Lab {
     if (code !== 0 || !readFileSync(`${this.folder}/host.log`, 'utf8').includes('[  PASSED  ] 1 test')) throw new Error(`the host's test failed: ${code}`);
     const left = Object.values(this.openings()).flat();
     if (left.length) throw new Error(`left open on the router: ${left.join('; ')}`);
+  }
+}
+
+// --- Direct connections ---
+
+class TunnelLab extends Lab {
+  // Puts a computer behind a second router on the client's side. Both nat options are those of masquerade.
+  // unexpected: what the routers do with packets that nobody asked for. After "accept" their own system says that the port is closed.
+  buildTunnel({ nat = 'persistent', awayNat = 'persistent', awayUdp = true, ipv6 = false, carrier = false, unexpected = 'drop' } = {}) {
+    this.build({ nat, carrier });
+    for (const space of ['router2', 'away']) this.space(space);
+    this.cable('client', 'eth1', 'router2', 'wan');
+    this.cable('router2', 'lan', 'away', 'eth0');
+    this.forward('client');
+    this.forward('router2');
+    this.run('client', `
+      ip addr add 9.9.3.1/24 dev eth1; ip addr add 2001:db8:4::1/64 dev eth1
+      ip route add 2001:db8:5::/64 via 2001:db8:4::2`);
+    if (carrier) this.run('carrier', `ip route add default via ${CLIENT}; ip route add default via 2001:db8:1::2`);
+    this.run('router2', `
+      ip addr add 9.9.3.2/24 dev wan; ip addr add 2001:db8:4::2/64 dev wan
+      ip addr add 192.168.2.1/24 dev lan; ip addr add 2001:db8:5::1/64 dev lan
+      ip route add default via 9.9.3.1; ip route add default via 2001:db8:4::1
+      nft 'table inet filter {
+        chain forward {
+          type filter hook forward priority 0; policy drop;
+          ${awayUdp ? '' : 'meta l4proto udp drop'}
+          iifname "lan" accept
+          ct state established,related accept
+        }
+        chain postrouting { type nat hook postrouting priority 100; meta nfproto ipv4 oifname "wan" masquerade ${awayNat}; }
+      }'`);
+    this.run('away', `
+      ip addr add ${AWAY}/24 dev eth0; ip addr add 2001:db8:5::10/64 dev eth0
+      ip route add default via 192.168.2.1; ip route add default via 2001:db8:5::1`);
+    for (const space of ['router', 'router2', ...(carrier ? ['carrier'] : [])]) {
+      this.run(space, `nft 'table inet unexpected { chain input { type filter hook input priority 0; iifname "wan" meta l4proto udp ct state new ${unexpected}; }; }'`);
+    }
+    if (!ipv6) {
+      for (const space of ['router', 'router2']) this.run(space, `nft 'table ip6 none { chain forward { type filter hook forward priority -1; policy drop; }; }'`);
+    }
+    this.start('client', 'stun', ['node', '/lab.mjs', '--part', 'stun']);
+  }
+
+  read(file) {
+    return existsSync(`${this.folder}/${file}`) && JSON.parse(readFileSync(`${this.folder}/${file}`, 'utf8'));
+  }
+
+  // Starts both ends and returns what each reports once it is open or ended: { state, end, candidates, peer }
+  async connect() {
+    writeFileSync(`${this.folder}/stun.json`, JSON.stringify(STUN.map((ip) => ({ ip, port: 3478 }))));
+    this.ends = [['host', 'host'], ['away', 'client']].map(([space, role]) => {
+      mkdirSync(`${this.folder}/${role}`);
+      return this.start(space, `tunnel-${role}`, TEST_PROGRAM('TunnelLabTest.*'), {
+        REMOTE_ULTRA_TEST_TUNNEL_LAB: this.folder,
+        REMOTE_ULTRA_TEST_TUNNEL_ROLE: role,
+        GCOV_PREFIX: this.folder,
+      }, `${this.folder}/${role}`);
+    });
+    await until('both ends report', 40, () => this.read('host.json') && this.read('client.json'));
+    return { host: this.read('host.json'), client: this.read('client.json') };
+  }
+
+  // Moves 1 MB and 1,000 datagrams from the client to the host and back
+  async move() {
+    this.moves = (this.moves ?? 0) + 1;
+    writeFileSync(`${this.folder}/move-${this.moves}`, '');
+    await until('the data arrives', 40, () => this.read(`moved-${this.moves}.json`));
+    const moved = this.read(`moved-${this.moves}.json`);
+    if (!isDeepStrictEqual(moved, { stream: 1_048_576, datagrams: 1000 })) throw new Error(`arrived: ${JSON.stringify(moved)}`);
+  }
+
+  // Somebody else gets no answer from either end, through the routers or from the host's own network
+  async strangers({ host, client }, sameNetwork) {
+    // Not run(), which would hold up the other rows for the seconds of silence
+    const ask = async (space, { ip, port }) =>
+      (await promisify(execFile)('ip', ['netns', 'exec', `${this.name}-${space}`, 'node', '/lab.mjs', '--part', 'stranger', ip, port], { timeout: 60_000 })).stdout.trim();
+    // Each end's address is the peer of the other. Refused by a router or silent are both fine.
+    for (const end of [client.peer, host.peer]) {
+      const answer = await ask('client', end);
+      if (!/^(silent|closed) (silent|closed)$/.test(answer)) throw new Error(`a stranger got ${answer} from ${end.ip}`);
+    }
+    // The router keeps the port, so this reaches the socket itself: "closed" would mean the wrong port
+    if (sameNetwork && (await ask('other', { ip: HOST, port: client.peer.port })) !== 'silent silent') throw new Error('a stranger beside the host got an answer');
+  }
+
+  async opens(family = 4, sameNetwork = true) {
+    const ends = await this.connect();
+    for (const [role, end] of Object.entries(ends)) {
+      if (end.state !== 'open' || net.isIP(end.peer.ip) !== family) throw new Error(`${role}: wanted open over IPv${family}, found ${JSON.stringify(end)}`);
+    }
+    await this.move();
+    await this.strangers(ends, sameNetwork);
+    await this.move();
+    return ends;
+  }
+
+  async fails() {
+    const ends = await this.connect();
+    for (const [role, end] of Object.entries(ends)) {
+      if (end.state !== 'ended' || end.end !== 'no_path') throw new Error(`${role}: wanted no_path, found ${JSON.stringify(end)}`);
+    }
+    return ends;
+  }
+
+  async finish() {
+    writeFileSync(`${this.folder}/stop`, '');
+    let codes;
+    Promise.all(this.ends.map((end) => end.ended)).then((result) => (codes = result));
+    await until('both ends finish', 30, () => codes);
+    if (codes.some((code) => code !== 0)) throw new Error(`an end's test failed: ${codes}`);
   }
 }
 
@@ -309,7 +474,7 @@ const rows = {
     lab.reaches(HOST_V6);
   },
   async symmetric(lab) {
-    lab.build({ nat: 'random,fully-random' });
+    lab.build({ nat: CHANGES });
     if (lab.keepsPort()) throw new Error('this NAT is not symmetric');
     await lab.openRouter(UPNP);
     lab.startHost();
@@ -420,8 +585,59 @@ const rows = {
   },
 };
 
+Object.assign(rows, {
+  async 'tunnel-nat'(lab) {
+    lab.buildTunnel();
+    if (!lab.keepsPort() || !lab.keepsPort('away')) throw new Error('a router changes ports');
+    await lab.opens();
+  },
+  async 'tunnel-carrier'(lab) {
+    lab.buildTunnel({ carrier: true });
+    if (!lab.keepsPort()) throw new Error('a router changes ports');
+    await lab.opens();
+  },
+  async 'tunnel-ipv6'(lab) {
+    lab.buildTunnel({ nat: CHANGES, awayNat: CHANGES, ipv6: true });
+    await lab.opens(6, false);
+  },
+  async 'tunnel-changing-one'(lab) {
+    lab.buildTunnel({ nat: CHANGES });
+    if (lab.keepsPort() || !lab.keepsPort('away')) throw new Error('only the host may have a router that changes ports');
+    await lab.fails();
+  },
+  async 'tunnel-changing-both'(lab) {
+    lab.buildTunnel({ nat: CHANGES, awayNat: CHANGES });
+    if (lab.keepsPort() || lab.keepsPort('away')) throw new Error('a router keeps ports');
+    await lab.fails();
+  },
+  async 'tunnel-no-udp'(lab) {
+    lab.buildTunnel({ awayUdp: false });
+    const { client } = await lab.fails();
+    if (client.candidates.length) throw new Error(`the client got out: ${JSON.stringify(client.candidates)}`);
+  },
+  async 'tunnel-forgets'(lab) {
+    lab.buildTunnel();
+    await lab.opens();
+    lab.run('router', 'conntrack -F');
+    await lab.move();
+  },
+});
+
+// These two only report. The first packet of one side always arrives before that side sent anything: does a router that
+// answers it, instead of dropping it in silence, then give the real connection another port?
+for (const [name, unexpected] of Object.entries({ 'tunnel-rejecting': 'reject', 'tunnel-answering': 'accept' })) {
+  rows[name] = async (lab) => {
+    lab.buildTunnel({ unexpected });
+    lab.start('client', 'mirror', ['node', '/lab.mjs', '--part', 'mirror', ROUTER, '40000']);
+    await sleep(1000); // nothing tells when the router has seen it
+    const port = lab.run('host', 'node /lab.mjs --part seen 40000').trim();
+    const { host, client } = await lab.connect();
+    console.log(`report ${name}: after an unexpected packet, port 40000 goes out as ${port}; the tunnel: host ${host.state} ${host.end}, client ${client.state} ${client.end}`);
+  };
+}
+
 async function runRow(name) {
-  const lab = new Lab(name);
+  const lab = name.startsWith('tunnel-') ? new TunnelLab(name) : new Lab(name);
   const started = Date.now();
   let error;
   try {
@@ -434,7 +650,7 @@ async function runRow(name) {
   console.log(`${error ? 'FAILED' : 'ok    '} ${name} (${Math.round((Date.now() - started) / 1000)} s)`);
   if (error) {
     console.log(error.stderr || error.message);
-    for (const log of ['host', 'test_sunshine', 'router']) {
+    for (const log of ['host', 'test_sunshine', 'router', 'tunnel-host', 'tunnel-client']) {
       const file = `${lab.folder}/${log}.log`;
       if (existsSync(file)) console.log(`--- ${name}: end of ${log}.log\n${readFileSync(file, 'utf8').split('\n').slice(-40).join('\n')}`);
     }

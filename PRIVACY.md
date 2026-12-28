@@ -25,6 +25,14 @@ portable copies.
 | `github.com` and `githubusercontent.com` | Once a day while the app shows your computers, unless this one is in a stream, and when you agree to an update. Only the installed Windows version (x64) and the single app for macOS, and not yet: they wait for the key that signs updates | Nothing else | You must look for new versions yourself. It also has its own switch, *Look for a newer version once a day* |
 | Discord, through its app on your computer | During a stream, if that app is running | The name of what you stream, and since when | Discord doesn't show it. It also has its own switch, *Discord Rich Presence integration* |
 
+With the [optional account](#the-optional-account-not-available-yet), not available yet, there will be one more:
+`stun.cloudflare.com`, of Cloudflare, which already runs the account's server. The app asks it for this computer's public
+address when none of the addresses of a computer of the account answers, and when a stream window opens to one that was
+reached this way: once a minute at most for each computer, but again after 5, 10, 20 seconds and so on, up to every 5 minutes,
+if that didn't reach the computer or may not have, and within the minute if a direct connection opened and was lost. It gets
+nothing else. The other computer gets that address, sealed, and both then send each other packets directly. Without it, a
+computer whose router opens no port needs a VPN.
+
 The app keeps trying every address saved for a computer, including a public one that may have changed since.
 
 ### The optional account (not available yet)
@@ -35,9 +43,14 @@ Its server is not published, so the programs hide the account and contact nobody
   users. It asks for no name, e-mail or password.
 - **When the desktop client and the Android app contact it:** only on a device that is in an account, or while you add or
   recover one: when you open the list of your computers, connect to one, or change the account, and when one of them stops
-  answering.
+  answering. One that is off is asked for again after 5, 10, 20 seconds and so on, up to every 5 minutes, while the desktop
+  client is open or the Android app is on the screen.
 - **When the host contacts it:** while its computer is in an account, it stays connected, so that your devices find it. Windows
   may then fetch from Microsoft the certificate authority of our server, as it does for any program, if it doesn't have it yet.
+- **When the host asks `stun.cloudflare.com` for its own public address:** only when a device of the account can't reach it at any
+  address and asks for a direct connection, and only with *Allow connections from the internet* on. Cloudflare sees the
+  internet address and the time. The host gives that address to that device in a sealed message. Picture, sound, input and
+  files then go straight between the two, encrypted.
 - **What it sees:** internet addresses, times, the size of the messages, the public key of the device that sends, and which
   of its mailboxes send to and answer each other. So it can tell which devices belong together.
 - **What it can't see:** the messages, the names of your devices, your words, or picture, sound, input and files, which never
@@ -65,7 +78,7 @@ Once they are:
 
 ### Host
 
-The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for the account and invitation links. The other contacts are made by the
+The host program contacts no server by itself, except to fetch a cover you picked and, once there is one, for [the account](#the-optional-account-not-available-yet) and invitation links. The other contacts are made by the
 browser that shows its settings page. They have no switch, because each needs a click. Servers also get what a browser
 always sends, such as its version and the address of the settings page.
 
@@ -77,7 +90,8 @@ always sends, such as its version and the address of the settings page.
 | `api.github.com` | You click *Refresh Drivers* in *Troubleshooting* | Nothing else |
 
 *Allow connections from the internet*, off by default, asks your own router to open ports. The host then tells your paired
-devices your public address.
+devices your public address. Once there is an account, it also lets the devices in it connect
+[without open ports](#the-optional-account-not-available-yet).
 
 ### Android app
 
@@ -85,6 +99,13 @@ In development. It contacts `stun.moonlight-stream.org` and `android.conntest.mo
 the desktop client. *Settings > Advanced Settings > Contact servers on the internet* turns both off; it is on by default.
 Android's cloud backup gets neither the list of your computers nor the key that opens them, nor anything of an
 [account](#the-optional-account-not-available-yet).
+
+*With an account, once there is one*: if a computer of the account is on but answers at none of its addresses, the app asks
+`stun.cloudflare.com`, of Cloudflare, for this phone's public address and port: once a minute at most for each computer, but
+again after 5, 10, 20 seconds and so on, up to every 5 minutes, if that didn't reach the computer or may not have, and within
+the minute if a direct connection opened and was lost. It asks only while you look at the app, and sends nothing else. It
+passes them on to that computer in a sealed message, and both then connect directly, encrypted. The same switch turns this
+off; without it you need open ports or a VPN.
 
 *Invitation links*: the same as in the desktop client, [described above](#invitation-links-not-available-yet). The same switch
 turns them off.
@@ -108,7 +129,7 @@ turns them off.
   iCloud may copy that folder to its servers. Print the file and delete it, there too. On Android the code goes where you
   choose in Android's own window, or to the printing service of the printer you pick, which may use a server of its maker.
 - **Client, the record of connections:** for each of the last 500 attempts to stream, when it was, the kind of path
-  (local network, IPv4, IPv6, VPN or not reachable), how the host says its router is set up, whether it continued
+  (local network, IPv4, IPv6, VPN, direct with no open ports or not reachable), how the host says its router is set up, whether it continued
   another stream, and how long the video took or where it failed, with the error number. It holds no name, address or
   identifier of a computer or network. It is the file `network-report.jsonl` in `%LOCALAPPDATA%\Remote Ultra\Remote
   Ultra` on Windows, `~/Library/Application Support/Remote Ultra/Remote Ultra` on macOS and `~/.local/share/Remote

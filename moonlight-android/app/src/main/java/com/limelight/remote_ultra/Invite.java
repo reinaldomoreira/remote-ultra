@@ -162,7 +162,7 @@ final class Invite {
                 if (asked != sender) {
                     return;
                 }
-                if (status != 0) {
+                if (status > 0) {
                     serverAnswered = true;
                     if (serverSilent) {
                         serverSilent = false;

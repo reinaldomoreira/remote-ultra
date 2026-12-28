@@ -21,6 +21,7 @@ sunshine:
   - 'sunshine/**'
   - &version 'moonlight-qt/app/version.txt'
   - &account 'tooling/account-vectors/**' # what host, client and mailbox must agree on
+  - &tunnel 'tunnel/**' # in the host and in every client
 moonlight:
   - *shared
   - *files
@@ -32,6 +33,7 @@ moonlight:
   - 'moonlight-qt/**'
   - 'mailbox/*.mjs' # the client's tests join through it
   - *account
+  - *tunnel
   - 'packaging/account-words*.txt'
 android:
   - *shared
@@ -40,6 +42,7 @@ android:
   - *version
   - 'mailbox/*.mjs' # its tests join through it
   - *account
+  - *tunnel
   - 'packaging/account-words*.txt'
 stream: # the unattended stream between host and client
   - *shared
@@ -67,6 +70,8 @@ stream: # the unattended stream between host and client
   - 'tooling/perf.mjs'
   - 'tooling/bad-network.mjs'
   - 'tooling/hidden-desktop.ps1'
+  - *tunnel
+  - &tunnel-rig 'tooling/tunnel-rig.mjs'
 microphone: # the client's microphone on the host, which only host and client together can prove, on Linux and on macOS; and reconnection on Linux
   - 'sunshine/src/stream.cpp'
   - 'sunshine/src/remote_ultra/**/microphone*'
@@ -127,6 +132,8 @@ kde: # virtual monitors, privacy mode and the clipboard of a KDE host, which onl
   - 'tooling/kde-session.sh'
 account: # the optional account, which only host, client and mailbox together can prove
   - *account
+  - *tunnel
+  - *tunnel-rig
   - 'packaging/account-words*.txt'
   - 'sunshine/src/nvhttp.cpp' # who is paired
   - 'sunshine/src/rtsp.cpp' # ends the streams of who no longer is
@@ -136,11 +143,13 @@ account: # the optional account, which only host, client and mailbox together ca
   - 'sunshine/src/remote_ultra/invite*'
   - 'sunshine/src/remote_ultra/mailbox_client.*'
   - 'sunshine/src/remote_ultra/state_file.*'
+  - 'sunshine/src/remote_ultra/tunnel*'
   - 'moonlight-qt/app/backend/computermanager.*'
   - 'moonlight-qt/app/backend/nvhttp.*' # which certificates it trusts
   - 'moonlight-qt/app/remote_ultra/account*'
   - 'moonlight-qt/app/remote_ultra/invite*'
   - 'moonlight-qt/app/remote_ultra/mailboxclient.*'
+  - 'moonlight-qt/app/remote_ultra/tunnel*'
   - 'moonlight-qt/tests/account_client/**'
   - 'mailbox/*.mjs'
   - 'tooling/e2e-account.mjs'
@@ -162,7 +171,10 @@ stream-android: # the unattended stream to a phone
   - 'moonlight-android/**'
   - 'tooling/e2e-android*.mjs'
   - 'tooling/e2e-stream.mjs'
-nat-lab: # the host's ports on a real router, which only the Linux host tests
+  - *tunnel
+  - *tunnel-rig
+nat-lab: # the host's ports and direct connections on real routers, which only the Linux host tests
+  - *tunnel
   - 'tooling/nat-lab/**'
 packaging: # the Linux package with host and client
   - 'packaging/linux/**'

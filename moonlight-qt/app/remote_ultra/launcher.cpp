@@ -1,5 +1,6 @@
 #include "launcher.h"
 #include "reconnect.h"
+#include "tunnelpath.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -35,6 +36,12 @@ bool Launcher::start(const QStringList& arguments, const QString& reconnectAttem
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.insert(LAUNCHED_VARIABLE, continues ? CONTINUED : "1");
 
+    environment.remove(TunnelPath::ENVIRONMENT_VARIABLE);
+    const QByteArray tunnels = TunnelPath::openComputers();
+    if (!tunnels.isEmpty()) {
+        environment.insert(TunnelPath::ENVIRONMENT_VARIABLE, QString::fromLatin1(tunnels));
+    }
+
     if (!reconnectAttempt.isEmpty()) {
         environment.insert(Reconnect::ENVIRONMENT_VARIABLE, reconnectAttempt);
     }
@@ -50,6 +57,7 @@ bool Launcher::startMainWindow(const QStringList& arguments)
 {
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.remove(LAUNCHED_VARIABLE);
+    environment.remove(TunnelPath::ENVIRONMENT_VARIABLE);
 
     QProcess process;
     process.setProgram(program());

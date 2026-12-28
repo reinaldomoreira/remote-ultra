@@ -734,7 +734,54 @@ function invites() {
   };
 }
 
-export const vectors = { codes: codes(), mailbox: mailbox(), envelope: envelopes(), list: lists(), host: hosts(), join: joins(), recovery: recoveries(), invite: invites() };
+function tunnels() {
+  const [client, host] = ['client', 'host'].map((side) => fixed(`tunnel ${side}`));
+  const [clientPublic, hostPublic] = [client, host].map((key) => account.publicOf('x25519', key));
+  const devices = { clientDevice: Buffer.from(keyOf('laptop'), 'hex'), hostDevice: Buffer.from(keyOf('desk'), 'hex') };
+  const keys = account.tunnelKeys({ mine: client, theirs: hostPublic, client: clientPublic, host: hostPublic, ...devices });
+  const sealed = (from, to, message) => ({
+    private: secretOf(to).toString('hex'), sender: keyOf(from), text: JSON.stringify(message), envelope: seal(from, to, message, `tunnel ${from}`),
+  });
+  const packet = (name, lane, flow, counter, payload) => ({
+    name, lane, flow, counter, payload: Buffer.from(payload).toString('hex'), packet: account.sealTunnel({ key: keys.client, lane, flow, counter, payload: Buffer.from(payload) }).toString('hex'),
+  });
+  const packets = [
+    packet('a probe', 0x15, 0, 1, [1]), packet('video', 0x11, 0, 2, 'PING'), packet('control from the last flow', 0x12, 15, 4, 'control'),
+    packet('an empty datagram', 0x13, 1, 3, ''), packet('streams, far ahead', 0x14, 0, 2 ** 40, 'streams'),
+  ];
+  const good = account.sealTunnel({ key: keys.client, lane: 0x11, flow: 0, counter: 2 ** 40 - 1, payload: Buffer.from('PING') });
+  const wrong = (name, bytes, error = 'unreadable') => ({ name, packet: bytes.toString('hex'), error });
+  const counted = (counter) => account.sealTunnel({ key: keys.client, lane: 0x11, flow: 0, counter, payload: Buffer.from('PING') });
+  const address = (ip, usable, extra) => ({ ip, port: 51234, usable, ...extra });
+  return {
+    keys: {
+      client: client.toString('hex'), client_public: clientPublic.toString('hex'), host: host.toString('hex'), host_public: hostPublic.toString('hex'),
+      client_device: keyOf('laptop'), host_device: keyOf('desk'), secret: keys.secret.toString('hex'), from_client: keys.client.toString('hex'), from_host: keys.host.toString('hex'),
+    },
+    ring: sealed('laptop', 'desk', request('ring', 'tunnel', { list_version: 5, tunnel: {
+      key: clientPublic.toString('hex'), candidates: [{ ip: '203.0.113.7', port: 51234 }, { ip: '2001:db8:1::7', port: 51235 }],
+      ports: { http: 50001, https: 50002, rtsp: 50003, video: 50004, control: 50005, audio: 50006 },
+    } })),
+    answer: sealed('desk', 'laptop', { reply_to: id('tunnel'), code: 'ring_ok', list_version: 5, network: '1;v4=none;v6=none', addresses: [], tunnel: {
+      key: hostPublic.toString('hex'), candidates: [{ ip: '198.51.100.9', port: 40000 }],
+    } }),
+    packets, // from the client, opened in this order by one reader
+    bad: [ // the same reader, after them
+      wrong('the last one again', Buffer.from(packets[4].packet, 'hex'), 'replay'), wrong('too far behind', counted(2 ** 40 - 2048), 'replay'), wrong('counter 0', counted(0), 'replay'),
+      wrong('another lane', flip(good, 0)), wrong('another flow', flip(good, 1)), wrong('another counter', flip(good, 9)), wrong('changed payload', flip(good, 10)), wrong('changed tag', flip(good, -1)),
+      wrong('without its last byte', good.subarray(0, -1)), wrong('25 bytes', good.subarray(0, 25)),
+      wrong('key of the other direction', account.sealTunnel({ key: keys.host, lane: 0x11, flow: 0, counter: 2 ** 40 - 1, payload: Buffer.from('PING') })),
+    ],
+    addresses: [
+      ...['203.0.113.7', '1.1.1.1', '100.63.255.255', '100.128.0.1', '172.15.0.1', '172.32.0.1', '223.255.255.254', '2001:db8:1::7', '3fff::1'].map((ip) => address(ip, true)),
+      ...['0.0.0.1', '10.0.0.1', '100.64.0.1', '100.127.255.255', '127.0.0.1', '169.254.1.1', '172.16.0.1', '172.31.255.255', '192.168.1.1', '224.0.0.1', '255.255.255.255',
+        '::', '::1', '::ffff:1.1.1.1', '1fff::1', '4000::1', 'fc00::1', 'fe80::1', 'fe80::1%1', '2001:db8::1%1', 'ff02::1', 'example.org', '1.1.1', ''].map((ip) => address(ip, false)),
+      address('1.1.1.1', true, { port: 1024 }), address('1.1.1.1', false, { port: 1023 }), address('1.1.1.1', false, { port: 0 }),
+    ],
+  };
+}
+
+export const vectors = { codes: codes(), mailbox: mailbox(), envelope: envelopes(), list: lists(), host: hosts(), join: joins(), recovery: recoveries(), invite: invites(), tunnel: tunnels() };
 export const vectorFile = (name) => new URL(`account-vectors/${name}.json`, import.meta.url);
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

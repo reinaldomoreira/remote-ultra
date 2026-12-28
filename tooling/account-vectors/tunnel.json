@@ -1,0 +1,306 @@
+{
+ "keys": {
+  "client": "1603bddc6f743b8204795c3e9e0b01d78b08900c0cb83a278bc54881b3597066",
+  "client_public": "6b7f977ccafeb37cfc8d02b6ece0ef6607ecdcec6877e05a9160247b10466a5c",
+  "host": "ee87319aaa8422e4d9bfe44827c7176776f174e5c7a129a19a6e34a249fe898c",
+  "host_public": "0c715703f2cb1cb6aebe4ef456b68b728649ac2abec5e89b6df074b63820fb5e",
+  "client_device": "f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b",
+  "host_device": "1635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf09",
+  "secret": "dcd5a423f6b886cede7ec2c91c64862f9af0015c2aaf0e3195c12462f47c6b6d",
+  "from_client": "4bf398ce8f0eae855662ebe6e12bcef35889db04d9e28b296b6715585786a6e1",
+  "from_host": "6e57b3cbec829a69ca9f5c5f6ad17ee15bac8c6dbe6e2206f278110f1d67d139"
+ },
+ "ring": {
+  "private": "38e4914917b0443067f66e919f1455de8218c99c73f17379b88534e4fddc4478",
+  "sender": "f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b",
+  "text": "{\"type\":\"ring\",\"id\":\"3ebc3239b44058e7aa315dffd850ddfb\",\"ts\":1800000000,\"list_version\":5,\"tunnel\":{\"key\":\"6b7f977ccafeb37cfc8d02b6ece0ef6607ecdcec6877e05a9160247b10466a5c\",\"candidates\":[{\"ip\":\"203.0.113.7\",\"port\":51234},{\"ip\":\"2001:db8:1::7\",\"port\":51235}],\"ports\":{\"http\":50001,\"https\":50002,\"rtsp\":50003,\"video\":50004,\"control\":50005,\"audio\":50006}}}",
+  "envelope": "01f7ce360fac6b4981234f612a01e65ba48ab994cadbc9343baeda93e8103d6a6b2a85a56f9cc66bd9780d6f610234ef1a85766f0dc63321f3f4b716082ef96c61cffe04d5bdf8581d5efb0b0eb06af4c63e005c785fcac59d4490aed8109c0b10dd006cc59f0f532852b8150f77a3c0bff7a42799c67686f303821a36f227392b359950d3b873bddc0f2ad6c9da4e8932f85c855a996a7d7cd4a7df772f95c33e769c9629015e7bb539b64dd83b24174bf2b2f4e52aab93f758b2554cb08b5c39e2aa069393c8b2305e5d025d3530f10676663a73782397d9eaac3d77f3635325e266930e0cc4e0063efb1bae62d6da696304f7291d356efc6f6b085a1497f4fc48199f49f7d3e92e25aa6f732cd8cdf89a52bbada0ef70a3d73d73e1cd8f3f35d45264fcbb5b615997d73166e1817739cbcb58fe9dbbc72411df401da35f08a035d4e020d94cdfb7740b1cbf9d657e938770106fef49179f874e8e74451772115ae4bb3c001d17ff5762d202b321bec52ffb1cd327242250413c1499dced78e8562f6cbc23e1ac8e1e1b0040713853a73284ce23e38eca643d26ff"
+ },
+ "answer": {
+  "private": "06afdef653bdeeb3ee2f39d5433f1636d8f45c071ea894c7f60f6283d82e2de2",
+  "sender": "1635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf09",
+  "text": "{\"reply_to\":\"3ebc3239b44058e7aa315dffd850ddfb\",\"code\":\"ring_ok\",\"list_version\":5,\"network\":\"1;v4=none;v6=none\",\"addresses\":[],\"tunnel\":{\"key\":\"0c715703f2cb1cb6aebe4ef456b68b728649ac2abec5e89b6df074b63820fb5e\",\"candidates\":[{\"ip\":\"198.51.100.9\",\"port\":40000}]}}",
+  "envelope": "011635f00e1983ae95e1df99ac5667f9a179bc5523f59bd52bc982cc69ba4faf0940727a85f7a31085285fb6eef5c5c3aa2a86e3434ac66361fb71bc22200d51afdff541d687504b3ebaad77e372dbc30ba2379aabfa7dc8d5b3e1f0a109a303774d1058dc78334d3a012c41906cc53ef3b1a95b77c6498e9382ae84bce700acb93ed26e96bdf7f300b401258c7ec7e4f060d04c4ec2978576f4d5dd3f71be2597cb5c0133b13d9ac20b17e2168aeecd6471807f93a36b9b790a0f19e21ba76ab54f4c1358405ee9f39423e909c1f0fe9b3d01d147da381876c9220cec02f2ab9f68466c24d0be82ed67d573d08759842703054187643befaf1525fd9f36cd075ef48e3554d65fb2e90a7547b8db85b1171cd39998b3dcf10e410c92b11ccb93d2acbe2cd1e3f326b38df29c1ff1187e2b247b886d4fa7a85a007251620522c810"
+ },
+ "packets": [
+  {
+   "name": "a probe",
+   "lane": 21,
+   "flow": 0,
+   "counter": 1,
+   "payload": "01",
+   "packet": "15000000000000000001adcb5ff56dab216e2a710d9101c137f76c"
+  },
+  {
+   "name": "video",
+   "lane": 17,
+   "flow": 0,
+   "counter": 2,
+   "payload": "50494e47",
+   "packet": "110000000000000000024334d3107bc119c0dce5279c7cd61333e5b70f2b"
+  },
+  {
+   "name": "control from the last flow",
+   "lane": 18,
+   "flow": 15,
+   "counter": 4,
+   "payload": "636f6e74726f6c",
+   "packet": "120f00000000000000042b8e47c3da623e8b962b2dfa7154eb3066321d769433b9"
+  },
+  {
+   "name": "an empty datagram",
+   "lane": 19,
+   "flow": 1,
+   "counter": 3,
+   "payload": "",
+   "packet": "13010000000000000003272a534659e2b10b3e159e93d7b36b81"
+  },
+  {
+   "name": "streams, far ahead",
+   "lane": 20,
+   "flow": 0,
+   "counter": 1099511627776,
+   "payload": "73747265616d73",
+   "packet": "140000000100000000000af08335d007521920cebc9fad9bd98913da4221a502b4"
+  }
+ ],
+ "bad": [
+  {
+   "name": "the last one again",
+   "packet": "140000000100000000000af08335d007521920cebc9fad9bd98913da4221a502b4",
+   "error": "replay"
+  },
+  {
+   "name": "too far behind",
+   "packet": "1100000000fffffff800918e35df978fa1daa6591cc7e058a49e957de72b",
+   "error": "replay"
+  },
+  {
+   "name": "counter 0",
+   "packet": "11000000000000000000c4d9ddb6314960a00b68de47d54f3e6867b72a70",
+   "error": "replay"
+  },
+  {
+   "name": "another lane",
+   "packet": "1000000000ffffffffff4b1bff9be092caa7a99e6324404b361fff935f7d",
+   "error": "unreadable"
+  },
+  {
+   "name": "another flow",
+   "packet": "1101000000ffffffffff4b1bff9be092caa7a99e6324404b361fff935f7d",
+   "error": "unreadable"
+  },
+  {
+   "name": "another counter",
+   "packet": "1100000000fffffffffe4b1bff9be092caa7a99e6324404b361fff935f7d",
+   "error": "unreadable"
+  },
+  {
+   "name": "changed payload",
+   "packet": "1100000000ffffffffff4a1bff9be092caa7a99e6324404b361fff935f7d",
+   "error": "unreadable"
+  },
+  {
+   "name": "changed tag",
+   "packet": "1100000000ffffffffff4b1bff9be092caa7a99e6324404b361fff935f7c",
+   "error": "unreadable"
+  },
+  {
+   "name": "without its last byte",
+   "packet": "1100000000ffffffffff4b1bff9be092caa7a99e6324404b361fff935f",
+   "error": "unreadable"
+  },
+  {
+   "name": "25 bytes",
+   "packet": "1100000000ffffffffff4b1bff9be092caa7a99e6324404b36",
+   "error": "unreadable"
+  },
+  {
+   "name": "key of the other direction",
+   "packet": "1100000000ffffffffff1dfee7e1e7aa61a14de654acae4278b54d17633d",
+   "error": "unreadable"
+  }
+ ],
+ "addresses": [
+  {
+   "ip": "203.0.113.7",
+   "port": 51234,
+   "usable": true
+  },
+  {
+   "ip": "1.1.1.1",
+   "port": 51234,
+   "usable": true
+  },
+  {
+   "ip": "100.63.255.255",
+   "port": 51234,
+   "usable": true
+  },
+  {
+   "ip": "100.128.0.1",
+   "port": 51234,
+   "usable": true
+  },
+  {
+   "ip": "172.15.0.1",
+   "port": 51234,
+   "usable": true
+  },
+  {
+   "ip": "172.32.0.1",
+   "port": 51234,
+   "usable": true
+  },
+  {
+   "ip": "223.255.255.254",
+   "port": 51234,
+   "usable": true
+  },
+  {
+   "ip": "2001:db8:1::7",
+   "port": 51234,
+   "usable": true
+  },
+  {
+   "ip": "3fff::1",
+   "port": 51234,
+   "usable": true
+  },
+  {
+   "ip": "0.0.0.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "10.0.0.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "100.64.0.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "100.127.255.255",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "127.0.0.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "169.254.1.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "172.16.0.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "172.31.255.255",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "192.168.1.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "224.0.0.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "255.255.255.255",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "::",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "::1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "::ffff:1.1.1.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "1fff::1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "4000::1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "fc00::1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "fe80::1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "fe80::1%1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "2001:db8::1%1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "ff02::1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "example.org",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "1.1.1",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "",
+   "port": 51234,
+   "usable": false
+  },
+  {
+   "ip": "1.1.1.1",
+   "port": 1024,
+   "usable": true
+  },
+  {
+   "ip": "1.1.1.1",
+   "port": 1023,
+   "usable": false
+  },
+  {
+   "ip": "1.1.1.1",
+   "port": 0,
+   "usable": false
+  }
+ ]
+}

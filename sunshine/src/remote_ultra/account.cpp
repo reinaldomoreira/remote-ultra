@@ -39,6 +39,7 @@
 #include "src/utility.h"
 #include "src/uuid.h"
 #include "state_file.h"
+#include "tunnel_host.h"
 
 using namespace std::literals;
 
@@ -348,6 +349,7 @@ namespace remote_ultra::account {
   }
 
   void account_t::stop_listening() {
+    tunnel_host::close_all();
     listener.reset();
     recovery_listener.reset();
     recovery.clear();
@@ -617,6 +619,10 @@ namespace remote_ultra::account {
         } else {
           answer["list_version"] = list.version;
           add_addresses(answer);
+          // shortcut: blocks the mailbox thread and the web page of the account for up to 2 s, move STUN to its own thread if rings pile up
+          if (auto tunnel = tunnel_host::offer(private_key, verdict.sender, crypto::pem(x509), verdict.tunnel); !tunnel.is_null()) {
+            answer["tunnel"] = std::move(tunnel);
+          }
         }
       } else if (verdict.code == "clock") {
         answer["now"] = now;

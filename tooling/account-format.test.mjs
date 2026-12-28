@@ -175,3 +175,22 @@ test('invitations', () => {
     });
   });
 });
+
+test('tunnels', () => {
+  const { keys, ring, answer, packets, bad } = files.tunnel;
+  const context = { client: hex(keys.client_public), host: hex(keys.host_public), clientDevice: hex(keys.client_device), hostDevice: hex(keys.host_device) };
+  for (const [mine, theirs] of [[keys.client, keys.host_public], [keys.host, keys.client_public]]) {
+    const made = account.tunnelKeys({ mine: hex(mine), theirs: hex(theirs), ...context });
+    assert.deepEqual([made.secret, made.client, made.host].map((key) => key.toString('hex')), [keys.secret, keys.from_client, keys.from_host]);
+  }
+  for (const row of [ring, answer]) {
+    const { sender, text } = account.openDevice(hex(row.private), hex(row.envelope));
+    assert.deepEqual([sender, text.toString()], [row.sender, row.text]);
+  }
+  const opener = { key: hex(keys.from_client), newest: 0n, seen: new Set() };
+  each(packets, ({ lane, flow, counter, payload, packet }) => {
+    assert.equal(account.sealTunnel({ key: opener.key, lane, flow, counter, payload: hex(payload) }).toString('hex'), packet);
+    assert.deepEqual(account.openTunnel(opener, hex(packet)), { lane, flow, payload: hex(payload) });
+  });
+  each(bad, (row) => account.openTunnel(opener, hex(row.packet)));
+});

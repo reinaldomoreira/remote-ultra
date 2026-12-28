@@ -867,6 +867,59 @@ final class AccountFormat {
         return "000000".substring(digits.length()) + digits;
     }
 
+    // Tunnels, section 11. This side is the client
+
+    static final int MAX_CANDIDATES = 4;
+
+    record TunnelKeys(byte[] fromClient, byte[] fromHost) {}
+
+    /** key: the public half of the one made for this tunnel. ports: in the order of the library's Service. */
+    static Json tunnelOffer(byte[] key, List<Address> candidates, int[] ports) {
+        List<Json> addresses = new ArrayList<>();
+        for (Address candidate : candidates) {
+            addresses.add(Json.of("ip", candidate.ip, "port", candidate.port));
+        }
+        return Json.of("key", hex(key), "candidates", addresses, "ports", Json.of("http", ports[0], "https", ports[1], "rtsp", ports[2],
+                "video", ports[3], "control", ports[4], "audio", ports[5]));
+    }
+
+    /** Whether a STUN server may be there: whoever answers for its name could send us to the local network. */
+    static boolean isPublic(InetAddress address) {
+        byte[] bytes = address.getAddress();
+        int first = bytes[0] & 0xff, second = bytes[1] & 0xff;
+        if (bytes.length != 4) {
+            return (first & 0xe0) == 0x20;
+        }
+        return first != 0 && first != 10 && first != 127 && first < 224 && !(first == 100 && (second & 0xc0) == 64) && !(first == 169 && second == 254) &&
+                !(first == 172 && (second & 0xf0) == 16) && !(first == 192 && second == 168);
+    }
+
+    /** Of what a host answered. The tunnel itself leaves out those that are not public. */
+    static List<Address> tunnelCandidates(Json tunnel) {
+        List<Address> candidates = new ArrayList<>();
+        for (Object entry : tunnel.list("candidates")) {
+            if (!(entry instanceof Json address) || address.text("ip").isEmpty() || !isCount(address.get("port"), 65535)) {
+                throw new Refusal("malformed");
+            }
+            candidates.add(new Address(address.text("ip"), (int) address.number("port", 0)));
+        }
+        if (!isHex(tunnel.get("key"), 32) || candidates.isEmpty() || candidates.size() > MAX_CANDIDATES) {
+            throw new Refusal("malformed");
+        }
+        return candidates;
+    }
+
+    /** mine, theirs: made for this tunnel. device, host: those of the list, device private and host public. */
+    static TunnelKeys tunnelKeys(byte[] mine, byte[] theirs, byte[] device, byte[] host) {
+        byte[] secret = orUnreadable(AccountCrypto.agree(mine, theirs));
+        try {
+            byte[] context = AccountCrypto.join(publicOf(mine), theirs, publicOf(device), host);
+            return new TunnelKeys(AccountCrypto.derive(secret, "tunnel-client", context), AccountCrypto.derive(secret, "tunnel-host", context));
+        } finally {
+            AccountCrypto.erase(secret);
+        }
+    }
+
     /** The side that shows the code. The caller sets waiting after the first join, before anything else comes. */
     static final class JoinShown {
         final String code;

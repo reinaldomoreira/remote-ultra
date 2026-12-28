@@ -5,6 +5,7 @@
   "publisher": "Reinaldo Moreira",
   "homepage": "https://github.com/reinaldomoreira/remote-ultra",
   "mailbox": "",
+  "stun": "stun.cloudflare.com:3478",
   "scheme": "remote-ultra",
   "invitePage": "",
   "windowsService": "RemoteUltraService",
