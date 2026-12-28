@@ -70,17 +70,26 @@ final class ListPosition {
     }
 
     private static void restore(String screen, AbsListView list) {
-        // While new items wait for a layout, a list in touch mode would forget the selection: that layout comes back here
-        if (!screen.equals(savedScreen) || !list.isAttachedToWindow() || list.isLayoutRequested()) {
+        if (!screen.equals(savedScreen) || !list.isAttachedToWindow()) {
             return;
         }
         for (int position = 0; position < list.getCount(); position++) {
             if (item(list, position) == savedItem) {
-                list.setSelection(position);
                 savedScreen = null;
+                layOut(list);
+                list.setSelection(position);
+                layOut(list);
                 return;
             }
         }
+    }
+
+    // Now, as a layout that also has new items to handle ignores the selection of a list in touch mode: they go before it
+    private static void layOut(AbsListView list) {
+        list.forceLayout();
+        list.measure(View.MeasureSpec.makeMeasureSpec(list.getWidth(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(list.getHeight(), View.MeasureSpec.EXACTLY));
+        list.layout(list.getLeft(), list.getTop(), list.getRight(), list.getBottom());
     }
 
     // With a keyboard, the item selected: when its height changes, a list centers that one, so the first on screen would sink at each restore
