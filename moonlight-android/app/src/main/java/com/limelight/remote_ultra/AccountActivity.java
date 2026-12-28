@@ -131,6 +131,13 @@ public final class AccountActivity extends Activity {
         }
     }
 
+    /** After a turn a key can come before the window hears of its focus, which must not move back then: OK would press another button. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        focusable = true;
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
