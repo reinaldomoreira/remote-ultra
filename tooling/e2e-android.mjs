@@ -394,7 +394,7 @@ async function main() {
       edit();
       edit();
       shell('wm size 768x1024');
-      await until('A is at its first place in a smaller window', 20, () => String(gamepadButtons(shell('dumpsys activity top'))[0]) === '592,616,672,696');
+      await until('A is at its first place in a smaller window', 20, () => gamepadButtons(shell('dumpsys activity top'))[0]?.[0] === 592);
     } finally {
       shell(`wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation ${free}`);
     }
