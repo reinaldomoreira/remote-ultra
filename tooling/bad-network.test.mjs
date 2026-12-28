@@ -122,6 +122,17 @@ test('the proxy keeps TCP whole and in order on a slow, lossy link', { timeout: 
   assert.ok((await tcpRoundTrip(port, data)).equals(data));
 });
 
+test('the proxy leads to another port when it is told one', { timeout: 30_000 }, async (t) => {
+  const port = await echoTcp(t);
+  const free = createServer().listen(0, '127.0.0.2');
+  await once(free, 'listening');
+  const own = free.address().port;
+  free.close();
+  await once(free, 'close');
+  await proxy(t, { tcp: [own], to: () => port });
+  assert.equal(String(await tcpRoundTrip(own, Buffer.from('hello'))), 'hello');
+});
+
 test('the proxy closes the client when the host refuses the connection', { timeout: 30_000 }, async (t) => {
   const server = createServer();
   server.listen(0, '127.0.0.1');

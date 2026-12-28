@@ -1,0 +1,116 @@
+name: Internet
+
+# Real streams between two of GitHub's machines over the internet, with the programs that the nightly CI built: tooling/e2e-internet.mjs.
+# Nothing waits for it: no pull request, no release.
+on:
+  schedule:
+    - cron: '17 9 * * *' # the nightly CI starts at 5:17 and takes up to three hours
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The CI run whose programs to use (the last nightly one that passed, if empty)
+
+permissions:
+  contents: read
+  actions: read
+  statuses: write # where the two machines find each other
+
+concurrency:
+  group: internet-${{ github.ref }}
+
+jobs:
+  builds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ inputs.run }}
+        run: |
+          [ -n "$RUN" ] || RUN=$(gh run list --workflow ci.yaml --event schedule --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          echo "run=$RUN" | tee -a "$GITHUB_OUTPUT"
+
+  stream:
+    needs: builds
+    strategy:
+      fail-fast: false
+      matrix:
+        # The two machines of a pair stream both ways: `first` is what this one is in the first stream
+        include:
+          - { pair: macos-windows, os: macos-15, first: host, outage: 15 }
+          - { pair: macos-windows, os: windows-2025, first: client, outage: 15 }
+          - { pair: macos-linux, os: macos-15, first: host }
+          - { pair: macos-linux, os: ubuntu-24.04, first: client }
+          - { pair: windows-linux, os: windows-2025, first: host }
+          - { pair: windows-linux, os: ubuntu-24.04, first: client }
+    name: ${{ matrix.pair }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60 # up to 25 of them until the other machine is there
+    defaults:
+      run:
+        shell: bash
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      VULKAN_IS_SLOW: '1' # Moonlight then avoids Vulkan, which crashes on the virtual GPU of a Mac here
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: git submodule update --init --recursive --depth 1 moonlight-qt/moonlight-common-c/moonlight-common-c
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ needs.builds.outputs.run }}
+          github-token: ${{ github.token }}
+          pattern: ${{ runner.os == 'Windows' && '{host,client}-windows' || runner.os == 'macOS' && '{host,client}-macos' || 'installer-{sunshine,moonlight}-linux' }}
+          path: built
+      - name: Unpack the programs
+        timeout-minutes: 10
+        run: |
+          case $RUNNER_OS in
+            Windows) host=built/host-windows/sunshine.exe client=built/client-windows/Moonlight.exe ;;
+            macOS)
+              for app in built/*/*.tar; do tar -xf "$app" -C built; done
+              host=built/Sunshine.app/Contents/MacOS/Sunshine client=built/Moonlight.app/Contents/MacOS/Moonlight
+              sudo ifconfig lo0 alias 127.0.0.2 ;;
+            Linux)
+              sudo apt-get update
+              sudo apt-get install -y xvfb ./built/installer-sunshine-linux/*.deb
+              (cd built && chmod +x installer-moonlight-linux/*.AppImage && installer-moonlight-linux/*.AppImage --appimage-extract > /dev/null)
+              host=/usr/bin/sunshine client=built/squashfs-root/AppRun ;;
+          esac
+          printf '%s\n' "HOST=$host" "CLIENT=$client" >> "$GITHUB_ENV"
+      - name: Build the end of the tunnel
+        run: |
+          enet=moonlight-qt/moonlight-common-c/moonlight-common-c/enet
+          case $RUNNER_OS in
+            Windows) crypto=("-I$PROGRAMFILES/OpenSSL/include" "$PROGRAMFILES/OpenSSL/bin/libcrypto-3-x64.dll" -static -lws2_32 -lwinmm) flags=(-DHAS_QOS_FLOWID=1 -DHAS_PQOS_FLOWID=1) ;;
+            macOS) openssl=$(brew --prefix openssl@3) crypto=("-I$openssl/include" "-L$openssl/lib" -lcrypto) flags=() ;;
+            Linux) crypto=(-lcrypto) flags=() ;;
+          esac
+          for file in callbacks compress host list packet peer protocol unix win32; do
+            gcc -O2 -c -DHAS_SOCKLEN_T "${flags[@]}" -I$enet/include $enet/$file.c -o "$RUNNER_TEMP/$file.o"
+          done
+          g++ -std=c++17 -O2 -I$enet/include tooling/tunnel-end.cpp tunnel/tunnel.cpp tunnel/packets.cpp "$RUNNER_TEMP"/*.o "${crypto[@]}" -o tunnel-end
+      - name: First stream
+        timeout-minutes: 40
+        run: &side |
+          [ $RUNNER_OS != Linux ] || screen=(xvfb-run -a -s '-screen 0 1280x720x24')
+          if [ $ROLE = host ]; then program=$HOST; else program=$CLIENT; fi
+          "${screen[@]}" node tooling/e2e-internet.mjs $ROLE --pair ${{ matrix.pair }}-$STREAM --end ./tunnel-end --program "$program" --outage $OUTAGE
+        env:
+          STREAM: 1
+          ROLE: ${{ matrix.first }}
+          OUTAGE: ${{ matrix.outage || 0 }}
+      - name: Second stream, the other way
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: *side
+        env:
+          STREAM: 2
+          ROLE: ${{ matrix.first == 'host' && 'client' || 'host' }}
+          OUTAGE: 0
