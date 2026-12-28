@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { framesShown, isColor, nodes, pictureBox, pixel } from './e2e-android.mjs';
+import { buttonHeld, framesShown, gamepadButtons, isColor, nodes, pictureBox, pixel } from './e2e-android.mjs';
 
 test('nodes gives the text, id and center of each node', () => {
   const xml = '<hierarchy rotation="0"><node index="0" text="" resource-id="a:id/box" bounds="[0,0][720,1280]"><node text="Monitor 1" bounds="[10,20][30,60]" /></node></hierarchy>';
@@ -43,6 +43,22 @@ test('pictureBox finds the view of the stream', () => {
 
 test('pictureBox is undefined without a stream', () => {
   assert.equal(pictureBox('TASK 1'), undefined);
+});
+
+test('gamepadButtons gives the box of each round button in order', () => {
+  const view = (name, box) => `  com.limelight.binding.input.virtual_controller.${name}{1a2b V.ED..... ......ID ${box}}\n`;
+  assert.deepEqual(gamepadButtons(view('DigitalPad', '33,1021-283,1271') + view('DigitalButton', '-616,855-699,938') + view('DigitalButton', '700,771-783,854')), [[-616, 855, 699, 938], [700, 771, 783, 854]]);
+});
+
+const controller = (flags) => `--begin controller packet--\ncontrollerNumber [0]\nactiveGamepadMask [0100]\nbuttonFlags [${flags}]\nleftTrigger [00]\n--end controller packet--\n`;
+
+test('buttonHeld follows the last packet', () => {
+  assert.equal(buttonHeld(controller('00000000') + controller('00100000')), true);
+  assert.equal(buttonHeld(controller('00100000') + controller('00000000')), false);
+});
+
+test('buttonHeld is false before any packet', () => {
+  assert.equal(buttonHeld(''), false);
 });
 
 test('pixel has no color for a picture cut short', () => {

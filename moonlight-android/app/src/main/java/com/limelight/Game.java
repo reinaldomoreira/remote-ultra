@@ -547,7 +547,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void setPreferredOrientationForCurrentDisplay() {
-        if (LargeScreens.allowAnyOrientation(this, prefConfig.onscreenController || prefConfig.stretchVideo)) {
+        if (LargeScreens.allowAnyOrientation(this, prefConfig.stretchVideo)) {
             return;
         }
 

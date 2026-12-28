@@ -14,6 +14,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import com.limelight.remote_ultra.PortraitGamepad;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -66,7 +68,7 @@ public abstract class VirtualControllerElement extends View {
         super(context);
 
         this.virtualController = controller;
-        this.elementId = elementId;
+        this.elementId = PortraitGamepad.id(context, elementId);
     }
 
     protected void moveElement(int pressed_x, int pressed_y, int x, int y) {
