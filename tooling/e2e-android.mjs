@@ -404,7 +404,7 @@ async function main() {
     const names = Array.from({ length: 60 }, (_, i) => `Filler ${String(i + 1).padStart(2, '0')}`);
     for (const name of names) await api('POST', 'apps', { name, index: -1 });
     shell(`am force-stop ${opt.package}`); // or a stream left for the settings would come back
-    shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+    shell(`am start -W --activity-clear-task -n ${opt.package}/com.limelight.PcView`); // the browser with the policy may be in the same task
     await tap('the host', 60, isHost);
     const first = () => dump().map(({ text }) => text).filter((text) => names.includes(text)).sort()[0];
     const free = shell('settings get system accelerometer_rotation').trim();
