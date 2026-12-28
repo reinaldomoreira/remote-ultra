@@ -40,7 +40,7 @@ final class ListPosition {
                     }
                 }
                 else if (!screen.equals(savedScreen)) { // else this list went away before it was filled
-                    savedItem = item(list, list.getFirstVisiblePosition());
+                    savedItem = item(list, place(list));
                     savedScreen = savedItem > 0 ? screen : null;
                 }
             }
@@ -81,6 +81,13 @@ final class ListPosition {
                 return;
             }
         }
+    }
+
+    // With a keyboard, the item selected: when its height changes, a list centers that one, so the first on screen would sink at each restore
+    private static int place(AbsListView list) {
+        int selected = list.getSelectedItemPosition();
+        boolean visible = selected >= list.getFirstVisiblePosition() && selected <= list.getLastVisiblePosition();
+        return visible ? selected : list.getFirstVisiblePosition();
     }
 
     // The place of an app in its list depends on the number of columns
