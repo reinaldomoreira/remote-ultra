@@ -351,8 +351,8 @@ async function main() {
     const buttons = (rotation) => until(`the gamepad turned to ${rotation}`, 30, () => {
       const [right, bottom] = rotation ? [height, width] : [width, height];
       const all = gamepadButtons(shell('dumpsys activity top'));
-      // Upright all are in the lower half; lying, A is in the upper one
-      return all.length > 0 && all.every((box) => box[0] >= 0 && box[1] >= (rotation ? 0 : bottom / 2) && box[2] <= right && box[3] <= bottom)
+      // Upright all are in the lower half; lying, A is in the upper one. New ones have no size at first
+      return all.length > 0 && all.every((box) => box[2] > box[0] && box[0] >= 0 && box[1] >= (rotation ? 0 : bottom / 2) && box[2] <= right && box[3] <= bottom)
         && (!rotation || all[0][1] < bottom / 2) && all;
     });
     const free = shell('settings get system accelerometer_rotation').trim();
