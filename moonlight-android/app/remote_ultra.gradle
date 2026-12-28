@@ -14,6 +14,7 @@ android {
         if (target37) targetSdk 37
         buildConfigField "String", "HOMEPAGE", "\"${brand.homepage}\""
         buildConfigField "String", "MAILBOX", "\"${brand.mailbox}\"" // empty while there is none: then the account is hidden
+        buildConfigField "String", "STUN", "\"${brand.stun ?: ''}\"" // empty while there is none: then there are no tunnels
         buildConfigField "String", "INVITE_PAGE", "\"${brand.invitePage}\"" // empty while there is none: then invitations are hidden
         buildConfigField "String", "INVITE_SCHEME", "\"${brand.scheme}\""
         manifestPlaceholders += [inviteScheme: brand.scheme, hasInvitations: String.valueOf(brand.invitePage && brand.mailbox)]

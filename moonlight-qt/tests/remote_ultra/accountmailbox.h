@@ -24,6 +24,7 @@ public:
     std::function<void(QByteArray&)> onRequest;
     std::function<void(QByteArray&)> onAnswer;
     int connections = 0;
+    bool drops = false; // the connection of each question, once it is here
     QList<QByteArray> heads; // of every HTTP request
     QByteArray refusal; // the headers of a 401 to everything
     QHash<QString, int> missed; // requests to a topic where nobody listened
@@ -111,6 +112,10 @@ private:
         socket->disconnect(this);
         QByteArray envelope = data.mid(end + 4, length);
         seen.append(envelope);
+        if (drops) {
+            socket->abort();
+            return;
+        }
         if (onRequest) {
             onRequest(envelope);
         }

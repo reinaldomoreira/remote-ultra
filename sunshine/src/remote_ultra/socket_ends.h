@@ -15,7 +15,7 @@ namespace remote_ultra {
    * @brief The addresses of a connection.
    */
   struct socket_ends_t {
-    boost::asio::ip::address remote;  ///< Of the client.
+    boost::asio::ip::tcp::endpoint remote;  ///< Of the client, with its port.
     boost::asio::ip::address local;  ///< Of this host.
   };
 
@@ -30,6 +30,6 @@ namespace remote_ultra {
     boost::system::error_code local_error;
     const auto remote = socket.remote_endpoint(remote_error);
     const auto local = socket.local_endpoint(local_error);
-    return remote_error || local_error ? std::nullopt : std::optional {socket_ends_t {remote.address(), local.address()}};
+    return remote_error || local_error ? std::nullopt : std::optional {socket_ends_t {remote, local.address()}};
   }
 }  // namespace remote_ultra

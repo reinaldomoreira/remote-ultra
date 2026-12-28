@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyse, comparePairs, percentile, repeatable, sentFrames } from './latency.mjs';
+import { analyse, comparePairs, percentile, repeatable, sentFrames, TUNNEL_LIMITS } from './latency.mjs';
 
 const EPOCH = 1_000_000_000;
 const STATS = { hostMs: 3, decodeMs: 1 };
@@ -118,6 +118,10 @@ test('comparePairs passes a cost surely below the limits', () => {
 
 test('comparePairs fails a cost surely above a limit', () => {
   assert.equal(comparePairs(pairs(0.4, 0.05)).verdict, 'fail');
+});
+
+test('comparePairs judges the tunnel by its own limits', () => {
+  assert.deepEqual([0.4, 1.4].map((added) => comparePairs(pairs(added, 0.05), TUNNEL_LIMITS).verdict), ['pass', 'fail']);
 });
 
 test('comparePairs does not decide on noisy runs', () => {

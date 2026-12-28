@@ -914,6 +914,15 @@ jobs:
           if $BUILT_CLIENT; then stream "$stock_host" "$client" --stock-host --pair-with "$stock_client"; fi
           if $BUILT_HOST && $BUILT_CLIENT; then stream "$host" "$client"; fi
           if ! $BUILT_HOST && ! $BUILT_CLIENT; then stream "$stock_host" "$stock_client" --stock-host --stock-client; fi
+      - name: Stream through the tunnel
+        if: env.BOTH_BUILT == 'true'
+        run: |
+          tunnel() {
+            node tooling/e2e-stream.mjs --tunnel --encoder software --decoder software \
+              --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe "$@"
+          }
+          tunnel
+          tunnel --network='--loss 1 --delay 20'
       - name: Files during a stream
         if: needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success'
         run: node tooling/e2e-files.mjs --host built/host-windows/sunshine.exe --client built/client-windows/Moonlight.exe
@@ -1125,6 +1134,17 @@ jobs:
         run: |
           sudo ifconfig lo0 alias 127.0.0.2
           node tooling/e2e-files.mjs --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight
+      - name: Stream through the tunnel
+        if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success'
+        env:
+          VULKAN_IS_SLOW: '1' # as above
+        run: | # on the 127.0.0.2 of the step before
+          tunnel() {
+            node tooling/e2e-stream.mjs --tunnel --encoder software --decoder software \
+              --host built/Sunshine.app/Contents/MacOS/Sunshine --client built/Moonlight.app/Contents/MacOS/Moonlight "$@"
+          }
+          tunnel
+          tunnel --network='--loss 1 --delay 20'
       - name: Type during a stream
         if: needs.sunshine-macos.result == 'success' && needs.moonlight.result == 'success' && runner.environment == 'github-hosted' # it types into whatever has the focus
         timeout-minutes: 6
@@ -1280,9 +1300,20 @@ jobs:
             trayer &
             sleep 2
             node tooling/e2e-files.mjs --host /usr/bin/sunshine --client built/squashfs-root/AppRun'
+      - name: Stream through the tunnel, also after an outage
+        if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
+        timeout-minutes: 10
+        run: |
+          sudo apt-get install -y --allow-downgrades ./built/*.deb > /dev/null
+          tunnel() {
+            xvfb-run -a -s '-screen 0 1280x720x24' node "$@" --tunnel --host /usr/bin/sunshine --client built/squashfs-root/AppRun
+          }
+          tunnel tooling/e2e-stream.mjs --encoder software --decoder software
+          tunnel tooling/e2e-stream.mjs --encoder software --decoder software --network='--loss 1 --delay 20'
+          tunnel tooling/e2e-sessions.mjs reconnect
       - name: The account of host, client and mailbox
         if: needs.sunshine-linux.result == 'success' && needs.moonlight-linux.result == 'success'
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           sudo apt-get install -y --allow-downgrades ./built/*.deb > /dev/null
           install -m 755 account-client/account-client built/squashfs-root/usr/bin/ # where it finds the client's libraries
@@ -1561,6 +1592,10 @@ jobs:
           phone moonlight.apk
           adb uninstall com.limelight
           phone app/*.apk --package "$id.debug" --switch-to 'Monitor 1' --switch-color c06020 --test-app test-app/*.apk --reopen
+          if [ ${{ matrix.api }} = 30 ]; then # the phone that has less to do
+            adb uninstall "$id.debug"
+            phone app/*.apk --package "$id.debug" --tunnel
+          fi
           if [ -d app-release ]; then # what users get: shrinking may have removed code that is still needed
             keytool -genkeypair -keystore throwaway.jks -storepass throwaway -alias test -keyalg RSA -dname CN=test
             apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)

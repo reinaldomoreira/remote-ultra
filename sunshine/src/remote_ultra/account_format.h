@@ -5,6 +5,7 @@
 #pragma once
 
 // standard includes
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -97,6 +98,28 @@ namespace remote_ultra::account_format {
    * @return Public half.
    */
   std::string public_key(std::string_view private_key);
+
+  /**
+   * @brief Keys of a tunnel, one for each direction. Whoever holds them erases them.
+   */
+  struct tunnel_keys_t {
+    std::array<std::uint8_t, 32> client;  ///< For what the client sends.
+    std::array<std::uint8_t, 32> host;  ///< For what the host sends.
+  };
+
+  /**
+   * @brief Derive the keys of a tunnel.
+   *
+   * @param mine Private key that this side made for the tunnel.
+   * @param theirs Public key that the other side made for it.
+   * @param client Public key that the client made for it.
+   * @param host Public key that the host made for it.
+   * @param client_device Public device key of the client.
+   * @param host_device Public device key of the host.
+   * @return The keys.
+   * @throws refusal_t `unreadable`, for a key of low order.
+   */
+  tunnel_keys_t tunnel_keys(std::string_view mine, std::string_view theirs, std::string_view client, std::string_view host, std::string_view client_device, std::string_view host_device);
 
   /**
    * @brief Get the address at the mailbox that belongs to a secret.
@@ -372,6 +395,7 @@ namespace remote_ultra::account_format {
     bool attach = false;  ///< Whether the answer carries the list of the host.
     std::string list {};  ///< With `accepted`, the new list. The caller stores it.
     std::string signature {};  ///< With `accepted`, its signature.
+    nlohmann::json tunnel {};  ///< With `ring_ok`, the tunnel that the device asks for, not checked; null without one.
   };
 
   /**

@@ -55,12 +55,22 @@ final class FakeMailbox implements Account.Mailbox {
     final Map<String, List<Function<byte[], byte[]>>> members = new HashMap<>();
     /** The envelopes that came by, and what a test makes of the answers. */
     final List<byte[]> seen = new ArrayList<>();
+    int refusal; // the status of every answer, if not 0
+    boolean cut; // the connection is lost after each request
     UnaryOperator<byte[]> onAnswer = answer -> answer;
 
     @Override
     public void post(String topic, byte[] envelope, Reply reply) {
         loop.post(() -> {
             seen.add(envelope);
+            if (refusal != 0) {
+                loop.post(() -> reply.take(refusal, null), 0);
+                return;
+            }
+            if (cut) {
+                loop.post(() -> reply.take(UNANSWERED, null), 0);
+                return;
+            }
             List<Function<byte[], byte[]>> listeners = members.getOrDefault(topic, new ArrayList<>());
             for (Function<byte[], byte[]> member : new ArrayList<>(listeners)) {
                 byte[] answer = member.apply(envelope);
@@ -108,6 +118,8 @@ final class FakeMailbox implements Account.Mailbox {
         byte[] signature;
         long clockIsAhead;
         List<Object> addresses = List.of(Json.of("ip", "192.0.2.7", "port", 47989));
+        Json tunnel; // what it offers to a client that asks for one; null for none
+        final List<Json> tunnelsAsked = new ArrayList<>();
         final List<String> received = new ArrayList<>(); // the type of each request that it understood
         /** A bad host answers what it likes. */
         Function<Json, Json> instead;
@@ -190,7 +202,14 @@ final class FakeMailbox implements Account.Mailbox {
                 return Json.of("code", "clock", "now", now);
             }
             if (request.text("type").equals("ring")) {
-                return Json.of("code", "ring_ok", "list_version", mine.get("version"), "network", "", "addresses", addresses);
+                Json answer = Json.of("code", "ring_ok", "list_version", mine.get("version"), "network", "", "addresses", addresses);
+                if (request.containsKey("tunnel")) {
+                    tunnelsAsked.add(request.object("tunnel"));
+                    if (tunnel != null) {
+                        answer.put("tunnel", tunnel);
+                    }
+                }
+                return answer;
             }
             Json answer = Json.of("code", "current");
             if (brought != null) {

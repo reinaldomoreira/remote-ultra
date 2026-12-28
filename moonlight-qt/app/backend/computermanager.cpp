@@ -5,6 +5,7 @@
 #include "nvpairingmanager.h"
 #include "remote_ultra/internet.h"
 #include "remote_ultra/launcher.h"
+#include "remote_ultra/tunnelpath.h"
 
 #include <Limelight.h>
 #include <QtEndian>
@@ -498,6 +499,8 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
     // while quitting, however this is a one time signal - additional
     // requests would not be aborted and block termination.
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, &ComputerManager::handleAboutToQuit);
+
+    TunnelPath::openInherited(this);
 }
 
 ComputerManager::~ComputerManager()

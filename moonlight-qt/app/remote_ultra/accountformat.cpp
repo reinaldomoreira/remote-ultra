@@ -567,6 +567,14 @@ bool AccountFormat::isCertificate(const QString& certificate)
     return same;
 }
 
+TunnelKeys AccountFormat::tunnelKeys(const Secret& mine, const QByteArray& theirs, const QByteArray& client, const QByteArray& host,
+                                     const QByteArray& clientDevice, const QByteArray& hostDevice)
+{
+    const Secret secret = agree(mine, theirs);
+    const QByteArray context = client + host + clientDevice + hostDevice;
+    return { derive(secret, "tunnel-client", context), derive(secret, "tunnel-host", context) };
+}
+
 QJsonObject AccountFormat::parse(const QByteArray& bytes)
 {
     const QJsonDocument document = QJsonDocument::fromJson(bytes);

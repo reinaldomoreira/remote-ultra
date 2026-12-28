@@ -1,6 +1,6 @@
 // Moonlight for Android in an emulator against a host on this machine: pairs, checks the app list, streams, counts the
 // frames Android showed and compares the colour of the picture. For CI (Linux with KVM); starts neither emulator nor screen.
-//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--test-app <file>] [--reopen] [--target37]
+//   node tooling/e2e-android.mjs --apk <file> --host <sunshine> --color 2060c0 [--package com.limelight] [--entries a,b] [--entry Desktop] [--seconds 20] [--switch-to <entry> --switch-color c06020] [--test-app <file>] [--reopen] [--target37] [--tunnel]
 // The emulator's image must allow `adb root`. The screen streamed must be of that one colour. `--entries` must all be in
 // the app list, `--entry` is streamed; the start of a name is enough. `--package` is the installed name; the activities stay com.limelight.*.
 // With our own app it also changes the display's density and size during the stream, which must go on, turns the displays of
@@ -9,6 +9,8 @@
 // `--target37`, for our own app built with `-Ptarget37`, on Android 17: first refuses the access to the local network,
 // allows it when the address of the host does not answer, and at the end takes it away for good, which leaves only the
 // settings. Without this option our app must search there without a question.
+// `--tunnel`, for a debug build of our own app: after pairing, both join one account, the phone can't reach any port of the host
+// and must stream through a tunnel; see tunnel-rig.mjs. It leaves firewall rules in the emulator, so it comes last there.
 // `--switch-to`, for our own app: `--entry` and it are monitors. Opens the first beside a running Desktop, changes to the
 // other from the stream menu and tries the rest of the menu.
 // `--test-app`, for our own app, with the app of the androidTest folder: also turns a tablet with the gamepad on its
@@ -18,16 +20,18 @@
 // outage and on return to the app, and stays closed once its user or the host ended it. Last, it ends the phone's access
 // and checks that the app shows the host's reason, and that it goes away once the access is renewed.
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { hostPorts, LISTEN } from './bad-network.mjs';
 import { checkClipboard } from './e2e-android-clipboard.mjs';
 import { checkGestures } from './e2e-android-gestures.mjs';
 import { checkKeyboard } from './e2e-android-keyboard.mjs';
 import { hostReport, stream, until } from './e2e-stream.mjs';
+import { certificateIn, readyAccount, startRig, tunnelProblems } from './tunnel-rig.mjs';
 
 const HOST_NAME = 'e2e-host';
 
@@ -120,6 +124,7 @@ async function main() {
       'test-app': { type: 'string' },
       reopen: { type: 'boolean', default: false },
       target37: { type: 'boolean', default: false },
+      tunnel: { type: 'boolean', default: false },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -457,6 +462,44 @@ async function main() {
   // As a tap on the app's icon does: the first time opens the list of hosts, later whatever was in front
   const launcher = () => shell(`monkey -p ${opt.package} -c android.intent.category.LAUNCHER 1`);
 
+  // Only a tunnel leads to the host from here on. The app finds an account in its folder and the mailbox on its own phone
+  const useTunnel = async ({ introducer, clientUrl }, { address, api, dir, crashHost }) => {
+    const data = `/data/data/${opt.package}`;
+    const account = readyAccount({
+      hostCertificate: certificateIn(readFileSync(join(dir, 'cert.pem'), 'utf8')),
+      clientCertificate: certificateIn(shell(`cat ${data}/files/client.crt`)),
+    });
+    shell(`am force-stop ${opt.package}`);
+    await crashHost(() => writeFileSync(join(dir, 'account.json'), JSON.stringify(account.host)));
+    await until('the host reaches the mailbox', 60, async () => (await api('GET', 'account')).connected);
+    introducer.hostKey = Buffer.from(account.host.private_key, 'hex');
+
+    const file = join(dir, 'phone-account.json');
+    writeFileSync(file, JSON.stringify(account.client));
+    shell(`mkdir -p ${data}/no_backup`);
+    adb('push', file, `${data}/no_backup/remote_ultra_account.json`);
+    shell(`chown -R $(stat -c %u:%g ${data}) ${data}/no_backup; restorecon -R ${data}/no_backup`);
+    const { port: mailbox } = new URL(clientUrl);
+    adb('reverse', `tcp:${mailbox}`, `tcp:${mailbox}`);
+    shell(`setprop debug.remote_ultra.mailbox http://127.0.0.1:${mailbox}`);
+
+    for (const [protocol, ports] of Object.entries(hostPorts(Number(address.split(':')[1])))) {
+      for (const port of ports) shell(`iptables -w -A OUTPUT -d 10.0.2.2 -p ${protocol} --dport ${port} -j REJECT`);
+    }
+    // The other end of the tunnel is on this machine, and with a test's mailbox the app takes only loopback addresses for it
+    shell('echo 1 > /proc/sys/net/ipv4/conf/all/route_localnet');
+    shell(`iptables -w -t nat -A OUTPUT -d ${LISTEN} -p udp -j DNAT --to-destination 10.0.2.2`);
+    shell('iptables -w -t nat -A POSTROUTING -d 10.0.2.2 -p udp -j MASQUERADE');
+
+    launcher();
+    await until('the phone reaches the host through the tunnel', 90, () => {
+      const all = dump();
+      return introducer.tunnels.length && all.some(isHost) && !all.some(lock);
+    });
+    console.log('phone: reaches the host through the tunnel');
+    await tap('the host', 30, isHost);
+  };
+
   const localNetwork = {
     why: is('Access to your local network'),
     blocked: starts('The app has no access to your local network'),
@@ -657,12 +700,15 @@ async function main() {
     saveEvidence();
     throw error;
   });
+  const tunnelRig = opt.tunnel && await startRig({ listen: '127.0.0.1' }); // where the emulator's 10.0.2.2 leads
+  if (tunnelRig) process.env.REMOTE_ULTRA_MAILBOX = tunnelRig.hostUrl; // the host inherits it
   const result = await stream({
     host: opt.host, encoder: 'software', hostSettings: {
       sunshine_name: HOST_NAME,
       ...(opt['test-app'] && { keyboard: 'enabled', mouse: 'enabled' }), // no clipboard for clients that may not type
     },
-    run: keepingEvidence(async ({ address, api, hostLog }) => {
+    run: keepingEvidence(async (rig) => {
+      const { address, api, hostLog } = rig;
       if (opt.target37) await localNetwork.refuse();
       shell(`am start -W -n ${opt.package}/com.limelight.preferences.AddComputerManually`);
       const hostAddress = `10.0.2.2:${address.split(':')[1]}`; // this machine, seen from the emulator
@@ -708,6 +754,7 @@ async function main() {
 
       for (const entry of opt.entries.split(',')) await find(`the entry ${entry}`, 60, ({ text }) => text.startsWith(entry));
       console.log('phone: lists', opt.entries);
+      if (tunnelRig) await useTunnel(tunnelRig, rig);
       const opened = async (sentBefore) => {
         await until('the host sends video', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
         await sleep(5000); // the app's window opens
@@ -734,6 +781,12 @@ async function main() {
       const problems = [];
       if (!(measured.shownFps >= 10)) problems.push(`too few frames shown per second: ${measured.shownFps}`);
       if (!isColor(measured.color, opt.color)) problems.push(`the picture is ${measured.color}, not ${opt.color}`);
+      if (tunnelRig) {
+        const { introducer } = tunnelRig;
+        const { connections } = await api('GET', 'connections');
+        problems.push(...tunnelProblems({ connections, encrypted: report.encrypted, introducer }));
+        if (introducer.proxy.udpFromHost.length < report.sent) problems.push('the stream went around the tunnel');
+      }
       if (problems.length) throw new Error(problems.join('; '));
       const ours = opt.package !== 'com.limelight';
       if (ours) await changeDisplay(hostLog);
@@ -774,7 +827,7 @@ async function main() {
       }
       if (ours) {
         await openPrivacyPolicy();
-        await turnAppList(api);
+        if (!opt.tunnel) await turnAppList(api); // it ends the app, and with it the tunnel
       }
       if (opt.target37) await localNetwork.openSettings();
       else if (ours && Number(shell('getprop ro.build.version.sdk')) >= 37) localNetwork.neverAsked();
@@ -783,7 +836,7 @@ async function main() {
       if (crashes.includes(`Process: ${opt.package},`) || crashes.includes(`>>> ${opt.package} <<<`)) throw new Error(`the app crashed:\n${crashes}`);
       return measured;
     }),
-  });
+  }).finally(() => tunnelRig && tunnelRig.close());
   console.log('PASS', result);
 }
 

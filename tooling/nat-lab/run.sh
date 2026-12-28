@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks against a real router (miniupnpd and nftables) that the host opens its ports and says the truth about them.
+# Checks against a real router (miniupnpd and nftables) that the host opens its ports and says the truth about them,
+# and that two computers behind routers that open nothing find a direct path where there can be one.
 # Everything runs in one container without a network: run.sh <test_sunshine> [row...]. The rows are in lab.mjs.
 set -euo pipefail
 

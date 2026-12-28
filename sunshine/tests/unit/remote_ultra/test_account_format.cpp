@@ -161,6 +161,23 @@ namespace {
     }
   }
 
+  TEST(AccountFormatTest, KeysOfATunnelAreTheSameOnBothSides) {
+    const auto keys = vectors("tunnel")["keys"];
+    const auto get = [&keys](const char *name) {
+      return unhex(keys[name]);
+    };
+    for (const auto &[mine, theirs] : {std::pair {"client", "host_public"}, std::pair {"host", "client_public"}}) {
+      const auto derived = tunnel_keys(get(mine), get(theirs), get("client_public"), get("host_public"), get("client_device"), get("host_device"));
+      EXPECT_EQ(keys["from_client"], to_hex({reinterpret_cast<const char *>(derived.client.data()), derived.client.size()})) << mine;
+      EXPECT_EQ(keys["from_host"], to_hex({reinterpret_cast<const char *>(derived.host.data()), derived.host.size()})) << mine;
+    }
+  }
+
+  TEST(AccountFormatTest, AKeyOfLowOrderMakesNoTunnel) {
+    const std::string key(32, 'k');
+    EXPECT_THROW(tunnel_keys(key, std::string(32, '\0'), key, key, key, key), refusal_t);
+  }
+
   TEST(AccountFormatTest, JoinKeysAndDigitsFollowFromTheCode) {
     const auto rows = vectors("join");
     const auto keys = join_keys(normalize_code(text(rows["keys"], "code")));

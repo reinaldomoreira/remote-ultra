@@ -13,6 +13,7 @@
 
 // lib includes
 #include <openssl/core_names.h>
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
 #include <openssl/params.h>
@@ -347,6 +348,7 @@ namespace remote_ultra::account_format {
     const kdf_ctx_t ctx {EVP_KDF_CTX_new(kdf.get()), &EVP_KDF_CTX_free};
     std::string key(key_size, '\0');
     require(ctx && EVP_KDF_derive(ctx.get(), raw(key), key.size(), params.data()) == 1);
+    OPENSSL_cleanse(input.data(), input.size());
     return key;
   }
 
@@ -356,6 +358,20 @@ namespace remote_ultra::account_format {
     auto size = result.size();
     require(key && EVP_PKEY_get_raw_public_key(key.get(), raw(result), &size) == 1);
     return result;
+  }
+
+  tunnel_keys_t tunnel_keys(std::string_view mine, std::string_view theirs, std::string_view client, std::string_view host, std::string_view client_device, std::string_view host_device) {
+    auto secret = agree(mine, theirs);
+    const auto context = concat(client, host, client_device, host_device);
+    auto from_client = derive(secret, "tunnel-client", context);
+    auto from_host = derive(secret, "tunnel-host", context);
+    tunnel_keys_t keys {};
+    std::ranges::copy(from_client, keys.client.begin());
+    std::ranges::copy(from_host, keys.host.begin());
+    for (auto *const text : {&secret, &from_client, &from_host}) {
+      OPENSSL_cleanse(text->data(), text->size());
+    }
+    return keys;
   }
 
   std::string topic(std::string_view secret) {
@@ -660,7 +676,9 @@ namespace remote_ultra::account_format {
       seen.emplace(id, *ts);
     }
     if (*type == "ring") {
-      return answer("ring_ok");
+      auto ring = answer("ring_ok");
+      ring.tunnel = message.value("tunnel", json {});
+      return ring;
     }
     if (*type != "list") {
       return answer("unknown_type");

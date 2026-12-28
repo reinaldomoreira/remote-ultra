@@ -43,4 +43,6 @@
     <string name="remote_ultra_local_network_offline">The computer did not answer. The app has no access to your local network: you can allow it below your list of computers.</string>
     <string name="remote_ultra_continue">Continue</string>
     <string name="remote_ultra_open_settings">Open settings</string>
+    <!-- %1$s is a computer -->
+    <string name="remote_ultra_tunnel_no_path">%1$s: these two networks don\'t allow a direct connection. A VPN works.</string>
 </resources>

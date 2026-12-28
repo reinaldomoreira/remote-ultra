@@ -1,8 +1,10 @@
 // Several real streams on one machine, unattended, on top of e2e-stream.mjs and with its rules and limits:
-//   node tooling/e2e-sessions.mjs monitors|reconnect|join|virtual [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>] [--stock-client]
+//   node tooling/e2e-sessions.mjs monitors|reconnect|join|virtual [--seconds 20] [--codec H.264] [--host <sunshine>] [--client <moonlight>] [--stock-client] [--tunnel]
 // monitors: two monitors of this machine at once, each in its own client, then the desktop beside one. Needs two monitors.
 // reconnect: a stream must survive a 15 s outage, and must stay closed once the host ends it. On Linux in software, with
 //   xdotool, and a firewall rule for 127.0.0.2 makes the outage, as root: sending then fails at once on the client's own computer.
+//   With --tunnel the stream goes through the tunnel of tunnel-rig.mjs, the outage also cuts the client off from the mailbox,
+//   and the stream must soon come back through a new tunnel. In software.
 // join: a view-only guest who joins while the screen is still must get its picture, and the first client must not notice.
 //   Encodes and decodes in software. Needs a screen where nothing moves, the clients' windows included, and that isn't a
 //   plain color: on Linux a headless Sway for the host and another X server for the clients, as CI does it.
@@ -18,10 +20,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { LISTEN } from './bad-network.mjs';
-import { CLIENT, HOST, problems as streamProblems, stream, until, videoStats } from './e2e-stream.mjs';
+import { CLIENT, HOST, hostReport, problems as streamProblems, stream, until, videoStats } from './e2e-stream.mjs';
+import { tunnelProblems } from './tunnel-rig.mjs';
 
 const MIN_FPS = 50; // of 60
 const OUTAGE = { after: 15, seconds: 15 };
+const TUNNEL_BACK_SECONDS = 20; // after the outage: a client that could not ask for a tunnel must soon ask again
 const LINUX = process.platform === 'linux';
 const STAYS_CLOSED_SECONDS = 30;
 const STILL_FRAMES = 300; // 10 s: the host sends 30 a second of a still screen
@@ -227,14 +231,19 @@ async function monitorsTest(rig, { seconds, codec }) {
 }
 
 async function reconnectTest(rig, { codec }) {
-  const { api, hostLog, gone } = rig;
-  const { output, open, framesPerSecond } = tools(rig, codec, LINUX ? 'software' : 'hardware');
+  const { api, hostLog, gone, introducer } = rig;
+  const { output, open, framesPerSecond } = tools(rig, codec, LINUX || introducer ? 'software' : 'hardware');
   const started = () => count(hostLog(), 'New streaming session started');
   const problems = [];
 
   const survivor = await open('outage', 'Desktop');
   const start = Date.now();
-  if (LINUX) {
+  const before = introducer?.tunnels.length;
+  if (introducer) {
+    await sleep(OUTAGE.after * 1000);
+    await introducer.outage(OUTAGE.seconds * 1000);
+  }
+  if (LINUX && !introducer) {
     const firewall = (action) => execFileSync('sudo', ['-n', 'iptables', '-w', action, 'OUTPUT', '-d', LISTEN, '-j', 'DROP']);
     await sleep(OUTAGE.after * 1000);
     // When input can't be sent, the client's network code reports the same as when the host disconnects
@@ -261,6 +270,13 @@ async function reconnectTest(rig, { codec }) {
   // Not by how the host lost it: its own limit and the one of its network code both end after 10 s, and either may be first
   if (started() !== 2) problems.push('the host lost the client again');
   if (new Set(apps.map(({ id }) => id)).size !== 1) problems.push('it came back with another app');
+  if (introducer) {
+    const { connections } = await api('GET', 'connections');
+    console.log('tunnels:', { before, after: introducer.tunnels.length });
+    if (backAfter > TUNNEL_BACK_SECONDS) problems.push(`the stream came back ${backAfter} s after the outage, not within ${TUNNEL_BACK_SECONDS} s`);
+    if (!(introducer.tunnels.length > before)) problems.push('the stream came back without a new tunnel');
+    problems.push(...tunnelProblems({ connections, encrypted: hostReport(hostLog()).encrypted, introducer }));
+  }
 
   survivor.launcher.kill();
   if (LINUX) {
@@ -428,8 +444,10 @@ async function main() {
       host: { type: 'string', default: HOST },
       service: { type: 'string' },
       client: { type: 'string', default: CLIENT },
+      tunnel: { type: 'boolean', default: false },
     },
   });
+  if (opt.tunnel && test !== 'reconnect') throw new Error('--tunnel is for reconnect');
   const run = { monitors: monitorsTest, reconnect: reconnectTest, join: joinTest, virtual: virtualTest }[test];
   if (!run) throw new Error('expected monitors, reconnect, join or virtual');
   await stream({
@@ -440,7 +458,8 @@ async function main() {
     // The host's screen may be a Wayland session; the clients' windows belong on another one
     ...(test === 'join' && { encoder: 'software', clientEnv: { WAYLAND_DISPLAY: undefined, XDG_SESSION_TYPE: undefined } }),
     ...(test === 'virtual' && { encoder: 'software', hostSettings: { dd_config_revert_delay: KEPT_SECONDS * 1000 } }),
-    ...(test === 'reconnect' && (LINUX ? { network: '', encoder: 'software' } : { network: `--outage ${OUTAGE.after}:${OUTAGE.seconds}` })),
+    ...(opt.tunnel && { tunnel: true, encoder: 'software' }),
+    ...(test === 'reconnect' && (LINUX || opt.tunnel ? { network: '', encoder: 'software' } : { network: `--outage ${OUTAGE.after}:${OUTAGE.seconds}` })),
     // Thrown inside, so that a failure keeps the logs
     run: async (rig) => {
       const problems = await run(rig, { seconds: Number(opt.seconds), codec: opt.codec });

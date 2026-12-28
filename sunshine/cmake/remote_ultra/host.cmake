@@ -9,6 +9,7 @@ else()
 endif()
 
 set(_remote_ultra_globs
+        "${CMAKE_SOURCE_DIR}/../tunnel/*.cpp"
         "${CMAKE_SOURCE_DIR}/src/remote_ultra/*.cpp"
         "${CMAKE_SOURCE_DIR}/src/remote_ultra/${_remote_ultra_os}/*.cpp")
 if(APPLE)
@@ -65,6 +66,10 @@ endif()
 cmake_language(DEFER CALL set_source_files_properties "${CMAKE_SOURCE_DIR}/src/remote_ultra/mailbox_client.cpp"
         DIRECTORY ${_remote_ultra_dirs}
         PROPERTIES COMPILE_DEFINITIONS "REMOTE_ULTRA_MAILBOX=\"${_brand_mailbox}\"")
+# The server that tells a tunnel its public address, likewise.
+cmake_language(DEFER CALL set_source_files_properties "${CMAKE_SOURCE_DIR}/src/remote_ultra/tunnel_host.cpp"
+        DIRECTORY ${_remote_ultra_dirs}
+        PROPERTIES COMPILE_DEFINITIONS "REMOTE_ULTRA_STUN=\"${_brand_stun}\"")
 # The page that invitation links open, likewise.
 cmake_language(DEFER CALL set_source_files_properties "${CMAKE_SOURCE_DIR}/src/remote_ultra/invite.cpp"
         DIRECTORY ${_remote_ultra_dirs}
