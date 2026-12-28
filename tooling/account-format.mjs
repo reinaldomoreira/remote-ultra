@@ -93,19 +93,22 @@ export const recoveryKeys = (key) => ({ listen: derive(key, 'recovery-listen'), 
 
 // Envelopes
 const pairKey = (secret, sender, receiver) => derive(secret, 'envelope', Buffer.concat([sender, receiver]));
-export function sealDevice({ from, to, nonce, text }) {
-  const sender = publicOf('x25519', from);
+// Both ends share the key of an envelope: `mine`, the private key of either one, writes and reads what both of them send
+export function sealBetween({ mine, sender, receiver, nonce, text }) {
   const head = Buffer.concat([Buffer.of(1), sender]);
-  return Buffer.concat([head, nonce, encrypt(pairKey(sharedSecret(from, to), sender, to), nonce, Buffer.concat([head, to]), Buffer.from(text))]);
+  const other = publicOf('x25519', mine).equals(sender) ? receiver : sender;
+  return Buffer.concat([head, nonce, encrypt(pairKey(sharedSecret(mine, other), sender, receiver), nonce, Buffer.concat([head, receiver]), Buffer.from(text))]);
 }
-export function openDevice(mine, envelope) {
+export const sealDevice = ({ from, to, nonce, text }) => sealBetween({ mine: from, sender: publicOf('x25519', from), receiver: to, nonce, text });
+export function openBetween({ mine, receiver }, envelope) {
   if (envelope.length > MAX.envelope) refuse('too_large');
   if (envelope[0] !== 1 || envelope.length < 61) refuse('unreadable');
   const sender = envelope.subarray(1, 33);
-  const receiver = publicOf('x25519', mine);
-  const text = decrypt(pairKey(agree(mine, sender), sender, receiver), envelope.subarray(33, 45), Buffer.concat([envelope.subarray(0, 33), receiver]), envelope.subarray(45));
+  const other = publicOf('x25519', mine).equals(sender) ? receiver : sender;
+  const text = decrypt(pairKey(agree(mine, other), sender, receiver), envelope.subarray(33, 45), Buffer.concat([envelope.subarray(0, 33), receiver]), envelope.subarray(45));
   return { sender: sender.toString('hex'), text };
 }
+export const openDevice = (mine, envelope) => openBetween({ mine, receiver: publicOf('x25519', mine) }, envelope);
 // kind: 2 for a join, 3 for a recovery, 4 for an invitation
 export const sealShared = ({ kind, key, nonce, text }) => Buffer.concat([Buffer.of(kind), nonce, encrypt(key, nonce, Buffer.of(kind), Buffer.from(text))]);
 export function openShared({ kind, key }, envelope) {
@@ -491,6 +494,30 @@ export function inviteAnswer(session, envelope) {
     return { code: 'approved', name: answer.name, certificate: answer.certificate, addresses: usableAddresses(answer.addresses) };
   }
   return { code: 'ended' };
+}
+
+// Tunnels
+export const tunnelKeys = ({ mine, theirs, client, host, clientDevice, hostDevice }) => {
+  const secret = agree(mine, theirs);
+  const context = Buffer.concat([client, host, clientDevice, hostDevice]);
+  return { secret, client: derive(secret, 'tunnel-client', context), host: derive(secret, 'tunnel-host', context) };
+};
+const tunnelNonce = (counter) => Buffer.concat([Buffer.alloc(4), counter]);
+export function sealTunnel({ key, lane, flow, counter, payload }) {
+  const number = Buffer.alloc(8);
+  number.writeBigUInt64BE(BigInt(counter));
+  const head = Buffer.concat([Buffer.of(lane, flow), number]);
+  return Buffer.concat([head, encrypt(key, tunnelNonce(number), head, payload)]);
+}
+// opener: { key, newest: 0n, seen: new Set() }
+export function openTunnel(opener, packet) {
+  if (packet.length < 26 || packet.length > 1526) refuse('unreadable');
+  const counter = packet.readBigUInt64BE(2);
+  if (counter === 0n || counter + 2048n <= opener.newest || opener.seen.has(counter)) refuse('replay');
+  const payload = decrypt(opener.key, tunnelNonce(packet.subarray(2, 10)), packet.subarray(0, 10), packet.subarray(10));
+  opener.seen.add(counter);
+  if (counter > opener.newest) opener.newest = counter;
+  return { lane: packet[0], flow: packet[1], payload };
 }
 
 // The mailbox: the status it refuses a request with before passing anything on, or 0. length: bytes of the body

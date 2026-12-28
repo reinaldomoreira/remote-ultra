@@ -1,7 +1,8 @@
 # Account format
 
 For whoever writes or reviews the optional account ([ROADMAP](../ROADMAP.md) 4B): the exact bytes that host, client and
-mailbox exchange. Invitation links (section 10) use the same parts and need no account. Nothing of it ships yet. `tooling/account-format.mjs` is the reference, for tests only, and
+mailbox exchange. Invitation links (section 10) use the same parts and need no account; tunnels (section 11) are
+introduced by it. Nothing of it ships yet. `tooling/account-format.mjs` is the reference, for tests only, and
 `tooling/account-vectors/*.json` the cases that **every implementation must pass**, with the codes used here. A change
 here changes all three.
 
@@ -451,6 +452,85 @@ for each request, and there are 4 in five minutes: an unopened one counts, or nu
 - The mailbox together with someone who has the link: it could answer in place of H and show the friend another computer,
   as a false link does, or read the messages. It still gets no access to H. The mailbox alone reads and changes nothing.
 - Flooding: whoever has the link can fill the 4 places. The owner cancels it and makes another.
+
+## 11. Tunnels
+
+One encrypted UDP path between a client and a host of the same account, for networks where no router opens a port. Each
+end offers local ports, so both programs talk to an address of their own computer. The code is `tunnel/`.
+
+**Introduction.** Two optional fields in the messages of section 4. A reader that doesn't know them ignores them.
+
+| Message | `tunnel` |
+|---|---|
+| `ring` | `key`: hex 32, `candidates`: 1 to 4 `{"ip", "port"}`, `ports`: the client's local ports, `{"http", "https", "rtsp", "video", "control", "audio"}` |
+| `ring_ok` | `key`, `candidates` |
+
+- `key` is an X25519 key made for this tunnel only. `candidates` are the public addresses of the sockets that the tunnel
+  uses, as a STUN server sees them.
+- A client asks for one only after no address of the host answered. No `tunnel` in the answer means that the host has none
+  to offer: it doesn't support them, they are off, or all are in use. A `tunnel` with a wrong field is ignored, and the
+  rest of the `ring` answered as always.
+- Both sides use only candidates with a public address and a port from 1024: in IPv4 not 0/8, 10/8, 100.64/10, 127/8,
+  169.254/16, 172.16/12, 192.168/16 or 224/3; in IPv6 only 2000::/3, without a zone.
+
+**Keys**, with `Ec` and `Eh` the two keys above, `Kc` and `Kh` the device keys of the list:
+
+```
+secret      = X25519(ec, Eh) = X25519(eh, Ec)
+from client = D(secret, "tunnel-client", Ec ‖ Eh ‖ Kc ‖ Kh)
+from host   = D(secret, "tunnel-host",   Ec ‖ Eh ‖ Kc ‖ Kh)
+```
+
+Only the two devices open the envelopes, so whoever has these keys is the other device. Private keys and `secret` are
+erased once these two are derived: who later steals a device key can't read a recorded tunnel.
+
+**Packets**
+
+```
+lane (1) ‖ flow (1) ‖ counter (8) ‖ AES-256-GCM(payload) ‖ tag (16)
+```
+
+The extra data is the first 10 bytes, the nonce 4 zero bytes ‖ counter. Each direction counts from 1 and never repeats
+a number. A payload has at most 1,500 bytes.
+
+| Lane | Payload |
+|---|---|
+| `0x11` video, `0x12` control, `0x13` audio | One datagram |
+| `0x14` | One datagram of the ENet connection that carries the streams. Flow 0 |
+| `0x15` | One byte about the path: 0 keep-alive, 1 probe, 2 probe seen, 3 chosen, 4 end. Flow 0 |
+
+- **Flow**, 0 to 15: which local program of the client sent it. The host's side uses another local port for each, and
+  answers go back with the same number. A number gets another program only after 10 s without a datagram.
+- **A reader checks**, in this order: the source address, once there is a path; the length; the counter, which must be new
+  and less than 2,048 behind the newest; the tag. Anything else is dropped without an answer.
+
+**The path.** Both send a probe to each candidate every 200 ms, and answer each valid probe, 200 at most, with *probe seen*
+to where it came from, if that could be a candidate. The client takes the first address that a *probe seen* comes from, and
+repeats *chosen* to it every 200 ms until anything but a probe or *probe seen* comes back; the host answers each *chosen*
+with a keep-alive. From then on both use only that address. Without a path after 10 s the attempt ends.
+
+It ends after 20 s without a valid packet, after 2 minutes without traffic of the programs, when the client's computer
+changes its network, or with *end*, which is sent three times and not confirmed. After 5 s without sending, a side sends a keep-alive.
+
+**Streams.** The client opens one ENet connection with 32 channels through lane `0x14`. All messages are reliable, on
+channel `stream % 32`. The client numbers the streams.
+
+| First byte | Then |
+|---|---|
+| 1 open, only from the client | stream (2) ‖ service (1): 0 HTTP, 1 HTTPS, 2 RTSP |
+| 2 data | stream (2) ‖ 1 to 16,384 bytes |
+| 3 credit | stream (2) ‖ bytes that were passed on (4) |
+| 4 close | stream (2) |
+| 5 reset | stream (2) |
+
+- Data may follow `open` at once. At most 262,144 bytes of a stream are on the way without credit, in each direction, and at
+  most 32 streams are open.
+- `close` says that its sender has no more data; the other side may go on. `reset` breaks a stream off: a program or a
+  service failed, or the host has no place for it. A stream is over once both sides sent `close`, or one sent `reset`.
+  Messages for a stream that is not open are ignored. When all 32 are open, the client resets the one that has been idle
+  the longest, if for 30 s or more.
+- **A service is a number of this table and never a port,** so nothing else on the host can be named. The host's web page
+  has no number.
 
 ## Word lists
 

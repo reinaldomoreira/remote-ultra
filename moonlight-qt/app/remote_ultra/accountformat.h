@@ -104,6 +104,14 @@ namespace AccountFormat
     QByteArray sealSecret(const char* name, const Secret& secret, const QByteArray& to, const Secret& ephemeral = randomBytes(32));
     Secret openSecret(const char* name, const Secret& mine, const QByteArray& sealed);
 
+    // Section 11. mine: the private half of the caller's key of the tunnel, theirs: the other public one
+    struct TunnelKeys
+    {
+        Secret client, host; // for what each of them sends
+    };
+    TunnelKeys tunnelKeys(const Secret& mine, const QByteArray& theirs, const QByteArray& client, const QByteArray& host,
+                          const QByteArray& clientDevice, const QByteArray& hostDevice);
+
     // Fields
     QJsonObject parse(const QByteArray& bytes);
     QByteArray write(const QJsonObject& object);

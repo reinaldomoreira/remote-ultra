@@ -16,7 +16,7 @@
     "privacy_mode": "Modo de privacidade",
     "privacy_mode_desc": "Desliga as telas do host enquanto um cliente está conectado e transmite um monitor virtual no lugar delas. Quando isso não é possível, as conexões são recusadas; no Windows, por enquanto, é sempre assim. O teclado e o mouse do host continuam funcionando.",
     "upnp": "Permitir conexões da internet",
-    "upnp_desc": "Permite que os dispositivos emparelhados se conectem de outras redes. Pede ao roteador que abra as portas da transmissão (UPnP, PCP ou NAT-PMP) e ativa o IPv6. Nunca abre a porta da interface web. Só vale depois de reiniciar o Sunshine."
+    "upnp_desc": "Permite que os dispositivos emparelhados se conectem de outras redes. Pede ao roteador que abra as portas da transmissão (UPnP, PCP ou NAT-PMP) e ativa o IPv6. Os dispositivos da conta também podem se conectar quando o roteador não abre nenhuma, assim que a conta estiver disponível. Nunca abre a porta da interface web. Só vale depois de reiniciar o Sunshine."
   },
   "index": {
     "vigembus_missing_desc": "Os jogos deste computador não veem nenhum controle até você instalar o ViGEmBus, um driver gratuito. O link para baixar está em Solução de problemas. Depois de instalar, conecte o controle de novo."

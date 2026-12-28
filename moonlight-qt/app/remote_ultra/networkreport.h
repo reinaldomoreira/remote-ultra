@@ -40,6 +40,8 @@ struct NetworkReport
     static bool add(const QString& path, const Attempt& attempt);
     // No stream began, because the computer never answered
     static void addUnreachable(bool continued);
+    // end: tunnel::End
+    static void addTunnelFailure(int end);
     static QList<Attempt> read(const QString& path);
 
     static QString summary(const QList<Attempt>& attempts);

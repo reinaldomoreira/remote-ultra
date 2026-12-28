@@ -94,6 +94,15 @@ private slots:
         QCOMPARE(attempts[1].firstFrameMs, std::optional<int>(900));
     }
 
+    void tunnelIsItsOwnKindOfPath()
+    {
+        QVERIFY(NetworkReport::add(m_Path, attempt(Kind::Tunnel, std::nullopt, "opening a direct path", 1)));
+
+        QFile file(m_Path);
+        QVERIFY(file.open(QIODevice::ReadOnly) && file.readAll().contains("\"path\":\"tunnel\""));
+        QCOMPARE(NetworkReport::read(m_Path).value(0).path, Kind::Tunnel);
+    }
+
     void keepsNoOtherTextOfTheHost_data()
     {
         QTest::addColumn<QString>("text");

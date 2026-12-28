@@ -19,6 +19,7 @@
 #include <nlohmann/json.hpp>
 
 // local includes
+#include "pairing_source.h"
 #include "reachability.h"
 #include "src/config.h"
 #include "src/crypto.h"
@@ -27,6 +28,7 @@
 #include "src/nvhttp.h"
 #include "src/rtsp.h"
 #include "src/stream.h"
+#include "tunnel_host.h"
 
 using namespace std::literals;
 
@@ -253,7 +255,8 @@ namespace remote_ultra::reachability {
   }  // namespace
 
   bool is_internet_peer(const ip::address &peer, const ip::address &local) {
-    return is_internet_peer(peer, local, interfaces::addresses(), default_gateways());
+    // Traffic of a tunnel comes from this computer's own addresses.
+    return (tunnel_host::any() && pairing::is_this_computer(peer)) || is_internet_peer(peer, local, interfaces::addresses(), default_gateways());
   }
 
   bool is_carrier_neighbor(const ip::address &peer, const ip::address &local) {

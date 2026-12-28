@@ -866,6 +866,23 @@ namespace {
     }
   }
 
+  TEST_F(AccountTest, RingHandsOnTheTunnelThatTheDeviceAsksFor) {
+    ASSERT_NO_FATAL_FAILURE(join());
+    auto member = format::member_t {.private_key = format::from_hex(json::parse(content())["private_key"].get<std::string>(), 32).value(), .key = signing_public(owner.account_key), .list = owner.list};
+    const json tunnel {{"key", "anything"}};
+    EXPECT_EQ(format::judge_request(member, now.utc, owner.request({{"type", "ring"}, {"tunnel", tunnel}}, now.utc)).tunnel, tunnel);
+    EXPECT_TRUE(format::judge_request(member, now.utc, owner.request({{"type", "ring"}}, now.utc)).tunnel.is_null());
+  }
+
+  TEST_F(AccountTest, RingWithAMalformedTunnelIsAnsweredWithoutOne) {
+    ASSERT_NO_FATAL_FAILURE(join());
+    const auto envelope = mailbox.send(host_topic(), owner.request({{"type", "ring"}, {"tunnel", "nonsense"}}, now.utc));
+    ASSERT_TRUE(envelope);
+    const auto answer = read_answer(owner.private_key, owner.host, owner.id, *envelope);
+    EXPECT_EQ(answer["code"], "ring_ok");
+    EXPECT_FALSE(answer.contains("tunnel"));
+  }
+
   TEST_F(AccountTest, RingOfASwitchedOffClientIsRefused) {
     ASSERT_NO_FATAL_FAILURE(join());
     const auto uuid = nvhttp::find_client(owner.credentials.x509)->uuid;

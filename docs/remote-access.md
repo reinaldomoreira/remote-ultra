@@ -138,8 +138,8 @@ it on, and add the host by its VPN address.
 ## Account (not available yet)
 
 The desktop client, the Android app and the host's settings page have an optional account, hidden until
-[its server](../mailbox/README.md) is published. It helps your devices find each other; it opens no path through a router, so away from home you
-still need one of the ways above.
+[its server](../mailbox/README.md) is published. It helps your devices find each other, and
+can connect them [without open ports](#without-open-ports). Where that doesn't work, you still need one of the ways above.
 
 - **Create it** in the settings of the client or of the Android app, under *Account*. You get five words, to write on paper, and a recovery code, to
   print. There is no e-mail and no password, and nobody can give them to you again. Keep the two apart: whoever has both can
@@ -162,6 +162,18 @@ still need one of the ways above.
   through Android's own windows, which offer only places on the phone or on a USB stick, not a cloud.
 
 [What its server sees](../PRIVACY.md#the-optional-account-not-available-yet).
+
+### Without open ports
+
+When no address of the computer answers, a device of the account asks it for a direct connection: both send to each other at the
+same moment, so that each router takes the other's packets for answers.
+
+- **Turn it on** with *Allow connections from the internet* on the host, off by default. The router may refuse to open its ports.
+- **It counts as the internet,** although it reaches the host from the computer itself: the stream is always
+  encrypted, and new devices can't pair through it unless you allowed that. It never reaches the settings page.
+- **While one is open,** and for half a minute after it, programs on the host computer that connect to the host count as the internet too.
+- **It doesn't work** on networks that block UDP or, with IPv4, whose router uses another port for each destination, as some mobile
+  networks and offices do. A VPN does.
 
 ## Invitation links (not available yet)
 

@@ -15,13 +15,15 @@ struct ConnectionPath
         InternetIPv4,
         InternetIPv6,
         Vpn,
+        Tunnel, // see TunnelPath
         NotReachable, // every known address failed
     };
 
     Kind kind = Kind::NotChecked;
     QString vpnName; // empty if unknown
+    bool tunnelRefused = false; // if not reachable: TunnelPath::refused()
 
-    bool operator==(const ConnectionPath& other) const { return kind == other.kind && vpnName == other.vpnName; }
+    bool operator==(const ConnectionPath& other) const { return kind == other.kind && vpnName == other.vpnName && tunnelRefused == other.tunnelRefused; }
     bool operator!=(const ConnectionPath& other) const { return !(*this == other); }
 
     // The facts of the local interface that carries the traffic

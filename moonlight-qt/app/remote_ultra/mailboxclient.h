@@ -24,13 +24,21 @@ public:
 
     explicit MailboxClient(const QUrl& address, QObject* parent = nullptr);
 
-    // Always calls done later, with the status of the mailbox and the answer if it is 200, or with 0. With 429 the answer is
-    // what Retry-After says
+    // Always calls done later, with the status of the mailbox and the answer if it is 200, with 0 if nothing was sent, with
+    // -1 if no answer came after that, or with -2 if the answer isn't complete. With 429 the answer is what Retry-After says
     void post(const QString& topic, const QByteArray& envelope, std::function<void(int status, const QByteArray& answer)> done);
+
+    // Asks a host of the list at its own address, once more if its clock differs. device: our key, now: UTC seconds. done always
+    // gets a code: that of the host, or why there is none, with `unreached` if the question can't have got there,
+    // or `unanswered` if the mailbox said nothing, so that nobody knows
+    void ask(const AccountFormat::Secret& device, const QJsonObject& host, QJsonObject request, qint64 now,
+             std::function<void(const QJsonObject&)> done, bool again = false);
+    static QString statusCode(int status);
 
 private:
     const QUrl m_Address;
     QNetworkAccessManager m_Network;
+    int m_Posts = 0; // on their way
 };
 
 // Answers what comes to the address of a secret, until it is destroyed.

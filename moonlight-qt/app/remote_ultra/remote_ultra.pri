@@ -9,6 +9,11 @@ win32: LIBS += -lmsi # version and product of an update
 
 macx: LIBS += -framework ServiceManagement -framework Security # the host as a login item
 
+# Direct connections with no open ports. ENet is part of moonlight-common-c
+HEADERS += $$files($$PWD/../../../tunnel/*.h)
+SOURCES += $$files($$PWD/../../../tunnel/*.cpp)
+INCLUDEPATH += $$PWD/../../moonlight-common-c/moonlight-common-c/enet/include
+
 RESOURCES += $$PWD/remote_ultra.qrc
 
 # The product's name for the file properties on Windows, as $$brand.name

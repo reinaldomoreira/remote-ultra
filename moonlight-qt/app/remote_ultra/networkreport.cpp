@@ -31,6 +31,7 @@ static const QMap<Kind, QString> PATH_NAMES {
     { Kind::InternetIPv4, "ipv4" },
     { Kind::InternetIPv6, "ipv6" },
     { Kind::Vpn, "vpn" },
+    { Kind::Tunnel, "tunnel" },
     { Kind::NotReachable, "unreachable" },
 };
 
@@ -165,6 +166,15 @@ void NetworkReport::addUnreachable(bool continued)
     attempt.path = Kind::NotReachable;
     attempt.continued = continued;
     attempt.fail("looking for the computer", 0);
+    add(filePath(), attempt);
+}
+
+void NetworkReport::addTunnelFailure(int end)
+{
+    Attempt attempt;
+    attempt.time = QDateTime::currentSecsSinceEpoch();
+    attempt.path = Kind::Tunnel;
+    attempt.fail("opening a direct path", end);
     add(filePath(), attempt);
 }
 

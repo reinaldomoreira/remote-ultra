@@ -119,8 +119,10 @@ closed test on. "Collected" there means sent off the phone, also by a library, w
 - **To `stun.` and `android.conntest.moonlight-stream.org`:** the phone's internet address, as with any server, to find
   the address for connections from outside and to test ports. The form has no entry for an address in itself: it asks to
   declare the use. Ours derives neither a place nor an identity from it, and the user can turn it off.
+- **To `stun.cloudflare.com`,** only once the account is published and only with one: the phone's internet address and port,
+  to connect to a computer whose router opens no ports. The same reasoning applies.
 - **So the proposed answer** is that no data is collected or shared. You sign it, and Google holds you to it: read
-  Google's page first, and if in doubt about the two servers, declare more rather than less.
+  Google's page first, and if in doubt about these servers, declare more rather than less.
 
 ## Linux users
 

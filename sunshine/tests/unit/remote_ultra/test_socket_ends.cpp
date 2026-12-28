@@ -48,7 +48,7 @@ namespace {
     client.connect(acceptor.local_endpoint());
     const auto ends = remote_ultra::socket_ends(acceptor.accept());
     ASSERT_TRUE(ends);
-    EXPECT_TRUE(ends->remote.is_loopback());
+    EXPECT_TRUE(ends->remote.address().is_loopback());
     EXPECT_TRUE(ends->local.is_loopback());
   }
 
