@@ -16,6 +16,7 @@ import android.widget.Toast;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.remote_ultra.PortraitGamepad;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -138,6 +139,7 @@ public class VirtualController {
         elements.add(element);
         FrameLayout.LayoutParams layoutParams = new FrameLayout.LayoutParams(width, height);
         layoutParams.setMargins(x, y, 0, 0);
+        PortraitGamepad.place(context, element.elementId, layoutParams);
 
         frame_layout.addView(element, layoutParams);
     }
@@ -153,6 +155,9 @@ public class VirtualController {
     }
 
     public void refreshLayout() {
+        if (currentMode != ControllerMode.Active) {
+            VirtualControllerConfigurationLoader.saveProfile(this, context); // or turning the screen would lose the edits
+        }
         removeElements();
 
         DisplayMetrics screen = context.getResources().getDisplayMetrics();

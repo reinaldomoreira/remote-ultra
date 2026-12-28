@@ -13,12 +13,13 @@
 // and must stream through a tunnel; see tunnel-rig.mjs. It leaves firewall rules in the emulator, so it comes last there.
 // `--switch-to`, for our own app: `--entry` and it are monitors. Opens the first beside a running Desktop, changes to the
 // other from the stream menu and tries the rest of the menu.
-// `--test-app`, for our own app, with the app of the androidTest folder: also tries the clipboard, gestures and keyboards;
+// `--test-app`, for our own app, with the app of the androidTest folder: also turns a tablet with the gamepad on its
+// screen, and tries the clipboard, gestures and keyboards;
 // see e2e-android-clipboard.mjs, e2e-android-gestures.mjs and e2e-android-keyboard.mjs.
 // `--reopen`, for our own app, then checks that Desktop, and with `--switch-to` a monitor changed to, comes back after an
 // outage and on return to the app, and stays closed once its user or the host ended it. Last, it ends the phone's access
 // and checks that the app shows the host's reason, and that it goes away once the access is renewed.
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +73,16 @@ export function pictureBox(activity) {
   if (!box) return undefined;
   const [left, top, right, bottom] = box.slice(1).map(Number);
   return { left, top, width: right - left, height: bottom - top };
+}
+
+// The round buttons of the gamepad on the screen, from the same: left, top, right and bottom, A first.
+export function gamepadButtons(activity) {
+  return [...activity.matchAll(/\.DigitalButton\{[^}]*? (-?\d+),(-?\d+)-(-?\d+),(-?\d+)/g)].map((box) => box.slice(1).map(Number));
+}
+
+// Whether the last state of a gamepad that reached the host has a button down.
+export function buttonHeld(log) {
+  return /[1-9a-f]/i.test([...log.matchAll(/--begin controller packet--[\s\S]*?buttonFlags \[(\w+)\]/g)].pop()?.[1] ?? '');
 }
 
 const sessions = (log) => log.split('New streaming session started').length - 1;
@@ -303,6 +314,20 @@ async function main() {
   };
 
   const screenSize = (capture) => [capture.readUInt32LE(0), capture.readUInt32LE(4)];
+  const wholePicture = async (width, height, rotation) => {
+    const wanted = String(rotation ? [height, width] : [width, height]);
+    let seen;
+    await until(`the whole picture on ${width}x${height} turned to ${rotation}`, 30, () => {
+      const capture = adb('exec-out', 'screencap');
+      const turned = Number(/mOverrideDisplayInfo=.*?\brotation (\d)/.exec(shell('dumpsys display'))?.[1]);
+      const box = pictureBox(shell('dumpsys activity top'));
+      seen = { screen: String(screenSize(capture)), turned, box };
+      if (seen.screen !== wanted || turned !== rotation || !box) return false;
+      const at = (x, y) => pixel(capture, Math.round(box.left + box.width * x), box.top + y);
+      return box.width === screenSize(capture)[0] && Math.abs(box.width * 9 / 16 - box.height) <= 1
+        && isColor(at(0.1, 10), opt.color) && isColor(at(0.9, 10), opt.color) && isColor(at(0.1, -10), '000000');
+    }).catch((error) => { throw new Error(`${error.message}: ${JSON.stringify(seen)}`); });
+  };
   const turnLargeScreens = async () => {
     const free = shell('settings get system accelerometer_rotation').trim();
     try {
@@ -311,19 +336,7 @@ async function main() {
         shell(`wm size ${width}x${height}; wm density 160`);
         for (const rotation of [0, 1, 0]) {
           shell(`settings put system user_rotation ${rotation}`);
-          const wanted = String(rotation ? [height, width] : [width, height]);
-          const what = `the whole picture on ${width}x${height} turned to ${rotation}`;
-          let seen;
-          await until(what, 30, () => {
-            const capture = adb('exec-out', 'screencap');
-            const turned = Number(/mOverrideDisplayInfo=.*?\brotation (\d)/.exec(shell('dumpsys display'))?.[1]);
-            const box = pictureBox(shell('dumpsys activity top'));
-            seen = { screen: String(screenSize(capture)), turned, box };
-            if (seen.screen !== wanted || turned !== rotation || !box) return false;
-            const at = (x, y) => pixel(capture, Math.round(box.left + box.width * x), box.top + y);
-            return box.width === screenSize(capture)[0] && Math.abs(box.width * 9 / 16 - box.height) <= 1
-              && isColor(at(0.1, 10), opt.color) && isColor(at(0.9, 10), opt.color) && isColor(at(0.1, -10), '000000');
-          }).catch((error) => { throw new Error(`${error.message}: ${JSON.stringify(seen)}`); });
+          await wholePicture(width, height, rotation);
         }
       }
     } finally {
@@ -334,6 +347,63 @@ async function main() {
       return width > height && isColor(color(), opt.color);
     });
     console.log('phone: large screens turn freely and show the whole picture');
+  };
+
+  // While A is held, a tablet with the gamepad on its screen turns upright and back
+  const turnGamepad = async (hostLog) => {
+    const [width, height] = [800, 1280];
+    const held = () => buttonHeld(hostLog());
+    const buttons = (rotation) => until(`the gamepad turned to ${rotation}`, 30, () => {
+      const [right, bottom] = rotation ? [height, width] : [width, height];
+      const all = gamepadButtons(shell('dumpsys activity top'));
+      // Upright all are in the lower half; lying, A is in the upper one. New ones have no size at first
+      return all.length > 0 && all.every((box) => box[2] > box[0] && box[0] >= 0 && box[1] >= (rotation ? 0 : bottom / 2) && box[2] <= right && box[3] <= bottom)
+        && (!rotation || all[0][1] < bottom / 2) && all;
+    });
+    const free = shell('settings get system accelerometer_rotation').trim();
+    try {
+      shell(`settings put system accelerometer_rotation 0; settings put system user_rotation 1; wm size ${width}x${height}; wm density 160`);
+      for (const [from, to] of [[1, 0], [0, 1]]) {
+        const [[left, top, right, bottom]] = await buttons(from);
+        await sleep(3000); // Android gives touches to the turned window
+        const a = `${(left + right) >> 1} ${(top + bottom) >> 1}`;
+        let down = true;
+        const finger = new Promise((resolve) => {
+          execFile('adb', ['shell', `input swipe ${a} ${a} 25000`], { timeout: 60_000 }, () => { down = false; resolve(); });
+        });
+        await until(`the host gets A, turned to ${from}`, 10, held);
+        shell(`settings put system user_rotation ${to}`);
+        await until(`the host gets A released when turned to ${to}`, 12, () => !held());
+        if (!down) throw new Error('the finger was up before the screen turned');
+        if (to === 0) await wholePicture(width, height, to);
+        await finger;
+        if (held()) throw new Error('A stays held after the screen turned');
+      }
+
+      // A moved while editing, and the screen turned before the end of it: each window keeps its own places
+      const turn = async (rotation) => {
+        shell(`settings put system user_rotation ${rotation}`);
+        const [a] = await buttons(rotation);
+        await sleep(3000);
+        return a;
+      };
+      const [lying, upright] = [await turn(1), await turn(0)];
+      const edit = () => shell('input tap 50 50'); // the cogwheel: move, resize, done
+      edit();
+      const [x, y] = [(upright[0] + upright[2]) >> 1, (upright[1] + upright[3]) >> 1];
+      shell(`input swipe ${x} ${y} ${x - 100} ${y} 1000`);
+      const lyingAfter = await turn(1);
+      const moved = await turn(0);
+      if (String(lyingAfter) !== String(lying)) throw new Error(`an edit in portrait moved A in landscape: ${lying} to ${lyingAfter}`);
+      if (!(upright[0] - moved[0] > 50)) throw new Error(`the edit was lost when the screen turned: A from ${upright} to ${moved}`);
+      edit();
+      edit();
+      shell('wm size 768x1024');
+      await until('A is at its first place in a smaller window', 20, () => gamepadButtons(shell('dumpsys activity top'))[0]?.[0] === 592);
+    } finally {
+      shell(`wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation ${free}`);
+    }
+    console.log('phone: the gamepad turns with a large screen and lets go of its buttons');
   };
 
   const openPrivacyPolicy = async () => {
@@ -360,7 +430,7 @@ async function main() {
     const names = Array.from({ length: 60 }, (_, i) => `Filler ${String(i + 1).padStart(2, '0')}`);
     for (const name of names) await api('POST', 'apps', { name, index: -1 });
     shell(`am force-stop ${opt.package}`); // or a stream left for the settings would come back
-    shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+    shell(`am start -W --activity-clear-task -n ${opt.package}/com.limelight.PcView`); // the browser with the policy may be in the same task
     await tap('the host', 60, isHost);
     const first = () => dump().map(({ text }) => text).filter((text) => names.includes(text)).sort()[0];
     const free = shell('settings get system accelerometer_rotation').trim();
@@ -720,18 +790,19 @@ async function main() {
       if (problems.length) throw new Error(problems.join('; '));
       const ours = opt.package !== 'com.limelight';
       if (ours) await changeDisplay(hostLog);
+      const reopen = async (more) => {
+        shell(`am force-stop ${opt.package}`);
+        settings(more + PIP);
+        await sleep(3000); // the host notices, or its frames would count as the next stream's
+        shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+        await tap('the host', 60, isHost);
+        await open();
+      };
       let checkAgain;
       if (opt['test-app']) {
         await checkGestures({
           adb, shell, hostLog,
-          reopen: async (more) => {
-            shell(`am force-stop ${opt.package}`);
-            settings(more + PIP);
-            await sleep(3000); // the host notices, or its frames would count as the next stream's
-            shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
-            await tap('the host', 60, isHost);
-            await open();
-          },
+          reopen,
           resetZoom: async () => {
             await openMenu();
             await tap('Reset zoom', 20, is('Reset zoom'));
@@ -749,6 +820,10 @@ async function main() {
         launcher();
         await reopening(hostLog, api, Number(address.split(':')[1]), checkAgain);
         await guestEnds(api);
+      }
+      if (opt['test-app']) {
+        await reopen('<boolean name="checkbox_show_onscreen_controls" value="true"/>');
+        await turnGamepad(hostLog);
       }
       if (ours) {
         await openPrivacyPolicy();
