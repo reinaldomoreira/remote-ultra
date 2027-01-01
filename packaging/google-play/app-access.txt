@@ -1,6 +1,6 @@
 No account or password is needed. The app controls the user's own computer, so it needs one with our free host:
 
-1. On a Windows 10 or 11 PC (x64), install Remote Ultra from https://github.com/reinaldomoreira/remote-ultra/releases/latest and tick "Let this computer be controlled too". If Windows warns about the installer, choose "More info", then "Run anyway".
+1. On a Windows 10 or 11 PC (x64), install Remote Ultra from https://github.com/reinaldomoreira/remote-ultra/releases/latest open it, click "This computer" and then "Turn on". If Windows warns about the installer, choose "More info", then "Run anyway". When Windows asks for an administrator, answer "Yes".
 2. Put the phone on the same network and open the app. The PC appears in the list; if not, press + and type its IP address.
 3. Tap the PC. The app shows a 4-digit PIN. On the PC, click the pairing notification, type it and choose "My device: full control, always".
 4. Tap a monitor or "Desktop" to see and control the PC. Back opens the menu, with "Disconnect".

@@ -717,6 +717,8 @@
     "connections_none": "Nothing yet.",
     "connections_removed": "Removed",
     "connections_time": "Time",
+    "first_password": "These settings have no username and password yet. On the host computer, open \"This computer\" in the app and set the web page password. Then reload this page.",
+    "first_password_command": "Without the app, run this on the host computer with a username and a password of your own, and restart the host:",
     "invite": "Invitation link",
     "invite_cancel": "Cancel the link",
     "invite_cancel_desc": "Cancelling the link doesn't remove the guests that you approved. Remove them in Troubleshooting.",
@@ -935,8 +937,8 @@
   },
   "welcome": {
     "confirm_password": "Confirm password",
-    "create_creds": "These settings have no username and password yet. On the host computer, open \"This computer\" in Sunshine and set the web page password. Then reload this page.",
-    "create_creds_alert": "Without the app, run this on the host computer with a username and a password of your own, and restart the host:",
+    "create_creds": "Before Getting Started, we need you to make a new username and password for accessing the Web UI.",
+    "create_creds_alert": "The credentials below are needed to access Sunshine's Web UI. Keep them safe, since you will never see them again!",
     "greeting": "Welcome to Sunshine!",
     "login": "Login",
     "welcome_success": "This page will reload soon, your browser will ask you for the new credentials"

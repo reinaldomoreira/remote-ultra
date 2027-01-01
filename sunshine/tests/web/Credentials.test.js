@@ -128,6 +128,6 @@ it('the welcome page only tells where the first password comes from', () => {
   const page = mount(Welcome, { global: { mocks: { $t: key => key } } })
 
   expect(page.find('input, form, button').exists()).toBe(false)
-  expect(page.text()).toContain('welcome.create_creds')
+  expect(page.text()).toContain('remote_ultra.first_password')
   expect(page.text()).toContain('sunshine --creds <username> <password>')
 })
