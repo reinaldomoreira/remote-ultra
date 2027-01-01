@@ -383,6 +383,10 @@ protected:
     server->resource["^/unpair-all-test$"]["POST"] = confighttp::unpairAll;
     server->resource["^/update-client-test$"]["POST"] = confighttp::updateClient;
     server->resource["^/connections-test$"]["GET"] = confighttp::getConnections;
+    // With their real paths, which the app's rule for streams knows
+    server->resource["^/api/pin$"]["DELETE"] = confighttp::cancelPairing;
+    server->resource["^/api/clients/unpair$"]["POST"] = confighttp::unpair;
+    server->resource["^/api/clients/unpair-all$"]["POST"] = confighttp::unpairAll;
     remote_ultra::local_app::add_routes(*server);
     remote_ultra::local_app::data_dir_for_testing = test_web_dir;
     server->default_resource["GET"] = confighttp::getFallbackPage;
@@ -982,6 +986,20 @@ TEST_F(UnpairTest, TheAppCannotSetThePasswordWhileAStreamRuns) {
   const auto response = client->request("POST", "/api/remote-ultra/password", R"({"username":"a","password":"b"})", app_headers());
   EXPECT_EQ(response->status_code, "409 Conflict");
   EXPECT_EQ(config::sunshine.username, "testuser");
+}
+
+TEST_F(UnpairTest, TheAppChangesNothingElseWhileAStreamRuns) {
+  for (const auto *const path : {"/update-client-test", "/api/apps", "/permissions-test", "/unpair-test"}) {
+    EXPECT_EQ(client->request("POST", path, "{}", app_headers())->status_code, "409 Conflict") << path;
+  }
+  EXPECT_EQ(client->request("DELETE", "/pairing-test", "{}", app_headers())->status_code, "409 Conflict");
+}
+
+TEST_F(UnpairTest, TheAppCanTakeAccessAwayWhileAStreamRuns) {
+  EXPECT_NE(client->request("DELETE", "/api/pin", "{}", app_headers())->status_code, "409 Conflict");
+  EXPECT_EQ(client->request("POST", "/api/clients/unpair", nlohmann::json {{"uuid", guest_uuid}}.dump(), app_headers())->status_code, "200 OK");
+  ASSERT_GT(rtsp_stream::session_count(), 0);
+  EXPECT_EQ(client->request("POST", "/api/clients/unpair-all", "{}", app_headers())->status_code, "200 OK");
 }
 
 TEST_F(UnpairTest, TheAppLearnsThatAStreamRuns) {

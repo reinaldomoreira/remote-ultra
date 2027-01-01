@@ -6,6 +6,7 @@
 #include "../../tests_common.h"
 
 // standard includes
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -27,10 +28,12 @@ namespace {
     void SetUp() override {
       std::filesystem::create_directories(dir_ / "credentials");
       remote_ultra::local_app::data_dir_for_testing = dir_;
+      remote_ultra::local_app::drop_unused_key();  // Forgets the hash of an earlier test, as there is no file yet.
     }
 
     void TearDown() override {
       remote_ultra::local_app::data_dir_for_testing.clear();
+      remote_ultra::local_app::now_for_testing.reset();
       config::nvhttp.cert = certificate_;
       config::sunshine.bind_address = bind_address_;
       std::filesystem::remove_all(dir_);
@@ -38,6 +41,15 @@ namespace {
 
     void write_hash(const std::string &hash) const {
       std::ofstream {dir_ / "credentials" / "app_key"} << hash;
+    }
+
+    /// Set the host's clock.
+    static void set_minute(int minute) {
+      remote_ultra::local_app::now_for_testing = std::chrono::steady_clock::time_point {std::chrono::minutes {minute}};
+    }
+
+    bool has_file() const {
+      return std::filesystem::exists(dir_ / "credentials" / "app_key");
     }
 
     static bool is_allowed(const std::string &authorization, const std::string &remote = "127.0.0.1") {
@@ -92,6 +104,56 @@ TEST_F(LocalAppTest, OtherComputerIsRefused) {
 TEST_F(LocalAppTest, ForwardedRequestIsRefused) {
   write_hash(HASH);
   EXPECT_FALSE(remote_ultra::local_app::is_allowed(make_address("127.0.0.1"), make_address("127.0.0.1"), {{"Authorization", key_}, {"Via", "x"}}));
+}
+
+TEST_F(LocalAppTest, KeyThatIsNotUsedIsDeleted) {
+  set_minute(100);
+  write_hash(HASH);
+  remote_ultra::local_app::drop_unused_key();
+  set_minute(114);
+  remote_ultra::local_app::drop_unused_key();
+  EXPECT_TRUE(has_file());
+  set_minute(115);
+  remote_ultra::local_app::drop_unused_key();
+  EXPECT_FALSE(has_file());
+}
+
+TEST_F(LocalAppTest, OldKeyIsRefusedBeforeTheNextCheck) {
+  set_minute(100);
+  write_hash(HASH);
+  ASSERT_TRUE(is_allowed(key_));
+  set_minute(115);
+  EXPECT_FALSE(is_allowed(key_));
+  EXPECT_FALSE(has_file());
+}
+
+TEST_F(LocalAppTest, EachUseKeepsTheKey) {
+  write_hash(HASH);
+  for (const int minute : {100, 114, 128}) {
+    set_minute(minute);
+    EXPECT_TRUE(is_allowed(key_)) << minute;
+  }
+}
+
+TEST_F(LocalAppTest, WrongKeyDoesNotKeepTheRightOne) {
+  set_minute(100);
+  write_hash(HASH);
+  ASSERT_TRUE(is_allowed(key_));
+  set_minute(114);
+  EXPECT_FALSE(is_allowed("Bearer " + std::string(64, '1')));
+  set_minute(115);
+  EXPECT_FALSE(is_allowed(key_));
+}
+
+TEST_F(LocalAppTest, TimeStartsWhenTheHostFirstSeesTheKey) {
+  set_minute(100);
+  write_hash(std::string(64, 'a'));
+  remote_ultra::local_app::drop_unused_key();
+  set_minute(114);
+  write_hash(HASH);
+  remote_ultra::local_app::drop_unused_key();
+  set_minute(128);
+  EXPECT_TRUE(is_allowed(key_));
 }
 
 TEST_F(LocalAppTest, LinkHasTheAddressAndTheCertificate) {

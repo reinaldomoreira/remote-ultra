@@ -16,9 +16,12 @@ The app needs no username and password. It uses a key that it makes on each run:
   `credentials/app_key` in the settings folder, and the request comes from the same computer without a proxy.
   Otherwise the answer is 401. On Windows only administrators can write that file: `tools\remote_ultra_host.exe` does it.
 
-The key opens every route here. `POST /api/pin` and
-`POST /api/remote-ultra/password` answer it with 409 while a stream runs, because whoever watches could let more
-devices in.
+The key opens every route here. The host forgets a key that has not been used for 15 minutes; the app then needs
+permission again.
+
+While a stream runs, every request with the key gets 409, except `GET`, `DELETE /api/pin`, `/api/clients/unpair` and
+`/api/clients/unpair-all`. This only keeps whoever streams from using the app's screen to let more devices in. It is no
+protection against somebody with full control of this computer, who has other ways.
 
 ## CSRF Protection
 
