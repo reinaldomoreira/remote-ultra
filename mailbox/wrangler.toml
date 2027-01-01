@@ -1,7 +1,8 @@
 name = "mailbox"
 main = "worker.mjs"
 compatibility_date = "2026-04-07" # from here on the platform answers a WebSocket's close by itself
-workers_dev = true
+routes = [{ pattern = "remote-ultra.reinaldomoreira.com.br", custom_domain = true }] # released programs keep this address
+workers_dev = false
 preview_urls = false
 
 [observability]

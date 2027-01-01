@@ -1,0 +1,27 @@
+Use your Windows, Mac or Linux computer from your phone or tablet, for games and for work. Remote Ultra streams its screen with low delay and sends back your touches, keys and gamepad.
+
+It needs the free Remote Ultra host on the computer. Download it from https://github.com/reinaldomoreira/remote-ultra and pair once with a PIN. It also works with computers that run Sunshine.
+
+FOR WORK
+- Choose which monitor of the computer to see, and change it during the stream
+- Gestures made for a desktop: scroll, right click, drag and zoom
+- A bar with the keys that a phone lacks, such as Ctrl, Alt, Esc and the arrows
+- Copy text and images on one side and paste them on the other
+- On tablets and open foldables, the stream turns with the device
+
+FOR GAMES
+- Up to 4K and 120 frames per second, if your computer, network and device can do it
+- Bluetooth and USB gamepads, or a gamepad on the screen
+- H.264, HEVC and AV1 video, and HDR on devices that support it
+
+FREE, WITHOUT CATCHES
+- No ads, purchases, subscription or account
+- Picture, sound and keys go straight between your devices
+- Open source, under the GPL-3.0 license
+
+GOOD TO KNOW
+- Away from home you need a VPN, or open ports on your router
+- A Windows computer needs the free ViGEmBus driver for gamepads. Mac computers do not take gamepads yet
+- Use a 5 GHz Wi-Fi network for the best picture, and a cable for the computer
+
+Remote Ultra is a modified version of Moonlight for Android, by the Moonlight contributors. It is not affiliated with them.

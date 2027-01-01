@@ -1,0 +1,27 @@
+Use seu computador Windows, Mac ou Linux pelo celular ou tablet, para jogar e trabalhar. O Remote Ultra transmite a tela com pouco atraso e envia de volta seus toques, teclas e controle.
+
+Ele precisa do host gratuito do Remote Ultra no computador. Baixe em https://github.com/reinaldomoreira/remote-ultra e emparelhe uma vez com um PIN. Também funciona com computadores que usam o Sunshine.
+
+PARA TRABALHAR
+- Escolha qual monitor do computador ver e troque durante a transmissão
+- Gestos feitos para a área de trabalho: rolar, clicar com o botão direito, arrastar e ampliar
+- Uma barra com as teclas que faltam no celular, como Ctrl, Alt, Esc e as setas
+- Copie textos e imagens de um lado e cole do outro
+- Em tablets e dobráveis abertos, a transmissão gira junto com o aparelho
+
+PARA JOGAR
+- Até 4K e 120 quadros por segundo, se o computador, a rede e o aparelho derem conta
+- Controles Bluetooth e USB, ou um controle na tela
+- Vídeo H.264, HEVC e AV1, e HDR nos aparelhos compatíveis
+
+GRÁTIS DE VERDADE
+- Sem anúncios, compras, assinatura ou conta
+- Imagem, som e teclas vão direto de um aparelho seu para o outro
+- Código aberto, sob a licença GPL-3.0
+
+BOM SABER
+- Fora de casa, você precisa de uma VPN ou de portas abertas no roteador
+- Um computador Windows precisa do driver gratuito ViGEmBus para controles. Computadores Mac ainda não aceitam controles
+- Para a melhor imagem, use Wi-Fi de 5 GHz no celular e cabo no computador
+
+O Remote Ultra é uma versão modificada do Moonlight para Android, dos colaboradores do Moonlight, e não tem vínculo com eles.

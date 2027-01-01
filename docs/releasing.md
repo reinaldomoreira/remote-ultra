@@ -32,7 +32,8 @@ user's computer. Windows and macOS each have a feed of their own in the release,
 **A new Fedora** comes out twice a year, and the `.rpm` is for one version: change the image in `packaging/linux/image.sh` and
 the stock package beside `fedora` in `ci.yaml`, and the number in the README and the roadmap. `sunshine/scripts/linux_build.sh` must know that version; an upstream sync brings it.
 
-Windows and macOS installers are not signed yet: the certificates are still to be chosen. Without one, each update takes Screen
+Windows and macOS installers are not signed yet. Windows: after the first release, apply to SignPath ([policy](signing.md)).
+macOS: no certificate for now, the owner's decision of January 2027. Without one, each update takes Screen
 Recording and Accessibility from the macOS host, and the app says so before. Signed with the same certificate every time, it
 keeps them. For that, not for opening without a warning, one that we make ourselves is enough (tried on macOS 26). The update from the last
 unsigned version to the first signed one, and any change of certificate, still takes them; at a change the app does not warn.
@@ -40,7 +41,7 @@ unsigned version to the first signed one, and any change of certificate, still t
 ## The invitation page
 
 `docs/invite/index.html` is what an invitation link opens. It is not published, and without its address the feature stays hidden.
-Once the product's name is final, since installed hosts keep the address: *Settings > Pages > Deploy from a branch*, `main`, folder
+Installed hosts keep the address, so choose it for good: *Settings > Pages > Deploy from a branch*, `main`, folder
 `/docs`. Open `https://<owner>.github.io/<repository>/invite/`, and put that address in `packaging/brand.json` with a PR.
 
 ## Google Play
@@ -66,7 +67,9 @@ December 2026.
    the *Play app signing* page and give Google a copy of the key in `ANDROID_KEYSTORE` (RSA, 2048 bits or more, valid
    beyond October 2033). It can't be taken back, and Google recommends a separate key for uploads
    ([details](https://support.google.com/googleplay/android-developer/answer/9842756)).
-4. **Fill in the store page:** icon of 512 x 512, feature graphic of 1024 x 500, short and full description, and screenshots
+4. **Fill in the store page** with the files of [`packaging/google-play`](../packaging/google-play): name, descriptions and
+   screenshots in English and Portuguese, icon and feature graphic. The screenshots come from `tooling/e2e-android.mjs --shots`,
+   on an emulator. Google asks for these
    ([Play Console requirements](https://support.google.com/googleplay/android-developer/answer/9866151#screenshots),
    [capture guide](https://developer.android.com/google/play/requirements/screenshots-android-cli)). The store page may not
    use Moonlight's name or icon as ours; crediting it is right.
@@ -104,7 +107,7 @@ December 2026.
 |---|---|
 | Privacy policy | `https://github.com/reinaldomoreira/remote-ultra/blob/main/PRIVACY.md`. The app links it in *Settings > About*. The contact it gives is the issue page; if Google wants an e-mail address, it is the one from step 1 |
 | Ads | None |
-| Sign-in details (app access) | No account, but the app does nothing without a computer: tell the reviewers that they need the host, where to download it, and how to pair |
+| Sign-in details (app access) | No account, but the app does nothing without a computer: give the reviewers the text of [`app-access.txt`](../packaging/google-play/app-access.txt) |
 | Local network permission | None while the app targets Android 16. Once it targets Android 17 ([when](../moonlight-android/app/remote_ultra.gradle)), [required](https://support.google.com/googleplay/android-developer/answer/16909972) from 25 August 2027. Core function: it finds the user's own computers and streams from them. Android's device picker is not enough, as the app also connects again by itself, takes an address typed by hand and wakes computers |
 | Target audience | 18 and over is the simplest: groups with children bring the rules for families |
 | Content rating | The questionnaire asks for an e-mail address and the kind of app. A tool; no content of its own, no purchases, no contact between strangers. What it shows comes from the user's own computer. Answer again when a feature changes this |

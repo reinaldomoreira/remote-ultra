@@ -2,7 +2,7 @@
 
 The **single instruction file for every AI tool and contributor** (Claude Code, Gemini/Antigravity, Codex, Copilot, Cursor…). Tool-specific notes are in §8; do not create per-tool rule files — `CLAUDE.md` only imports this one.
 
-**remote-ultra** (working name): free, open-source remote desktop for games and work. Low-latency streaming, several monitors and virtual displays on every host, macOS included. Built on forks of Sunshine (host) and Moonlight (client). License: GPL-3.0, inherited from both.
+**Remote Ultra** (`remote-ultra`): free, open-source remote desktop for games and work. Low-latency streaming, several monitors and virtual displays on every host, macOS included. Built on forks of Sunshine (host) and Moonlight (client). License: GPL-3.0, inherited from both.
 
 ## 1. Working principles
 

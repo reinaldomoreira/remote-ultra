@@ -16,13 +16,18 @@ prints `listening on http://127.0.0.1:<port>` and runs until its input closes.
 
 ## Publishing it (only the owner)
 
-1. Make a free Cloudflare account and choose its `workers.dev` name. No card and no domain are needed. The free plan stops
-   when its daily requests are used up instead of costing money.
-2. In this folder: `npx wrangler@4 login`, then `npx wrangler@4 deploy` (4.36 or later). It prints the address,
-   `https://mailbox.<your name>.workers.dev`.
-3. Check it, see below. Then put the address, without a path or a slash at the end, in `mailbox` of `packaging/brand.json`,
-   in a PR of its own. The next release shows the account. **Released programs keep this address**: a domain of your own,
-   added to the Worker before that PR, lets you move the server later.
+Its address is `remote-ultra.reinaldomoreira.com.br` (`routes` in `wrangler.toml`). **Released programs keep this address**:
+a domain of our own lets the server move later, and losing the domain would break the account for everyone.
+
+1. Make a free Cloudflare account, without a card. The free plan stops when its daily requests are used up instead of
+   costing money.
+2. Add `reinaldomoreira.com.br` there with the free plan. Cloudflare copies the DNS records that it finds: compare them with
+   those at registro.br before the next step, and set the ones of GitHub Pages to *DNS only*. A missing record takes that site down.
+3. At registro.br, replace the DNS servers with the two that Cloudflare shows. The domain has DNSSEC now: its old DS record
+   must be gone at registro.br, or the whole domain stops resolving. Wait until Cloudflare says *Active*.
+4. In this folder: `npx wrangler@4 login`, then `npx wrangler@4 deploy` (4.36 or later). `--dry-run` checks the files only.
+5. Check it, see below. Then put `https://remote-ultra.reinaldomoreira.com.br`, without a slash at the end, in `mailbox` of
+   `packaging/brand.json`, in a PR of its own. The next release shows the account.
 
 Publishing again closes every connection; the hosts come back within minutes. To stop it: `npx wrangler@4 delete`. The
 programs then behave as without a mailbox, and saved addresses keep working.
