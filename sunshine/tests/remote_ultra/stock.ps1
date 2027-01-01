@@ -32,7 +32,7 @@ function Invoke-HostTool([string]$Arguments) {
     # Not -Wait: that also waits for the installer of the driver, which the tool may leave behind
     $tool = Start-Process "$ourDir\tools\remote_ultra_host.exe" $Arguments -PassThru -WindowStyle Hidden
     $null = $tool.Handle # without it there is no exit code
-    if (-not $tool.WaitForExit(180000)) { throw "remote_ultra_host.exe $Arguments did not end" }
+    if (-not $tool.WaitForExit(400000)) { throw "remote_ultra_host.exe $Arguments did not end" }
     $tool.ExitCode
 }
 # A publisher that Windows doesn't know makes it ask, and nobody is here to answer

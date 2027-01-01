@@ -220,10 +220,10 @@ stops you from starting Sunshine while ours runs: connections then fail at rando
 *Sunshine Service* on again as above. Uninstalling an older build of ours takes the virtual display driver with it: run
 `tools\remote_ultra_vdd.exe install` in our installation folder as administrator to get it back.
 
-If the copy failed (the log in `C:\Windows\Logs\Sunshine\install` says so), for example because a file was in use: stop our service, delete `config` in our installation folder and run
-`scripts\import-stock-config.ps1` there as administrator. The copy also refuses a Sunshine that ordinary Windows users can change,
-for example in a folder directly under `D:\`; if you trust its settings, add `-Source <Sunshine's folder>`.
-If turning control on failed, delete `config` too before you try again, or the first copy stays.
+If the copy fails, for example because a file is in use, control stays off and Sunshine goes on as before. To see why, run
+`tools\remote_ultra_host.exe on --replace-stock` in our installation folder from a console with administrator rights. The copy also
+refuses a Sunshine that ordinary Windows users can change, for example in a folder directly under `D:\`; if you trust its settings,
+stop it, run `scripts\import-stock-config.ps1 -Source <Sunshine's folder>` there as administrator and turn control on again.
 
 ## Installers
 
@@ -239,8 +239,8 @@ start /wait msiexec /i <file> /qn
 ```
 
 - Without the second line, control stays as it was: off in a new installation. `off` instead of `on` turns it off.
-- `on` ends with 0 if it worked, 1 if it failed and put everything back, 2 if it was called wrongly and 3 if Sunshine is in the
-  way: `on --replace-stock` copies its settings and turns it off.
+- `on` ends with 0 if the host works, 1 if it failed and put everything back, 2 if it was called wrongly, 3 if Sunshine is in the
+  way (`on --replace-stock` copies its settings and turns it off) and 4 if it failed and could not put everything back.
 - `on` may leave a question of Windows on the screen, about the publisher of the virtual display driver. Without an answer only
   virtual monitors are missing.
 - `CONTACT_INTERNET=0` after `/qn` is the no to servers on the internet. With the same version already installed it is

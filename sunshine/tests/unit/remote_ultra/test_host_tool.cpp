@@ -74,4 +74,20 @@ TEST(HostToolStock, IsInTheWayUnlessStoppedAndDisabled) {
   EXPECT_TRUE(is_in_the_way({SERVICE_DISABLED, false, true}));
   EXPECT_FALSE(is_in_the_way({SERVICE_DISABLED, false, false}));
 }
+
+TEST(HostToolPorts, HostWithAllItsPortsServes) {
+  EXPECT_TRUE(is_serving({47984, 47989, 47990, 48010}, {135, 445}));
+  EXPECT_TRUE(is_serving({50, 1029, 1034, 1035, 1055}, {}));
+}
+
+TEST(HostToolPorts, HostWithoutOneOfItsPortsDoesNotServe) {
+  EXPECT_FALSE(is_serving({}, {}));
+  EXPECT_FALSE(is_serving({47984, 47990, 48010}, {47989}));
+  EXPECT_FALSE(is_serving({47984, 47989, 47990}, {}));
+}
+
+TEST(HostToolPorts, PortSharedWithAnotherProgramDoesNotServe) {
+  EXPECT_FALSE(is_serving({47984, 47989, 47990, 48010}, {47989}));
+  EXPECT_FALSE(is_serving({}, {47984, 47989, 47990, 48010}));
+}
 #endif
