@@ -1,6 +1,6 @@
 /**
  * @file src/remote_ultra/first_run.h
- * @brief Who may create the first web UI credentials.
+ * @brief Where the first web UI credentials come from, and which requests are from the host itself.
  */
 #pragma once
 
@@ -10,9 +10,9 @@
 
 namespace remote_ultra::first_run {
   constexpr auto REFUSED_MESSAGE =
-    "For security, the first username and password can only be created on the host computer itself. "
-    "On that computer, choose \"Open Sunshine\" in the tray menu, or run "
-    "\"sunshine --creds <username> <password>\" and restart Sunshine. Then reload this page.";  ///< Tells a refused user what to do.
+    "For security, the first username and password can't be created here. On the host computer, open "
+    "\"This computer\" in " PROJECT_NAME " and set the web page password, or run "
+    "\"sunshine --creds <username> <password>\" and restart the host. Then reload this page.";  ///< Tells a refused user what to do.
 
   /**
    * @brief Check whether a request comes from the host itself.
@@ -20,7 +20,7 @@ namespace remote_ultra::first_run {
    * @param remote Address of the peer.
    * @param local Address the peer connected to.
    * @param headers Request headers; a forwarding header means the peer is only a proxy.
-   * @return `true` when the request may create the first credentials.
+   * @return `true` when it does.
    */
   bool is_from_host(const boost::asio::ip::address &remote, const boost::asio::ip::address &local, const SimpleWeb::CaseInsensitiveMultimap &headers);
 }  // namespace remote_ultra::first_run

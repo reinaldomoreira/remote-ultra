@@ -63,6 +63,7 @@
 #include "remote_ultra/first_run.h"
 #include "remote_ultra/invite.h"
 #include "remote_ultra/linux/clipboard_portal.h"
+#include "remote_ultra/local_app.h"
 #include "remote_ultra/reachability.h"
 #include "rtsp.h"
 #include "sunshine/update_defaults.h"
@@ -578,7 +579,7 @@ namespace confighttp {
     BOOST_LOG(debug) << "DESTINATION :: "sv << request->path;
 
     for (auto &[name, val] : request->header) {
-      BOOST_LOG(debug) << name << " -- " << (name == "Authorization" ? "CREDENTIALS REDACTED" : val);
+      BOOST_LOG(debug) << name << " -- " << (boost::iequals(name, "Authorization") ? "CREDENTIALS REDACTED" : val);
     }
 
     BOOST_LOG(debug) << " [--] "sv;
@@ -734,6 +735,15 @@ namespace confighttp {
       BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
       response->write(SimpleWeb::StatusCode::client_error_forbidden);
       return false;
+    }
+
+    // Whatever arrives under the base path came through a proxy, which hides where it really came from.
+    if (remote_ultra::local_app::has_key(request->header)) {
+      const bool allowed = web_ui_base_path_of(request->path).empty() && remote_ultra::local_app::is_allowed(request->remote_endpoint().address(), request->local_endpoint().address(), request->header);
+      if (!allowed) {
+        send_unauthorized(response, request);
+      }
+      return allowed;
     }
 
     // If credentials are shown, redirect the user to a /welcome page
@@ -1991,7 +2001,7 @@ namespace confighttp {
    * }
    * @endcode
    *
-   * While no credentials exist, only a request from the host itself is accepted; any other gets 403.
+   * While no credentials exist, the answer is 403: the first ones come from the app on the host or from `--creds`.
    *
    * @api_examples{/api/password|:| POST|:| {"currentUsername":"admin","currentPassword":"admin","newUsername":"admin","newPassword":"admin","confirmNewPassword":"admin"}}
    */
@@ -1999,12 +2009,9 @@ namespace confighttp {
     if (!check_content_type(response, request, "application/json")) {
       return;
     }
-    if (!config::sunshine.username.empty() && !authenticate(response, request)) {
-      return;
-    }
-    // Whatever arrives under the base path came through a proxy, which hides where it really came from.
-    if (config::sunshine.username.empty() && (!web_ui_base_path_of(request->path).empty() || !remote_ultra::first_run::is_from_host(request->remote_endpoint().address(), request->local_endpoint().address(), request->header))) {
-      BOOST_LOG(warning) << "Web UI: ["sv << net::addr_to_normalized_string(request->remote_endpoint().address()) << "] -- refused to create the first credentials from another computer"sv;
+    // The first ones come only from the app or from --creds: here any program on this computer could choose them.
+    if (config::sunshine.username.empty()) {
+      BOOST_LOG(warning) << "Web UI: ["sv << net::addr_to_normalized_string(request->remote_endpoint().address()) << "] -- refused to create the first credentials"sv;
       constexpr auto code = SimpleWeb::StatusCode::client_error_forbidden;
       nlohmann::json tree;
       tree["status_code"] = code;
@@ -2016,6 +2023,9 @@ namespace confighttp {
         {"Content-Security-Policy", "frame-ancestors 'none';"}
       };
       response->write(code, tree.dump(), headers);
+      return;
+    }
+    if (!authenticate(response, request)) {
       return;
     }
 
@@ -2046,7 +2056,7 @@ namespace confighttp {
         errors.emplace_back("Invalid Username");
       } else {
         auto hash = util::hex(crypto::hash(password + config::sunshine.salt)).to_string();
-        if (config::sunshine.username.empty() || (boost::iequals(username, config::sunshine.username) && hash == config::sunshine.password)) {
+        if (boost::iequals(username, config::sunshine.username) && hash == config::sunshine.password) {
           if (newPassword.empty() || newPassword != confirmPassword) {
             errors.emplace_back("Password Mismatch");
           } else {
@@ -2164,7 +2174,7 @@ namespace confighttp {
    * @endcode
    * `access` (`view`, `gamepad` or `full`) and `expires_in` (seconds from now, 0 for no end) are optional: without both,
    * a client that was paired before keeps its access and a new one gets full access with no end. A request that came
-   * through an invitation link needs both.
+   * through an invitation link needs both. While a stream runs, a request with the key of the app gets 409.
    *
    * @api_examples{/api/pin|:| POST|:| {"pairing_id":"0123456789abcdef0123456789abcdef","pin":"1234","name":"My PC"}}
    */
@@ -2173,6 +2183,9 @@ namespace confighttp {
       return;
     }
     if (!authenticate(response, request)) {
+      return;
+    }
+    if (remote_ultra::local_app::refuse_pairing(response, request)) {
       return;
     }
 
@@ -2828,6 +2841,7 @@ namespace confighttp {
     };
     remote_ultra::account::add_routes(server);
     remote_ultra::invite::add_routes(server);
+    remote_ultra::local_app::add_routes(server);
 
     // static/dynamic resources
     server.resource[web_ui_route("^/images/sunshine.ico$")]["GET"] = getFaviconImage;
@@ -2860,6 +2874,7 @@ namespace confighttp {
         platf::set_thread_name("confighttp::tcp");
         https_server->start([&display_addr](const unsigned short port) {
           BOOST_LOG(info) << "Configuration UI available at [https://"sv << display_addr << ":" << port << "]";
+          remote_ultra::local_app::write_link(port);
         });
       } catch (boost::system::system_error &err) {
         // It's possible the exception gets thrown after calling server->stop() from a different thread
