@@ -8,7 +8,6 @@
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QRandomGenerator>
-#include <QSslConfiguration>
 #include <QTimer>
 
 #define READ_TIMEOUT_MS 5000
@@ -62,9 +61,7 @@ void HostLink::request(const QByteArray& verb, const QString& path, const QJsonO
     QUrl url = host.url;
     url.setPath(path);
     QNetworkRequest request(url);
-    QSslConfiguration tls = QSslConfiguration::defaultConfiguration();
-    tls.setCaCertificates({ host.certificate });
-    request.setSslConfiguration(tls);
+    request.setSslConfiguration(NvHTTP::getSslConfig(host.certificate));
     request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)

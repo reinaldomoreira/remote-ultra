@@ -52,8 +52,7 @@ class TestThisComputer : public QObject
     {
         HostActions actions;
         const auto system = m_System; // shared: a thread may outlive the test
-        actions.state = [system] { return system->state.load(); };
-        actions.isRunning = [system] { return system->running.load(); };
+        actions.status = [system] { return HostControl::Status { system->state, system->running }; };
         actions.isStockActive = [system] { return system->stock.load(); };
         actions.turnOn = [system](bool replace, const QByteArray&) {
             system->turnedOn++;
@@ -105,7 +104,7 @@ private slots:
         };
         m_Host->onRequest = [this](const FakeHost::Request& request) {
             if (!m_System->knowsTheApp) {
-                return FakeHost::answer("401 Unauthorized", {});
+                return FakeHost::answer("401 Unauthorized", "WWW-Authenticate: Basic realm=\"Sunshine\", charset=\"UTF-8\"\r\n");
             }
             const QByteArray answer = m_Answers.value(request.line, "404 Not Found");
             return answer.startsWith('{') ? FakeHost::answer("200 OK", "Content-Type: application/json\r\n", answer) : FakeHost::answer(answer, {});
@@ -159,6 +158,51 @@ private slots:
         app.request("POST", "/api/pin", { { "pin", "1234" } }, [&status](int code, const QJsonObject&) { status = code; });
         QTRY_COMPARE(status, 0);
         QVERIFY(m_Host->requests.isEmpty());
+    }
+
+    void certificateFromAnAuthorityIsPinnedToo()
+    {
+        m_Host->certificate = certificate(m_Keys, 3, "DNS:pc", newKeyPair());
+        writeLink(m_Host->url(), m_Host->certificate);
+        int status = -1;
+        HostLink app(m_Dir->path());
+        app.request("GET", "/api/pin", {}, [&status](int code, const QJsonObject&) { status = code; });
+        QTRY_COMPARE(status, 200);
+
+        writeLink(m_Host->url(), certificate(m_Keys, 4, "DNS:pc", newKeyPair()));
+        status = -1;
+        app.request("GET", "/api/pin", {}, [&status](int code, const QJsonObject&) { status = code; });
+        QTRY_COMPARE(status, 0);
+        QCOMPARE(m_Host->requests.size(), 1);
+    }
+
+    // The host asks for a login as a browser understands it
+    void refusedKeyIsSentOnce()
+    {
+        m_System->knowsTheApp = false;
+        int status = -1;
+        HostLink app(m_Dir->path());
+        app.request("GET", "/api/pin", {}, [&status](int code, const QJsonObject&) { status = code; });
+        QTRY_COMPARE(status, 401);
+        QCOMPARE(m_Host->requests.size(), 1);
+    }
+
+    void exitCodeOfTheHelperIsUnderstood_data()
+    {
+        QTest::addColumn<uint>("code");
+        QTest::addColumn<int>("result");
+        QTest::newRow("done") << 0u << int(Result::Done);
+        QTest::newRow("failed") << 1u << int(Result::Failed);
+        QTest::newRow("never set up") << 2u << int(Result::Failed);
+        QTest::newRow("stock") << 3u << int(Result::StockInTheWay);
+        QTest::newRow("not restored") << 4u << int(Result::NotRestored);
+        QTest::newRow("crashed") << 0xC0000005u << int(Result::Failed);
+    }
+
+    void exitCodeOfTheHelperIsUnderstood()
+    {
+        QFETCH(uint, code);
+        QTEST(int(HostControl::helperResult(code)), "result");
     }
 
     void keyStaysWithTheHostThatRedirects()
@@ -307,10 +351,19 @@ private slots:
         m_System->knowsTheApp = false;
         ThisComputer computer(m_Dir->path(), actions(true));
         computer.watch(true);
-        QTRY_VERIFY(!m_Host->requests.isEmpty());
-        QTRY_COMPARE(computer.state(), "on");
+        QTRY_COMPARE(m_Host->requests.size(), 1);
         QVERIFY(!computer.allowed());
         QCOMPARE(m_System->allowed.load(), 0);
+
+        // Nor is the key that was refused sent again
+        computer.turnOff();
+        QTRY_COMPARE(computer.state(), "off");
+        m_System->state = State::On;
+        QTRY_COMPARE(computer.state(), "on");
+        computer.watch(false);
+        computer.watch(true);
+        QCOMPARE(m_Host->requests.size(), 1);
+
         computer.allow();
         QTRY_VERIFY(computer.allowed());
         QCOMPARE(m_System->allowed.load(), 1);

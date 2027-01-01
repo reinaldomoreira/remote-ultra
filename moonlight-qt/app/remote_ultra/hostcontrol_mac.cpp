@@ -6,14 +6,9 @@
 
 #include <QDir>
 
-HostToggle::State HostControl::state()
+HostControl::Status HostControl::status()
 {
-    return HostToggle::state();
-}
-
-bool HostControl::isRunning()
-{
-    return HostToggle::isRunning();
+    return { HostToggle::state(), HostToggle::isRunning() };
 }
 
 bool HostControl::isStockActive()

@@ -19,10 +19,6 @@
 #define STOCK_SERVICE "SunshineService"
 // It waits for both services and the installation of the driver, and if something fails for their way back
 #define HELPER_TIMEOUT_MS (10 * 60 * 1000)
-// Its exit codes: tools/remote_ultra_host.h of the host
-#define HELPER_DONE 0
-#define HELPER_STOCK_IN_THE_WAY 3
-#define HELPER_NOT_RESTORED 4
 
 static const wchar_t* wide(const QString& text)
 {
@@ -115,32 +111,16 @@ static HostControl::Result runHelper(const QString& arguments)
     DWORD code = STILL_ACTIVE;
     const bool ended = WaitForSingleObject(info.hProcess, HELPER_TIMEOUT_MS) == WAIT_OBJECT_0 && GetExitCodeProcess(info.hProcess, &code);
     CloseHandle(info.hProcess);
-    if (!ended) {
-        return HostControl::Result::Failed;
-    }
-    switch (code) {
-    case HELPER_DONE:
-        return HostControl::Result::Done;
-    case HELPER_STOCK_IN_THE_WAY:
-        return HostControl::Result::StockInTheWay;
-    case HELPER_NOT_RESTORED:
-        return HostControl::Result::NotRestored;
-    default:
-        return HostControl::Result::Failed;
-    }
+    return ended ? HostControl::helperResult(code) : HostControl::Result::Failed;
 }
 
-HostToggle::State HostControl::state()
+HostControl::Status HostControl::status()
 {
     if (helper().isEmpty()) {
-        return HostToggle::State::Unavailable;
+        return {};
     }
-    return query(Brand::value("windowsService")).start == SERVICE_AUTO_START ? HostToggle::State::On : HostToggle::State::Off;
-}
-
-bool HostControl::isRunning()
-{
-    return query(Brand::value("windowsService")).running;
+    const Service service = query(Brand::value("windowsService"));
+    return { service.start == SERVICE_AUTO_START ? HostToggle::State::On : HostToggle::State::Off, service.running };
 }
 
 bool HostControl::isStockActive()

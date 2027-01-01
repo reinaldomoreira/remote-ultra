@@ -19,6 +19,20 @@ bool HostControl::writeKeyHash(const QString& dataDir, const QByteArray& keyHash
             file.write(keyHash) == keyHash.size() && file.commit();
 }
 
+HostControl::Result HostControl::helperResult(unsigned long code)
+{
+    switch (code) {
+    case 0:
+        return Result::Done;
+    case 3:
+        return Result::StockInTheWay;
+    case 4:
+        return Result::NotRestored;
+    default: // also 2: wrong arguments, or our service is not registered
+        return Result::Failed;
+    }
+}
+
 HostControl::Unit HostControl::parseUnit(const QByteArray& output)
 {
     Unit unit;

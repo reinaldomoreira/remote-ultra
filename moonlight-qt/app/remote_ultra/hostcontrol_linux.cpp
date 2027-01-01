@@ -26,28 +26,19 @@ static std::optional<QByteArray> systemctl(const QStringList& arguments)
     return process.readAllStandardOutput();
 }
 
-// Nothing unless our package brought both this app and the host
-static std::optional<HostControl::Unit> hostUnit()
+HostControl::Status HostControl::status()
 {
     const QString app = QCoreApplication::applicationDirPath();
     if (!app.startsWith("/opt/")) { // spares everyone else the call
-        return std::nullopt;
+        return {};
     }
     const auto output = systemctl({ "show", "-p", "UnitFileState,ActiveState,FragmentPath", HOST_UNIT });
-    const HostControl::Unit unit = HostControl::parseUnit(output.value_or(QByteArray()));
-    return Product::isLinuxHost(app, "/usr/bin/sunshine", unit.path) ? std::optional(unit) : std::nullopt;
-}
-
-HostToggle::State HostControl::state()
-{
-    const auto unit = hostUnit();
-    return !unit ? HostToggle::State::Unavailable : unit->enabled ? HostToggle::State::On : HostToggle::State::Off;
-}
-
-bool HostControl::isRunning()
-{
-    const auto unit = hostUnit();
-    return unit && unit->active;
+    const Unit unit = parseUnit(output.value_or(QByteArray()));
+    // Our package has to have brought both this app and the host
+    if (!Product::isLinuxHost(app, "/usr/bin/sunshine", unit.path)) {
+        return {};
+    }
+    return { unit.enabled ? HostToggle::State::On : HostToggle::State::Off, unit.active };
 }
 
 bool HostControl::isStockActive()

@@ -18,10 +18,12 @@ namespace HostControl
         StockInTheWay, // stock Sunshine is on this computer and uses the same ports. Nothing was changed
     };
 
-    HostToggle::State state();
-
-    // However it was started
-    bool isRunning();
+    struct Status
+    {
+        HostToggle::State state = HostToggle::State::Unavailable;
+        bool running = false; // however it was started
+    };
+    Status status();
 
     // Stock Sunshine runs or can start by itself. Always false outside Windows
     bool isStockActive();
@@ -38,6 +40,9 @@ namespace HostControl
 
     // For macOS and Linux, where the host's files belong to the user
     bool writeKeyHash(const QString& dataDir, const QByteArray& keyHash);
+
+    // What the exit code of the helper on Windows means: tools/remote_ultra_host.h of the host
+    Result helperResult(unsigned long code);
 
     // What `systemctl show` says about the host
     struct Unit

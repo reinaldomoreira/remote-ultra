@@ -69,10 +69,9 @@ void ThisComputer::refresh()
         return;
     }
     m_Refreshing = true;
-    runApart(this, [actions = m_Actions] { return std::pair(actions.state(), actions.isRunning()); },
-             [this, number = ++m_Refresh](const std::pair<HostToggle::State, bool>& found) {
+    runApart(this, m_Actions.status, [this, number = ++m_Refresh](const HostControl::Status& status) {
         if (number == m_Refresh) {
-            showLocal(found.first, found.second);
+            showLocal(status);
         }
     });
 }
@@ -83,8 +82,9 @@ void ThisComputer::endRefresh()
 }
 
 // What the system knows about the host
-void ThisComputer::showLocal(HostToggle::State state, bool running)
+void ThisComputer::showLocal(const HostControl::Status& status)
 {
+    const auto [state, running] = status;
     // One that was started by hand can be used too, and the person must be able to stop it here
     if (state == HostToggle::State::Unavailable || (state != HostToggle::State::On && !running)) {
         m_Starting = QDeadlineTimer();
@@ -111,18 +111,25 @@ void ThisComputer::showLocal(HostToggle::State state, bool running)
 
 void ThisComputer::askHost()
 {
+    if (m_Refused) {
+        m_Starting = QDeadlineTimer();
+        forget();
+        setState("on");
+        endRefresh();
+        return;
+    }
     const int number = m_Refresh;
     ask("GET", "/api/remote-ultra/password", {}, [this, number](int status, const QJsonObject& answer) {
         if (number != m_Refresh) {
             return;
         }
         if (status != 200) {
-            forget();
-            if (status == 401 && m_Actions.asksToAllow) {
-                m_Starting = QDeadlineTimer();
-                setState("on");
+            if (m_Refused) {
+                askHost();
+                return;
             }
-            else if (m_Starting.hasExpired()) {
+            forget();
+            if (m_Starting.hasExpired()) {
                 setState("noAnswer");
             }
             endRefresh();
@@ -239,6 +246,7 @@ void ThisComputer::turnOn(bool replaceStock)
         return !replaceStock && actions.isStockActive() ? HostControl::Result::StockInTheWay : actions.turnOn(replaceStock, hash);
     }, [this] {
         m_Starting.setRemainingTime(m_Actions.startTimeoutMs);
+        m_Refused = false;
     });
 }
 
@@ -253,7 +261,7 @@ void ThisComputer::turnOff()
 
 void ThisComputer::allow()
 {
-    work([actions = m_Actions, hash = m_Link.keyHash()] { return actions.allow(hash); }, [] {});
+    work([actions = m_Actions, hash = m_Link.keyHash()] { return actions.allow(hash); }, [this] { m_Refused = false; });
 }
 
 void ThisComputer::openApproval()
@@ -267,6 +275,7 @@ void ThisComputer::ask(const QByteArray& verb, const QString& path, const QJsonO
 {
     m_Link.request(verb, path, body, [this, verb, path, body, done](int status, const QJsonObject& answer) {
         if (status != 401 || m_Actions.asksToAllow) {
+            m_Refused = m_Refused || status == 401;
             done(status, answer);
             return;
         }

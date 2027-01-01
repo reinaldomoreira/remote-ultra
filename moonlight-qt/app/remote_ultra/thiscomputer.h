@@ -13,8 +13,7 @@
 // What ThisComputer needs from the system, for the tests to replace
 struct HostActions
 {
-    std::function<HostToggle::State()> state = HostControl::state;
-    std::function<bool()> isRunning = HostControl::isRunning;
+    std::function<HostControl::Status()> status = HostControl::status;
     std::function<bool()> isStockActive = HostControl::isStockActive;
     std::function<HostControl::Result(bool, const QByteArray&)> turnOn = HostControl::turnOn;
     std::function<HostControl::Result()> turnOff = HostControl::turnOff;
@@ -61,7 +60,7 @@ public:
     QVariantList devices() const { return m_Devices; }
     QString username() const { return m_Username; }
 
-    // Keeps everything up to date while the page is open
+    // Keeps everything up to date while the page is in sight
     Q_INVOKABLE void watch(bool on);
 
     Q_INVOKABLE void turnOn(bool replaceStock);
@@ -88,7 +87,7 @@ private:
     using Done = std::function<void(int status, const QJsonObject& answer)>;
 
     void refresh();
-    void showLocal(HostToggle::State state, bool running);
+    void showLocal(const HostControl::Status& status);
     void askHost();
     void endRefresh();
     void setState(const QString& state);
@@ -107,6 +106,7 @@ private:
     QDeadlineTimer m_Starting; // over, unless the host was just turned on
     int m_Refresh = 0; // its number. Another one means that what was asked no longer counts
     bool m_Refreshing = false;
+    bool m_Refused = false; // the host doesn't know the key. It is not sent again until an administrator agreed
 
     QString m_State = "unavailable";
     bool m_Allowed = false;
