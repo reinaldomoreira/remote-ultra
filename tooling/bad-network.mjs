@@ -79,8 +79,9 @@ function pipe(way) {
 
 // Starts the proxy. `conditions` ({ loss, kbps, delay }) may be changed while it runs.
 // `outages`: [{ after, length }] and `changes`: [{ after, kbps }], in ms from the first UDP packet, when a stream starts.
+// `to` gives the host's port for one of this proxy's, if they differ.
 // The result's `relay` is for programs that need no fixed port. Its `udpFromHost` has the ms that each UDP packet of the host took through the proxy, Infinity for a lost one.
-export async function startProxy({ tcp, udp, conditions = {}, outages = [], changes = [], seed = 1 }) {
+export async function startProxy({ tcp, udp, to: portOf = (port) => port, conditions = {}, outages = [], changes = [], seed = 1 }) {
   const links = [link(conditions, seed), link(conditions, seed + 1)];
   const [toHost, toClient] = links.map(pipe);
   const outage = (ms) => links.forEach((way) => way.outage(performance.now(), ms));
@@ -105,7 +106,7 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
     const sockets = new Set();
     // Without noDelay a small piece can wait 40 ms on Linux for the receiver to confirm the one before
     const server = createServer({ allowHalfOpen: true, noDelay: true }, (client) => {
-      const host = connect({ host: HOST, port, allowHalfOpen: true, noDelay: true });
+      const host = connect({ host: HOST, port: portOf(port), allowHalfOpen: true, noDelay: true });
       const join = (from, to, way) => {
         sockets.add(from);
         from.on('data', (data) => {
@@ -143,7 +144,7 @@ export async function startProxy({ tcp, udp, conditions = {}, outages = [], chan
         flow.bind(0, HOST);
         flows.set(key, flow);
       }
-      toHost.send(data.length, () => flow.send(data, port, HOST));
+      toHost.send(data.length, () => flow.send(data, portOf(port), HOST));
     });
     server.bind(port, LISTEN);
     await once(server, 'listening');
