@@ -6,3 +6,4 @@
 /*.md text eol=lf
 /packaging/** text eol=lf
 /packaging/**/*.png binary
+/packaging/**/*.jpg binary
