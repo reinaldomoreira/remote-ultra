@@ -5,6 +5,20 @@ Sunshine has a RESTful API which can be used to interact with the service.
 Unless otherwise specified, authentication is required for all API calls. You can authenticate using
 basic authentication with the admin username and password.
 
+## The app on the same computer
+
+The app needs no username and password. It uses a key that it makes on each run:
+
+- When it starts, the host writes `app_link.json` into its settings folder:
+  `{"url":"https://127.0.0.1:47990","certificate":"<PEM>"}`. The app accepts no other certificate.
+- The app sends `Authorization: Bearer <key>`, where the key is 32 random bytes as 64 lowercase hexadecimal digits.
+- The host accepts it when the SHA-256 of those 64 characters, also in lowercase hexadecimal, is in
+  `credentials/app_key` in the settings folder, and the request comes from the same computer without a proxy.
+  Otherwise the answer is 401. On Windows only administrators can write that file: `tools\remote_ultra_host.exe` does it.
+
+The key opens every route here. `POST /api/pin` answers it with 409 while a stream runs, because whoever watches could
+approve more devices.
+
 ## CSRF Protection
 
 State-changing API endpoints (POST, DELETE) are protected against Cross-Site Request Forgery (CSRF) attacks.
@@ -93,6 +107,14 @@ curl -u user:pass -H "X-CSRF-Token: your_token_here" \
 
 ## POST /api/password
 @copydoc confighttp::savePassword()
+
+## GET /api/remote-ultra/password
+Only for the key of the app. Returns the username of the web page, empty while there is none, and whether a stream
+runs: `{"status":true,"username":"","streaming":false}`.
+
+## POST /api/remote-ultra/password
+Only for the key of the app. Sets the username and the password of the web page, without asking for the old ones:
+`{"username":"admin","password":"secret"}`. Returns `{"status":true}`, or 400 when one of them is empty.
 
 ## POST /api/pin
 @copydoc confighttp::savePin()
