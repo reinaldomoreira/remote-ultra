@@ -151,7 +151,7 @@ Fedora and Arch get a package too, `remote-ultra-<version>-1.fc<number>.x86_64.r
 
 Not set up. Both need an account and a key of yours, so only you can do it; neither was tried.
 
-- **AUR** (Arch):
+- **AUR** (Arch): the `PKGBUILD` takes the client from the `.deb` of the same release, so keep that file there.
   1. Create an account on `aur.archlinux.org` and add your SSH key to it.
   2. After you publish a release, unpack its `remote-ultra-<version>-PKGBUILD.tar.gz` into a clone of
      `ssh://aur@aur.archlinux.org/remote-ultra.git`, commit and push. The first push creates the package.

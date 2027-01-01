@@ -1,5 +1,5 @@
 # Maintainer: @publisher@ <@homepage@>
-# Host and client for Arch Linux. The host is built from the source, the client is the release's AppImage, unpacked.
+# Host and client for Arch Linux. The host is built from the source, the client comes from the release's .deb.
 # build-arch.sh fills in the @names@.
 
 pkgname=@slug@
@@ -10,7 +10,7 @@ arch=('x86_64')
 url='@homepage@'
 license=('GPL-3.0-only')
 install=sunshine.install
-# The host's, then what the AppImage leaves to the system
+# The host's, then what the client leaves to the system
 depends=(
   'avahi'
   'curl'

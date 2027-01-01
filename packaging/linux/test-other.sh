@@ -69,12 +69,15 @@ install /packages/older/*
 [ -z "$(installed "$stock")" ] || fail 'stock Sunshine is still installed'
 remove_leftovers
 expect_version /packages/older/*
+check_off
 check_host
 check_discovery
+turn_on
 
 step 'upgrade'
 install /packages/newer/*
 expect_version /packages/newer/*
+check_on
 check_host
 [[ $(getcap /usr/bin/sunshine) == *cap_sys_admin* ]] || fail 'the host may not capture the screen without a portal'
 
