@@ -611,7 +611,9 @@ namespace confighttp {
    */
   void send_unauthorized(const resp_https_t &response, const req_https_t &request) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
-    BOOST_LOG(info) << "Web UI: ["sv << address << "] -- not authorized"sv;
+    if (!remote_ultra::local_app::has_key(request->header)) {  // The app asks every 2 seconds until the user allows it.
+      BOOST_LOG(info) << "Web UI: ["sv << address << "] -- not authorized"sv;
+    }
 
     constexpr auto code = SimpleWeb::StatusCode::client_error_unauthorized;
 
@@ -738,7 +740,9 @@ namespace confighttp {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
 
     if (const auto ip_type = net::from_address(address); ip_type > http::origin_web_ui_allowed || (http::origin_web_ui_allowed == net::LAN && remote_ultra::reachability::is_carrier_neighbor(request->remote_endpoint().address(), request->local_endpoint().address()))) {
-      BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
+      if (!remote_ultra::local_app::has_key(request->header)) {
+        BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
+      }
       response->write(SimpleWeb::StatusCode::client_error_forbidden);
       return false;
     }
