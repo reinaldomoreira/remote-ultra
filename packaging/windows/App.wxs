@@ -29,6 +29,10 @@
     <Property Id="HOST_START" Secure="yes">
       <RegistrySearch Id="HostStart" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\$(Service)" Name="Start" Type="raw" />
     </Property>
+    <!-- Whether the host was ever turned on: its setup makes this folder. -->
+    <Property Id="HOST_CONFIG" Secure="yes">
+      <DirectorySearch Id="HostConfig" Path="[ProgramFiles64Folder]$(Name)\config" Depth="0" />
+    </Property>
     <!-- HostType has small letters: the command line can't set it, and it ends up in a command with full rights.
          An upgrade or repair keeps the start type. A new installation never turns the host on. -->
     <SetProperty Action="KeepHostAuto" Id="HostType" Value="auto" After="AppSearch" Sequence="execute" Condition="HOST_START=&quot;#2&quot; AND (Installed OR WIX_UPGRADE_DETECTED)" />
@@ -122,7 +126,8 @@
     <CustomAction Id="Reopen" FileRef="ClientExe" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
 
     <InstallExecuteSequence>
-      <Custom Action="CleanUpHost" Before="RemoveFiles" Condition="&amp;App=2 AND !App=3" />
+      <!-- Its script runs the host, which would leave new settings: those of stock Sunshine are copied only while there are none. -->
+      <Custom Action="CleanUpHost" Before="RemoveFiles" Condition="HOST_CONFIG AND &amp;App=2 AND !App=3" />
       <!-- After the files, before the service starts. Turned on for the first time, the host is set up by remote_ultra_host.exe. -->
       <Custom Action="SetUpHost" Before="InstallServices" Condition="HostType AND &amp;App=3" />
       <!-- Also in a repair, which disables the service too, but for which &App isn't 3. -->

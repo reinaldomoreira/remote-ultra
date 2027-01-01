@@ -722,7 +722,7 @@ jobs:
   # The same for Fedora and Arch. Each builds the host again, which takes tens of minutes, so only for a change to the
   # packages and for a release.
   package-linux-other:
-    needs: [changes, moonlight-linux]
+    needs: [changes, package-linux]
     if: needs.changes.outputs.packaging == 'true' || inputs.release
     runs-on: ubuntu-24.04 # not LINUX_RUNNER: Docker
     timeout-minutes: 120
@@ -745,13 +745,13 @@ jobs:
           submodules: recursive
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer-moonlight-linux
+          name: installer-linux # with the client in it
           path: built
       - name: Build the host and the package
         run: |
           version=$(cat moonlight-qt/app/version.txt)
           ${{ inputs.release || false }} || version+="~${GITHUB_SHA::7}" # sorts before the release
-          packaging/linux/build-other.sh ${{ matrix.system }} built/*.AppImage "$version" package
+          packaging/linux/build-other.sh ${{ matrix.system }} built/*.deb "$version" package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-${{ matrix.system }}
@@ -969,6 +969,12 @@ jobs:
         with:
           name: installer-sunshine-windows
           path: host-only
+      - name: Trust the publisher of the virtual display driver
+        if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
+        shell: pwsh
+        run: |
+          . sunshine/tests/remote_ultra/stock.ps1
+          Add-DriverPublisher built/host-windows
       # Near the end: it installs ours and stock.
       - name: Install, change, upgrade and remove
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
@@ -1005,13 +1011,6 @@ jobs:
         if: runner.environment == 'github-hosted' && needs.sunshine-windows.result == 'success'
         shell: pwsh
         run: |
-          # Windows asks whether to trust its publisher, and nobody is here to answer
-          $signature = Get-AuthenticodeSignature built/host-windows/drivers/virtual-display/MttVDD.cat
-          if ($signature.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'Not the publisher we expect' }
-          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
-          $store.Open('ReadWrite')
-          $store.Add($signature.SignerCertificate)
-          $store.Close()
           built/host-windows/tools/remote_ultra_vdd.exe install --silent
           if ($LASTEXITCODE) {
             $code = $LASTEXITCODE
@@ -1040,13 +1039,14 @@ jobs:
         run: node tooling/e2e-sessions.mjs virtual --host built/host-windows/sunshine.exe --client $CLIENT
       # Over what the update test left, without removing it first: as somebody who downloads the same version by hand.
       # A step of its own: if the machine is lost here, as it was before while installing, its name is all that is left.
-      - name: Install both again
+      - name: Install it again, and turn the host on
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
         shell: pwsh
         timeout-minutes: 5
         run: |
           . sunshine/tests/remote_ultra/stock.ps1
-          Invoke-Msi /i (Get-Item installer/*.msi) 'ADDLOCAL=Client,Host'
+          Invoke-Msi /i (Get-Item installer/*.msi)
+          Assert ((Invoke-HostTool on) -eq 0) 'the host is on'
       # Last: this session loses the screen.
       - name: Sign-in screen, UAC prompt and lock screen
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'

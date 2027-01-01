@@ -204,7 +204,8 @@ try {
     if (Get-Entries) { Invoke-Msi '/x' $Newer }
     Remove-Item "$ourDir\config" -Recurse -Force -ErrorAction Ignore
     Write-Host 'The older version, with a paired host'
-    Invoke-Msi '/i' $Older 'HOST=1'
+    Invoke-Msi '/i' $Older
+    Assert ((Invoke-HostTool 'on') -eq 0) 'the host is turned on'
     Wait-For 'the host runs' { Test-Path "$ourDir\config\credentials\cacert.pem" }
     Stop-Service $ourService
     & "$ourDir\sunshine.exe" --creds tester (New-Guid) | Out-Null
@@ -357,11 +358,13 @@ await stream({ seconds: 1, codec: 'H.264', encoder: 'software', decoder: 'softwa
     Assert ((Get-Service $ourService).StartType -eq 'Automatic' -and (Get-RunningHost) -eq "$ourDir\sunshine.exe") 'it is ours, and starts with Windows'
     Assert ((Get-Hashes $ourDir) -eq $config) "the host's settings are the same"
 
-    Write-Host 'The same version, downloaded by hand, removes and adds a part'
-    Invoke-Msi '/i' $installer 'REMOVE=Host'
-    Wait-For 'the host is gone' { -not (Get-Service $ourService -ErrorAction Ignore) }
-    Invoke-Msi '/i' $installer 'ADDLOCAL=Host'
-    Wait-For 'the host is back' { (Get-State $ourService) -eq 'Running' }
+    Write-Host 'The same version, downloaded by hand, changes what was chosen'
+    $choice = "HKLM:\Software\$($brand.name)\$($brand.name)"
+    Invoke-Msi '/i' $installer 'ADDLOCAL=Offline'
+    Assert ((Get-ItemProperty $choice).contactinternet -eq 0) 'no servers on the internet'
+    Invoke-Msi '/i' $installer 'REMOVE=Offline'
+    Assert ($null -eq (Get-ItemProperty $choice -ErrorAction Ignore).contactinternet) 'and back'
+    Assert ((Get-State $ourService) -eq 'Running' -and (Get-HostInfo) -eq $info) 'the host goes on'
     Assert-Version $Newer
     Write-Host 'All passed'
 } catch {
