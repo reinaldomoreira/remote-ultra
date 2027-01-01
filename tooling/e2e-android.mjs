@@ -700,8 +700,8 @@ async function main() {
   // The shapes that Google Play asks for: a phone, and a foldable open (square or 4:3) and closed
   const takeShots = async (hostLog) => {
     const demo = (command) => shell(`am broadcast -a com.android.systemui.demo -e command ${command}`);
-    shell('settings put global sysui_demo_allowed 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0');
-    for (const [language, leave] of [['en-US', 'Disconnect'], ['pt-BR', 'Desconectar']]) {
+    shell('settings put global sysui_demo_allowed 1');
+    for (const [language, leave, keys] of [['en-US', 'Disconnect', 'Show extra keys'], ['pt-BR', 'Desconectar', 'Mostrar teclas extras']]) {
       const dir = join(opt.shots, language);
       mkdirSync(dir, { recursive: true });
       for (const [shape, size, density] of [['phone', '1080x1920', 420], ['fold-square', '1840x1840', 360], ['fold-wide', '2208x1656', 360], ['fold-cover', '1080x1728', 420]]) {
@@ -709,7 +709,8 @@ async function main() {
         shell(`am force-stop ${opt.package}; wm size ${size}; wm density ${density}; cmd locale set-app-locales ${opt.package} --locales ${language}`);
         settings();
         shell(`sed -i 's/640x360/1920x1080/' /data/data/${opt.package}/shared_prefs/${opt.package}_preferences.xml`);
-        for (const command of ['enter', 'clock -e hhmm 1000', 'battery -e level 100 -e plugged false', 'network -e wifi show -e level 4 -e fully true', 'notifications -e visible false']) demo(command);
+        for (const command of ['exit', 'enter', 'clock -e hhmm 1000', 'battery -e level 100 -e plugged false', 'network -e wifi show -e level 4 -e fully true', 'notifications -e visible false']) demo(command);
+        shell('wm user-rotation lock 0'); // the last stream turned it
         await sleep(5000); // the host notices that the app went away
         shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
         await tap('the host', 60, isHost);
@@ -723,6 +724,9 @@ async function main() {
         shot('stream');
         await repeat('Back opens the menu', 30, () => dump().some(is(leave)) || shell('input keyevent BACK'), (all) => all.some(is(leave)));
         shot('menu');
+        await tap('the extra keys', 30, is(keys));
+        await sleep(3000);
+        shot('keys');
         console.log('phone: pictures of', language, shape);
       }
     }
