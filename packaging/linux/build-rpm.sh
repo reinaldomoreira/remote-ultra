@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One .rpm with host and client, for the Fedora that the host's package was built on. Run it there.
-#   packaging/linux/build-rpm.sh <host.rpm> <client.AppImage> <version> <output folder>
-# Repacked like the .deb. Needs rpm-build, cpio and jq.
+#   packaging/linux/build-rpm.sh <host.rpm> <our .deb, for its client> <version> <output folder>
+# Repacked like the .deb. Needs rpm-build, bsdtar, cpio and jq.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 host=$(realpath "$1") client=$(realpath "$2") version=$3
