@@ -69,7 +69,7 @@ December 2026.
    ([details](https://support.google.com/googleplay/android-developer/answer/9842756)).
 4. **Fill in the store page** with the files of [`packaging/google-play`](../packaging/google-play): name, descriptions and
    screenshots in English and Portuguese, icon and feature graphic. The screenshots come from `tooling/e2e-android.mjs --shots`,
-   on an emulator. Google asks for these
+   on an emulator, with `desktop.svg` on the host's screen. Google asks for these
    ([Play Console requirements](https://support.google.com/googleplay/android-developer/answer/9866151#screenshots),
    [capture guide](https://developer.android.com/google/play/requirements/screenshots-android-cli)). The store page may not
    use Moonlight's name or icon as ours; crediting it is right.
