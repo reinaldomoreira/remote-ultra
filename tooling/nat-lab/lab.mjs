@@ -331,8 +331,8 @@ class Lab {
 
 class TunnelLab extends Lab {
   // Puts a computer behind a second router on the client's side. Both nat options are those of masquerade.
-  // unexpected: what the routers do with packets that nobody asked for. After "accept" their own system says that the port is closed.
-  buildTunnel({ nat = 'persistent', awayNat = 'persistent', awayUdp = true, ipv6 = false, carrier = false, unexpected = 'drop' } = {}) {
+  // unexpected: what the routers do with packets that nobody asked for, awayUnexpected only the second one. After "accept" their own system says that the port is closed.
+  buildTunnel({ nat = 'persistent', awayNat = 'persistent', awayUdp = true, ipv6 = false, carrier = false, unexpected = 'drop', awayUnexpected = unexpected } = {}) {
     this.build({ nat, carrier });
     for (const space of ['router2', 'away']) this.space(space);
     this.cable('client', 'eth1', 'router2', 'wan');
@@ -360,7 +360,7 @@ class TunnelLab extends Lab {
       ip addr add ${AWAY}/24 dev eth0; ip addr add 2001:db8:5::10/64 dev eth0
       ip route add default via 192.168.2.1; ip route add default via 2001:db8:5::1`);
     for (const space of ['router', 'router2', ...(carrier ? ['carrier'] : [])]) {
-      this.run(space, `nft 'table inet unexpected { chain input { type filter hook input priority 0; iifname "wan" meta l4proto udp ct state new ${unexpected}; }; }'`);
+      this.run(space, `nft 'table inet unexpected { chain input { type filter hook input priority 0; iifname "wan" meta l4proto udp ct state new ${space === 'router2' ? awayUnexpected : unexpected}; }; }'`);
     }
     if (!ipv6) {
       for (const space of ['router', 'router2']) this.run(space, `nft 'table ip6 none { chain forward { type filter hook forward priority -1; policy drop; }; }'`);
@@ -380,6 +380,7 @@ class TunnelLab extends Lab {
       return this.start(space, `tunnel-${role}`, TEST_PROGRAM('TunnelLabTest.*'), {
         REMOTE_ULTRA_TEST_TUNNEL_LAB: this.folder,
         REMOTE_ULTRA_TEST_TUNNEL_ROLE: role,
+        ...(this.clientFirst && { REMOTE_ULTRA_TEST_TUNNEL_WAIT: '1' }),
         GCOV_PREFIX: this.folder,
       }, `${this.folder}/${role}`);
     });
@@ -620,6 +621,20 @@ Object.assign(rows, {
     await lab.opens();
     lab.run('router', 'conntrack -F');
     await lab.move();
+  },
+});
+
+// A router that answers what nobody asked for remembers who sent it, and then gives the real connection another port. The host
+// sends first, which spoils it for the client; after that attempt the host lets the client send first.
+Object.assign(rows, {
+  async 'tunnel-host-first'(lab) {
+    lab.buildTunnel({ awayUnexpected: 'accept' });
+    await lab.fails();
+  },
+  async 'tunnel-client-first'(lab) {
+    lab.buildTunnel({ awayUnexpected: 'accept' });
+    lab.clientFirst = true;
+    await lab.opens();
   },
 });
 

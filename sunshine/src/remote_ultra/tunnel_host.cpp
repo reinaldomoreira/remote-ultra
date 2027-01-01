@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -46,6 +47,7 @@ namespace remote_ultra::tunnel_host {
 
     constexpr auto check_interval = 2s;  ///< Between two looks at the access of the devices.
     constexpr auto resolve_time = 1s;  ///< Longest wait for the address of the STUN server.
+    constexpr auto device_first = 2s;  ///< Enough for a device to get the answer and send first.
 
     /// Port offsets in the order of tunnel::Service. The web UI is not among them.
     constexpr std::array<int, tunnel::SERVICES> service_offsets {
@@ -73,6 +75,7 @@ namespace remote_ultra::tunnel_host {
       std::string certificate;  ///< Certificate of the device.
       std::shared_ptr<const access::handle_t> access;  ///< Its access.
       tunnel::Ports ports;  ///< Its local ports.
+      std::chrono::milliseconds wait;  ///< How long the device had for the first packet.
       std::unique_ptr<tunnel::Tunnel> tunnel;  ///< This end.
     };
 
@@ -93,6 +96,17 @@ namespace remote_ultra::tunnel_host {
       bool has_room(const std::string &certificate) {
         const std::scoped_lock lock {mutex};
         return entries.size() < max_tunnels && std::ranges::count(entries, certificate, &entry_t::certificate) < static_cast<std::ptrdiff_t>(max_per_device);
+      }
+
+      /**
+       * @brief Get how long this end leaves the first packet to a device.
+       *
+       * Some routers let nothing through between two addresses if the other side sent first. Which side has one is not known,
+       * so after an attempt without a path the order changes, and it stays while it works.
+       */
+      std::chrono::milliseconds wait_for(const std::string &certificate) {
+        const std::scoped_lock lock {mutex};
+        return devices_first.contains(certificate) ? device_first : 0s;
       }
 
       /**
@@ -190,6 +204,17 @@ namespace remote_ultra::tunnel_host {
           if (ended.empty()) {
             return;
           }
+          for (const auto &entry : ended) {
+            if (entry.tunnel->end() != tunnel::End::no_path) {
+              continue;
+            }
+            // From what this one did: a device can have several that fail together
+            if (entry.wait == 0s) {
+              devices_first.insert(entry.certificate);
+            } else {
+              devices_first.erase(entry.certificate);
+            }
+          }
           closed_at = clock::now();
         }
         ended.clear();  // without the lock, as it waits for the threads of the tunnels
@@ -217,6 +242,7 @@ namespace remote_ultra::tunnel_host {
       std::mutex mutex;  ///< Protects the other members, except `watcher`.
       std::condition_variable wake;  ///< Wakes `watcher`.
       std::vector<entry_t> entries;  ///< The tunnels.
+      std::set<std::string> devices_first;  ///< Certificates of the devices that send first.
       std::optional<clock::time_point> closed_at;  ///< When the last one closed.
       bool stopping = false;  ///< Whether `watcher` must end.
       std::thread watcher;  ///< Calls check().
@@ -344,6 +370,7 @@ namespace remote_ultra::tunnel_host {
       const auto public_key = format::public_key(own_key);
       keys = format::tunnel_keys(own_key, wanted->key, wanted->key, public_key, sender, format::public_key(own_private));
 
+      const auto wait = tunnels().wait_for(certificate_pem);
       tunnel::Ports services {};
       std::ranges::transform(service_offsets, services.begin(), net::map_port);
       auto made = tunnel::Tunnel::create({
@@ -352,6 +379,7 @@ namespace remote_ultra::tunnel_host {
         .services = services,
         .stun = test ? std::vector<tunnel::Address> {} : resolve_stun(REMOTE_ULTRA_STUN),
         .test = test,
+        .wait = wait,
         .changed = [](tunnel::State state, tunnel::End end) {
           if (state == tunnel::State::open) {
             BOOST_LOG(info) << "A device of the account connected without open ports"sv;
@@ -370,7 +398,7 @@ namespace remote_ultra::tunnel_host {
       if (candidates.empty()) {
         return nullptr;
       }
-      tunnels().start({certificate_pem, access::handle(certificate_pem), wanted->ports, std::move(made)}, keys, std::move(wanted->candidates));
+      tunnels().start({certificate_pem, access::handle(certificate_pem), wanted->ports, wait, std::move(made)}, keys, std::move(wanted->candidates));
       return {{"key", format::to_hex(public_key)}, {"candidates", std::move(candidates)}};
     } catch (const std::exception &) {
       BOOST_LOG(debug) << "Account: no tunnel"sv;

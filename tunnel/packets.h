@@ -58,7 +58,7 @@ namespace tunnel {
       Step step;
     };
 
-    Path(bool host, std::vector<Address> peer, Time now, bool test = false);
+    Path(bool host, std::vector<Address> peer, Time now, bool test = false, Time wait = {});
     void received(const Address &from, std::uint8_t step, Time now);  // a valid packet of LANE_PATH; once open only from peer(), before that ignored unless usable()
     void heard(Time now);  // a valid packet of another lane from peer()
     void sent(Time now);  // any packet to peer()
