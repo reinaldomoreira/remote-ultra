@@ -5,3 +5,4 @@
 /tooling/** text eol=lf
 /*.md text eol=lf
 /packaging/** text eol=lf
+/packaging/**/*.png binary
