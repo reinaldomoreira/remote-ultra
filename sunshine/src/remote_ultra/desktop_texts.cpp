@@ -81,6 +81,8 @@ namespace remote_ultra::desktop_texts {
        "Um controle de jogo também pode chegar à área de trabalho onde o Steam ou a Game Bar o aceitam."},
       {"Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI, which \"This computer\" in " PROJECT_NAME " opens.",
        "Não é possível emparelhar dispositivos aqui enquanto este computador está sendo transmitido. Encerre a transmissão ou use a página do PIN na interface web, que \"Este computador\" no " PROJECT_NAME " abre."},
+      {"Devices cannot be paired here while this computer is being streamed. End the stream first.",
+       "Não é possível emparelhar dispositivos aqui enquanto este computador está sendo transmitido. Encerre a transmissão primeiro."},
       {"Pairing...", "Emparelhando..."},
       {"%1 is paired.", "%1 foi emparelhado."},
       {"Not paired. The PIN was wrong or the device stopped answering. Start pairing again on the device.",

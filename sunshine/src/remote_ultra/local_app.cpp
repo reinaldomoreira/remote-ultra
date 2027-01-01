@@ -147,7 +147,11 @@ namespace remote_ultra::local_app {
   void write_link(std::uint16_t port) {
     try {
       boost::property_tree::ptree link;
-      link.put("url", std::format("https://{}:{}", net::get_bind_address_url_host(), port));
+      // An address that means all of this computer's own is none to connect to
+      boost::system::error_code ec;
+      const auto address = boost::asio::ip::make_address(config::sunshine.bind_address, ec);
+      const auto host = ec || !address.is_unspecified() ? net::get_bind_address_url_host() : address.is_v4() ? "127.0.0.1" : "[::1]";
+      link.put("url", std::format("https://{}:{}", host, port));
       link.put("certificate", file_handler::read_file(config::nvhttp.cert.c_str()));
       state_file::write((data_dir() / "app_link.json").string(), link);
     } catch (const std::exception &e) {

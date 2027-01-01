@@ -17,6 +17,7 @@
   // local includes
   #include "desktop_texts.h"
   #include "interfaces.h"
+  #include "src/config.h"
   #include "src/logging.h"
   #include "src/network.h"
   #include "src/rtsp.h"
@@ -309,9 +310,12 @@ namespace remote_ultra::pairing {
         if (const bool streaming = is_streaming_(); streaming != streaming_) {
           streaming_ = streaming;
           pin_->clear();
+          // Without a password that page is closed, and a stream keeps the app from setting one
+          const bool has_page = !config::sunshine.username.empty();
           status_->setText(
-            streaming ? text("Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI, which \"This computer\" in " PROJECT_NAME " opens.") :
-                        QString {}
+            !streaming ? QString {} :
+            has_page   ? text("Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI, which \"This computer\" in " PROJECT_NAME " opens.") :
+                         text("Devices cannot be paired here while this computer is being streamed. End the stream first.")
           );
           update_controls();
         }

@@ -156,6 +156,17 @@ TEST_F(LocalAppTest, TimeStartsWhenTheHostFirstSeesTheKey) {
   EXPECT_TRUE(is_allowed(key_));
 }
 
+TEST_F(LocalAppTest, LinkToAllAddressesIsToLoopback) {
+  config::nvhttp.cert = (dir_ / "cert.pem").string();
+  std::ofstream {config::nvhttp.cert} << "x";
+  for (const auto &[bind_address, url] : {std::pair {"0.0.0.0", "https://127.0.0.1:50001"}, {"::", "https://[::1]:50001"}, {"192.168.1.10", "https://192.168.1.10:50001"}}) {
+    config::sunshine.bind_address = bind_address;
+    remote_ultra::local_app::write_link(50001);
+    std::ifstream link {dir_ / "app_link.json"};
+    EXPECT_EQ(nlohmann::json::parse(link)["url"], url);
+  }
+}
+
 TEST_F(LocalAppTest, LinkHasTheAddressAndTheCertificate) {
   const std::string certificate = "-----BEGIN CERTIFICATE-----\nAA+/\n-----END CERTIFICATE-----\n";
   config::nvhttp.cert = (dir_ / "cert.pem").string();
