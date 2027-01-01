@@ -32,22 +32,32 @@ FocusScope {
     property string passwordStatus: ""
 
     property var removing: ({})
+    // Where the keys were
     property Item lastControl: null
+    property Item lastSection: null
+    property string lastRow: ""
+    property string lastAction: ""
+
+    property bool shown: false
+    readonly property bool watching: shown && page.Window.visibility !== Window.Hidden && page.Window.visibility !== Window.Minimized
+    onWatchingChanged: ThisComputer.watch(watching)
 
     StackView.onActivated: {
         SdlGamepadKeyNavigation.setUiNavMode(true)
-        ThisComputer.watch(true)
+        shown = true
         focusFirst()
     }
 
     StackView.onDeactivating: {
         SdlGamepadKeyNavigation.setUiNavMode(false)
-        ThisComputer.watch(false)
+        shown = false
         choose("")
         pairingStatus = passwordStatus = ""
     }
 
     onHostStateChanged: Qt.callLater(focusAgain)
+    onActiveFocusChanged: Qt.callLater(focusAgain)
+    onDevicesChanged: Qt.callLater(focusAgain)
     onManagedChanged: {
         if (!managed) {
             choose("")
@@ -68,6 +78,9 @@ FocusScope {
         Qt.callLater(focusAgain)
     }
 
+    // When no control has the keys
+    Keys.onDownPressed: focusFirst()
+
     Keys.onEscapePressed: (event) => {
         event.accepted = chosen !== ""
         choose("")
@@ -77,6 +90,15 @@ FocusScope {
         for (let parent = item; parent; parent = parent.parent) {
             if (parent === page) {
                 return item !== page
+            }
+        }
+        return false
+    }
+
+    function isIn(item, parent) {
+        for (; item; item = item.parent) {
+            if (item === parent) {
+                return true
             }
         }
         return false
@@ -95,22 +117,60 @@ FocusScope {
         }
     }
 
-    // Controls are off while something runs, and others come and go with the lists
+    function findControl(from, fits) {
+        if (!from || !from.visible || !from.enabled) {
+            return null
+        }
+        if (from.activeFocusOnTab && fits(from)) {
+            return from
+        }
+        for (const child of from.children) {
+            const found = findControl(child, fits)
+            if (found) {
+                return found
+            }
+        }
+        return null
+    }
+
+    function remember(item) {
+        lastControl = item
+        lastRow = item.rowId || ""
+        lastAction = item.rowAction || ""
+        lastSection = isIn(item, requestSection) ? requestSection : isIn(item, deviceSection) ? deviceSection : isIn(item, webSection) ? webSection : null
+    }
+
+    // Controls are off while something runs, and the rows are made again with each other length of a list. Whoever presses once
+    // more must not hit another device, nor what takes effect at once and was not chosen
     function focusAgain() {
+        if (!page.activeFocus) {
+            return // a dialog or the toolbar has it
+        }
         const item = page.Window.activeFocusItem
-        if (!page.activeFocus || holds(item) && item.visible && item.enabled) {
-            return // a dialog or the toolbar has it, or nothing was lost
+        const sameRow = lastControl && (lastControl.rowId || "") === lastRow
+        if (holds(item) && item.visible && item.enabled && (item !== lastControl || sameRow)) {
+            return // nothing was lost
         }
-        if (lastControl && lastControl.visible && lastControl.enabled) {
-            lastControl.forceActiveFocus(Qt.TabFocusReason)
+        const harmless = control => control !== turnOffButton && control.rowAction !== "refuse"
+        const next = (lastRow ? findControl(lastSection, control => control.rowId === lastRow && control.rowAction === lastAction) :
+                                findControl(lastControl, control => true)) ||
+                     (busy ? null : findControl(lastSection, harmless) || findControl(content, harmless))
+        if (next) {
+            next.forceActiveFocus(Qt.TabFocusReason)
         }
-        else if (!busy) {
-            focusFirst()
+        else {
+            page.forceActiveFocus()
         }
     }
 
     // What was typed and chosen belongs to one request
     function choose(id) {
+        if (!id && isIn(lastControl, requestForm)) { // back to where the request was chosen
+            lastSection = requestSection
+            lastRow = chosen
+            lastAction = "choose"
+            Qt.callLater(focusAgain)
+        }
         chosen = id
         pin.text = ""
         who.currentIndex = invited ? 2 : 0
@@ -190,6 +250,8 @@ FocusScope {
     }
 
     component PageButton: AccountPage.PageButton {
+        property string rowId: "" // of the device that it is about
+        property string rowAction: ""
         enabled: !ThisComputer.busy
     }
 
@@ -219,7 +281,7 @@ FocusScope {
                 if (!item || !page.activeFocus || !page.holds(item)) {
                     return
                 }
-                page.lastControl = item
+                page.remember(item)
                 const top = item.mapToItem(flickable.contentItem, 0, 0).y
                 if (top - 50 < flickable.contentY) {
                     flickable.contentY = Math.max(0, top - 50)
@@ -268,10 +330,11 @@ FocusScope {
                     onClicked: SystemProperties.isDarwin ? macDialog.open() : ThisComputer.turnOn(false)
                 }
                 PageButton {
+                    id: turnOffButton
                     objectName: "turnOff"
                     visible: hostState === "on" || hostState === "noAnswer"
                     text: qsTr("Turn off")
-                    onClicked: ThisComputer.turnOff()
+                    onClicked: turnOffDialog.open()
                 }
                 PageButton {
                     objectName: "openApproval"
@@ -298,6 +361,7 @@ FocusScope {
 
             // Who asks
             AccountPage.Section {
+                id: requestSection
                 visible: managed
 
                 AccountPage.Heading {
@@ -332,6 +396,8 @@ FocusScope {
                         }
                         PageButton {
                             objectName: "choose" + index
+                            rowId: pairing.id || ""
+                            rowAction: "choose"
                             enabled: !busy && !streaming
                             highlighted: pairing.id !== chosen
                             text: qsTr("Choose")
@@ -340,6 +406,8 @@ FocusScope {
                         }
                         PageButton {
                             objectName: "refuse" + index
+                            rowId: pairing.id || ""
+                            rowAction: "refuse"
                             text: qsTr("Reject")
                             Accessible.name: text + " " + pairing.name
                             onClicked: ThisComputer.refuse(pairing.id)
@@ -348,6 +416,7 @@ FocusScope {
                 }
 
                 AccountPage.Section {
+                    id: requestForm
                     visible: request !== null
                     enabled: !streaming
 
@@ -418,6 +487,7 @@ FocusScope {
                             onClicked: approve()
                         }
                         PageButton {
+                            objectName: "cancelRequest"
                             text: qsTr("Cancel")
                             onClicked: choose("")
                         }
@@ -432,6 +502,7 @@ FocusScope {
 
             // Who may
             AccountPage.Section {
+                id: deviceSection
                 visible: managed
 
                 AccountPage.Heading {
@@ -460,6 +531,8 @@ FocusScope {
                         }
                         PageButton {
                             objectName: "remove" + index
+                            rowId: device.uuid || ""
+                            rowAction: "remove"
                             text: qsTr("Remove")
                             Accessible.name: text + " " + device.name
                             onClicked: {
@@ -473,6 +546,7 @@ FocusScope {
 
             // The web page
             AccountPage.Section {
+                id: webSection
                 visible: managed
 
                 AccountPage.Heading {
@@ -542,6 +616,13 @@ FocusScope {
     component Question: NavigableMessageDialog {
         standardButtons: Dialog.Yes | Dialog.No
         onOpened: footer.standardButton(Dialog.No).forceActiveFocus(Qt.TabFocusReason)
+    }
+
+    Question {
+        id: turnOffDialog
+        objectName: "turnOffDialog"
+        text: qsTr("Turn off control of this computer? Devices that are connected now are cut off, and none can connect until you turn it on again here.")
+        onAccepted: ThisComputer.turnOff()
     }
 
     Question {

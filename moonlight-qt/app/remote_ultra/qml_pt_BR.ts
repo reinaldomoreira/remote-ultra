@@ -1703,6 +1703,10 @@ Qualquer dispositivo da rede pode enviar um pedido com qualquer nome: confira o 
         <translation>Mais configurações</translation>
     </message>
     <message>
+        <source>Turn off control of this computer? Devices that are connected now are cut off, and none can connect until you turn it on again here.</source>
+        <translation>Desativar o controle deste computador? Os dispositivos conectados agora serão desconectados, e nenhum poderá se conectar até você ativar de novo aqui.</translation>
+    </message>
+    <message>
         <source>%1 is on this computer and uses the same connection. Replace it? Its settings are copied and its service is turned off.</source>
         <translation>O %1 está neste computador e usa a mesma conexão. Substituir? As configurações dele são copiadas e o serviço dele é desativado.</translation>
     </message>

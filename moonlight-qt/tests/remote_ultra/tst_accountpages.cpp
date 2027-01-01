@@ -642,6 +642,98 @@ private slots:
         QTRY_VERIFY(computerDialog(app, "notRestoredDialog")->property("opened").toBool());
     }
 
+    void controlIsTurnedOffOnlyAfterAYes()
+    {
+        App app;
+        openComputer(app);
+        app.press("turnOff");
+        QObject* dialog = computerDialog(app, "turnOffDialog");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(!computerCalls().contains("turnOff"));
+        app.key(Qt::Key_Return); // once more, by mistake
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(!computerCalls().contains("turnOff"));
+        app.press("turnOff");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QMetaObject::invokeMethod(dialog, "accept");
+        QVERIFY(computerCalls().contains("turnOff"));
+    }
+
+    void focusStaysWithItsRow_data()
+    {
+        QTest::addColumn<QString>("focused");
+        QTest::addColumn<QStringList>("pairings");
+        QTest::addColumn<QStringList>("devices");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("another request comes") << "refuse1" << QStringList({ "p1", "p2", "p3" }) << QStringList({ "d1", "d2" }) << "refuse1";
+        QTest::newRow("another request comes first") << "refuse1" << QStringList({ "p3", "p1", "p2" }) << QStringList({ "d1", "d2" }) << "refuse2";
+        QTest::newRow("another request takes its place") << "refuse0" << QStringList({ "p3", "p2" }) << QStringList({ "d1", "d2" }) << "choose0";
+        QTest::newRow("its request ends") << "refuse1" << QStringList("p1") << QStringList({ "d1", "d2" }) << "choose0";
+        QTest::newRow("all requests end") << "choose0" << QStringList() << QStringList({ "d1", "d2" }) << "remove0";
+        QTest::newRow("its device goes") << "remove1" << QStringList({ "p1", "p2" }) << QStringList("d1") << "remove0";
+        QTest::newRow("another device goes") << "remove1" << QStringList({ "p1", "p2" }) << QStringList("d2") << "remove0";
+        QTest::newRow("nothing is left") << "remove0" << QStringList() << QStringList() << "userName";
+    }
+
+    void focusStaysWithItsRow()
+    {
+        QFETCH(QString, focused);
+        QFETCH(QStringList, pairings);
+        QFETCH(QStringList, devices);
+        QFETCH(QString, expected);
+        App app;
+        openComputer(app);
+        app.item(focused)->forceActiveFocus(Qt::TabFocusReason);
+        QVariantList asking, paired;
+        for (const QString& id : pairings) {
+            asking.append(pairing(qPrintable(id), "Notebook"));
+        }
+        for (const QString& id : devices) {
+            paired.append(pairedDevice(qPrintable(id), "Celular", "full"));
+        }
+        computer()->setProperty("pairings", asking);
+        computer()->setProperty("devices", paired);
+        app.settle();
+        QVERIFY(app.window->activeFocusItem());
+        QCOMPARE(app.window->activeFocusItem()->objectName(), expected);
+    }
+
+    void focusLeavesTheFormForItsRequest_data()
+    {
+        QTest::addColumn<QString>("way");
+        QTest::newRow("escape") << "escape";
+        QTest::newRow("cancel") << "cancelRequest";
+        QTest::newRow("pair") << "pair";
+    }
+
+    void focusLeavesTheFormForItsRequest()
+    {
+        QFETCH(QString, way);
+        App app;
+        openComputer(app);
+        app.press("choose1");
+        QTRY_COMPARE(app.window->activeFocusItem(), app.item("pin"));
+        app.type("pin", "0429");
+        if (way == "escape") {
+            app.key(Qt::Key_Escape);
+        }
+        else {
+            app.press(qPrintable(way));
+        }
+        app.settle();
+        QCOMPARE(app.window->activeFocusItem(), app.item("choose1"));
+    }
+
+    void computerIsNotWatchedWhileTheWindowIsMinimized()
+    {
+        App app;
+        openComputer(app);
+        app.window->showMinimized();
+        QTRY_COMPARE(computerCalls().last(), "watch false");
+        app.window->showNormal();
+        QTRY_COMPARE(computerCalls().last(), "watch true");
+    }
+
     void stockIsReplacedOnlyAfterAYes()
     {
         App app;
