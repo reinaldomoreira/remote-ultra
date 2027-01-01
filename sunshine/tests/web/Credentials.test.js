@@ -1,3 +1,4 @@
+import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src_assets/common/assets/web/Navbar.vue', () => ({
@@ -31,10 +32,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe.each([
-  ['Welcome', Welcome],
-  ['Password', Password],
-])('%s credential saving', (_name, component) => {
+describe('Password credential saving', () => {
+  const component = Password
+
   it('posts credentials and reloads only after the success delay', async () => {
     const ctx = component.data()
     ctx.error = 'Previous error'
@@ -123,31 +123,11 @@ describe.each([
   })
 })
 
-it('tells a refused first-run user what the host answered', async () => {
-  const ctx = Welcome.data()
-  apiFetch.mockResolvedValue({ status: 403, json: async () => ({ status: false, error: 'Create it on the host' }) })
+it('the welcome page only tells where the first password comes from', () => {
+  vi.unstubAllGlobals()
+  const page = mount(Welcome, { global: { mocks: { $t: key => key } } })
 
-  await Welcome.methods.save.call(ctx)
-
-  expect(ctx.error).toBe('Create it on the host')
-  expect(ctx.success).toBe(false)
-})
-
-it('clears the welcome loading state when the HTTP response arrives', async () => {
-  const ctx = Welcome.data()
-  const response = Promise.withResolvers()
-  const body = Promise.withResolvers()
-  const json = vi.fn(() => body.promise)
-  apiFetch.mockReturnValue(response.promise)
-
-  const saving = Welcome.methods.save.call(ctx)
-  expect(ctx.loading).toBe(true)
-
-  response.resolve({ status: 200, json })
-  await vi.waitFor(() => expect(json).toHaveBeenCalledOnce())
-  expect(ctx.loading).toBe(false)
-
-  body.resolve({ status: false, error: 'Invalid credentials' })
-  await saving
-  expect(ctx.error).toBe('Invalid credentials')
+  expect(page.find('input, form, button').exists()).toBe(false)
+  expect(page.text()).toContain('welcome.create_creds')
+  expect(page.text()).toContain('sunshine --creds <username> <password>')
 })

@@ -126,7 +126,7 @@ namespace {
     const auto &tray_data = system_tray::tray_data_for_testing();
     ASSERT_NE(tray_data.menu, nullptr);
 
-    EXPECT_STREQ(tray_data.menu[0].text, "Open Sunshine");
+    EXPECT_STREQ(tray_data.menu[0].text, "Open " PROJECT_NAME);
     EXPECT_NE(tray_data.menu[0].cb, nullptr);
     EXPECT_STREQ(tray_data.menu[1].text, "Pair a Device");
     EXPECT_NE(tray_data.menu[1].cb, nullptr);
@@ -455,7 +455,7 @@ TEST_F(SystemTrayTest, LeftClickUsesNativeMacOSMenu) {
 
   tray_data.cb(nullptr);
 
-  EXPECT_STREQ(tray_data.menu[0].text, "Open Sunshine");
+  EXPECT_STREQ(tray_data.menu[0].text, "Open " PROJECT_NAME);
   EXPECT_FALSE(system_tray::tray_initialized_for_testing());
 }
 
@@ -593,7 +593,7 @@ TEST_F(SystemTrayTest, NotifiesWhenVirtualHidDriverIsUnsupported) {
 
   const auto &tray_data = system_tray::tray_data_for_testing();
   const auto expected_notification = std::format(
-    "Installed Virtual HID Broker v2026.829.2338.54 is not supported by this version of Sunshine. Supported versions: {}. Restart Sunshine after updating. Click for instructions.",
+    "Installed Virtual HID Broker v2026.829.2338.54 is not supported by this version of " PROJECT_NAME ". Supported versions: {}. Restart " PROJECT_NAME " after updating. Click for instructions.",
     supported_versions
   );
   EXPECT_STREQ(tray_data.notification_title, "Update Virtual HID Broker");
@@ -728,7 +728,7 @@ TEST_F(SystemTrayTest, NotifiesWhenMacBrokerVersionIsUnsupported) {
 
   const auto &tray_data = system_tray::tray_data_for_testing();
   const auto expected_notification = std::format(
-    "Installed Virtual HID Broker v2026.829.2338 is not supported by this version of Sunshine. Supported versions: {}. Restart Sunshine after updating. Click for instructions.",
+    "Installed Virtual HID Broker v2026.829.2338 is not supported by this version of " PROJECT_NAME ". Supported versions: {}. Restart " PROJECT_NAME " after updating. Click for instructions.",
     supported_versions
   );
   EXPECT_STREQ(tray_data.notification_title, "Update Virtual HID Broker");

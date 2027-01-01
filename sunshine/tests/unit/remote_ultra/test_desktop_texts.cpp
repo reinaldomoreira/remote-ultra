@@ -84,6 +84,22 @@ TEST_F(DesktopTextsTest, PortugueseIsChosenByTheSettings) {
   EXPECT_STREQ(translated("Quit"), "Sair");
 }
 
+TEST_F(DesktopTextsTest, NoTextOfTheTrayOrThePairingWindowNamesUpstream) {
+  const std::regex text {R"re((?:\b(?:text|translated)\(|\.text = |(?:notification_title|notification_text) = )\s*"((?:[^"\\]|\\.)*)")re"};
+  for (const auto *const locale : {"en", "de", "pt_BR"}) {
+    config::sunshine.locale = locale;
+    for (const auto *const file : {"src/system_tray.cpp", "src/remote_ultra/pairing_dialog.cpp"}) {
+      const auto code = source(file);
+      int found = 0;
+      for (std::sregex_iterator match {code.begin(), code.end(), text}, end; match != end; ++match, ++found) {
+        const std::string shown = translated((*match)[1].str().c_str());
+        EXPECT_FALSE(shown.contains("Sunshine")) << file << ": " << shown;
+      }
+      EXPECT_GE(found, 15) << file;
+    }
+  }
+}
+
 TEST_F(DesktopTextsTest, UnknownTextStays) {
   config::sunshine.locale = "pt_BR";
   EXPECT_STREQ(translated("PayPal"), "PayPal");
@@ -92,7 +108,7 @@ TEST_F(DesktopTextsTest, UnknownTextStays) {
 TEST_F(DesktopTextsTest, EveryTextOfThePairingWindowHasPortuguese) {
   config::sunshine.locale = "pt_BR";
   // A text may go on in the next line, as another literal
-  expect_portuguese("src/remote_ultra/pairing_dialog.cpp", std::regex {R"re(\b(?:text|translated)\(\s*"((?:[^"\\]|\\.|"\s*")*)")re"}, 30);
+  expect_portuguese("src/remote_ultra/pairing_dialog.cpp", std::regex {R"re(\b(?:text|translated)\(\s*"((?:[^"\\]|\\.|"\s*(?:PROJECT_NAME\s*)?")*)")re"}, 30);
   // Object names are in lower case, and PIN is PIN
   EXPECT_EQ(count(source("src/remote_ultra/pairing_dialog.cpp"), R"re(QStringLiteral\("(?:[A-Z][a-z ]|%))re"), 0);
 }

@@ -310,7 +310,7 @@ namespace remote_ultra::pairing {
           streaming_ = streaming;
           pin_->clear();
           status_->setText(
-            streaming ? text("Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI (\"Open Sunshine\" in the tray menu).") :
+            streaming ? text("Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI, which \"This computer\" in " PROJECT_NAME " opens.") :
                         QString {}
           );
           update_controls();

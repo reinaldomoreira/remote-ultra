@@ -2,8 +2,8 @@
   <div>
     <nav class="navbar navbar-expand-lg navbar-sunshine">
       <div class="container-fluid">
-        <RouterLink class="navbar-brand" to="/" title="Sunshine">
-          <img src="/images/logo-sunshine-45.png" height="45" alt="Sunshine">
+        <RouterLink class="navbar-brand" to="/" :title="name">
+          <img src="/images/logo-sunshine-45.png" height="45" :alt="name">
         </RouterLink>
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent"
                 aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
@@ -85,6 +85,7 @@
 import { CircleUserRound, Home, Info, Layers, Lock, LogOut, Settings, Shield, Star } from '@lucide/vue'
 import ThemeToggle from './ThemeToggle.vue'
 import Notification from './Notification.vue'
+import { name } from './remote_ultra/brand.js'
 
 export default {
   components: {
@@ -99,6 +100,9 @@ export default {
     Info,
     CircleUserRound,
     LogOut
+  },
+  data() {
+    return { name }
   },
   methods: {
     logout() {
