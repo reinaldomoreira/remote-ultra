@@ -97,6 +97,7 @@ December 2026.
 6. **Fill in *App content*** with the answers below.
 7. **Upload `<name>-<version>-google-play.aab`** from the draft release to a *closed testing* track. It is signed with
    `ANDROID_KEYSTORE`, and it is not for users: phones can't install it. Each upload needs a higher version.
+   Google's reviewers need the host: publish the release on GitHub before you send anything for review.
 8. **Test it, if the account is personal and newer than 13 November 2023:** at least [12
    testers](https://support.google.com/googleplay/android-developer/answer/14151465), in the test without a break for 14
    days. Then *Apply for production*, with questions about the test and the app; the answer usually takes up to 7 days.

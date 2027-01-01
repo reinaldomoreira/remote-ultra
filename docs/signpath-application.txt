@@ -16,6 +16,7 @@ Moonlight (the client), and adds several monitors at once, virtual monitors, a s
 
 Worth telling them:
 - The forks live in one repository as git subtrees that name the upstream commit they come from, not as GitHub forks.
-- The installer can also bring an open-source virtual display driver, built and signed by its own project. We don't sign it.
+- The installer can also bring an open-source virtual display driver, Virtual Display Driver, which SignPath
+  Foundation already signed for its own project. We don't sign it.
 - Access to a computer needs pairing at that computer. The host is installed only if the user ticks it, and shows an icon
   in the tray while it runs.

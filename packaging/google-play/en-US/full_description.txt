@@ -1,6 +1,6 @@
 Use your Windows, Mac or Linux computer from your phone or tablet, for games and for work. Remote Ultra streams its screen with low delay and sends back your touches, keys and gamepad.
 
-It needs the free Remote Ultra host on the computer. Download it from https://github.com/reinaldomoreira/remote-ultra and pair once with a PIN. It also works with computers that run Sunshine.
+It needs the free Remote Ultra host on the computer. Download it from https://github.com/reinaldomoreira/remote-ultra and pair once with a PIN. It also streams from computers that run Sunshine; choosing the monitor and sharing the clipboard need our host.
 
 FOR WORK
 - Choose which monitor of the computer to see, and change it during the stream
@@ -16,7 +16,7 @@ FOR GAMES
 
 FREE, WITHOUT CATCHES
 - No ads, purchases, subscription or account
-- Picture, sound and keys go straight between your devices
+- Picture, sound and keys never pass through a server of ours
 - Open source, under the GPL-3.0 license
 
 GOOD TO KNOW

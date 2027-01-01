@@ -23,10 +23,15 @@ a domain of our own lets the server move later, and losing the domain would brea
    costing money.
 2. Add `reinaldomoreira.com.br` there with the free plan. Cloudflare copies the DNS records that it finds: compare them with
    those at registro.br before the next step, and set the ones of GitHub Pages to *DNS only*. A missing record takes that site down.
-3. At registro.br, replace the DNS servers with the two that Cloudflare shows. The domain has DNSSEC now: its old DS record
-   must be gone at registro.br, or the whole domain stops resolving. Wait until Cloudflare says *Active*.
-4. In this folder: `npx wrangler@4 login`, then `npx wrangler@4 deploy` (4.36 or later). `--dry-run` checks the files only.
-5. Check it, see below. Then put `https://remote-ultra.reinaldomoreira.com.br`, without a slash at the end, in `mailbox` of
+3. At registro.br, turn DNSSEC off first. The domain has it now: with the old DS record still published, other DNS servers
+   stop resolving the whole domain. Wait until `https://dns.google/resolve?name=reinaldomoreira.com.br&type=DS` shows no
+   `Answer`, and one hour more, as others may keep the old one that long. If the panel only removes it together with the DNS
+   servers, expect the sites of the domain to fail for up to that hour.
+4. Replace the DNS servers there with the two that Cloudflare shows, and wait until it says *Active*. DNSSEC can go back on then.
+5. Turn *Browser Integrity Check* off for this hostname (a configuration rule): it stops requests without a browser's
+   headers, and the host sends none.
+6. In this folder: `npx wrangler@4 login`, then `npx wrangler@4 deploy` (4.36 or later). `--dry-run` checks the files only.
+7. Check it, see below. Then put `https://remote-ultra.reinaldomoreira.com.br`, without a slash at the end, in `mailbox` of
    `packaging/brand.json`, in a PR of its own. The next release shows the account.
 
 Publishing again closes every connection; the hosts come back within minutes. To stop it: `npx wrangler@4 delete`. The
@@ -39,6 +44,7 @@ the live logs of the dashboard show the same: use them only while nobody else us
 
 The tests run the Worker's code with stand-ins for Cloudflare. On the real one, check:
 
+- A host and the apps get through Cloudflare's own protections (step 5).
 - `wrangler deploy` accepts the file, with the free plan: the object, and the limit by address (`ratelimits`).
 - A host stays connected for hours, and its pings neither wake nor bill the object (the dashboard shows its active time).
 - A request arrives after some minutes of silence, so with the object hibernated.

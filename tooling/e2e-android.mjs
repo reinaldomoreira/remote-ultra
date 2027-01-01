@@ -20,6 +20,7 @@
 // outage and on return to the app, and stays closed once its user or the host ended it. Last, it ends the phone's access
 // and checks that the app shows the host's reason, and that it goes away once the access is renewed.
 // `--shots <folder>`, for our own app on Android 13 or later: no test, but the screenshots for its store page, in both languages.
+// It leaves the emulator with other settings.
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,7 +35,7 @@ import { checkKeyboard } from './e2e-android-keyboard.mjs';
 import { hostReport, stream, until } from './e2e-stream.mjs';
 import { certificateIn, readyAccount, startRig, tunnelProblems } from './tunnel-rig.mjs';
 
-const HOST_NAME = process.argv.includes('--shots') ? 'Studio' : 'e2e-host';
+const HOST_NAME = process.argv.some((arg) => arg.startsWith('--shots')) ? 'Studio' : 'e2e-host';
 
 // The texts and centers of a `uiautomator dump`.
 export function nodes(xml) {
