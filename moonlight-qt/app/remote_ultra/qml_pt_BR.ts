@@ -1472,6 +1472,10 @@ Segure Start para desativar</translation>
         <translation>Clique no botão Ajuda para ver as novidades.</translation>
     </message>
     <message>
+        <source>Click the Help button to see what is new and download it.</source>
+        <translation>Clique no botão Ajuda para ver as novidades e baixar.</translation>
+    </message>
+    <message>
         <source>Downloading %1 %2: %3%</source>
         <translation>Baixando %1 %2: %3%</translation>
     </message>
@@ -1485,7 +1489,7 @@ Segure Start para desativar</translation>
     </message>
     <message>
         <source>%1 %2 is available, but this copy can&apos;t update itself. Download the new version and put it in the place of this one.</source>
-        <translation>O %1 %2 está disponível, mas esta cópia não consegue se atualizar sozinha. Baixe a nova versão e coloque no lugar desta.</translation>
+        <translation>%1 %2 está disponível, mas esta cópia não consegue se atualizar sozinha. Baixe a nova versão e coloque no lugar desta.</translation>
     </message>
     <message>
         <source>%1 %2 is available. Do you want to install it now? The app closes and opens again.</source>

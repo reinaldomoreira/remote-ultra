@@ -64,10 +64,11 @@ Item {
                 // The host records the screen in the name of the app around it, but controls the Mac in its own
                 qsTr("macOS then forgets that this computer may be controlled. In its Privacy & Security settings, remove %1 from Screen Recording and %2 from Accessibility, then allow both there again. Until then, nobody can see or control this computer.")
                     .arg(Qt.application.name).arg(Qt.application.name + " Host") : "")
-        helpText: qsTr("Click the Help button to see what is new.")
+        helpText: Updater.canInstall ? qsTr("Click the Help button to see what is new.") :
+                                       qsTr("Click the Help button to see what is new and download it.")
         helpUrl: Product.homepage + "/releases/tag/v" + Updater.version
         onHelpRequested: Qt.callLater(open)
-        onAboutToShow: resetsPermissions = Updater.canInstall && Updater.resetsHostPermissions()
+        onAboutToShow: resetsPermissions = Updater.resetsHostPermissions() // also when the user replaces the app
         onAccepted: wanted = Updater.canInstall
         // Not in onAccepted: the two would be on screen together while this one fades out
         onClosed: {
