@@ -55,7 +55,7 @@ Item {
         property bool wanted: false
         property bool resetsPermissions: false
         readonly property string question: !Updater.canInstall ?
-                qsTr("%1 %2 is available, but this copy can't be updated from here: the app is not in Applications, or another user installed it.") :
+                qsTr("%1 %2 is available, but this copy can't update itself. Download the new version and put it in the place of this one.") :
             Qt.platform.os !== "osx" ?
                 qsTr("%1 %2 is available. Do you want to install it now? The app closes, and Windows asks for your permission.") :
                 qsTr("%1 %2 is available. Do you want to install it now? The app closes and opens again.")

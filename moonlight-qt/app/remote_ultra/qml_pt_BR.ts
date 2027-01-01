@@ -1484,8 +1484,8 @@ Segure Start para desativar</translation>
         <translation>Não foi possível instalar a atualização. Ela será oferecida novamente.</translation>
     </message>
     <message>
-        <source>%1 %2 is available, but this copy can&apos;t be updated from here: the app is not in Applications, or another user installed it.</source>
-        <translation>%1 %2 está disponível, mas esta cópia não pode ser atualizada por aqui: o aplicativo não está em Aplicativos ou foi instalado por outro usuário.</translation>
+        <source>%1 %2 is available, but this copy can&apos;t update itself. Download the new version and put it in the place of this one.</source>
+        <translation>O %1 %2 está disponível, mas esta cópia não consegue se atualizar sozinha. Baixe a nova versão e coloque no lugar desta.</translation>
     </message>
     <message>
         <source>%1 %2 is available. Do you want to install it now? The app closes and opens again.</source>

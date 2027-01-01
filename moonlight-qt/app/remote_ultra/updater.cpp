@@ -88,7 +88,8 @@ Updater::Config Updater::Config::ours()
     config.host = QUrl(HOST_ADDRESS);
 #ifdef Q_OS_DARWIN
     const auto app = std::make_shared<MacUpdate>(MacUpdate::runningApp());
-    config.canInstall = app->canReplace();
+    // Without a certificate, an update would take the permissions of the host
+    config.canInstall = app->canReplace() && !updates["onlyTells"].toArray().contains(UpdateFeed::SYSTEM);
     config.prepare = [app](const QString& path, const Update& update) { return app->stage(path, update, hostIsOn()); };
     config.start = [app](const QString&, const Update&) { return app->install(QCoreApplication::applicationPid()); };
     config.isOpenElsewhere = MacUpdate::isRunningElsewhere;

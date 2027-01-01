@@ -54,7 +54,8 @@ Macs the app only connects to other computers, and *This computer* is hidden.
 - **Let this Mac be controlled:** choose *This computer* and confirm. The host starts at once and after every login, until you
   turn it off in the same place. It is off until you do this. If you turned it off under *Login Items* in *System
   Settings*, only you can allow it again there.
-- **Updates:** when releases have them, the app offers a newer version, installs it and restarts, and with it the host you turned on.
+- **Updates:** for now the app only tells you of a newer version, as it has no certificate and macOS would forget the permissions of the host: download it and replace the app.
+  Later it will install it and restart, and with it the host you turned on.
   It waits while somebody streams from this Mac (on the host's usual port and address) or another window of the app is open. It can't update itself from the `.dmg`,
   straight from *Downloads*, or if another user of the Mac installed it: it then only tells you.
   If macOS doesn't let it replace itself, allow *Remote Ultra* under *App Management* in *Privacy & Security* (not tried on a real Mac yet).
