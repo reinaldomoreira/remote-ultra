@@ -979,7 +979,7 @@ jobs:
       - name: Install, change, upgrade and remove
         if: runner.environment == 'github-hosted' && env.BOTH_BUILT == 'true'
         shell: pwsh
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           GH_TOKEN: ${{ github.token }}
           SUNSHINE: v2026.914.233613

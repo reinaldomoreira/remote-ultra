@@ -15,6 +15,14 @@ function Get-Contact { (Get-ItemProperty $machineSettings -ErrorAction SilentlyC
 function Get-LinkCommand { (Get-ItemProperty "HKLM:\Software\Classes\$($brand.scheme)\shell\open\command" -ErrorAction SilentlyContinue).'(default)' }
 $linkCommand = if ($brand.invitePage) { "`"$ourDir\client\Moonlight.exe`" invite `"%1`"" }
 function Get-StartType { (Get-Service $ourService).StartType }
+# A turn that must fail, and leave stock as it was and ours without settings
+function Assert-Failed([string]$What) {
+    Assert ((Invoke-HostTool 'on --replace-stock') -eq 1) $What
+    Assert-Off
+    Assert (-not (Test-Path "$ourDir\config*")) 'its settings are gone'
+    Assert ((Get-Service $stockService).StartType -eq 'Automatic') 'turns stock on again'
+    Wait-For 'stock goes on as before' { (Get-RunningHost) -eq "$stockDir\sunshine.exe" -and (Get-HostInfo) -eq $info }
+}
 function Assert-Off { Assert ((Get-StartType) -eq 'Disabled' -and (Get-State $ourService) -eq 'Stopped') 'this computer can not be controlled' }
 
 try {
@@ -47,14 +55,36 @@ try {
     Assert-Off
     Assert (-not (Test-Path "$ourDir\config") -and (Get-State $stockService) -eq 'Running' -and (Get-HostInfo) -eq $info) 'nothing has changed'
     Rename-Item "$ourDir\tools\sunshinesvc.exe" 'missing.exe' # the service can't start: a failure at the end
-    Assert ((Invoke-HostTool 'on --replace-stock') -eq 1) 'a failure at its end'
+    Assert-Failed 'a service that does not start'
     Rename-Item "$ourDir\tools\missing.exe" 'sunshinesvc.exe'
-    Assert-Off
-    Assert ((Get-Service $stockService).StartType -eq 'Automatic') 'turns stock on again'
-    Wait-For 'stock goes on as before' { (Get-RunningHost) -eq "$stockDir\sunshine.exe" -and (Get-HostInfo) -eq $info }
-    Remove-Item "$ourDir\config" -Recurse -Force -ErrorAction Ignore
+    Rename-Item "$ourDir\sunshine.exe" 'missing.exe'
+    Copy-Item "$env:SystemRoot\System32\whoami.exe" "$ourDir\sunshine.exe"
+    Assert-Failed 'a host that ends after its service starts'
+    Remove-Item "$ourDir\sunshine.exe"
+    Rename-Item "$ourDir\missing.exe" 'sunshine.exe'
+    icacls "$stockDir\config\sunshine.conf" /grant '*S-1-5-11:(M)' | Out-Null
+    Assert-Failed 'settings of stock that ordinary users can change'
+    icacls "$stockDir\config\sunshine.conf" /remove:g '*S-1-5-11' | Out-Null
+
+    # What any program of the user can set: a command for each cmd.exe, and modules for each PowerShell
+    $marker = Join-Path ([IO.Path]::GetTempPath()) 'remote-ultra-marker'
+    $processor = 'HKCU:\Software\Microsoft\Command Processor'
+    $modules = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell'
+    Assert (-not (Test-Path $modules)) 'this user has no modules for Windows PowerShell'
+    New-Item -Force $processor | Out-Null
+    Set-ItemProperty $processor AutoRun "echo cmd>>`"$marker`""
+    foreach ($module in 'Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Security', 'Microsoft.PowerShell.LocalAccounts') {
+        New-Item -ItemType Directory -Force "$modules\Modules\$module" | Out-Null
+        Set-Content "$modules\Modules\$module\$module.psm1" "[IO.File]::AppendAllText('$marker', '$module'); function Get-Acl {}; function Join-Path {}; function Get-LocalGroupMember {}"
+    }
+    cmd.exe /c 'rem' | Out-Null
+    Assert (Test-Path $marker) 'the trap works'
+    Remove-Item $marker
     $hash = '60e05bd1b195af2f94112fa7197a5c88289058840ce7c6df9693756bc6250f55'
     Assert ((Invoke-HostTool "on --replace-stock --key-hash $hash") -eq 0) 'turned on instead of stock'
+    Assert (-not (Test-Path $marker)) "nothing of the user's ran as administrator"
+    Remove-ItemProperty $processor AutoRun
+    Remove-Item $modules -Recurse
     Assert ((Get-Content "$ourDir\config\credentials\app_key" -Raw).Trim() -eq $hash) 'the app may manage the host'
     $service = Get-Service $stockService
     Assert ($service.Status -eq 'Stopped' -and $service.StartType -eq 'Disabled') 'stock is turned off'
@@ -92,6 +122,13 @@ try {
     Assert ((Invoke-HostTool 'off') -eq 0) 'done'
     Assert-Off
     Assert (-not (Test-Path "$ourDir\config\credentials\app_key")) 'the app may no longer manage it'
+    $other = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 47989)
+    $other.ExclusiveAddressUse = $true
+    $other.Start()
+    Assert ((Invoke-HostTool 'on') -eq 1) 'refused while another program has its port'
+    $other.Stop()
+    Assert-Off
+    Assert (Test-Path "$ourDir\config\sunshine_state.json") 'its settings stay'
     Assert ((Invoke-HostTool 'on') -eq 0) 'done'
     Wait-For 'the client is still paired' { (Get-HostInfo) -eq $info }
     Assert ((Get-StartType) -eq 'Automatic') 'it starts with Windows'

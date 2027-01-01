@@ -266,17 +266,17 @@ namespace {
     verify_state(2, "Streaming started for Moonlight", "Stream Started", "Streaming started for Moonlight", 2, false);
 
     system_tray::show_update_result({updates::status_e::available, "v2026.101.10"});
-    verify_state(2, "Streaming started for Moonlight", "Sunshine Updates", "Sunshine v2026.101.10 is available. Click to view release notes.", 0, true);
+    verify_state(2, "Streaming started for Moonlight", PROJECT_NAME " Updates", PROJECT_NAME " v2026.101.10 is available. Click to view release notes.", 0, true);
     system_tray::show_update_result({updates::status_e::current, {}, "v2026.101.11"});
-    verify_state(2, "Streaming started for Moonlight", "Sunshine Updates", "Sunshine v2026.101.11 is on GitHub. Not yet available from your package source.", 0, true);
+    verify_state(2, "Streaming started for Moonlight", PROJECT_NAME " Updates", PROJECT_NAME " v2026.101.11 is on GitHub. Not yet available from your package source.", 0, true);
     system_tray::show_update_result({updates::status_e::failed, {}, "v2026.101.11"});
-    verify_state(2, "Streaming started for Moonlight", "Sunshine Updates", "Sunshine v2026.101.11 is on GitHub. Could not verify your package source.", 0, true);
+    verify_state(2, "Streaming started for Moonlight", PROJECT_NAME " Updates", PROJECT_NAME " v2026.101.11 is on GitHub. Could not verify your package source.", 0, true);
     system_tray::show_update_result({updates::status_e::available, "v2026.101.10", "v2026.101.11"});
-    verify_state(2, "Streaming started for Moonlight", "Sunshine Updates", "Sunshine v2026.101.11 is on GitHub. Your package source has v2026.101.10 so far.", 0, true);
+    verify_state(2, "Streaming started for Moonlight", PROJECT_NAME " Updates", PROJECT_NAME " v2026.101.11 is on GitHub. Your package source has v2026.101.10 so far.", 0, true);
     system_tray::show_update_result({updates::status_e::current, {}});
-    verify_state(2, "Streaming started for Moonlight", "Sunshine Updates", "Sunshine is up to date.", 0, false);
+    verify_state(2, "Streaming started for Moonlight", PROJECT_NAME " Updates", PROJECT_NAME " is up to date.", 0, false);
     system_tray::show_update_result({updates::status_e::failed, {}});
-    verify_state(2, "Streaming started for Moonlight", "Sunshine Updates", "Could not check for updates. Try again later.", 0, false);
+    verify_state(2, "Streaming started for Moonlight", PROJECT_NAME " Updates", "Could not check for updates. Try again later.", 0, false);
 
     system_tray::update_tray_pausing("Moonlight");
     verify_state(3, "Streaming paused for Moonlight", "Stream Paused", "Streaming paused for Moonlight", 3, false);
@@ -392,7 +392,7 @@ TEST_F(SystemTrayTest, DeliversPendingReleaseAfterInitialization) {
   const auto check_notice = [this]() {
     const int result = initialize_tray();
     if (result == 0) {
-      verify_state(0, PROJECT_NAME, "Sunshine Updates", "Sunshine v2026.101.10 is available. Click to view release notes.", 0, true);
+      verify_state(0, PROJECT_NAME, PROJECT_NAME " Updates", PROJECT_NAME " v2026.101.10 is available. Click to view release notes.", 0, true);
     }
     return result;
   };

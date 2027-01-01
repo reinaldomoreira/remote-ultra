@@ -9,13 +9,22 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <memory>
+#include <optional>
+#include <set>
+#include <span>
 #include <string>
+#include <system_error>
 #include <type_traits>
+#include <vector>
 
 // platform includes
-// clang-format off: the others need Windows.h first
+// clang-format off: the others need these two first
+#include <WinSock2.h>
 #include <Windows.h>
+#include <AclAPI.h>
+#include <iphlpapi.h>
 #include <sddl.h>
 #include <UserEnv.h>
 // clang-format on
@@ -30,7 +39,9 @@ using namespace remote_ultra::host_tool;
 namespace {
   constexpr DWORD START_TIMEOUT = 30'000;
   constexpr DWORD STOP_TIMEOUT = 40'000;  ///< sunshinesvc gives the host 20 seconds before it ends it.
-  constexpr DWORD SETUP_TIMEOUT = 300'000;
+  constexpr DWORD SETUP_TIMEOUT = 120'000;  ///< Of each program.
+  constexpr DWORD LISTEN_TIMEOUT = 60'000;
+  constexpr DWORD TURN_TIMEOUT = 300'000;  ///< For another copy of this tool to end.
   constexpr DWORD POLL_INTERVAL = 250;
 
   using service_t = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, decltype(&CloseServiceHandle)>;
@@ -107,13 +118,13 @@ namespace {
   }
 
   /// Each step is tried even when another failed: the closer to the earlier state, the better.
-  void restore(const service_t &service, const service_state_t &state) {
-    set_start_type(service, state.start_type, state.delayed);
-    state.running ? start(service) : stop(service);
+  bool restore(const service_t &service, const service_state_t &state) {
+    const bool configured = set_start_type(service, state.start_type, state.delayed);
+    return (state.running ? start(service) : stop(service)) && configured;
   }
 
   /**
-   * @brief Start a program without a window and without the user's environment, which could redirect what it loads.
+   * @brief Start a program without the user's environment, which could redirect what it loads.
    * @param exe Full path.
    * @param args Arguments, already quoted.
    * @param flags More creation flags.
@@ -127,38 +138,172 @@ namespace {
     }
     auto command = std::format(L"\"{}\" {}", exe.native(), args);
     STARTUPINFOW startup {.cb = sizeof(startup)};
-    const auto started = CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | flags, environment, exe.parent_path().c_str(), &startup, &process);
+    const auto started = CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_UNICODE_ENVIRONMENT | flags, environment, exe.parent_path().c_str(), &startup, &process);
     const auto error = GetLastError();
     DestroyEnvironmentBlock(environment);
     return started || report("Starting a program", error);
   }
 
-  /// Copies stock's settings, protects the files and installs the driver if Windows has nothing to ask.
+  /**
+   * @brief Run a program to its end, or end it and all that it started when it takes too long.
+   * @param exe Full path.
+   * @param args Arguments, already quoted.
+   * @param flags More creation flags.
+   * @return Its exit code, or nothing when it did not start or end.
+   */
+  std::optional<DWORD> run(const fs::path &exe, const std::wstring &args, DWORD flags = 0) {
+    const handle_t job {CreateJobObjectW(nullptr, nullptr), CloseHandle};
+    if (!job) {
+      report("Preparing a program");
+      return std::nullopt;
+    }
+    PROCESS_INFORMATION info {};
+    if (!launch(exe, args, CREATE_SUSPENDED | flags, info)) {
+      return std::nullopt;
+    }
+    const handle_t process {info.hProcess, CloseHandle};
+    const handle_t thread {info.hThread, CloseHandle};
+    if (!AssignProcessToJobObject(job.get(), process.get()) || ResumeThread(thread.get()) == static_cast<DWORD>(-1)) {
+      report("Starting a program");
+      TerminateProcess(process.get(), 1);
+      return std::nullopt;
+    }
+    if (WaitForSingleObject(process.get(), SETUP_TIMEOUT) != WAIT_OBJECT_0) {
+      TerminateJobObject(job.get(), 1);
+      WaitForSingleObject(process.get(), STOP_TIMEOUT);  // Until it has let go of its files.
+      report("Waiting for a program", ERROR_TIMEOUT);
+      return std::nullopt;
+    }
+    DWORD code = 1;
+    GetExitCodeProcess(process.get(), &code);
+    return code;
+  }
+
+  /// Replace the permissions of a file or folder, and those that its content inherits.
+  bool protect(const fs::path &path, const wchar_t *permissions) {
+    void *raw = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(permissions, SDDL_REVISION_1, &raw, nullptr)) {
+      return report("Preparing the permissions");
+    }
+    const std::unique_ptr<void, decltype(&LocalFree)> descriptor {raw, LocalFree};
+    BOOL present = FALSE;
+    BOOL defaulted = FALSE;
+    PACL list = nullptr;
+    if (!GetSecurityDescriptorDacl(descriptor.get(), &present, &list, &defaulted)) {
+      return report("Preparing the permissions");
+    }
+    auto name = path.native();
+    const auto error = SetNamedSecurityInfoW(name.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr, list, nullptr);
+    return error == ERROR_SUCCESS || report("Protecting the settings", error);
+  }
+
+  /**
+   * @brief Copy stock's settings, protect the files and install the driver if Windows has nothing to ask.
+   * @details What sunshine-setup.ps1 does for the installers, without cmd.exe: that runs a command from the user's registry.
+   */
   bool set_up(const fs::path &root) {
     std::array<wchar_t, MAX_PATH> system {};
     if (const auto length = GetSystemDirectoryW(system.data(), system.size()); length == 0 || length >= system.size()) {
       return report("Finding the Windows folder");
     }
-    // Ends everything the script started when it takes too long.
-    const handle_t job {CreateJobObjectW(nullptr, nullptr), CloseHandle};
-    PROCESS_INFORMATION info {};
-    const auto args = std::format(L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\" -Silent -Action install", (root / L"scripts" / L"sunshine-setup.ps1").native());
-    if (!job || !launch(fs::path {system.data()} / L"WindowsPowerShell" / L"v1.0" / L"powershell.exe", args, CREATE_SUSPENDED, info)) {
+    // It says in this console why it refuses to copy.
+    const auto args = std::format(L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\"", (root / L"scripts" / L"import-stock-config.ps1").native());
+    if (const auto code = run(fs::path {system.data()} / L"WindowsPowerShell" / L"v1.0" / L"powershell.exe", args); code != 0) {
+      return code && report("Copying the settings of stock Sunshine", *code);
+    }
+
+    // As migrate-config.bat: administrators alone may read the keys, and the hash of the web password.
+    const auto config = root / L"config";
+    std::error_code ec;
+    if (fs::create_directories(config / L"credentials", ec); ec) {
+      return report("Creating the folder of the settings", ec.value());
+    }
+    const auto state = config / L"sunshine_state.json";
+    if (!fs::exists(state, ec)) {
+      std::ofstream file {state};
+      file << "{}";  // The host keeps the permissions of a file that exists.
+      if (!file.flush()) {
+        return report("Creating the settings", ERROR_WRITE_FAULT);
+      }
+    }
+    if (!protect(config / L"credentials", L"D:P(A;OICI;FA;;;BA)(A;;FR;;;BU)") || !protect(state, L"D:P(A;;FA;;;BA)(A;;FA;;;SY)")) {
       return false;
     }
-    const handle_t process {info.hProcess, CloseHandle};
-    const handle_t thread {info.hThread, CloseHandle};
-    if (!AssignProcessToJobObject(job.get(), process.get()) || ResumeThread(thread.get()) == static_cast<DWORD>(-1)) {
-      report("Starting the setup");
-      TerminateProcess(process.get(), 1);
-      return false;
+
+    run(root / L"tools" / L"remote_ultra_vdd.exe", L"install --silent", CREATE_NO_WINDOW);  // Without it only virtual monitors are missing.
+    return true;
+  }
+
+  /// Whether the folder has any file. When that is not clear it has: this decides what may be deleted.
+  bool has_files(const fs::path &folder) {
+    std::error_code ec;
+    if (!fs::exists(folder, ec)) {
+      return static_cast<bool>(ec);
     }
-    if (WaitForSingleObject(process.get(), SETUP_TIMEOUT) != WAIT_OBJECT_0) {
-      TerminateJobObject(job.get(), 1);
-      return report("The setup", ERROR_TIMEOUT);
+    fs::recursive_directory_iterator item {folder, ec};
+    for (; !ec && item != fs::recursive_directory_iterator {}; item.increment(ec)) {
+      if (!item->is_directory(ec)) {
+        return true;
+      }
     }
-    DWORD code = 1;
-    return (GetExitCodeProcess(process.get(), &code) && code == 0) || report("The setup", code);
+    return static_cast<bool>(ec);
+  }
+
+  bool remove_folder(const fs::path &folder) {
+    std::error_code ec;
+    for (int tries = 0; fs::remove_all(folder, ec), ec; ++tries) {
+      if (tries == 20) {
+        return report("Deleting the new settings", ec.value());
+      }
+      Sleep(POLL_INTERVAL);
+    }
+    return true;
+  }
+
+  /// Whether the process is our host.
+  bool is_host(DWORD id, const fs::path &host) {
+    const handle_t process {OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id), CloseHandle};
+    std::array<wchar_t, 32768> path {};
+    DWORD size = path.size();
+    std::error_code ec;
+    return process && QueryFullProcessImageNameW(process.get(), 0, path.data(), &size) && fs::equivalent(path.data(), host, ec);
+  }
+
+  /// Add the TCP ports on which programs listen to `ours` or `others`.
+  template<class Table>
+  bool read_ports(ULONG family, const fs::path &host, std::set<std::uint16_t> &ours, std::set<std::uint16_t> &others) {
+    std::vector<DWORD> buffer;
+    DWORD error = ERROR_INSUFFICIENT_BUFFER;
+    for (DWORD size = 0; error == ERROR_INSUFFICIENT_BUFFER; buffer.resize(size / sizeof(DWORD) + 1)) {
+      size = std::max<DWORD>(size, buffer.size() * sizeof(DWORD));
+      error = GetExtendedTcpTable(buffer.data(), &size, FALSE, family, TCP_TABLE_OWNER_PID_LISTENER, 0);
+      if (error == NO_ERROR) {
+        break;
+      }
+    }
+    if (error != NO_ERROR) {
+      return report("Reading the ports in use", error);
+    }
+    const auto *const table = reinterpret_cast<const Table *>(buffer.data());
+    for (const auto &row : std::span {table->table, table->dwNumEntries}) {
+      (is_host(row.dwOwningPid, host) ? ours : others).insert(ntohs(static_cast<u_short>(row.dwLocalPort)));
+    }
+    return true;
+  }
+
+  /// The service runs before the host does, and goes on when the host ends: only an open port shows that it works.
+  bool wait_for_host(const fs::path &host) {
+    for (const auto deadline = GetTickCount64() + LISTEN_TIMEOUT; GetTickCount64() < deadline; Sleep(POLL_INTERVAL)) {
+      std::set<std::uint16_t> ours;
+      std::set<std::uint16_t> others;
+      if (!read_ports<MIB_TCPTABLE_OWNER_PID>(AF_INET, host, ours, others) || !read_ports<MIB_TCP6TABLE_OWNER_PID>(AF_INET6, host, ours, others)) {
+        return false;
+      }
+      if (is_serving(ours, others)) {
+        return true;
+      }
+    }
+    return report("Waiting for the host, whose log is config\\sunshine.log,", ERROR_TIMEOUT);
   }
 
   fs::path key_file(const fs::path &root) {
@@ -225,6 +370,8 @@ namespace {
       return exit_stock;
     }
 
+    const auto config = root / L"config";
+    const bool is_new = !before.running && !has_files(config);
     const bool done = [&]() {
       if (replace && (!set_start_type(stock, SERVICE_DISABLED) || !stop(stock))) {
         return false;
@@ -234,22 +381,28 @@ namespace {
       if (!before.running && !set_up(root)) {
         return false;
       }
-      return (options.key_hash.empty() || write_key(key_file(root), options.key_hash)) && set_start_type(ours, SERVICE_AUTO_START) && start(ours);
+      return (options.key_hash.empty() || write_key(key_file(root), options.key_hash)) && set_start_type(ours, SERVICE_AUTO_START) && start(ours) && wait_for_host(root / L"sunshine.exe");
     }();
     if (!done) {
-      if (!options.key_hash.empty()) {
-        delete_key(key_file(root));
-      }
+      bool restored = options.key_hash.empty() || delete_key(key_file(root));
       // Ours first: both use the same ports.
-      restore(ours, before);
-      if (replace) {
-        restore(stock, stock_before);
+      const bool stopped = restore(ours, before);
+      restored = stopped && restored;
+      // Only what this run wrote, or the next one would take it for settings and not copy those of stock.
+      if (is_new && stopped) {
+        restored = remove_folder(config) && restored;
       }
-      return exit_failed;
+      if (!before.running) {
+        restored = remove_folder(root / L"config.importing") && restored;  // Of an import that was ended.
+      }
+      if (replace) {
+        restored = restore(stock, stock_before) && restored;
+      }
+      return restored ? exit_failed : exit_not_restored;
     }
 
     // Windows asks here whether to trust the driver's publisher, and nobody has to answer for the rest to work.
-    if (PROCESS_INFORMATION info {}; remote_ultra::vdd::registered_dir().empty() && launch(root / L"tools" / L"remote_ultra_vdd.exe", L"install", 0, info)) {
+    if (PROCESS_INFORMATION info {}; remote_ultra::vdd::registered_dir().empty() && launch(root / L"tools" / L"remote_ultra_vdd.exe", L"install", CREATE_NO_WINDOW, info)) {
       CloseHandle(info.hThread);
       CloseHandle(info.hProcess);
     }
@@ -262,8 +415,7 @@ namespace {
       return exit_failed;
     }
     if (!set_start_type(ours, SERVICE_DISABLED) || !stop(ours)) {
-      restore(ours, before);
-      return exit_failed;
+      return restore(ours, before) ? exit_failed : exit_not_restored;
     }
     return exit_ok;
   }
@@ -276,6 +428,32 @@ namespace {
     }
     return write_key(file, hash) ? exit_ok : exit_failed;
   }
+
+  /**
+   * @brief Wait until no other copy of this tool works.
+   * @details Any program can take the name first. It can then only make this fail: with an error at once when it lets nobody in,
+   * or at the deadline.
+   * @return The lock, which ends with this process, or nothing.
+   */
+  handle_t take_turn() {
+    SECURITY_ATTRIBUTES attributes {.nLength = sizeof(attributes)};
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;BA)(A;;GA;;;SY)", SDDL_REVISION_1, &attributes.lpSecurityDescriptor, nullptr)) {
+      report("Preparing the permissions");
+      return {nullptr, CloseHandle};
+    }
+    const std::unique_ptr<void, decltype(&LocalFree)> descriptor {attributes.lpSecurityDescriptor, LocalFree};
+    handle_t mutex {CreateMutexExW(&attributes, L"Global\\" REMOTE_ULTRA_SERVICE_NAME L"Switch", 0, SYNCHRONIZE), CloseHandle};
+    if (!mutex) {
+      report("Looking for another copy of this program");
+      return mutex;
+    }
+    // WAIT_ABANDONED: the other copy was ended, and this one starts from the state that it finds.
+    if (const auto result = WaitForSingleObject(mutex.get(), TURN_TIMEOUT); result != WAIT_OBJECT_0 && result != WAIT_ABANDONED) {
+      report("Waiting for another copy of this program", result == WAIT_TIMEOUT ? ERROR_TIMEOUT : GetLastError());
+      mutex.reset();
+    }
+    return mutex;
+  }
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -283,6 +461,11 @@ int main(int argc, char *argv[]) {
   if (!options) {
     std::fputs("Usage: remote_ultra_host on [--replace-stock] [--key-hash <hash>] | off | allow --key-hash <hash>\nIt needs administrator rights.\n", stderr);
     return exit_usage;
+  }
+
+  const auto turn = take_turn();
+  if (!turn) {
+    return exit_failed;
   }
 
   std::array<wchar_t, MAX_PATH> exe {};

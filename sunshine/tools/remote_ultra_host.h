@@ -6,7 +6,10 @@
 
 // standard includes
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,9 +21,10 @@ namespace remote_ultra::host_tool {
   /// Process exit codes. The app and the installer's tests read them.
   enum exit_code_e : int {
     exit_ok = 0,  ///< Done, or nothing to do.
-    exit_failed = 1,  ///< Something failed; both services are as they were before.
+    exit_failed = 1,  ///< Something failed; both services and the settings are as they were before.
     exit_usage = 2,  ///< Wrong arguments, or this computer was never set up.
     exit_stock = 3,  ///< Stock Sunshine is in the way; nothing was changed.
+    exit_not_restored = 4,  ///< Something failed, and so did putting the earlier state back.
   };
 
   enum class command_e {
@@ -94,5 +98,22 @@ namespace remote_ultra::host_tool {
    */
   inline bool is_in_the_way(const service_state_t &stock) {
     return stock.running || stock.start_type != SERVICE_DISABLED;
+  }
+
+  /**
+   * @brief Decide from the TCP ports in use whether our host works.
+   * @details A host that finds one of its ports taken may listen on the others for a moment before it ends. The user can change
+   * the first port, and the others keep their distance to it.
+   * @param ours Ports on which our host listens.
+   * @param others Ports on which any other program listens.
+   * @return `true` when our host alone has all that it needs.
+   */
+  inline bool is_serving(const std::set<std::uint16_t> &ours, const std::set<std::uint16_t> &others) {
+    return std::ranges::any_of(ours, [&](const int first) {
+      // nvhttp::PORT_HTTPS, nvhttp::PORT_HTTP, confighttp::PORT_HTTPS and rtsp_stream::RTSP_SETUP_PORT
+      return std::ranges::all_of(std::array {first - 5, first, first + 1, first + 21}, [&](const int port) {
+        return port > 0 && port <= 0xFFFF && ours.contains(static_cast<std::uint16_t>(port)) && !others.contains(static_cast<std::uint16_t>(port));
+      });
+    });
   }
 }  // namespace remote_ultra::host_tool

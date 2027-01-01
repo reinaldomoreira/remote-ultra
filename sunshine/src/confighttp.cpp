@@ -611,7 +611,9 @@ namespace confighttp {
    */
   void send_unauthorized(const resp_https_t &response, const req_https_t &request) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
-    BOOST_LOG(info) << "Web UI: ["sv << address << "] -- not authorized"sv;
+    if (!remote_ultra::local_app::has_key(request->header)) {  // The app asks every 2 seconds until the user allows it.
+      BOOST_LOG(info) << "Web UI: ["sv << address << "] -- not authorized"sv;
+    }
 
     constexpr auto code = SimpleWeb::StatusCode::client_error_unauthorized;
 
@@ -732,13 +734,15 @@ namespace confighttp {
     // Before the rule for addresses: with bind_address set, this computer has one of the network, which that rule may refuse.
     // Whatever arrives under the base path came through a proxy, which hides where it really came from.
     if (web_ui_base_path_of(request->path).empty() && remote_ultra::local_app::is_allowed(request->remote_endpoint().address(), request->local_endpoint().address(), request->header)) {
-      return true;
+      return !remote_ultra::local_app::refuse_while_streaming(response, request);
     }
 
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
 
     if (const auto ip_type = net::from_address(address); ip_type > http::origin_web_ui_allowed || (http::origin_web_ui_allowed == net::LAN && remote_ultra::reachability::is_carrier_neighbor(request->remote_endpoint().address(), request->local_endpoint().address()))) {
-      BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
+      if (!remote_ultra::local_app::has_key(request->header)) {
+        BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
+      }
       response->write(SimpleWeb::StatusCode::client_error_forbidden);
       return false;
     }
@@ -2187,9 +2191,6 @@ namespace confighttp {
     if (!authenticate(response, request)) {
       return;
     }
-    if (remote_ultra::local_app::refuse_while_streaming(response, request)) {
-      return;
-    }
 
     std::string client_id = get_client_id(request);
     if (!validate_csrf_token(response, request, client_id)) {
@@ -2877,6 +2878,7 @@ namespace confighttp {
         https_server->start([&display_addr](const unsigned short port) {
           BOOST_LOG(info) << "Configuration UI available at [https://"sv << display_addr << ":" << port << "]";
           remote_ultra::local_app::write_link(port);
+          remote_ultra::local_app::watch_key();
         });
       } catch (boost::system::system_error &err) {
         // It's possible the exception gets thrown after calling server->stop() from a different thread

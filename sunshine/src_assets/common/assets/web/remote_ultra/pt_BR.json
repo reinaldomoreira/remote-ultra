@@ -100,6 +100,8 @@
     "connections_none": "Nada ainda.",
     "connections_removed": "Removido",
     "connections_time": "Data e hora",
+    "first_password": "Estas configurações ainda não têm usuário e senha. No computador host, abra \"Este computador\" no aplicativo e defina a senha da página web. Depois, recarregue esta página.",
+    "first_password_command": "Sem o aplicativo, execute isto no computador host, com um usuário e uma senha escolhidos por você, e reinicie o host:",
     "invite": "Link de convite",
     "invite_cancel": "Cancelar o link",
     "invite_cancel_desc": "Cancelar o link não remove os convidados que você aprovou. Remova-os em Solução de problemas.",
@@ -137,9 +139,5 @@
     "unpair_desc": "Escolha o que cada dispositivo emparelhado pode fazer e até quando, ou remova-o. Remover um dispositivo encerra a transmissão dele.",
     "unpair_single_success": "O dispositivo foi removido e a transmissão dele, se havia uma, foi encerrada.",
     "virtual_gamepad_windows_desc": "Os controles precisam do ViGEmBus, um driver gratuito que você mesmo instala. Ele cria controles de Xbox 360 e DualShock 4 e não recebe mais atualizações. Teclado e mouse funcionam sem ele."
-  },
-  "welcome": {
-    "create_creds": "Estas configurações ainda não têm usuário e senha. No computador host, abra \"Este computador\" no Sunshine e defina a senha da página web. Depois, recarregue esta página.",
-    "create_creds_alert": "Sem o aplicativo, execute isto no computador host, com um usuário e uma senha escolhidos por você, e reinicie o host:"
   }
 }

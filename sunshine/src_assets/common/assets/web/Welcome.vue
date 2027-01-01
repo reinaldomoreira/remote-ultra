@@ -6,8 +6,8 @@
     <div class="d-flex gap-4 align-items-start">
       <div class="card">
         <div class="card-body">
-          <p>{{ $t('welcome.create_creds') }}</p>
-          <p>{{ $t('welcome.create_creds_alert') }}</p>
+          <p>{{ $t('remote_ultra.first_password') }}</p>
+          <p>{{ $t('remote_ultra.first_password_command') }}</p>
           <code>sunshine --creds &lt;username&gt; &lt;password&gt;</code>
         </div>
       </div>
