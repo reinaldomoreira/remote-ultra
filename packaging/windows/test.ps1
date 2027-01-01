@@ -16,8 +16,10 @@ function Get-LinkCommand { (Get-ItemProperty "HKLM:\Software\Classes\$($brand.sc
 $linkCommand = if ($brand.invitePage) { "`"$ourDir\client\Moonlight.exe`" invite `"%1`"" }
 function Get-StartType { (Get-Service $ourService).StartType }
 # A turn that must fail, and leave stock as it was and ours without settings
-function Assert-Failed([string]$What) {
-    Assert ((Invoke-HostTool 'on --replace-stock') -eq 1) $What
+function Get-Driver { (Get-ItemProperty 'HKLM:\SOFTWARE\MikeTheTech\VirtualDisplayDriver' -ErrorAction SilentlyContinue).VDDPATH }
+function Assert-Failed([int]$Code, [string]$What) {
+    Assert ((Invoke-HostTool 'on --replace-stock') -eq $Code) $What
+    Assert (-not (Get-Driver)) 'no driver is left'
     Assert-Off
     Assert (-not (Test-Path "$ourDir\config*")) 'its settings are gone'
     Assert ((Get-Service $stockService).StartType -eq 'Automatic') 'turns stock on again'
@@ -55,15 +57,15 @@ try {
     Assert-Off
     Assert (-not (Test-Path "$ourDir\config") -and (Get-State $stockService) -eq 'Running' -and (Get-HostInfo) -eq $info) 'nothing has changed'
     Rename-Item "$ourDir\tools\sunshinesvc.exe" 'missing.exe' # the service can't start: a failure at the end
-    Assert-Failed 'a service that does not start'
+    Assert-Failed 1 'a service that does not start'
     Rename-Item "$ourDir\tools\missing.exe" 'sunshinesvc.exe'
     Rename-Item "$ourDir\sunshine.exe" 'missing.exe'
     Copy-Item "$env:SystemRoot\System32\whoami.exe" "$ourDir\sunshine.exe"
-    Assert-Failed 'a host that ends after its service starts'
+    Assert-Failed 1 'a host that ends after its service starts'
     Remove-Item "$ourDir\sunshine.exe"
     Rename-Item "$ourDir\missing.exe" 'sunshine.exe'
     icacls "$stockDir\config\sunshine.conf" /grant '*S-1-5-11:(M)' | Out-Null
-    Assert-Failed 'settings of stock that ordinary users can change'
+    Assert-Failed 5 'settings of stock that ordinary users can change'
     icacls "$stockDir\config\sunshine.conf" /remove:g '*S-1-5-11' | Out-Null
 
     # What any program of the user can set: a command for each cmd.exe, and modules for each PowerShell
@@ -82,6 +84,7 @@ try {
     Remove-Item $marker
     $hash = '60e05bd1b195af2f94112fa7197a5c88289058840ce7c6df9693756bc6250f55'
     Assert ((Invoke-HostTool "on --replace-stock --key-hash $hash") -eq 0) 'turned on instead of stock'
+    Assert (Get-Driver) 'with the virtual display driver'
     Assert (-not (Test-Path $marker)) "nothing of the user's ran as administrator"
     Remove-ItemProperty $processor AutoRun
     Remove-Item $modules -Recurse
@@ -119,6 +122,11 @@ try {
     Assert ((Get-HostInfo) -eq $info) 'the newer one goes on'
 
     Write-Host 'The host is turned off, and on again'
+    $lock = [IO.File]::Open("$ourDir\tools\remote_ultra_host.lock", 'Create', 'Write', 'None')
+    Assert ((Invoke-HostTool 'off') -eq 1) 'refused while another copy of the tool works'
+    $lock.Close()
+    Remove-Item "$ourDir\tools\remote_ultra_host.lock"
+    Assert ((Get-StartType) -eq 'Automatic' -and (Get-State $ourService) -eq 'Running') 'nothing has changed'
     Assert ((Invoke-HostTool 'off') -eq 0) 'done'
     Assert-Off
     Assert (-not (Test-Path "$ourDir\config\credentials\app_key")) 'the app may no longer manage it'
@@ -136,6 +144,7 @@ try {
     Write-Host 'Everything is removed'
     Invoke-Msi '/x' $Newer
     Assert (-not (Get-Service $ourService -ErrorAction SilentlyContinue) -and -not (Get-Rule)) 'no service and no firewall rule'
+    Assert (-not (Get-Driver)) 'no virtual display driver'
     Assert (Test-Path "$ourDir\config\sunshine_state.json") 'settings and pairings stay'
     Assert (-not (Get-Entries) -and -not (Test-Path "$ourDir\client") -and -not (Test-Path $shortcut) -and
         -not (Test-Path "HKLM:\Software\Classes\$($brand.scheme)")) 'nothing of ours but the settings'

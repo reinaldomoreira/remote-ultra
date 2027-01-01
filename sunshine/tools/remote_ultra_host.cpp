@@ -40,8 +40,8 @@ namespace {
   constexpr DWORD START_TIMEOUT = 30'000;
   constexpr DWORD STOP_TIMEOUT = 40'000;  ///< sunshinesvc gives the host 20 seconds before it ends it.
   constexpr DWORD SETUP_TIMEOUT = 120'000;  ///< Of each program.
-  constexpr DWORD LISTEN_TIMEOUT = 60'000;
-  constexpr DWORD TURN_TIMEOUT = 300'000;  ///< For another copy of this tool to end.
+  constexpr DWORD LISTEN_TIMEOUT = 120'000;  ///< The host tries its encoders before it opens its ports.
+  constexpr DWORD TURN_TIMEOUT = 60'000;  ///< For another copy of this tool to end.
   constexpr DWORD POLL_INTERVAL = 250;
 
   using service_t = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, decltype(&CloseServiceHandle)>;
@@ -198,21 +198,23 @@ namespace {
   }
 
   /**
-   * @brief Copy stock's settings, protect the files and install the driver if Windows has nothing to ask.
-   * @details What sunshine-setup.ps1 does for the installers, without cmd.exe: that runs a command from the user's registry.
+   * @brief Copy stock's settings if there are none yet.
+   * @details This and the next do what sunshine-setup.ps1 does for the installers, without cmd.exe: that runs a command from the
+   * user's registry.
    */
-  bool set_up(const fs::path &root) {
+  bool copy_settings(const fs::path &root) {
     std::array<wchar_t, MAX_PATH> system {};
     if (const auto length = GetSystemDirectoryW(system.data(), system.size()); length == 0 || length >= system.size()) {
       return report("Finding the Windows folder");
     }
     // It says in this console why it refuses to copy.
     const auto args = std::format(L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\"", (root / L"scripts" / L"import-stock-config.ps1").native());
-    if (const auto code = run(fs::path {system.data()} / L"WindowsPowerShell" / L"v1.0" / L"powershell.exe", args); code != 0) {
-      return code && report("Copying the settings of stock Sunshine", *code);
-    }
+    const auto code = run(fs::path {system.data()} / L"WindowsPowerShell" / L"v1.0" / L"powershell.exe", args);
+    return code && (*code == 0 || report("Copying the settings of stock Sunshine", *code));
+  }
 
-    // As migrate-config.bat: administrators alone may read the keys, and the hash of the web password.
+  /// As migrate-config.bat: administrators alone may read the keys, and the hash of the web password.
+  bool protect_settings(const fs::path &root) {
     const auto config = root / L"config";
     std::error_code ec;
     if (fs::create_directories(config / L"credentials", ec); ec) {
@@ -226,12 +228,7 @@ namespace {
         return report("Creating the settings", ERROR_WRITE_FAULT);
       }
     }
-    if (!protect(config / L"credentials", L"D:P(A;OICI;FA;;;BA)(A;;FR;;;BU)") || !protect(state, L"D:P(A;;FA;;;BA)(A;;FA;;;SY)")) {
-      return false;
-    }
-
-    run(root / L"tools" / L"remote_ultra_vdd.exe", L"install --silent", CREATE_NO_WINDOW);  // Without it only virtual monitors are missing.
-    return true;
+    return protect(config / L"credentials", L"D:P(A;OICI;FA;;;BA)(A;;FR;;;BU)") && protect(state, L"D:P(A;;FA;;;BA)(A;;FA;;;SY)");
   }
 
   /// Whether the folder has any file. When that is not clear it has: this decides what may be deleted.
@@ -310,23 +307,29 @@ namespace {
     return root / L"config" / L"credentials" / L"app_key";
   }
 
-  /// Replace the hash in one step. Only administrators and SYSTEM get access, and the owner is not the user.
-  bool write_key(const fs::path &file, const std::string &hash) {
+  /// Open a file that nobody else has open. A new one gives access only to administrators and SYSTEM, and its owner is not the user.
+  handle_t open_private(const fs::path &file, DWORD access, DWORD disposition, DWORD flags) {
     SECURITY_ATTRIBUTES attributes {.nLength = sizeof(attributes)};
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)", SDDL_REVISION_1, &attributes.lpSecurityDescriptor, nullptr)) {
-      return report("Preparing the permissions");
+      return {nullptr, CloseHandle};
     }
-    const std::unique_ptr<void, decltype(&LocalFree)> descriptor {attributes.lpSecurityDescriptor, LocalFree};
+    const auto raw = CreateFileW(file.c_str(), access, 0, &attributes, disposition, flags, nullptr);
+    const auto error = GetLastError();
+    LocalFree(attributes.lpSecurityDescriptor);
+    SetLastError(error);
+    return {raw == INVALID_HANDLE_VALUE ? nullptr : raw, CloseHandle};
+  }
 
+  /// Replace the hash in one step.
+  bool write_key(const fs::path &file, const std::string &hash) {
     auto temporary = file;
     temporary += L".tmp";
     DeleteFileW(temporary.c_str());  // Left by a run that was ended; a file that exists would keep its permissions.
     {
-      const auto raw = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-      if (raw == INVALID_HANDLE_VALUE) {
+      const auto out = open_private(temporary, GENERIC_WRITE, CREATE_NEW, FILE_ATTRIBUTE_NORMAL);
+      if (!out) {
         return report("Creating the key file");
       }
-      const handle_t out {raw, CloseHandle};
       DWORD written = 0;
       if (!WriteFile(out.get(), hash.data(), static_cast<DWORD>(hash.size()), &written, nullptr) || written != hash.size()) {
         return report("Writing the key file");
@@ -372,18 +375,18 @@ namespace {
 
     const auto config = root / L"config";
     const bool is_new = !before.running && !has_files(config);
-    const bool done = [&]() {
+    const auto result = [&]() {
       if (replace && (!set_start_type(stock, SERVICE_DISABLED) || !stop(stock))) {
-        return false;
+        return exit_failed;
       }
-      // Not for a host that runs: it had its setup, which would also restart a virtual monitor in use.
       // Before any file is in the folder of the settings, or those of stock would not be copied.
-      if (!before.running && !set_up(root)) {
-        return false;
+      if (!before.running && !copy_settings(root)) {
+        return exit_import;
       }
-      return (options.key_hash.empty() || write_key(key_file(root), options.key_hash)) && set_start_type(ours, SERVICE_AUTO_START) && start(ours) && wait_for_host(root / L"sunshine.exe");
+      const bool works = (before.running || protect_settings(root)) && (options.key_hash.empty() || write_key(key_file(root), options.key_hash)) && set_start_type(ours, SERVICE_AUTO_START) && start(ours) && wait_for_host(root / L"sunshine.exe");
+      return works ? exit_ok : exit_failed;
     }();
-    if (!done) {
+    if (result != exit_ok) {
       bool restored = options.key_hash.empty() || delete_key(key_file(root));
       // Ours first: both use the same ports.
       const bool stopped = restore(ours, before);
@@ -398,11 +401,16 @@ namespace {
       if (replace) {
         restored = restore(stock, stock_before) && restored;
       }
-      return restored ? exit_failed : exit_not_restored;
+      return restored ? result : exit_not_restored;
     }
 
+    // Only now, as an uninstall removes the driver only of a host that was set up. Without it only virtual monitors are missing.
+    const auto driver = root / L"tools" / L"remote_ultra_vdd.exe";
+    if (!before.running) {  // It would restart a virtual monitor in use.
+      run(driver, L"install --silent", CREATE_NO_WINDOW);
+    }
     // Windows asks here whether to trust the driver's publisher, and nobody has to answer for the rest to work.
-    if (PROCESS_INFORMATION info {}; remote_ultra::vdd::registered_dir().empty() && launch(root / L"tools" / L"remote_ultra_vdd.exe", L"install", CREATE_NO_WINDOW, info)) {
+    if (PROCESS_INFORMATION info {}; remote_ultra::vdd::registered_dir().empty() && launch(driver, L"install", CREATE_NO_WINDOW, info)) {
       CloseHandle(info.hThread);
       CloseHandle(info.hProcess);
     }
@@ -431,28 +439,24 @@ namespace {
 
   /**
    * @brief Wait until no other copy of this tool works.
-   * @details Any program can take the name first. It can then only make this fail: with an error at once when it lets nobody in,
-   * or at the deadline.
+   * @details With a file, because any program could take the name of a mutex and keep it, while only administrators can write here.
    * @return The lock, which ends with this process, or nothing.
    */
-  handle_t take_turn() {
-    SECURITY_ATTRIBUTES attributes {.nLength = sizeof(attributes)};
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;BA)(A;;GA;;;SY)", SDDL_REVISION_1, &attributes.lpSecurityDescriptor, nullptr)) {
-      report("Preparing the permissions");
-      return {nullptr, CloseHandle};
+  handle_t take_turn(const fs::path &root) {
+    const auto file = root / L"tools" / L"remote_ultra_host.lock";
+    const auto deadline = GetTickCount64() + TURN_TIMEOUT;
+    for (int refusals = 0;; Sleep(POLL_INTERVAL)) {
+      auto lock = open_private(file, GENERIC_WRITE | DELETE, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE);
+      const auto error = GetLastError();
+      // Access is also denied for a moment while the file of the last copy goes away.
+      const bool may_change = error == ERROR_SHARING_VIOLATION || (error == ERROR_ACCESS_DENIED && ++refusals < 20);
+      if (lock || !may_change || GetTickCount64() >= deadline) {
+        if (!lock) {
+          report("Waiting for another copy of this program", error);
+        }
+        return lock;
+      }
     }
-    const std::unique_ptr<void, decltype(&LocalFree)> descriptor {attributes.lpSecurityDescriptor, LocalFree};
-    handle_t mutex {CreateMutexExW(&attributes, L"Global\\" REMOTE_ULTRA_SERVICE_NAME L"Switch", 0, SYNCHRONIZE), CloseHandle};
-    if (!mutex) {
-      report("Looking for another copy of this program");
-      return mutex;
-    }
-    // WAIT_ABANDONED: the other copy was ended, and this one starts from the state that it finds.
-    if (const auto result = WaitForSingleObject(mutex.get(), TURN_TIMEOUT); result != WAIT_OBJECT_0 && result != WAIT_ABANDONED) {
-      report("Waiting for another copy of this program", result == WAIT_TIMEOUT ? ERROR_TIMEOUT : GetLastError());
-      mutex.reset();
-    }
-    return mutex;
   }
 }  // namespace
 
@@ -463,17 +467,16 @@ int main(int argc, char *argv[]) {
     return exit_usage;
   }
 
-  const auto turn = take_turn();
-  if (!turn) {
-    return exit_failed;
-  }
-
   std::array<wchar_t, MAX_PATH> exe {};
   if (const auto length = GetModuleFileNameW(nullptr, exe.data(), exe.size()); length == 0 || length == exe.size()) {
     report("Finding the program folder");
     return exit_failed;
   }
   const auto root = fs::path {exe.data()}.parent_path().parent_path();
+  const auto turn = take_turn(root);
+  if (!turn) {
+    return exit_failed;
+  }
   if (options->command == command_e::allow) {
     return allow(root, options->key_hash);
   }

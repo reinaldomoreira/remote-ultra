@@ -25,6 +25,7 @@ namespace remote_ultra::host_tool {
     exit_usage = 2,  ///< Wrong arguments, or this computer was never set up.
     exit_stock = 3,  ///< Stock Sunshine is in the way; nothing was changed.
     exit_not_restored = 4,  ///< Something failed, and so did putting the earlier state back.
+    exit_import = 5,  ///< The settings of stock Sunshine could not be copied; everything is as it was before.
   };
 
   enum class command_e {

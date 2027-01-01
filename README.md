@@ -52,8 +52,20 @@ After a first installation nobody can control the computer. *This computer*, at 
 - **More settings** opens the web page of this computer, `https://127.0.0.1:47990`, with everything else. Choose its user and
   password in *This computer* first.
 
-Windows asks for an administrator to turn it on or off, and once each time the app runs to manage devices. For a computer that
-you set up without the app, see [Installers](#installers).
+Windows asks for an administrator to turn it on or off, and to manage devices: once each time the app runs, and again after 15
+minutes without use. For a computer that you set up without the app, see [Installers](#installers).
+
+### Turn on failed
+
+On Windows, everything is then as before. The usual causes:
+
+- **Other users can change Sunshine's settings,** for example in a folder directly under `D:\`, so they are not copied. If you
+  trust them, stop Sunshine and, as administrator in our installation folder, run
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\import-stock-config.ps1 -Source "<Sunshine's folder>"`. Then turn control on again.
+- **A Sunshine that was opened by hand still runs.** Choose *Quit* in its tray menu, then turn control on again.
+- **Another program uses one of the ports,** TCP 47984, 47989, 47990 or 48010. Close it: `netstat -abno`, as administrator, names it.
+
+For any other cause, `tools\remote_ultra_host.exe on`, in a console with administrator rights, says which step failed.
 
 ## One app on macOS
 
@@ -220,10 +232,7 @@ stops you from starting Sunshine while ours runs: connections then fail at rando
 *Sunshine Service* on again as above. Uninstalling an older build of ours takes the virtual display driver with it: run
 `tools\remote_ultra_vdd.exe install` in our installation folder as administrator to get it back.
 
-If the copy fails, for example because a file is in use, control stays off and Sunshine goes on as before. To see why, run
-`tools\remote_ultra_host.exe on --replace-stock` in our installation folder from a console with administrator rights. The copy also
-refuses a Sunshine that ordinary Windows users can change, for example in a folder directly under `D:\`; if you trust its settings,
-stop it, run `scripts\import-stock-config.ps1 -Source <Sunshine's folder>` there as administrator and turn control on again.
+If the copy fails, control stays off and Sunshine goes on as before: see [Turn on failed](#turn-on-failed).
 
 ## Installers
 
@@ -240,7 +249,8 @@ start /wait msiexec /i <file> /qn
 
 - Without the second line, control stays as it was: off in a new installation. `off` instead of `on` turns it off.
 - `on` ends with 0 if the host works, 1 if it failed and put everything back, 2 if it was called wrongly, 3 if Sunshine is in the
-  way (`on --replace-stock` copies its settings and turns it off) and 4 if it failed and could not put everything back.
+  way (`on --replace-stock` copies its settings and turns it off), 4 if it failed and could not put everything back, and 5 if
+  the settings of Sunshine could not be copied and everything is as before.
 - `on` may leave a question of Windows on the screen, about the publisher of the virtual display driver. Without an answer only
   virtual monitors are missing.
 - `CONTACT_INTERNET=0` after `/qn` is the no to servers on the internet. With the same version already installed it is
