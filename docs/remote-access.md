@@ -174,6 +174,7 @@ same moment, so that each router takes the other's packets for answers.
 - **While one is open,** and for half a minute after it, programs on the host computer that connect to the host count as the internet too.
 - **It doesn't work** on networks that block UDP or, with IPv4, whose router uses another port for each destination, as some mobile
   networks and offices do. A VPN does.
+- **Between some routers** the first attempt fails and the next one, about a minute later, works: the other side then sends first.
 
 ## Invitation links (not available yet)
 

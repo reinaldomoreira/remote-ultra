@@ -187,6 +187,7 @@ namespace remote_ultra::tunnel_host {
       void forget_closed() {
         const std::scoped_lock lock {mutex};
         closed_at.reset();
+        devices_first.clear();
       }
 #endif
 
@@ -204,6 +205,7 @@ namespace remote_ultra::tunnel_host {
           if (ended.empty()) {
             return;
           }
+          closed_at = clock::now();  // before what can fail
           for (const auto &entry : ended) {
             if (entry.tunnel->end() != tunnel::End::no_path) {
               continue;
@@ -215,7 +217,6 @@ namespace remote_ultra::tunnel_host {
               devices_first.erase(entry.certificate);
             }
           }
-          closed_at = clock::now();
         }
         ended.clear();  // without the lock, as it waits for the threads of the tunnels
         const std::scoped_lock lock {mutex};

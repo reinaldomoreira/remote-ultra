@@ -340,14 +340,16 @@ namespace {
       const auto start = std::chrono::steady_clock::now();
       EXPECT_FALSE(offer(request).is_null());
       EXPECT_FALSE(offer(request).is_null());  // another program of the device, which fails with it
-      std::array<char, 64> packet;
-      device.receive(boost::asio::buffer(packet));
+      while (!device.available() && std::chrono::steady_clock::now() - start < patience) {
+        std::this_thread::sleep_for(20ms);
+      }
       const auto took = std::chrono::steady_clock::now() - start;
       while (tunnel_host::any() && std::chrono::steady_clock::now() - start < patience) {
         tunnel_host::check();
         std::this_thread::sleep_for(20ms);
       }
       EXPECT_FALSE(tunnel_host::any());
+      std::array<char, 64> packet;
       while (device.available()) {
         device.receive(boost::asio::buffer(packet));
       }

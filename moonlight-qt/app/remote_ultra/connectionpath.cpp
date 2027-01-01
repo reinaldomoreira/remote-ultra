@@ -197,7 +197,7 @@ QString ConnectionPath::explanation(const QString& hostNetwork) const
     }
 
     if (tunnelRefused) { // the computer is on: it answered through the account
-        return tr("These two networks don't allow a direct connection. A VPN works.");
+        return tr("These two networks let no direct connection through. Another attempt may work; a VPN does.");
     }
 
     const QString ipv4 = networkField(hostNetwork, "v4");
