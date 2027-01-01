@@ -124,8 +124,8 @@ FocusScope {
         if (from.activeFocusOnTab && fits(from)) {
             return from
         }
-        for (const child of from.children) {
-            const found = findControl(child, fits)
+        for (let i = 0; i < from.children.length; i++) { // Qt 6.2, which Linux builds with, has no for-of for it
+            const found = findControl(from.children[i], fits)
             if (found) {
                 return found
             }
