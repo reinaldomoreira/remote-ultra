@@ -184,6 +184,10 @@ packaging-windows: # the Windows installer with host and client, and the update 
   - 'packaging/*update*'
   - 'moonlight-qt/app/remote_ultra/[uU]pdate*'
   - 'moonlight-qt/tests/remote_ultra/update-client.ps1'
+  - 'moonlight-qt/app/remote_ultra/hostcontrol*' # these: control of this computer, on and off
+  - 'moonlight-qt/app/remote_ultra/thiscomputer*'
+  - 'sunshine/tools/remote_ultra_host*'
+  - 'sunshine/cmake/remote_ultra/windows_host_tool.cmake'
   - 'sunshine/cmake/remote_ultra/windows_identity.cmake'
   - 'sunshine/src_assets/windows/misc/**'
   - 'sunshine/src_assets/windows/remote_ultra/**'

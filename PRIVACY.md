@@ -13,7 +13,7 @@ Any server sees your internet address and the time. This is what else each one g
 ### Desktop client
 
 *Settings > Advanced Settings > Contact servers on the internet* turns all of these off, except in stream windows that are
-already open. It is on by default, so the first start asks for the gamepad list before you can choose. The common Windows
+already open. It is on by default, so the first start asks for the gamepad list before you can choose. The Windows
 installer asks first: its choice counts for every user of the computer who hasn't changed the switch in the app, except in
 portable copies.
 
@@ -112,8 +112,7 @@ turns them off.
 
 ### Not covered here
 
-- The Windows client's own `.exe` installer downloads Microsoft's Visual C++ runtime from Microsoft if it is missing. The
-  common `.msi` downloads nothing.
+- The Windows installer downloads nothing.
 - Links open only when you click them.
 - Programs you install yourself, such as a VPN or a gamepad driver, and the operating system have their own policies.
 
@@ -124,7 +123,7 @@ turns them off.
 - **Client, only with an [account](#the-optional-account-not-available-yet):** the keys of this device, the account's list
   of devices with their names, and what the recovery code is made from. The five words are never saved. On Android they are
   in a folder that neither a backup nor the move to a new phone takes. On a computer, *Save as a file*
-  puts the recovery code where you choose, or in your Downloads folder where the app can't ask, as in the AppImage. Only
+  puts the recovery code where you choose, or in your Downloads folder where the app can't ask, as on Linux. Only
   your user can read it, if the drive has permissions, which a USB stick often doesn't. A service such as OneDrive or
   iCloud may copy that folder to its servers. Print the file and delete it, there too. On Android the code goes where you
   choose in Android's own window, or to the printing service of the printer you pick, which may use a server of its maker.
@@ -143,7 +142,8 @@ turns them off.
 - **Host, invitation links:** a link and the requests that came through it stay in memory, and end with the program. Who you
   approve is kept like any other device.
 - **Host, only with an account:** its keys there and the account's list of devices with their names.
-- **Host:** its settings and key, a hash of the settings page's password, the devices you approved with the name you gave
+- **Host:** its settings and key, a hash of the settings page's password and of the key with which
+  the app manages it, the devices you approved with the name you gave
   each, its log, and a record of who connected.
 - **The single app for macOS:** what client and host keep, and once you let the Mac be controlled, a login item that
   starts the host. [Removing the app](README.md#one-app-on-macos) leaves the settings.

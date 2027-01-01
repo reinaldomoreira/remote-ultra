@@ -65,14 +65,17 @@ apt update
 apt install "$slug"
 [[ $(installed sunshine) != installed* ]] || fail 'stock Sunshine is still installed'
 expect_version /debs/older.deb
+check_off
 check_host
 check_discovery
+turn_on
 
 step 'upgrade'
 publish /debs/newer.deb
 apt update
 apt upgrade
 expect_version /debs/newer.deb
+check_on
 check_host
 
 step 'the client has every library it needs'

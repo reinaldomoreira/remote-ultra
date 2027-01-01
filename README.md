@@ -11,56 +11,63 @@ There are no releases yet. Sign in to GitHub, which it asks for to download, ope
 [nightly run on `main`](https://github.com/reinaldomoreira/remote-ultra/actions/workflows/ci.yaml?query=branch%3Amain+event%3Aschedule+is%3Asuccess)
 and take the file of your system under *Artifacts*:
 
+Each system has one app, which uses your other computers and, [once you turn it on](#this-computer), lets this one be controlled.
+
 | System | Artifact |
 |---|---|
 | Windows (x64) | `installer-windows` |
-| Windows on ARM, client only | `installer-moonlight-windows` |
-| macOS | `installer-macos`, [one app](#one-app-on-macos) with both |
+| macOS | `installer-macos` ([good to know](#one-app-on-macos)) |
 | Ubuntu 24.04 | `installer-linux` |
-| Other Linux, client only | `installer-moonlight-linux` |
+| Fedora 45, Arch Linux | `installer-fedora`, `installer-arch`, [not in every run](#installers) |
 | Android | `installer-android` |
+
+Windows on ARM and Linux distributions other than Ubuntu, Fedora and Arch have no version for now.
 
 The [installers](#installers) have no paid certificate, so the system warns about them. Download them only from there,
 and never turn the protection off for the whole system.
-On Ubuntu it replaces an installed stock Sunshine. On Windows (x64) it installs next to stock Sunshine and Moonlight and
+On Linux it replaces an installed stock Sunshine. On Windows (x64) it installs next to stock Sunshine and Moonlight and
 [takes over their settings](#coming-from-sunshine-on-windows).
-The client's own `.exe`, for Windows on ARM, can't replace Moonlight, as its version number is lower: uninstall Moonlight, or
-an earlier test build, first. That deletes Moonlight's paired computers and preferences, unless you [save them](#coming-from-moonlight) before.
 
-1. **Install** *Remote Ultra* on the computer you want to control (the host) and on the one you will use (the client). On Windows, tick *Let this computer be controlled too* on the host.
+1. **Install** *Remote Ultra* on the computer you want to control (the host) and on the one you will use (the client).
 2. **Allow the warning**, for these files only:
    - Windows: *More info*, then *Run anyway*.
    - macOS: drag the app to *Applications* and open it. macOS says it can't verify the app: choose *Done*, not *Move to Trash*.
      Then click *Open Anyway* at the bottom of *System Settings > Privacy & Security* and confirm with your password.
      It asks once per version you install by hand, not for one that the app installs itself.
-3. **macOS host only:** allow *Sunshine* under *Screen Recording* and *Accessibility* in *Privacy & Security*, then restart
-   it. In the [single app](#one-app-on-macos), it is *Remote Ultra* under *Screen Recording* and *Remote Ultra Host* under
-   *Accessibility*. After each update macOS wants it again, at the Mac itself: remove both entries and allow them again.
-4. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, click the pairing notification, or choose
-   *Pair a Device* in Sunshine's tray menu, and enter the PIN in the dialog. A host without a tray uses the web page
-   `https://127.0.0.1:47990/pin` instead.
+3. **Turn control on,** on the host only: open the app, choose [*This computer*](#this-computer) at the top, then *Turn on*.
+4. **macOS host only:** allow *Remote Ultra* under *Screen Recording* and *Remote Ultra Host* under *Accessibility* in
+   *Privacy & Security*, then turn control off and on again. After each update macOS wants it again, at the Mac itself:
+   remove both entries and allow them again.
+5. **Pair:** in the client, select the host; it shows a 4-digit PIN. On the host, enter the PIN in *This computer*. The
+   pairing notification and *Pair a Device* in the tray menu do the same.
 
 ## This computer
 
-With our host installed on the same computer, *This computer* at the top of the client starts it and opens its settings page.
-So far the button exists on Windows, in the single app for macOS and in the Linux package with both.
+After a first installation nobody can control the computer. *This computer*, at the top of the app, changes that:
+
+- **Turn on** lets your devices control it, from now on and after every restart or, on macOS and Linux, login. **Turn off** ends
+  that. Updates keep your choice.
+- **Devices:** approve the ones that ask, with their PIN, and remove the ones you no longer want. While somebody controls the
+  computer, it approves none.
+- **More settings** opens the web page of this computer, `https://127.0.0.1:47990`, with everything else. Choose its user and
+  password in *This computer* first.
+
+Windows asks for an administrator to turn it on or off, and once each time the app runs to manage devices. For a computer that
+you set up without the app, see [Installers](#installers).
 
 ## One app on macOS
 
-A `CI` run that builds host and client for macOS also has `installer-macos`: one app, *Remote Ultra*, with both. Drag it to
-*Applications* first; from the `.dmg` it can't turn the host on. The host inside it needs Apple Silicon and macOS 15. On other
-Macs the app only connects to other computers, and *This computer* is hidden.
+Drag *Remote Ultra* to *Applications* first; from the `.dmg` it can't turn the host on. The host inside it needs Apple Silicon
+and macOS 15. On other Macs the app only connects to other computers, and *This computer* is hidden.
 
-- **Let this Mac be controlled:** choose *This computer* and confirm. The host starts at once and after every login, until you
-  turn it off in the same place. It is off until you do this. If you turned it off under *Login Items* in *System
-  Settings*, only you can allow it again there.
+- **Control of this Mac:** if you turned it off under *Login Items* in *System Settings*, only you can allow it again there.
 - **Updates:** the app tells you of a newer version once a day; download it and replace the app. macOS then wants the
-  permissions of the host again (step 3 of [First use](#first-use)), at the Mac itself: don't do it from far away. Updating by
+  permissions of the host again (step 4 of [First use](#first-use)), at the Mac itself: don't do it from far away. Updating by
   itself waits for a certificate.
-- **After replacing the app by hand,** or an update while the host uses another port or address than the usual one, the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
+- **After replacing the app by hand,** or an update while the host uses another port or address than the usual one, the old host, without the fixes of the new one, keeps running. Turn control off and on again in *This computer*, or log in again, to start the new one.
 - **With Sunshine:** it uses the same settings and paired devices, `~/.config/sunshine`. Only one of the two can run: while
-  Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then choose *This computer* again.
-- **To remove it,** turn the host off before you delete the app, or it keeps running until you log out. Then remove *Remote
+  Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then turn control on again in *This computer*.
+- **To remove it,** turn control off before you delete the app, or it keeps running until you log out. Then remove *Remote
   Ultra* from *Screen Recording* and *Remote Ultra Host* from *Accessibility*. The settings and paired devices stay in `~/.config/sunshine`.
 
 ## Several monitors
@@ -75,7 +82,7 @@ it moves to another monitor if its own is gone. On a Windows host, if other wind
 left, the Desktop session closes after 5 seconds and opens again by itself on one of them; other Moonlight clients show an error instead.
 
 A *Virtual monitor* tile appears, whatever the number of monitors, on hosts that can create one: macOS, Linux with KDE
-Plasma, and Windows with the driver the installer offers. Opening it adds a monitor to the host until the stream ends;
+Plasma, and Windows with the driver that comes when you turn control on. Opening it adds a monitor to the host until the stream ends;
 *Open All Monitors* leaves it out. While it exists, a host with a single monitor shows that one as a tile too.
 
 On KDE Plasma, virtual monitors, privacy mode and hosts without a monitor need *Advanced > Force a Specific Capture Method* to be
@@ -201,11 +208,12 @@ The first time our client starts, it copies the paired computers, this computer'
 
 ### Coming from Sunshine on Windows
 
-The first installation copies the settings, apps and pairings of an installed Sunshine, so paired devices keep working.
+Turning control on for the first time copies the settings, apps and pairings of an installed Sunshine, so paired devices keep
+working. Installing ours changes nothing in Sunshine.
 
-Only one of the two can run. The installer turns Sunshine off when you choose to have the computer controlled; a silent
-installation refuses to, without `REPLACE_STOCK=1`. To go back, open *Services*, stop *Remote Ultra Service*, set its startup
-type to *Disabled*, set *Sunshine Service* to *Automatic* and start it. An update of ours keeps that choice.
+Only one of the two can run. The app asks before it turns Sunshine off; [without the app](#installers) that needs
+`--replace-stock`. To go back, turn control off in *This computer*, then open *Services*, set *Sunshine Service* to
+*Automatic* and start it. An update of ours keeps that choice.
 
 While Sunshine's service runs, our host doesn't start and says so in its log, and in a window when opened by hand. Nothing
 stops you from starting Sunshine while ours runs: connections then fail at random. After uninstalling ours, turn
@@ -215,31 +223,40 @@ stops you from starting Sunshine while ours runs: connections then fail at rando
 If the copy failed (the log in `C:\Windows\Logs\Sunshine\install` says so), for example because a file was in use: stop our service, delete `config` in our installation folder and run
 `scripts\import-stock-config.ps1` there as administrator. The copy also refuses a Sunshine that ordinary Windows users can change,
 for example in a folder directly under `D:\`; if you trust its settings, add `-Source <Sunshine's folder>`.
-If the whole installation failed, delete `config` too before the next one, or the first copy stays.
+If turning control on failed, delete `config` too before you try again, or the first copy stays.
 
 ## Installers
 
-Every pull request that touches a fork builds its installers, kept for 7 days as `installer-*` artifacts of its `CI` run:
-`.msi` and `.exe` for Windows, `.dmg` for macOS (host and client apart, or [both in one app](#one-app-on-macos)), `.deb` (host, Ubuntu 24.04) and `.AppImage` (client) for Linux.
+Each `CI` run that builds host and client keeps the installers for 7 days, as `installer-*` artifacts.
+Artifacts with `sunshine` or `moonlight` in their name are only parts of them, for tests.
 
-A run that builds both also has `installer-windows`, one `.msi` (x64) with host and client. To add or remove the host later,
-open *Apps*, *Remote Ultra*, *Modify*. Silent: `msiexec /i <file> /qn HOST=1`, or `ADDLOCAL=Host` instead of `HOST=1` if the same version is installed without it.
-To add a part, Windows needs the `.msi` of that same build, and *Modify* asks for it if it is gone, as after an update from within the app:
-then open that `.msi` itself. It must have the name of the file that was installed (after an update from within the app, its name in the release),
-or Windows stops with an error that does not say why.
-The installer also asks whether the client may [contact servers on the internet](PRIVACY.md#desktop-client); silent: `CONTACT_INTERNET=0`,
-or with the same version already installed `ADDLOCAL=Offline` for no and `REMOVE=Offline` for yes. `ADDLOCAL=ALL` also means no.
+`installer-windows` is one `.msi` (x64). It asks whether the app may [contact servers on the internet](PRIVACY.md#desktop-client);
+to change that later for all users, open *Apps*, *Remote Ultra*, *Modify*. To install without questions and turn control on, as administrator:
 
-Besides the program it adds a firewall rule, the opening of invitation links (only once `packaging/brand.json` has
-their page) and, with the host, a service, another firewall rule and the virtual display
-driver. If Steam is installed, the host also sets up Steam's drivers for streaming sound. Microsoft's Visual C++ files are only
-in the client's folder, and GameInput is not installed; the client's own `.exe` does install both in Windows, where they stay.
-An uninstall leaves settings, pairings, logs, received files, Steam's sound drivers, a stock Sunshine turned off, the trust in the
-display driver's publisher if you gave it, and the driver itself if the host was unticked while upgrading.
+```bat
+start /wait msiexec /i <file> /qn
+"%ProgramFiles%\Remote Ultra\tools\remote_ultra_host.exe" on
+```
 
-It also has `installer-linux`, one `.deb` for Ubuntu 24.04 with host and client. It adds one entry,
-*Remote Ultra*, to the menu; its right-click menu starts the host. It replaces an installed Sunshine and keeps its
-settings and paired devices. After an update, the host that is running stays the old one until you log in again.
+- Without the second line, control stays as it was: off in a new installation. `off` instead of `on` turns it off.
+- `on` ends with 0 if it worked, 1 if it failed and put everything back, 2 if it was called wrongly and 3 if Sunshine is in the
+  way: `on --replace-stock` copies its settings and turns it off.
+- `on` may leave a question of Windows on the screen, about the publisher of the virtual display driver. Without an answer only
+  virtual monitors are missing.
+- `CONTACT_INTERNET=0` after `/qn` is the no to servers on the internet. With the same version already installed it is
+  `ADDLOCAL=Offline`, and `REMOVE=Offline` for yes. The `.msi` must then have the name of the file that was installed (after an
+  update from within the app, its name in the release), or Windows stops with an error that does not say why. `ADDLOCAL=ALL` also means no.
+
+Besides the program it adds two firewall rules, a service that stays disabled until you turn control on, and the opening of
+invitation links (only once `packaging/brand.json` has their page). Turning control on adds the virtual display driver and, if
+Steam is installed, Steam's drivers for streaming sound. Microsoft's Visual C++ files are only in the app's folder, and
+GameInput is not installed. An uninstall leaves settings, pairings, logs, received files, Steam's sound drivers, a stock Sunshine
+turned off, and the trust in the display driver's publisher if you gave it.
+
+`installer-linux` is one `.deb` for Ubuntu 24.04. It adds one entry, *Remote Ultra*, to the menu. It replaces an installed
+Sunshine and keeps its settings and paired devices. To turn control on without the app, run
+`systemctl --user enable --now app-dev.lizardbyte.app.Sunshine` as the user who is to be controlled. After an update, the host
+that is running stays the old one until you log in again.
 
 Fedora 45 and Arch Linux have packages that do the same, in `installer-fedora` and `installer-arch` of the runs that change the
 packages. Nothing updates them by itself: install the newer file over the old one. Unpack the artifact and, in its folder:

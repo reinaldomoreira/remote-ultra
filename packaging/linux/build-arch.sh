@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One Arch Linux package with host and client, and the PKGBUILD that makes it. Run it on Arch, as a user who may use sudo.
-#   packaging/linux/build-arch.sh <repository> <commit> <client.AppImage> <version> <output folder>
+#   packaging/linux/build-arch.sh <repository> <commit> <our .deb> <version> <output folder>
 # Also writes the same package as version 0.0.1 to <output folder>/older: a second build would take as long as the first.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -10,7 +10,7 @@ mkdir -p "$5/older"
 out=$(realpath "$5")
 brand() { jq -er ".$1" "$here/../brand.json"; }
 slug=$(brand slug)
-name=$slug-$version-client-linux-x86_64.AppImage # as packaging/release.sh calls it
+name=${slug}_${version}_amd64.deb # as packaging/release.sh calls it
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 
