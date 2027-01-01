@@ -44,5 +44,5 @@
     <string name="remote_ultra_continue">Continue</string>
     <string name="remote_ultra_open_settings">Open settings</string>
     <!-- %1$s is a computer -->
-    <string name="remote_ultra_tunnel_no_path">%1$s: these two networks don\'t allow a direct connection. A VPN works.</string>
+    <string name="remote_ultra_tunnel_no_path">%1$s: these two networks let no direct connection through. Another attempt may work; a VPN does.</string>
 </resources>

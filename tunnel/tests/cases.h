@@ -205,6 +205,16 @@ namespace tunnel_cases {
     return {};
   }
 
+  inline std::string a_waiting_side_only_answers() {
+    Path path {true, {A}, 0ms, false, 2s};
+    TUNNEL_CHECK(path.due(0ms).empty());
+    TUNNEL_CHECK(path.next() == 2s);
+    path.received(B, STEP_PROBE, 1s);
+    TUNNEL_CHECK(text(path.due(1s)) == "seen 198.51.100.9");
+    TUNNEL_CHECK(text(path.due(2s)) == "probe 203.0.113.7");
+    return {};
+  }
+
   inline std::string no_path_ends_after_ten_seconds() {
     Path path {false, {A}, 0ms};
     int probes = 0;
@@ -1156,6 +1166,7 @@ namespace tunnel_cases {
       TUNNEL_CASE(host_waits_for_the_choice),
       TUNNEL_CASE(probes_get_two_hundred_answers),
       TUNNEL_CASE(only_a_usable_address_becomes_the_path),
+      TUNNEL_CASE(a_waiting_side_only_answers),
       TUNNEL_CASE(no_path_ends_after_ten_seconds),
       TUNNEL_CASE(silence_ends_after_twenty_seconds),
       TUNNEL_CASE(an_unused_path_is_kept_for_two_minutes),

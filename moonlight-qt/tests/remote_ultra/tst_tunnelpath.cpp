@@ -578,7 +578,7 @@ private slots:
         QVERIFY(TunnelPath::refused(certificate()));
         QVERIFY(m_Added.isEmpty());
         const ConnectionPath path { ConnectionPath::Kind::NotReachable, {}, true };
-        QCOMPARE(path.explanation("1;v4=unmapped;v6=none"), QString("These two networks don't allow a direct connection. A VPN works."));
+        QCOMPARE(path.explanation("1;v4=unmapped;v6=none"), QString("These two networks let no direct connection through. Another attempt may work; a VPN does."));
     }
 
     void hostWithoutATunnelIsNoFailure_data()

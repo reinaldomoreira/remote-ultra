@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -327,6 +328,36 @@ namespace {
     ASSERT_EQ(found.size(), 1);
     EXPECT_EQ(found.front().ip, "203.0.113.7");
     EXPECT_EQ(found.front().port, 3478);
+  }
+
+  TEST_F(TunnelHostTest, TheDeviceSendsFirstAfterAnAttemptWithoutAPath) {
+    boost::asio::io_context context;
+    ip::udp::socket device {context, {loopback, 0}};
+    auto request = plain_request();
+    request["candidates"][0]["port"] = device.local_endpoint().port();
+    // How long the host leaves the device alone; then the attempt ends without a path
+    const auto quiet = [&]() {
+      const auto start = std::chrono::steady_clock::now();
+      EXPECT_FALSE(offer(request).is_null());
+      EXPECT_FALSE(offer(request).is_null());  // another program of the device, which fails with it
+      while (!device.available() && std::chrono::steady_clock::now() - start < patience) {
+        std::this_thread::sleep_for(20ms);
+      }
+      const auto took = std::chrono::steady_clock::now() - start;
+      while (tunnel_host::any() && std::chrono::steady_clock::now() - start < patience) {
+        tunnel_host::check();
+        std::this_thread::sleep_for(20ms);
+      }
+      EXPECT_FALSE(tunnel_host::any());
+      std::array<char, 64> packet;
+      while (device.available()) {
+        device.receive(boost::asio::buffer(packet));
+      }
+      return took;
+    };
+    EXPECT_LT(quiet(), 2s);
+    EXPECT_GE(quiet(), 2s);
+    EXPECT_LT(quiet(), 2s);
   }
 
   TEST_F(TunnelHostTest, ADeviceGetsOnlyItsShare) {

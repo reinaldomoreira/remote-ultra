@@ -123,12 +123,12 @@ namespace tunnel {
     return length;
   }
 
-  Path::Path(bool host, std::vector<Address> peer, Time now, bool test):
+  Path::Path(bool host, std::vector<Address> peer, Time now, bool test, Time wait):
       host(host),
       test(test),
       candidates(std::move(peer)),
       deadline(now + probe_for),
-      next_probe(now) {}
+      next_probe(now + wait) {}
 
   void Path::open(const Address &address, Time now) {
     current = State::open;

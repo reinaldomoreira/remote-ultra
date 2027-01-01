@@ -509,6 +509,11 @@ to where it came from, if that could be a candidate. The client takes the first 
 repeats *chosen* to it every 200 ms until anything but a probe or *probe seen* comes back; the host answers each *chosen*
 with a keep-alive. From then on both use only that address. Without a path after 10 s the attempt ends.
 
+The host starts with its answer, so its probes are the first. Some routers let nothing through between two addresses once
+the other side sent first. So after an attempt without a path the host waits 2 s before its first probe to that device, and
+only answers until then; after another one it doesn't, and so on. It forgets this when it restarts. An attempt that failed for
+another reason changes the order too, so the next one may fail where the order matters.
+
 It ends after 20 s without a valid packet, after 2 minutes without traffic of the programs, when the client's computer
 changes its network, or with *end*, which is sent three times and not confirmed. After 5 s without sending, a side sends a keep-alive.
 

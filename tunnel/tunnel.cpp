@@ -907,7 +907,7 @@ namespace tunnel {
     peer.resize(std::min(peer.size(), max_candidates));
     impl->sealer.emplace(send);
     impl->opener.emplace(receive);
-    impl->path.emplace(impl->config.host, std::move(peer), now(), impl->config.test);
+    impl->path.emplace(impl->config.host, std::move(peer), now(), impl->config.test, impl->config.wait);
     impl->thread = std::thread {[impl = impl.get()] {
 #ifdef __cpp_exceptions  // Android builds without
       try {

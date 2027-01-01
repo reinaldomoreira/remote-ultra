@@ -856,8 +856,8 @@
         <translation>Direta, sem portas abertas</translation>
     </message>
     <message>
-        <source>These two networks don't allow a direct connection. A VPN works.</source>
-        <translation>Estas duas redes não permitem uma conexão direta. Uma VPN funciona.</translation>
+        <source>These two networks let no direct connection through. Another attempt may work; a VPN does.</source>
+        <translation>Estas duas redes não deixaram passar uma conexão direta. Outra tentativa pode funcionar; uma VPN funciona.</translation>
     </message>
     <message>
         <source>Not reachable</source>

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -32,6 +33,7 @@ namespace tunnel {
     Ports services {};  // host: their real ports
     std::vector<Address> stun;  // resolved, at most one for each family
     bool test = false;  // candidates are loopback and STUN is not asked
+    std::chrono::milliseconds wait {};  // sends nothing for so long after start(), except answers
     std::function<void(State, End)> changed;  // on the tunnel's thread; must not destroy it
   };
 

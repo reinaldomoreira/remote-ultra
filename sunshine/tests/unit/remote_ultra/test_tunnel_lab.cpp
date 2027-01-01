@@ -216,6 +216,9 @@ TEST(TunnelLabTest, OpensAPathThroughRouters) {
   config.services[tunnel::HTTP] = echo.acceptor.local_endpoint().port();
   config.services[tunnel::VIDEO] = echo.udp.local_endpoint().port();
   config.stun = read_addresses(folder / "stun.json");
+  if (host && std::getenv("REMOTE_ULTRA_TEST_TUNNEL_WAIT")) {
+    config.wait = 2s;  // as after an attempt without a path
+  }
   const auto tunnel = tunnel::Tunnel::create(std::move(config));
   ASSERT_TRUE(tunnel);
 
@@ -223,7 +226,12 @@ TEST(TunnelLabTest, OpensAPathThroughRouters) {
   for (const auto &address : tunnel->candidates()) {
     candidates.push_back(to_json(address));
   }
-  write(folder / std::format("{}.candidates", role), candidates);
+  const auto tell = [&]() {
+    write(folder / std::format("{}.candidates", role), candidates);
+  };
+  if (!host) {
+    tell();
+  }
   const auto theirs = folder / (other + ".candidates");
   ASSERT_TRUE(wait_for(20s, [&]() {
     return fs::exists(theirs);
@@ -235,6 +243,9 @@ TEST(TunnelLabTest, OpensAPathThroughRouters) {
   from_client.fill(1);
   from_host.fill(2);
   tunnel->start(host ? from_host : from_client, host ? from_client : from_host, read_addresses(theirs));
+  if (host) {
+    tell();  // as in the product, where the device starts with the host's answer
+  }
   ASSERT_TRUE(wait_for(20s, [&]() {
     return tunnel->state() == tunnel::State::open || tunnel->state() == tunnel::State::ended;
   }));

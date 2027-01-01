@@ -264,5 +264,5 @@
     <string name="remote_ultra_invite_network_unmapped">O roteador dele não abriu as portas. O dono pode redirecioná-las no roteador, ou vocês dois usam uma VPN.</string>
     <string name="remote_ultra_invite_network_off">As conexões da internet estão desativadas nele. O dono pode permiti-las nas configurações de rede, ou vocês dois usam uma VPN.</string>
     <string name="remote_ultra_invite_network_unknown">Ele precisa de portas abertas no roteador ou de uma VPN.</string>
-    <string name="remote_ultra_tunnel_no_path">%1$s: estas duas redes não permitem uma conexão direta. Uma VPN funciona.</string>
+    <string name="remote_ultra_tunnel_no_path">%1$s: estas duas redes não deixaram passar uma conexão direta. Outra tentativa pode funcionar; uma VPN funciona.</string>
 </resources>
