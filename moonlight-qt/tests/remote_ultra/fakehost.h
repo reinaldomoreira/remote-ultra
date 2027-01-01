@@ -1,5 +1,8 @@
 #pragma once
 
+#include <QSslCertificate>
+#include <QSslKey>
+#include <QSslSocket>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrl>
@@ -21,6 +24,8 @@ public:
     QList<Request> requests;
     bool keepsConnections = false;
     int connections = 0;
+    QSslCertificate certificate; // with one it speaks TLS
+    QSslKey key;
 
     FakeHost()
     {
@@ -34,13 +39,28 @@ public:
 
     QUrl url() const
     {
-        return QUrl("http://127.0.0.1:" + QString::number(serverPort()));
+        return QUrl((certificate.isNull() ? "http://127.0.0.1:" : "https://127.0.0.1:") + QString::number(serverPort()));
     }
 
     static QByteArray answer(const QByteArray& status, const QByteArray& headers, const QByteArray& body = {})
     {
         return "HTTP/1.1 " + status + "\r\n" + headers + "Connection: close\r\nContent-Length: " +
                QByteArray::number(body.size()) + "\r\n\r\n" + body;
+    }
+
+protected:
+    void incomingConnection(qintptr descriptor) override
+    {
+        if (certificate.isNull()) {
+            QTcpServer::incomingConnection(descriptor);
+            return;
+        }
+        auto socket = new QSslSocket(this);
+        socket->setSocketDescriptor(descriptor);
+        socket->setLocalCertificate(certificate);
+        socket->setPrivateKey(key);
+        socket->startServerEncryption();
+        addPendingConnection(socket);
     }
 
 private:
