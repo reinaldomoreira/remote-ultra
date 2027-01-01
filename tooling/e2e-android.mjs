@@ -19,8 +19,9 @@
 // `--reopen`, for our own app, then checks that Desktop, and with `--switch-to` a monitor changed to, comes back after an
 // outage and on return to the app, and stays closed once its user or the host ended it. Last, it ends the phone's access
 // and checks that the app shows the host's reason, and that it goes away once the access is renewed.
+// `--shots <folder>`, for our own app on Android 13 or later: no test, but the screenshots for its store page, in both languages.
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -33,7 +34,7 @@ import { checkKeyboard } from './e2e-android-keyboard.mjs';
 import { hostReport, stream, until } from './e2e-stream.mjs';
 import { certificateIn, readyAccount, startRig, tunnelProblems } from './tunnel-rig.mjs';
 
-const HOST_NAME = 'e2e-host';
+const HOST_NAME = process.argv.includes('--shots') ? 'Studio' : 'e2e-host';
 
 // The texts and centers of a `uiautomator dump`.
 export function nodes(xml) {
@@ -125,6 +126,7 @@ async function main() {
       reopen: { type: 'boolean', default: false },
       target37: { type: 'boolean', default: false },
       tunnel: { type: 'boolean', default: false },
+      shots: { type: 'string' },
     },
   });
   // Restarts adb's side in the emulator; right after the boot the connection may break once more
@@ -695,6 +697,38 @@ async function main() {
     console.log('phone: says why its access ended, and works again once renewed');
   };
 
+  // The shapes that Google Play asks for: a phone, and a foldable open (square or 4:3) and closed
+  const takeShots = async (hostLog) => {
+    const demo = (command) => shell(`am broadcast -a com.android.systemui.demo -e command ${command}`);
+    shell('settings put global sysui_demo_allowed 1; settings put system accelerometer_rotation 0; settings put system user_rotation 0');
+    for (const [language, leave] of [['en-US', 'Disconnect'], ['pt-BR', 'Desconectar']]) {
+      const dir = join(opt.shots, language);
+      mkdirSync(dir, { recursive: true });
+      for (const [shape, size, density] of [['phone', '1080x1920', 420], ['fold-square', '1840x1840', 360], ['fold-wide', '2208x1656', 360], ['fold-cover', '1080x1728', 420]]) {
+        const shot = (name) => writeFileSync(join(dir, `${shape}-${name}.png`), adb('exec-out', 'screencap', '-p'));
+        shell(`am force-stop ${opt.package}; wm size ${size}; wm density ${density}; cmd locale set-app-locales ${opt.package} --locales ${language}`);
+        settings();
+        shell(`sed -i 's/640x360/1920x1080/' /data/data/${opt.package}/shared_prefs/${opt.package}_preferences.xml`);
+        for (const command of ['enter', 'clock -e hhmm 1000', 'battery -e level 100 -e plugged false', 'network -e wifi show -e level 4 -e fully true', 'notifications -e visible false']) demo(command);
+        await sleep(5000); // the host notices that the app went away
+        shell(`am start -W -n ${opt.package}/com.limelight.PcView`);
+        await tap('the host', 60, isHost);
+        await find('the entry Desktop', 60, is('Desktop'));
+        await sleep(5000); // the pictures of the entries
+        shot('list');
+        const { sent } = hostReport(hostLog());
+        await tap(opt.entry, 60, starts(opt.entry));
+        await until('the host sends video', 60, () => hostReport(hostLog()).sent > sent + 60);
+        await sleep(8000);
+        shot('stream');
+        await repeat('Back opens the menu', 30, () => dump().some(is(leave)) || shell('input keyevent BACK'), (all) => all.some(is(leave)));
+        shot('menu');
+        console.log('phone: pictures of', language, shape);
+      }
+    }
+    shell('wm size reset; wm density reset');
+  };
+
   const seconds = Number(opt.seconds);
   const keepingEvidence = (run) => (...args) => run(...args).catch((error) => {
     saveEvidence();
@@ -754,6 +788,7 @@ async function main() {
 
       for (const entry of opt.entries.split(',')) await find(`the entry ${entry}`, 60, ({ text }) => text.startsWith(entry));
       console.log('phone: lists', opt.entries);
+      if (opt.shots) return takeShots(hostLog);
       if (tunnelRig) await useTunnel(tunnelRig, rig);
       const opened = async (sentBefore) => {
         await until('the host sends video', 60, () => hostReport(hostLog()).sent > sentBefore + 60);
