@@ -73,6 +73,7 @@
 #include "remote_ultra/invitelink.h"
 #include "remote_ultra/product.h"
 #include "remote_ultra/settingsimport.h"
+#include "remote_ultra/thiscomputer.h"
 #include "remote_ultra/tlssettings.h"
 #include "remote_ultra/updater.h"
 
@@ -1047,6 +1048,7 @@ int main(int argc, char *argv[])
     inviteOpener.registerType();
     Invite::registerType();
     Product::registerType();
+    ThisComputer::registerType();
     Updater::registerType();
 
     // Create the identity manager on the main thread

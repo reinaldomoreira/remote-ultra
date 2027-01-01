@@ -34,10 +34,7 @@ private slots:
         const QString programFiles = QDir::toNativeSeparators(m_Dir.filePath("Program Files"));
         const QString service = '"' + QDir::toNativeSeparators(m_Dir.filePath("Program Files/Ours/tools/sunshinesvc.exe")) + '"';
 
-        const auto found = Product::findWindowsHost(service, programFiles);
-        QVERIFY(found.has_value());
-        QCOMPARE(found->program, QDir::cleanPath(host));
-        QCOMPARE(found->arguments, QStringList { "--shortcut" });
+        QCOMPARE(Product::findWindowsHost(service, programFiles) + "/sunshine.exe", QDir::cleanPath(host));
     }
 
     void windowsHostOutsideTheProgramFolderIsRefused_data()
@@ -60,16 +57,9 @@ private slots:
         addFile("Users/sunshine/sunshine.exe");
 
         const QString path = service.isEmpty() ? service : m_Dir.filePath(service);
-        QVERIFY(!Product::findWindowsHost(path, m_Dir.filePath("Program Files")).has_value());
-        QVERIFY(!Product::findWindowsHost(path, QString()).has_value());
+        QCOMPARE(Product::findWindowsHost(path, m_Dir.filePath("Program Files")), QString());
+        QCOMPARE(Product::findWindowsHost(path, QString()), QString());
     }
-
-#ifdef Q_OS_DARWIN
-    void macHostIsUnavailableOutsideTheCombinedApp()
-    {
-        QVERIFY(!Product().hostInstalled());
-    }
-#endif
 
     void linuxHostNeedsOurPackage()
     {
@@ -78,11 +68,11 @@ private slots:
 
         const QString unit = "/usr/lib/systemd/user/host.service";
 
-        QVERIFY(Product::findLinuxHost(installed, host, unit).has_value());
-        QVERIFY(!Product::findLinuxHost(installed, m_Dir.filePath("missing"), unit).has_value());
-        QVERIFY(!Product::findLinuxHost("/tmp/.mount_client/usr/bin", host, unit).has_value());
-        QVERIFY(!Product::findLinuxHost(installed, host, "/home/me/.config/systemd/user/host.service").has_value());
-        QVERIFY(!Product::findLinuxHost(installed, host, QString()).has_value());
+        QVERIFY(Product::isLinuxHost(installed, host, unit));
+        QVERIFY(!Product::isLinuxHost(installed, m_Dir.filePath("missing"), unit));
+        QVERIFY(!Product::isLinuxHost("/tmp/.mount_client/usr/bin", host, unit));
+        QVERIFY(!Product::isLinuxHost(installed, host, "/home/me/.config/systemd/user/host.service"));
+        QVERIFY(!Product::isLinuxHost(installed, host, QString()));
     }
 };
 
