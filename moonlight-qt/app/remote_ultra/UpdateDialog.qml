@@ -55,7 +55,7 @@ Item {
         property bool wanted: false
         property bool resetsPermissions: false
         readonly property string question: !Updater.canInstall ?
-                qsTr("%1 %2 is available, but this copy can't be updated from here: the app is not in Applications, or another user installed it.") :
+                qsTr("%1 %2 is available, but this copy can't update itself. Download the new version and put it in the place of this one.") :
             Qt.platform.os !== "osx" ?
                 qsTr("%1 %2 is available. Do you want to install it now? The app closes, and Windows asks for your permission.") :
                 qsTr("%1 %2 is available. Do you want to install it now? The app closes and opens again.")
@@ -64,10 +64,11 @@ Item {
                 // The host records the screen in the name of the app around it, but controls the Mac in its own
                 qsTr("macOS then forgets that this computer may be controlled. In its Privacy & Security settings, remove %1 from Screen Recording and %2 from Accessibility, then allow both there again. Until then, nobody can see or control this computer.")
                     .arg(Qt.application.name).arg(Qt.application.name + " Host") : "")
-        helpText: qsTr("Click the Help button to see what is new.")
+        helpText: Updater.canInstall ? qsTr("Click the Help button to see what is new.") :
+                                       qsTr("Click the Help button to see what is new and download it.")
         helpUrl: Product.homepage + "/releases/tag/v" + Updater.version
         onHelpRequested: Qt.callLater(open)
-        onAboutToShow: resetsPermissions = Updater.canInstall && Updater.resetsHostPermissions()
+        onAboutToShow: resetsPermissions = Updater.resetsHostPermissions() // also when the user replaces the app
         onAccepted: wanted = Updater.canInstall
         // Not in onAccepted: the two would be on screen together while this one fades out
         onClosed: {

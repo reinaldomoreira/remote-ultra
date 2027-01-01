@@ -13,7 +13,7 @@ For the owner. `.github/workflows/release.yaml` builds and tests everything, col
 ## Once, before the first release
 
 - **The `release` environment** (*Settings > Environments*): add yourself as required reviewer and allow deployments from
-  `main` only. The workflow refuses to prepare a draft without the reviewer.
+  `main` only. The workflow refuses to prepare a draft without the reviewer. Done in January 2027, with the secrets below except `APT_GPG_KEY`.
 - **Its secrets.** A step without its secret is skipped and says so. Keep an offline copy of each key: without it, users
   must reinstall by hand.
 
@@ -28,6 +28,8 @@ accepts only the keys it was built with, and without any it never looks for upda
 `openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64`. To replace a key, add the new public half beside the old
 one, release that signed with the old key, and change the secret afterwards; who skipped that release must install by hand. Whoever has this key can install programs on every
 user's computer. Windows and macOS each have a feed of their own in the release, `update-<system>.json` with its `.sig`, signed with this same key.
+While `onlyTells` in `packaging/updates.json` names `macos`, Macs only tell the user of the version: take it out once the app has
+a certificate.
 
 **A new Fedora** comes out twice a year, and the `.rpm` is for one version: change the image in `packaging/linux/image.sh` and
 the stock package beside `fedora` in `ci.yaml`, and the number in the README and the roadmap. `sunshine/scripts/linux_build.sh` must know that version; an upstream sync brings it.

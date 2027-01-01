@@ -54,10 +54,9 @@ Macs the app only connects to other computers, and *This computer* is hidden.
 - **Let this Mac be controlled:** choose *This computer* and confirm. The host starts at once and after every login, until you
   turn it off in the same place. It is off until you do this. If you turned it off under *Login Items* in *System
   Settings*, only you can allow it again there.
-- **Updates:** when releases have them, the app offers a newer version, installs it and restarts, and with it the host you turned on.
-  It waits while somebody streams from this Mac (on the host's usual port and address) or another window of the app is open. It can't update itself from the `.dmg`,
-  straight from *Downloads*, or if another user of the Mac installed it: it then only tells you.
-  If macOS doesn't let it replace itself, allow *Remote Ultra* under *App Management* in *Privacy & Security* (not tried on a real Mac yet).
+- **Updates:** the app tells you of a newer version once a day; download it and replace the app. macOS then wants the
+  permissions of the host again (step 3 of [First use](#first-use)), at the Mac itself: don't do it from far away. Updating by
+  itself waits for a certificate.
 - **After replacing the app by hand,** or an update while the host uses another port or address than the usual one, the old host, without the fixes of the new one, keeps running. Choose *This computer*, then *Settings*, or log in again, to start the new one.
 - **With Sunshine:** it uses the same settings and paired devices, `~/.config/sunshine`. Only one of the two can run: while
   Sunshine runs, ours shows a message and doesn't start. Quit Sunshine, then choose *This computer* again.

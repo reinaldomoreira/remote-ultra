@@ -1,4 +1,5 @@
 {
   "feed": "/releases/latest/download/update-SYSTEM.json",
-  "publicKeys": []
+  "publicKeys": ["gtyVXCV4G0AhguicXFBBpaJqWMsuPWl13ej7G11w1LE="],
+  "onlyTells": ["macos"]
 }
