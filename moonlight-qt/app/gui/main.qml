@@ -57,10 +57,6 @@ ApplicationWindow {
         if (isGuiLaunch) {
             // Display any modal dialogs for configuration warnings
             if (StreamingPreferences.configurationWarnings) {
-                if (SystemProperties.isWow64) {
-                    wow64Dialog.open()
-                }
-
                 // Hardware acceleration and unmapped gamepads are checked asynchronously
                 SystemProperties.hasHardwareAccelerationChanged.connect(hasHardwareAccelerationChanged)
                 SystemProperties.unmappedGamepadsChanged.connect(hasUnmappedGamepadsChanged)
@@ -489,15 +485,6 @@ ApplicationWindow {
                    "Your streaming performance may be severely degraded in this configuration.")
         helpText: qsTr("Click the Help button for more information on solving this problem.")
         helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Fixing-Hardware-Decoding-Problems"
-    }
-
-    NavigableMessageDialog {
-        id: wow64Dialog
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        text: qsTr("This version of Moonlight isn't optimized for your PC. Please download the '%1' version of Moonlight for the best streaming performance.").arg(SystemProperties.friendlyNativeArchName)
-        onAccepted: {
-            Qt.openUrlExternally(Product.homepage + "#installers");
-        }
     }
 
     ErrorMessageDialog {
