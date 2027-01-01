@@ -18,7 +18,7 @@
 
 #define STOCK_SERVICE "SunshineService"
 // It waits for both services and the installation of the driver, and if something fails for their way back
-#define HELPER_TIMEOUT_MS (10 * 60 * 1000)
+#define HELPER_TIMEOUT_MS (15 * 60 * 1000)
 
 static const wchar_t* wide(const QString& text)
 {

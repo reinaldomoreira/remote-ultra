@@ -1727,6 +1727,22 @@ Qualquer dispositivo da rede pode enviar um pedido com qualquer nome: confira o 
         <translation>O macOS não fez a alteração. Verifique Itens de Início nos Ajustes do Sistema.</translation>
     </message>
     <message>
+        <source>The settings of %1 could not be copied, so nothing was changed.</source>
+        <translation>Não foi possível copiar as configurações do %1, então nada foi alterado.</translation>
+    </message>
+    <message>
+        <source>But only until it is restarted or you sign out. Turn it on here to keep it on.</source>
+        <translation>Mas só até ele ser reiniciado ou você sair da sessão. Ative aqui para manter ativado.</translation>
+    </message>
+    <message>
+        <source>Devices cannot be paired here while this computer is being streamed. End the stream first.</source>
+        <translation>Não é possível emparelhar dispositivos aqui enquanto este computador está sendo transmitido. Primeiro encerre a transmissão.</translation>
+    </message>
+    <message>
+        <source>It has all other settings. You can choose its user name and password here once the stream has ended.</source>
+        <translation>Ela tem todas as outras configurações. Você poderá escolher o nome de usuário e a senha dela aqui quando a transmissão terminar.</translation>
+    </message>
+    <message>
         <source>The change failed, and the earlier state could not be restored. Restart this computer, then try again.</source>
         <translation>A mudança falhou e não foi possível voltar ao estado anterior. Reinicie este computador e tente de novo.</translation>
     </message>

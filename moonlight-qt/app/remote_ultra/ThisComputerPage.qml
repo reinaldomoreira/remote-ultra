@@ -3,6 +3,7 @@ import QtQuick.Controls 2.5
 import QtQuick.Layouts 1.3
 import QtQuick.Window 2.2
 
+import Product 1.0
 import SdlGamepadKeyNavigation 1.0
 import SystemProperties 1.0
 import ThisComputer 1.0
@@ -19,6 +20,8 @@ FocusScope {
     readonly property var pairings: ThisComputer.pairings
     readonly property var devices: ThisComputer.devices
     readonly property bool streaming: ThisComputer.streaming
+    // The web page needs a password, and a stream keeps anyone from choosing one
+    readonly property bool webPageOpens: SystemProperties.hasBrowser && (!streaming || ThisComputer.username !== "")
 
     // The request that the person chose, by its id: another one under the same name must not take its place
     property string chosen: ""
@@ -241,11 +244,9 @@ FocusScope {
                 userName.text = newPassword.text = repeated.text = ""
             }
         }
-        function onFailed() {
+        function onFailed(reason) {
+            failedDialog.reason = reason
             failedDialog.open()
-        }
-        function onNotRestored() {
-            notRestoredDialog.open()
         }
     }
 
@@ -319,11 +320,16 @@ FocusScope {
                       hostState === "needsApproval" ? qsTr("This computer can't be controlled because its background item is turned off in Login Items. Open System Settings to allow it?") :
                       hostState === "noAnswer" ? qsTr("Control is on, but this computer doesn't answer. Turn it off and on again.") : ""
             }
+            AccountPage.Paragraph {
+                objectName: "onceText"
+                visible: hostState === "on" && ThisComputer.startsItself !== "yes"
+                text: qsTr("But only until it is restarted or you sign out. Turn it on here to keep it on.")
+            }
             AccountPage.Buttons {
                 visible: hostState !== "starting" && hostState !== "unavailable"
                 PageButton {
                     objectName: "turnOn"
-                    visible: hostState === "off"
+                    visible: hostState === "off" || hostState === "on" && ThisComputer.startsItself === "no"
                     highlighted: true
                     text: qsTr("Turn on")
                     // macOS shares the pairings with a stock Sunshine and can't tell whether there is one
@@ -338,7 +344,7 @@ FocusScope {
                 }
                 PageButton {
                     objectName: "openApproval"
-                    visible: hostState === "needsApproval"
+                    visible: hostState === "needsApproval" || hostState === "on" && ThisComputer.startsItself === "needsApproval"
                     highlighted: true
                     text: qsTr("Open System Settings")
                     onClicked: ThisComputer.openApproval()
@@ -374,7 +380,8 @@ FocusScope {
                 AccountPage.Paragraph {
                     objectName: "streamingText"
                     visible: streaming
-                    text: qsTr("Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI, which \"More settings\" below opens.")
+                    text: !webPageOpens ? qsTr("Devices cannot be paired here while this computer is being streamed. End the stream first.") :
+                                          qsTr("Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI, which \"More settings\" below opens.")
                 }
                 Repeater {
                     // The length, so that news about a device doesn't take the focus from its button
@@ -554,10 +561,11 @@ FocusScope {
                 }
                 AccountPage.Paragraph {
                     text: ThisComputer.username ? qsTr("It has all other settings and asks for this user name and password. Here you can change them.") :
+                          streaming ? qsTr("It has all other settings. You can choose its user name and password here once the stream has ended.") :
                                                   qsTr("It has all other settings. To open it, first choose a user name and a password here.")
                 }
                 AccountPage.Paragraph {
-                    visible: streaming
+                    visible: streaming && ThisComputer.username !== ""
                     text: qsTr("The user name and the password can't be changed while this computer is being streamed.")
                 }
                 SecretField {
@@ -594,8 +602,7 @@ FocusScope {
                     }
                     PageButton {
                         objectName: "moreSettings"
-                        visible: SystemProperties.hasBrowser
-                        enabled: !busy && (!streaming || ThisComputer.username !== "")
+                        visible: webPageOpens
                         text: qsTr("More settings")
                         onClicked: {
                             if (ThisComputer.username) {
@@ -649,17 +656,15 @@ FocusScope {
     }
 
     NavigableMessageDialog {
-        id: notRestoredDialog
-        objectName: "notRestoredDialog"
-        standardButtons: Dialog.Ok
-        text: qsTr("The change failed, and the earlier state could not be restored. Restart this computer, then try again.")
-    }
-
-    NavigableMessageDialog {
         id: failedDialog
         objectName: "failedDialog"
-        standardButtons: Dialog.Ok
-        text: SystemProperties.isDarwin && !managed ?
-                  qsTr("macOS did not make the change. Check Login Items in System Settings.") : qsTr("That did not work. Try again.")
+        property string reason: ""
+        standardButtons: Dialog.Ok | (reason && SystemProperties.hasBrowser ? Dialog.Help : 0)
+        helpUrl: Product.homepage + "#turn-on-failed"
+        text: reason === "notRestored" ? qsTr("The change failed, and the earlier state could not be restored. Restart this computer, then try again.") :
+              // The name is an argument because the translator would replace it
+              reason === "notCopied" ? qsTr("The settings of %1 could not be copied, so nothing was changed.").arg("Sunshine") :
+              SystemProperties.isDarwin && !managed ? qsTr("macOS did not make the change. Check Login Items in System Settings.") :
+                                                      qsTr("That did not work. Try again.")
     }
 }

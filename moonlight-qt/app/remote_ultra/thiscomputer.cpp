@@ -76,22 +76,23 @@ void ThisComputer::refresh()
     });
 }
 
-void ThisComputer::endRefresh()
-{
-    m_Refreshing = false;
-}
-
 // What the system knows about the host
 void ThisComputer::showLocal(const HostControl::Status& status)
 {
     const auto [state, running] = status;
+    const QString startsItself = state == HostToggle::State::On ? "yes" : state == HostToggle::State::NeedsApproval ? "needsApproval" : "no";
+    if (m_StartsItself != startsItself) {
+        m_StartsItself = startsItself;
+        emit changed();
+    }
+
     // One that was started by hand can be used too, and the person must be able to stop it here
     if (state == HostToggle::State::Unavailable || (state != HostToggle::State::On && !running)) {
         m_Starting = QDeadlineTimer();
         forget();
         setState(state == HostToggle::State::Unavailable ? "unavailable" :
                  state == HostToggle::State::NeedsApproval ? "needsApproval" : "off");
-        endRefresh();
+        m_Refreshing = false;
         return;
     }
 
@@ -105,7 +106,7 @@ void ThisComputer::showLocal(const HostControl::Status& status)
         askHost();
     }
     else {
-        endRefresh(); // the host is left alone until someone opens the page
+        m_Refreshing = false; // the host is left alone until someone opens the page
     }
 }
 
@@ -115,7 +116,7 @@ void ThisComputer::askHost()
         m_Starting = QDeadlineTimer();
         forget();
         setState("on");
-        endRefresh();
+        m_Refreshing = false;
         return;
     }
     const int number = m_Refresh;
@@ -132,7 +133,7 @@ void ThisComputer::askHost()
             if (m_Starting.hasExpired()) {
                 setState("noAnswer");
             }
-            endRefresh();
+            m_Refreshing = false;
             return;
         }
 
@@ -176,7 +177,7 @@ void ThisComputer::askHost()
                         emit changed();
                     }
                 }
-                endRefresh();
+                m_Refreshing = false;
             });
         });
     });
@@ -207,17 +208,17 @@ void ThisComputer::setBusy(bool busy)
 {
     m_Busy = busy;
     m_Refresh++; // what was asked before the change no longer counts
-    endRefresh();
+    m_Refreshing = false;
     emit changed();
 }
 
-void ThisComputer::work(std::function<HostControl::Result()> action, std::function<void()> done)
+void ThisComputer::work(std::function<HostControl::Result()> action, std::function<void()> done, const QString& problem)
 {
     if (m_Busy) {
         return;
     }
     setBusy(true);
-    runApart(this, std::move(action), [this, done = std::move(done)](HostControl::Result result) {
+    runApart(this, std::move(action), [this, done = std::move(done), problem](HostControl::Result result) {
         if (result == HostControl::Result::Done) {
             done();
         }
@@ -226,10 +227,13 @@ void ThisComputer::work(std::function<HostControl::Result()> action, std::functi
             emit stockFound();
         }
         else if (result == HostControl::Result::Failed) {
-            emit failed();
+            emit failed(problem);
         }
         else if (result == HostControl::Result::NotRestored) {
-            emit notRestored();
+            emit failed("notRestored");
+        }
+        else if (result == HostControl::Result::NotCopied) {
+            emit failed("notCopied");
         }
         refresh();
     });
@@ -247,7 +251,7 @@ void ThisComputer::turnOn(bool replaceStock)
     }, [this] {
         m_Starting.setRemainingTime(m_Actions.startTimeoutMs);
         m_Refused = false;
-    });
+    }, "turnOn");
 }
 
 void ThisComputer::turnOff()
@@ -320,7 +324,7 @@ void ThisComputer::refuse(const QString& id)
     // One that had already ended is gone as well
     change("DELETE", "/api/pin", { { "pairing_id", id } }, [this](int status, const QJsonObject&) {
         if (status != 200) {
-            emit failed();
+            emit failed(QString());
         }
     });
 }
@@ -329,7 +333,7 @@ void ThisComputer::remove(const QString& uuid)
 {
     change("POST", "/api/clients/unpair", { { "uuid", uuid } }, [this](int status, const QJsonObject& answer) {
         if (status != 200 || !answer["status"].toBool()) {
-            emit failed();
+            emit failed(QString());
         }
     });
 }
@@ -347,6 +351,6 @@ void ThisComputer::openWebPage()
 {
     const QUrl page = m_Link.webPage();
     if (page.isEmpty() || !QDesktopServices::openUrl(page)) {
-        emit failed();
+        emit failed(QString());
     }
 }

@@ -78,8 +78,7 @@ static bool isCurrent(NSRunningApplication* running, NSBundle* host)
     return current;
 }
 
-// shortcut: the window stands still until the host is gone, about a second, or 11 for one that
-// does not end; use a thread if that grows
+// Waits until the host is gone: about a second, or 11 for one that does not end
 static bool stop(NSBundle* host, SMAppService* service)
 {
     std::vector<pid_t> hosts;
