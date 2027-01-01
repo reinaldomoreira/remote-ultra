@@ -76,7 +76,7 @@ namespace remote_ultra::local_app {
 
     // No CSRF check: a browser never adds the app key by itself.
     void set_password(const resp_https_t &response, const req_https_t &request) {
-      if (!confighttp::check_content_type(response, request, "application/json") || !authenticate_app(response, request)) {
+      if (!confighttp::check_content_type(response, request, "application/json") || !authenticate_app(response, request) || refuse_while_streaming(response, request)) {
         return;
       }
       try {
@@ -129,11 +129,11 @@ namespace remote_ultra::local_app {
     return expected.size() == actual.size() && CRYPTO_memcmp(expected.data(), actual.data(), actual.size()) == 0;
   }
 
-  bool refuse_pairing(const resp_https_t &response, const req_https_t &request) {
+  bool refuse_while_streaming(const resp_https_t &response, const req_https_t &request) {
     if (!has_key(request->header) || rtsp_stream::session_count() == 0) {
       return false;
     }
-    send_error(response, SimpleWeb::StatusCode::client_error_conflict, "Devices can't be paired here while this computer is being streamed");
+    send_error(response, SimpleWeb::StatusCode::client_error_conflict, "This can't be changed in the app while this computer is being streamed");
     return true;
   }
 

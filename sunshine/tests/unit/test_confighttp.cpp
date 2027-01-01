@@ -978,6 +978,12 @@ TEST_F(UnpairTest, TheWebPageStillAnswersPairingWhileAStreamRuns) {
   EXPECT_EQ(response->status_code, "200 OK");
 }
 
+TEST_F(UnpairTest, TheAppCannotSetThePasswordWhileAStreamRuns) {
+  const auto response = client->request("POST", "/api/remote-ultra/password", R"({"username":"a","password":"b"})", app_headers());
+  EXPECT_EQ(response->status_code, "409 Conflict");
+  EXPECT_EQ(config::sunshine.username, "testuser");
+}
+
 TEST_F(UnpairTest, TheAppLearnsThatAStreamRuns) {
   const auto response = client->request("GET", "/api/remote-ultra/password", "", app_headers());
   EXPECT_EQ(nlohmann::json::parse(response->content.string()), (nlohmann::json {{"status", true}, {"username", "testuser"}, {"streaming", true}}));
@@ -1065,6 +1071,22 @@ TEST_F(FirstRunTest, WrongKeyIsUnauthorized) {
 
 TEST_F(ConfigHttpTest, TheAppKeyStandsForALogin) {
   EXPECT_EQ(client->request("GET", "/auth-test", "", app_headers())->status_code, "200 OK");
+}
+
+TEST_F(ConfigHttpTest, OnlyTheRightAppKeyPassesTheAddressRule) {
+  const auto restore = util::fail_guard([saved = http::origin_web_ui_allowed]() {
+    http::origin_web_ui_allowed = saved;
+  });
+  // Stricter than "pc", so that the rule refuses the loopback address as "pc" refuses this computer's address in the network
+  http::origin_web_ui_allowed = static_cast<net::net_e>(-1);
+  auto headers = app_headers();
+
+  EXPECT_EQ(client->request("GET", "/auth-test", "", headers)->status_code, "200 OK");
+  EXPECT_EQ(client->request("GET", "/api/remote-ultra/password", "", headers)->status_code, "200 OK");
+  EXPECT_EQ(client->request("GET", "/auth-test", "", {{"Authorization", create_auth_header("testuser", "testpass")}})->status_code, "403 Forbidden");
+  headers.find("Authorization")->second.back() = '1';
+  EXPECT_EQ(client->request("GET", "/auth-test", "", headers)->status_code, "403 Forbidden");
+  EXPECT_EQ(client->request("GET", "/api/remote-ultra/password", "", headers)->status_code, "403 Forbidden");
 }
 
 TEST_F(ConfigHttpTest, ForwardedRequestWithTheAppKeyIsUnauthorized) {

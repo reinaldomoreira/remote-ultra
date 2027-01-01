@@ -16,8 +16,9 @@ The app needs no username and password. It uses a key that it makes on each run:
   `credentials/app_key` in the settings folder, and the request comes from the same computer without a proxy.
   Otherwise the answer is 401. On Windows only administrators can write that file: `tools\remote_ultra_host.exe` does it.
 
-The key opens every route here. `POST /api/pin` answers it with 409 while a stream runs, because whoever watches could
-approve more devices.
+The key opens every route here. `POST /api/pin` and
+`POST /api/remote-ultra/password` answer it with 409 while a stream runs, because whoever watches could let more
+devices in.
 
 ## CSRF Protection
 
@@ -114,7 +115,8 @@ runs: `{"status":true,"username":"","streaming":false}`.
 
 ## POST /api/remote-ultra/password
 Only for the key of the app. Sets the username and the password of the web page, without asking for the old ones:
-`{"username":"admin","password":"secret"}`. Returns `{"status":true}`, or 400 when one of them is empty.
+`{"username":"admin","password":"secret"}`. Returns `{"status":true}`, 400 when one of them is empty,
+or 409 while a stream runs.
 
 ## POST /api/pin
 @copydoc confighttp::savePin()

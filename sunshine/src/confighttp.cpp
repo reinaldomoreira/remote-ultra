@@ -729,6 +729,12 @@ namespace confighttp {
    * @return True if the user is authenticated, false otherwise.
    */
   bool authenticate(const resp_https_t &response, const req_https_t &request) {
+    // Before the rule for addresses: with bind_address set, this computer has one of the network, which that rule may refuse.
+    // Whatever arrives under the base path came through a proxy, which hides where it really came from.
+    if (web_ui_base_path_of(request->path).empty() && remote_ultra::local_app::is_allowed(request->remote_endpoint().address(), request->local_endpoint().address(), request->header)) {
+      return true;
+    }
+
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
 
     if (const auto ip_type = net::from_address(address); ip_type > http::origin_web_ui_allowed || (http::origin_web_ui_allowed == net::LAN && remote_ultra::reachability::is_carrier_neighbor(request->remote_endpoint().address(), request->local_endpoint().address()))) {
@@ -737,13 +743,9 @@ namespace confighttp {
       return false;
     }
 
-    // Whatever arrives under the base path came through a proxy, which hides where it really came from.
     if (remote_ultra::local_app::has_key(request->header)) {
-      const bool allowed = web_ui_base_path_of(request->path).empty() && remote_ultra::local_app::is_allowed(request->remote_endpoint().address(), request->local_endpoint().address(), request->header);
-      if (!allowed) {
-        send_unauthorized(response, request);
-      }
-      return allowed;
+      send_unauthorized(response, request);
+      return false;
     }
 
     // If credentials are shown, redirect the user to a /welcome page
@@ -2185,7 +2187,7 @@ namespace confighttp {
     if (!authenticate(response, request)) {
       return;
     }
-    if (remote_ultra::local_app::refuse_pairing(response, request)) {
+    if (remote_ultra::local_app::refuse_while_streaming(response, request)) {
       return;
     }
 

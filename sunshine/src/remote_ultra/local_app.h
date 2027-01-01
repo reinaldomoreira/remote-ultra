@@ -49,13 +49,13 @@ namespace remote_ultra::local_app {
   bool is_allowed(const boost::asio::ip::address &remote, const boost::asio::ip::address &local, const SimpleWeb::CaseInsensitiveMultimap &headers);
 
   /**
-   * @brief Refuse to pair a device for the app while a stream runs: its user could approve more devices with injected input.
+   * @brief Refuse a change by the app while a stream runs: its user could let more devices in with injected input.
    *
    * @param response HTTP response, answered with 409 when refused.
    * @param request Authenticated request.
    * @return `true` when it was refused.
    */
-  bool refuse_pairing(const confighttp::resp_https_t &response, const confighttp::req_https_t &request);
+  bool refuse_while_streaming(const confighttp::resp_https_t &response, const confighttp::req_https_t &request);
 
   /**
    * @brief Add the routes that only the app may use.
