@@ -4,6 +4,7 @@
 #include "remote_ultra/account.h"
 #include "remote_ultra/brand.h"
 #include "remote_ultra/invite.h"
+#include "remote_ultra/thiscomputer.h"
 #include "settings/streamingpreferences.h"
 
 #include <QDir>
@@ -254,7 +255,7 @@ private:
         QObject::connect(&engine, &QQmlEngine::warnings, [this](const QList<QQmlError>& errors) {
             for (const QQmlError& error : errors) {
                 all.append(error.toString());
-                if (error.url().fileName().contains(QRegularExpression("^(Account|Invite)")) || error.description().contains("Account")) {
+                if (error.url().fileName().contains(QRegularExpression("^(Account|Invite|ThisComputer)")) || error.description().contains("Account")) {
                     warnings.append(error.toString());
                 }
             }
@@ -323,6 +324,34 @@ class TestAccountPages : public QObject
         app.settle();
     }
 
+    static QObject* computerDialog(const App& app, const char* name) { return app.window->findChild<QObject*>(name); }
+    static QObject* computer() { return s_StandIns["ThisComputer"]; }
+    static QStringList computerCalls() { return QVariant(listOf(computer()->property("calls"))).toStringList(); }
+
+    static QVariantMap pairing(const char* id, const char* name, bool invitation = false, const char* pairedAs = "")
+    {
+        return { { "id", id }, { "name", name }, { "address", "192.168.0.23" }, { "invitation", invitation }, { "pairedAs", pairedAs } };
+    }
+
+    static QVariantMap pairedDevice(const char* uuid, const char* name, const char* access, qint64 expiresAt = 0)
+    {
+        return { { "uuid", uuid }, { "name", name }, { "access", access }, { "expires_at", expiresAt }, { "enabled", true }, { "expired", false } };
+    }
+
+    // Opens the page about this computer, in this state
+    static void openComputer(App& app, const char* state = "on", bool allowed = true)
+    {
+        computer()->setProperty("state", state);
+        computer()->setProperty("allowed", allowed);
+        if (allowed) {
+            computer()->setProperty("username", "maria");
+            computer()->setProperty("pairings", QVariantList { pairing("p1", "Notebook da Ana"), pairing("p2", "PC do Bruno", true, "Bruno") });
+            computer()->setProperty("devices", QVariantList { pairedDevice("d1", "Celular da Maria", "full"), pairedDevice("d2", "Tablet da sala", "view", 1924981200) });
+        }
+        app.eval("stackView.push('qrc:/gui/ThisComputerPage.qml')");
+        app.settle();
+    }
+
     static const QMap<QString, std::function<void(App&)>>& pages()
     {
         static const QMap<QString, std::function<void(App&)>> pages {
@@ -382,6 +411,15 @@ class TestAccountPages : public QObject
             { "invite-silent", [](App& app) { invited(app, "asking"); s_StandIns["Invite"]->setProperty("silent", true); } },
             { "invite-no-mailbox", [](App& app) { invited(app, "no_mailbox"); } },
             { "invite-refused", [](App& app) { invited(app, "refused"); } },
+            { "computer-off", [](App& app) { openComputer(app, "off", false); } },
+            { "computer-starting", [](App& app) { openComputer(app, "starting", false); } },
+            { "computer-not-allowed", [](App& app) { openComputer(app, "on", false); } },
+            { "computer-approval", [](App& app) { openComputer(app, "needsApproval", false); } },
+            { "computer-no-answer", [](App& app) { openComputer(app, "noAnswer", false); } },
+            { "computer-on", [](App& app) { openComputer(app); } },
+            { "computer-guest", [](App& app) { openComputer(app); app.press("choose1"); app.type("pin", "1234"); app.item("turnOff")->forceActiveFocus(Qt::TabFocusReason); } },
+            { "computer-streaming", [](App& app) { openComputer(app); computer()->setProperty("streaming", true); } },
+            { "computer-stock", [](App& app) { openComputer(app, "off", false); QMetaObject::invokeMethod(computer(), "stockFound"); QTRY_VERIFY(computerDialog(app, "stockDialog")->property("opened").toBool()); } },
             { "notice", [](App& app) { app.account->setProperty("notices", QVariantList { notice("used_code", "DESKTOP-OFFICE", "host") }); QTRY_VERIFY(!app.notice().isEmpty()); } },
         };
         return pages;
@@ -424,14 +462,21 @@ private slots:
         standIn("AutoUpdateChecker", "signal updateAvailable(string version, string url)");
         standIn("SdlGamepadKeyNavigation", "property bool uiNavMode: false; function enable() {} function notifyWindowFocus(focus) {} function getConnectedGamepads() { return 0 } "
                                            "function setUiNavMode(on) { uiNavMode = on }");
-        standIn("Product", "property bool hostInstalled: false; property string homepage: 'https://example.org'; signal hostFailed(); signal hostIsOff(); signal hostIsOn(); "
-                           "signal hostNeedsApproval(); signal hostNotChanged()");
+        standIn("Product", "property string homepage: 'https://example.org'");
+        standIn("ThisComputer", "property string state: 'off'; property bool allowed: false; property bool asksToAllow: true; property bool busy: false; property bool streaming: false; "
+                                "property var pairings: []; property var devices: []; property string username; property var calls: []; "
+                                "signal stockFound(); signal approved(bool ok); signal passwordSet(bool ok); signal failed(); signal notRestored(); "
+                                "function watch(on) { calls.push('watch ' + on) } function turnOn(replace) { calls.push('turnOn ' + replace) } function turnOff() { calls.push('turnOff') } "
+                                "function allow() { calls.push('allow') } function openApproval() { calls.push('openApproval') } "
+                                "function approve(id, pin, name, access, seconds) { calls.push(['approve', id, pin, name, access, seconds].join(' ')) } "
+                                "function refuse(id) { calls.push('refuse ' + id) } function remove(uuid) { calls.push('remove ' + uuid) } "
+                                "function setPassword(user, password) { calls.push('setPassword ' + user + ' ' + password) } function openWebPage() { calls.push('openWebPage') }");
         standIn("Updater", "property bool available: false; property bool canInstall: false; property string version; property int percent: 0; property string problem; "
                            "signal found(); signal started(); signal failed(bool streaming)");
         standIn("SystemProperties", "property bool hasBrowser: true; property bool hasDesktopEnvironment: true; property bool hasDiscordIntegration: false; "
-                                    "property bool hasHardwareAcceleration: true; property bool isDarwin: false; property bool isWow64: false; property bool rendererAlwaysFullScreen: false; "
+                                    "property bool hasHardwareAcceleration: true; property bool isDarwin: false; property bool rendererAlwaysFullScreen: false; "
                                     "property bool supportsHdr: true; property size maximumResolution: Qt.size(0, 0); property string unmappedGamepads; property string versionString: '1.0'; "
-                                    "property string friendlyNativeArchName; property bool usesMaterial3Theme: " QT_STRINGIFY(QT_VERSION_MINOR) " >= 5; "
+                                    "property bool usesMaterial3Theme: " QT_STRINGIFY(QT_VERSION_MINOR) " >= 5; "
                                     "function startAsyncLoad() {} function waitForAsyncLoad() {} function refreshDisplays() {} function getRefreshRate(i) { return 0 } "
                                     "function getNativeResolution(i) { return Qt.rect(0, 0, 0, 0) } function getSafeAreaResolution(i) { return Qt.rect(0, 0, 0, 0) }");
     }
@@ -513,7 +558,7 @@ private slots:
 
         // Each control in turn, from top to bottom, and in sight
         QObject* dialog = nullptr;
-        for (QObject* popup : { app.sheet(), app.noticeDialog(), app.window->findChild<QObject*>("leaveDialog"), inviteDialog(app), App::evalIn(app.sheet(), "messageDialog").value<QObject*>() }) {
+        for (QObject* popup : { app.sheet(), app.noticeDialog(), app.window->findChild<QObject*>("leaveDialog"), inviteDialog(app), App::evalIn(app.sheet(), "messageDialog").value<QObject*>(), computerDialog(app, "stockDialog") }) {
             dialog = popup && popup->property("visible").toBool() ? popup : dialog;
         }
         QQuickItem* within = dialog ? dialog->property("contentItem").value<QQuickItem*>()->parentItem() : qobject_cast<QQuickItem*>(app.page());
@@ -527,8 +572,8 @@ private slots:
         if (name == "settings") {
             controls = { app.item("openAccount") };
         }
-        QVERIFY(name == "busy" || !controls.isEmpty());
-        if (name != "notice" && !name.startsWith("invite-") && (dialog || (name != "list" && name != "settings" && name != "busy"))) {
+        QVERIFY(name == "busy" || name == "computer-starting" || !controls.isEmpty());
+        if (name != "notice" && !name.startsWith("invite-") && (dialog || (name != "list" && name != "settings" && name != "busy" && name != "computer-starting"))) {
             QVERIFY(controls.contains(app.window->activeFocusItem()));
         }
         QList<QQuickItem*> reached;
@@ -549,6 +594,208 @@ private slots:
             QVERIFY2(reached[i]->mapToScene(QPointF()).y() > reached[i - 1]->mapToScene(QPointF()).y() - 10, qPrintable(reached[i]->property("text").toString()));
         }
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void computerStandInHasWhatTheRealOneHas()
+    {
+        App app;
+        const QMetaObject* there = computer()->metaObject();
+        const QMetaObject& real = ThisComputer::staticMetaObject;
+        for (int i = real.propertyOffset(); i < real.propertyCount(); i++) {
+            QVERIFY2(there->indexOfProperty(real.property(i).name()) >= 0, real.property(i).name());
+        }
+        for (int i = real.methodOffset(); i < real.methodCount(); i++) {
+            const QMetaMethod method = real.method(i);
+            bool found = method.name() == "changed";
+            for (int j = there->methodOffset(); j < there->methodCount(); j++) {
+                found = found || (there->method(j).name() == method.name() && there->method(j).parameterCount() == method.parameterCount());
+            }
+            QVERIFY2(found, method.methodSignature().constData());
+        }
+    }
+
+    void computerWithoutAHostHasNoButton()
+    {
+        App app;
+        QVERIFY(app.item("openThisComputer"));
+        computer()->setProperty("state", "unavailable");
+        QVERIFY(!app.item("openThisComputer"));
+    }
+
+    void computerIsWatchedWhileItsPageIsOpen()
+    {
+        App app;
+        app.press("openThisComputer");
+        QCOMPARE(computerCalls(), QStringList("watch true"));
+        QCOMPARE(app.window->activeFocusItem(), app.item("turnOn"));
+        app.key(Qt::Key_Return);
+        app.key(Qt::Key_Escape);
+        QCOMPARE(computerCalls(), QStringList({ "watch true", "turnOn false", "watch false" }));
+        QVERIFY(!app.item("turnOn"));
+    }
+
+    void failureThatWasNotUndoneHasItsOwnText()
+    {
+        App app;
+        openComputer(app, "off", false);
+        QMetaObject::invokeMethod(computer(), "notRestored");
+        QTRY_VERIFY(computerDialog(app, "notRestoredDialog")->property("opened").toBool());
+    }
+
+    void stockIsReplacedOnlyAfterAYes()
+    {
+        App app;
+        openComputer(app, "off", false);
+        QMetaObject::invokeMethod(computer(), "stockFound");
+        QObject* dialog = computerDialog(app, "stockDialog");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(dialog->property("text").toString().startsWith("Sunshine is on this computer"));
+        QVERIFY(!computerCalls().contains("turnOn true"));
+        QMetaObject::invokeMethod(dialog, "accept");
+        QVERIFY(computerCalls().contains("turnOn true"));
+    }
+
+    void ownDeviceGetsFullControlWithoutEnd()
+    {
+        App app;
+        openComputer(app);
+        app.press("choose0");
+        QTRY_COMPARE(app.window->activeFocusItem(), app.item("pin"));
+        app.type("pin", "0429");
+        QVERIFY(!app.item("pair")->isEnabled()); // whose device is it?
+        app.item("who")->setProperty("currentIndex", 1);
+        app.press("pair");
+        QVERIFY(computerCalls().contains("approve p1 0429 Notebook da Ana full 0"));
+        QVERIFY(!app.item("pin"));
+        QMetaObject::invokeMethod(computer(), "approved", Q_ARG(bool, true));
+        QCOMPARE(app.item("pairingStatus")->property("text").toString(), "Notebook da Ana is paired.");
+    }
+
+    void invitedGuestGetsTheLeastUnlessToldOtherwise()
+    {
+        App app;
+        openComputer(app);
+        app.press("choose1");
+        QVERIFY(!app.item("who")->isEnabled());
+        app.type("pin", "0429");
+        app.press("pair");
+        QVERIFY(computerCalls().contains("approve p2 0429 PC do Bruno view 7200"));
+    }
+
+    void guestGetsWhatWasChosen()
+    {
+        App app;
+        openComputer(app);
+        app.press("choose0");
+        app.type("pin", "0429");
+        app.item("who")->setProperty("currentIndex", 2);
+        app.item("level")->setProperty("currentIndex", 1);
+        app.item("duration")->setProperty("currentIndex", 2);
+        app.press("pair");
+        QVERIFY(computerCalls().contains("approve p1 0429 Notebook da Ana gamepad 604800"));
+    }
+
+    void anotherRequestNeverTakesThePlaceOfTheChosenOne()
+    {
+        App app;
+        openComputer(app);
+        app.press("choose0");
+        app.type("pin", "0429");
+        computer()->setProperty("pairings", QVariantList { pairing("p3", "Notebook da Ana") });
+        app.settle();
+        QVERIFY(!app.item("pin"));
+        app.press("choose0");
+        QCOMPARE(app.item("pin")->property("text").toString(), QString());
+    }
+
+    void nothingIsApprovedDuringAStream()
+    {
+        App app;
+        openComputer(app);
+        app.press("choose1");
+        app.type("pin", "0429");
+        computer()->setProperty("streaming", true);
+        app.settle();
+        QVERIFY(app.item("streamingText"));
+        for (const char* name : { "pin", "who", "level", "duration", "pair", "choose0", "choose1", "userName", "newPassword", "repeated", "savePassword" }) {
+            QVERIFY2(app.item(name) && !app.item(name)->isEnabled(), name);
+        }
+        QCOMPARE(app.item("pin")->property("text").toString(), QString());
+        QVERIFY(app.item("refuse0")->isEnabled());
+    }
+
+    void namesOfDevicesAreNotRead()
+    {
+        App app;
+        openComputer(app);
+        computer()->setProperty("pairings", QVariantList { pairing("p1", "<b>Ana</b>") });
+        computer()->setProperty("devices", QVariantList { pairedDevice("d1", "<b>Ana</b>", "full") });
+        app.settle();
+        int found = 0;
+        App::find(app.root(), [&](QQuickItem* item) {
+            if (item->isVisible() && item->inherits("QQuickText") && item->property("text").toString().contains("<b>")) {
+                if (item->property("textFormat").toInt() != Qt::PlainText) {
+                    QTest::qFail(item->metaObject()->className(), __FILE__, __LINE__);
+                }
+                found++;
+            }
+            return false;
+        });
+        QCOMPARE(found, 2);
+    }
+
+    void deviceIsRemovedOnlyAfterAYes()
+    {
+        App app;
+        openComputer(app);
+        app.press("remove1");
+        QObject* dialog = computerDialog(app, "removeDialog");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        // Another list must not change what the question is about
+        computer()->setProperty("devices", QVariantList { pairedDevice("d1", "Celular da Maria", "full"), pairedDevice("d9", "Outro", "full") });
+        QVERIFY(!computerCalls().contains("remove d2"));
+        QMetaObject::invokeMethod(dialog, "accept");
+        QVERIFY(computerCalls().contains("remove d2"));
+    }
+
+    void focusReturnsToWhereItWas()
+    {
+        App app;
+        openComputer(app);
+        app.item("refuse1")->forceActiveFocus(Qt::TabFocusReason);
+        computer()->setProperty("busy", true);
+        app.settle();
+        computer()->setProperty("busy", false);
+        app.settle();
+        QCOMPARE(app.window->activeFocusItem(), app.item("refuse1"));
+    }
+
+    void webPageNeedsAPassword()
+    {
+        App app;
+        openComputer(app);
+        computer()->setProperty("username", "");
+        app.press("moreSettings");
+        QCOMPARE(app.window->activeFocusItem(), app.item("userName"));
+        QVERIFY(!computerCalls().contains("openWebPage"));
+        computer()->setProperty("username", "maria");
+        app.press("moreSettings");
+        QVERIFY(computerCalls().contains("openWebPage"));
+    }
+
+    void passwordIsTypedTwice()
+    {
+        App app;
+        openComputer(app);
+        app.type("newPassword", "one");
+        app.type("repeated", "two");
+        app.press("savePassword");
+        QVERIFY(!QStringList(computerCalls()).join(' ').contains("setPassword"));
+        app.type("repeated", "one");
+        app.press("savePassword");
+        QVERIFY(computerCalls().contains("setPassword maria one"));
+        QMetaObject::invokeMethod(computer(), "passwordSet", Q_ARG(bool, true));
+        QCOMPARE(app.item("newPassword")->property("text").toString(), QString());
     }
 
     void nothingShowsWithoutAMailbox()

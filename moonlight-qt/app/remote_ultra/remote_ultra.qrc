@@ -24,6 +24,7 @@
         <file>DialogButton.qml</file>
         <file>InviteDialog.qml</file>
         <file>ThisComputerButton.qml</file>
+        <file>ThisComputerPage.qml</file>
         <file>UpdateDialog.qml</file>
     </qresource>
 </RCC>

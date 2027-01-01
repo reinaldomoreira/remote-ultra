@@ -1427,38 +1427,308 @@ Segure Start para desativar</translation>
     </message>
 </context>
 <context>
+    <name>ThisComputer</name>
+    <message>
+        <source>Unnamed device</source>
+        <translation>Dispositivo sem nome</translation>
+    </message>
+</context>
+<context>
     <name>ThisComputerButton</name>
     <message>
         <source>This computer</source>
         <translation>Este computador</translation>
     </message>
+</context>
+<context>
+    <name>ThisComputerPage</name>
     <message>
-        <source>The settings page of this computer did not answer. If it uses another port, open the page from the host&apos;s tray menu.</source>
-        <translation>A página de configurações deste computador não respondeu. Se ela usa outra porta, abra-a pelo menu do host na bandeja do sistema.</translation>
+        <source>This computer</source>
+        <translation>Este computador</translation>
     </message>
     <message>
-        <source>Let this computer be controlled? Devices paired with it, also those paired earlier with %1, can then connect, and it starts at every login.</source>
-        <translation>Permitir que este computador seja controlado? Os dispositivos emparelhados com ele, inclusive os que já foram emparelhados com o %1, poderão se conectar, e o host será iniciado a cada login.</translation>
+        <source>The request had already ended.</source>
+        <translation>O pedido já tinha terminado.</translation>
+    </message>
+    <message>
+        <source>Pairing...</source>
+        <translation>Emparelhando...</translation>
+    </message>
+    <message>
+        <source>Type a user name and a password.</source>
+        <translation>Digite um nome de usuário e uma senha.</translation>
+    </message>
+    <message>
+        <source>The two passwords are not the same.</source>
+        <translation>As duas senhas não são iguais.</translation>
+    </message>
+    <message>
+        <source>Switched off</source>
+        <translation>Desativado</translation>
+    </message>
+    <message>
+        <source>Access ended</source>
+        <translation>O acesso terminou</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>Somente ver</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Somente controle de jogo</translation>
+    </message>
+    <message>
+        <source>Full control</source>
+        <translation>Controle total</translation>
+    </message>
+    <message>
+        <source>%1, until %2</source>
+        <translation>%1, até %2</translation>
+    </message>
+    <message>
+        <source>%1 is paired.</source>
+        <translation>%1 foi emparelhado.</translation>
+    </message>
+    <message>
+        <source>Not approved, and the request ended. If your friend&apos;s app says that it was approved, it is at another computer, and your friend should close it.</source>
+        <translation>Não foi aprovado, e o pedido terminou. Se o aplicativo do seu amigo diz que foi aprovado, ele está em outro computador, e o seu amigo deve fechá-lo.</translation>
+    </message>
+    <message>
+        <source>Not paired. The PIN was wrong or the device stopped answering. Start pairing again on the device.</source>
+        <translation>Não foi emparelhado. O PIN estava errado ou o dispositivo parou de responder. Inicie o emparelhamento de novo no dispositivo.</translation>
+    </message>
+    <message>
+        <source>The password is saved.</source>
+        <translation>A senha foi salva.</translation>
+    </message>
+    <message>
+        <source>The password could not be saved.</source>
+        <translation>Não foi possível salvar a senha.</translation>
+    </message>
+    <message>
+        <source>Turning on...</source>
+        <translation>Ativando...</translation>
+    </message>
+    <message>
+        <source>One moment…</source>
+        <translation>Um momento…</translation>
+    </message>
+    <message>
+        <source>Other devices can&apos;t control this computer.</source>
+        <translation>Outros dispositivos não podem controlar este computador.</translation>
+    </message>
+    <message>
+        <source>Your devices can control this computer.</source>
+        <translation>Seus dispositivos podem controlar este computador.</translation>
     </message>
     <message>
         <source>This computer can&apos;t be controlled because its background item is turned off in Login Items. Open System Settings to allow it?</source>
         <translation>Este computador não pode ser controlado porque o item em segundo plano está desativado em Itens de Início. Abrir os Ajustes do Sistema para permitir?</translation>
     </message>
     <message>
-        <source>macOS did not make the change. Check Login Items in System Settings.</source>
-        <translation>O macOS não fez a alteração. Verifique Itens de Início nos Ajustes do Sistema.</translation>
+        <source>Control is on, but this computer doesn&apos;t answer. Turn it off and on again.</source>
+        <translation>O controle está ativado, mas este computador não responde. Desative e ative de novo.</translation>
     </message>
     <message>
-        <source>Control of this computer is turned on.</source>
-        <translation>O controle deste computador está ativado.</translation>
+        <source>Turn on</source>
+        <translation>Ativar</translation>
     </message>
     <message>
         <source>Turn off</source>
         <translation>Desativar</translation>
     </message>
     <message>
-        <source>Settings</source>
-        <translation>Configurações</translation>
+        <source>Open System Settings</source>
+        <translation>Abrir os Ajustes do Sistema</translation>
+    </message>
+    <message>
+        <source>Windows asks for an administrator before you can manage devices here.</source>
+        <translation>O Windows pede um administrador para gerenciar os dispositivos aqui.</translation>
+    </message>
+    <message>
+        <source>Manage devices</source>
+        <translation>Gerenciar dispositivos</translation>
+    </message>
+    <message>
+        <source>Devices asking to pair</source>
+        <translation>Dispositivos que pedem para emparelhar</translation>
+    </message>
+    <message>
+        <source>None now. Start pairing on the other device, and it appears here.</source>
+        <translation>Nenhum agora. Inicie o emparelhamento no outro dispositivo, e ele aparecerá aqui.</translation>
+    </message>
+    <message>
+        <source>Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI, which &quot;More settings&quot; below opens.</source>
+        <translation>Não é possível emparelhar dispositivos aqui enquanto este computador está sendo transmitido. Encerre a transmissão ou use a página do PIN na interface web, que o botão &quot;Mais configurações&quot; abaixo abre.</translation>
+    </message>
+    <message>
+        <source>Invitation link</source>
+        <translation>Link de convite</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Escolher</translation>
+    </message>
+    <message>
+        <source>Reject</source>
+        <translation>Recusar</translation>
+    </message>
+    <message>
+        <source>Type the four digits that your friend tells you, best in a call: their app shows them.
+Anyone who has the link can send a request under any name.</source>
+        <translation>Digite os quatro dígitos que o seu amigo diz a você, de preferência em uma ligação: o aplicativo dele os mostra.
+Qualquer pessoa que tenha o link pode enviar um pedido com qualquer nome.</translation>
+    </message>
+    <message>
+        <source>Type the PIN that the device shows.
+Any device on the network can send a request under any name: check the address.</source>
+        <translation>Digite o PIN que o dispositivo mostra.
+Qualquer dispositivo da rede pode enviar um pedido com qualquer nome: confira o endereço.</translation>
+    </message>
+    <message>
+        <source>This device is already paired as &quot;%1&quot;. Approving replaces its name, what it may do and until when.</source>
+        <translation>Este dispositivo já está emparelhado como &quot;%1&quot;. Aprovar substitui o nome, o que ele pode fazer e até quando.</translation>
+    </message>
+    <message>
+        <source>PIN of %1</source>
+        <translation>PIN de %1</translation>
+    </message>
+    <message>
+        <source>Who is pairing</source>
+        <translation>Quem está emparelhando</translation>
+    </message>
+    <message>
+        <source>Whose device is it?</source>
+        <translation>De quem é o dispositivo?</translation>
+    </message>
+    <message>
+        <source>My device: full control, always</source>
+        <translation>Meu: controle total, sempre</translation>
+    </message>
+    <message>
+        <source>A guest</source>
+        <translation>De um convidado</translation>
+    </message>
+    <message>
+        <source>What the guest may do</source>
+        <translation>O que o convidado pode fazer</translation>
+    </message>
+    <message>
+        <source>How long the guest has access</source>
+        <translation>Por quanto tempo o convidado tem acesso</translation>
+    </message>
+    <message>
+        <source>For 2 hours</source>
+        <translation>Por 2 horas</translation>
+    </message>
+    <message>
+        <source>For 1 day</source>
+        <translation>Por 1 dia</translation>
+    </message>
+    <message>
+        <source>For 1 week</source>
+        <translation>Por 1 semana</translation>
+    </message>
+    <message>
+        <source>Until I remove it</source>
+        <translation>Até eu remover</translation>
+    </message>
+    <message>
+        <source>This person can do anything you can, including approving other devices.</source>
+        <translation>Esta pessoa pode fazer tudo o que você pode, inclusive aprovar outros dispositivos.</translation>
+    </message>
+    <message>
+        <source>A gamepad can also reach the desktop where Steam or Game Bar accept one.</source>
+        <translation>Um controle de jogo também pode chegar à área de trabalho onde o Steam ou a Game Bar o aceitam.</translation>
+    </message>
+    <message>
+        <source>Pair</source>
+        <translation>Emparelhar</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Devices that can control this computer</source>
+        <translation>Dispositivos que podem controlar este computador</translation>
+    </message>
+    <message>
+        <source>None yet.</source>
+        <translation>Nenhum ainda.</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remover</translation>
+    </message>
+    <message>
+        <source>Web page of this computer</source>
+        <translation>Página web deste computador</translation>
+    </message>
+    <message>
+        <source>It has all other settings and asks for this user name and password. Here you can change them.</source>
+        <translation>Ela tem todas as outras configurações e pede este nome de usuário e senha. Aqui você pode mudar os dois.</translation>
+    </message>
+    <message>
+        <source>It has all other settings. To open it, first choose a user name and a password here.</source>
+        <translation>Ela tem todas as outras configurações. Para abri-la, primeiro escolha aqui um nome de usuário e uma senha.</translation>
+    </message>
+    <message>
+        <source>The user name and the password can&apos;t be changed while this computer is being streamed.</source>
+        <translation>O nome de usuário e a senha não podem ser alterados enquanto este computador está sendo transmitido.</translation>
+    </message>
+    <message>
+        <source>User name (now: %1)</source>
+        <translation>Nome de usuário (atual: %1)</translation>
+    </message>
+    <message>
+        <source>User name</source>
+        <translation>Nome de usuário</translation>
+    </message>
+    <message>
+        <source>New password</source>
+        <translation>Nova senha</translation>
+    </message>
+    <message>
+        <source>New password again</source>
+        <translation>Nova senha de novo</translation>
+    </message>
+    <message>
+        <source>Save the password</source>
+        <translation>Salvar a senha</translation>
+    </message>
+    <message>
+        <source>More settings</source>
+        <translation>Mais configurações</translation>
+    </message>
+    <message>
+        <source>%1 is on this computer and uses the same connection. Replace it? Its settings are copied and its service is turned off.</source>
+        <translation>O %1 está neste computador e usa a mesma conexão. Substituir? As configurações dele são copiadas e o serviço dele é desativado.</translation>
+    </message>
+    <message>
+        <source>Let this computer be controlled? Devices paired with it, also those paired earlier with %1, can then connect, and it starts at every login.</source>
+        <translation>Permitir que este computador seja controlado? Os dispositivos emparelhados com ele, inclusive os que já foram emparelhados com o %1, poderão se conectar, e o host será iniciado a cada login.</translation>
+    </message>
+    <message>
+        <source>Remove &quot;%1&quot;? It can then no longer control this computer.</source>
+        <translation>Remover &quot;%1&quot;? Ele não poderá mais controlar este computador.</translation>
+    </message>
+    <message>
+        <source>If this computer joins the account again, the device comes back with full access, because what you chose for it is deleted too. To keep it, leave the device in the list.</source>
+        <translation>Se este computador entrar na conta de novo, o dispositivo voltará com acesso total, porque o que você escolheu para ele também é excluído. Para manter, deixe o dispositivo na lista.</translation>
+    </message>
+    <message>
+        <source>macOS did not make the change. Check Login Items in System Settings.</source>
+        <translation>O macOS não fez a alteração. Verifique Itens de Início nos Ajustes do Sistema.</translation>
+    </message>
+    <message>
+        <source>The change failed, and the earlier state could not be restored. Restart this computer, then try again.</source>
+        <translation>A mudança falhou e não foi possível voltar ao estado anterior. Reinicie este computador e tente de novo.</translation>
+    </message>
+    <message>
+        <source>That did not work. Try again.</source>
+        <translation>Não funcionou. Tente novamente.</translation>
     </message>
 </context>
 <context>
