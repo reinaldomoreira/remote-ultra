@@ -2,7 +2,7 @@
 
 The **single instruction file for every AI tool and contributor** (Claude Code, Gemini/Antigravity, Codex, Copilot, Cursor…). Tool-specific notes are in §8; do not create per-tool rule files — `CLAUDE.md` only imports this one.
 
-**remote-ultra** (working name): free, open-source remote desktop for games and work. Low-latency streaming, several monitors and virtual displays on every host, macOS included. Built on forks of Sunshine (host) and Moonlight (client). License: GPL-3.0, inherited from both.
+**Remote Ultra** (`remote-ultra`): free, open-source remote desktop for games and work. Low-latency streaming, several monitors and virtual displays on every host, macOS included. Built on forks of Sunshine (host) and Moonlight (client). License: GPL-3.0, inherited from both.
 
 ## 1. Working principles
 
@@ -49,12 +49,12 @@ moonlight-qt/   fork of moonlight-stream/moonlight-qt (desktop client). C++/Qt 6
                 Sunshine fetches the same library through CPM (sunshine/package-lock.cmake).
 moonlight-android/  fork of moonlight-stream/moonlight-android (Android client, not released yet). Java, Gradle.
                 It pins its own copy of moonlight-common-c.
-docs/           remote-access.md (user guide), account-format.md (the bytes of the optional account), releasing.md (how the owner makes a release), signing.md (code signing policy),
+docs/           remote-access.md (user guide), account-format.md (the bytes of the optional account), releasing.md (how the owner makes a release), signing.md (code signing policy), signpath-application.txt,
                 invite/index.html (the page an invitation link opens, not published)
 PRIVACY.md      every server the programs contact, and the switches
 packaging/      brand.json: the product's name, ids and URLs, the only place that holds them, except for the URL in `sunshine-setup.ps1` and the values in `docs/invite/index.html` (a test compares them);
                 account-words*.txt (the words that confirm a device); updates.json (feed and public keys of the updater); release.sh (collects and signs); macos/ (one app with client and host, and its test);
-                linux/ (the .deb, .rpm and Arch package with host and client, and their tests; icon); windows/ (the .msi with both, and its test)
+                linux/ (the .deb, .rpm and Arch package with host and client, and their tests; icon); windows/ (the .msi with both, and its test); google-play/ (the store page)
 tunnel/         the encrypted direct connection between host and client over the internet: C++ library that the host and both clients build in
 mailbox/        the server of the optional account (docs/account-format.md §7), not published: Cloudflare Worker, and node.mjs for tests
 tooling/        repo tooling (Node, no dependencies): upstream.mjs, e2e-stream.mjs (unattended stream test),

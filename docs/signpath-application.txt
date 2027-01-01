@@ -1,0 +1,22 @@
+For the form at https://signpath.org/apply, after the first release. The owner sends it: it accepts their terms.
+
+Project name: Remote Ultra
+Repository: https://github.com/reinaldomoreira/remote-ultra
+Download page: https://github.com/reinaldomoreira/remote-ultra/releases/latest
+License: GPL-3.0, for all of our code. No commercial edition.
+Code signing policy: https://github.com/reinaldomoreira/remote-ultra/blob/main/docs/signing.md
+Privacy policy: https://github.com/reinaldomoreira/remote-ultra/blob/main/PRIVACY.md
+Build system: GitHub Actions, GitHub-hosted runners (.github/workflows/release.yaml)
+What we want signed: our own host and client programs for Windows x64, and the .msi that installs both
+
+Description:
+Remote Ultra is a free remote desktop for games and work on Windows, macOS, Linux and Android. It streams the screen of a
+computer to another one with low delay. It is a maintained fork of two known open-source projects, Sunshine (the host) and
+Moonlight (the client), and adds several monitors at once, virtual monitors, a shared clipboard and limited access for guests.
+
+Worth telling them:
+- The forks live in one repository as git subtrees that name the upstream commit they come from, not as GitHub forks.
+- The installer can also bring an open-source virtual display driver, Virtual Display Driver, which SignPath
+  Foundation already signed for its own project. We don't sign it.
+- Access to a computer needs pairing at that computer. The host is installed only if the user ticks it, and shows an icon
+  in the tray while it runs.

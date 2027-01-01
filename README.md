@@ -1,6 +1,6 @@
-# remote-ultra
+# Remote Ultra
 
-Working name. Free, open-source remote desktop for games and work, built on forks of
+Free, open-source remote desktop for games and work, built on forks of
 [Sunshine](https://github.com/SunshineStream/Sunshine) (`sunshine/`, the host),
 [Moonlight](https://github.com/moonlight-stream/moonlight-qt) (`moonlight-qt/`, the client) and
 [Moonlight for Android](https://github.com/moonlight-stream/moonlight-android) (`moonlight-android/`, in development).
@@ -184,7 +184,7 @@ When a device pairs, the host asks whose it is. Your own gets full control, with
 
 ## Coming from Sunshine or Moonlight
 
-On Windows our host, and everywhere our client, is called *Remote Ultra* (a working name) and has its own settings. Each
+On Windows our host, and everywhere our client, is called *Remote Ultra* and has its own settings. Each
 copies those of the stock program, or of an older build of ours, once, and never changes the original. Later changes in one don't reach the other.
 
 ### Coming from Moonlight

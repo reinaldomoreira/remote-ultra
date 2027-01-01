@@ -1,7 +1,8 @@
 # Code signing policy
 
 **Nothing is signed with a certificate yet.** This is the policy for the day the Windows installers are. We plan to apply to
-[SignPath Foundation](https://signpath.org/), which signs open-source programs for free. If it accepts, its name appears as
+[SignPath Foundation](https://signpath.org/) ([text of the application](signpath-application.txt)), which signs open-source programs for free. It only takes
+programs that are already released and have some reputation, so the first releases are unsigned. If it accepts, its name appears as
 the publisher, and this page and the download page will credit it.
 
 ## What gets signed
