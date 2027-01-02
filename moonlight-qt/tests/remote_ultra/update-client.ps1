@@ -9,10 +9,14 @@ $build = "$root\build\build-x64-release\app"
 $changed = "$root\app\version.txt", "$packaging\brand.json", "$packaging\updates.json"
 $Out = (New-Item -ItemType Directory $Out).FullName
 
-openssl genpkey -algorithm ed25519 -out "$Out\key.pem"
-if ($LASTEXITCODE) { throw 'No key' }
-openssl pkey -in "$Out\key.pem" -pubout -outform DER -out "$Out\key.der"
-if ($LASTEXITCODE) { throw 'No public key' }
+# One whose text starts with a slash, as one in 64 does: Git Bash takes that for a path, and signing has to work with it too
+do {
+    openssl genpkey -algorithm ed25519 -out "$Out\key.pem"
+    if ($LASTEXITCODE) { throw 'No key' }
+    openssl pkey -in "$Out\key.pem" -pubout -outform DER -out "$Out\key.der"
+    if ($LASTEXITCODE) { throw 'No public key' }
+    $public = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$Out\key.der")[-32..-1])
+} until ($public.StartsWith('/'))
 
 $before = $changed | ForEach-Object { , [IO.File]::ReadAllBytes($_) }
 try {
@@ -21,7 +25,7 @@ try {
     $brand.homepage = 'http://127.0.0.1:8098/ours'
     $brand | ConvertTo-Json | Set-Content $changed[1]
     $updates = Get-Content $changed[2] -Raw | ConvertFrom-Json
-    $updates.publicKeys = @([Convert]::ToBase64String([IO.File]::ReadAllBytes("$Out\key.der")[-32..-1]))
+    $updates.publicKeys = @($public)
     $updates | ConvertTo-Json | Set-Content $changed[2]
     Copy-Item $changed[1], $changed[2] $Out
 
