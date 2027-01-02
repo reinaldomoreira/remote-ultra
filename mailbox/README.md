@@ -25,7 +25,7 @@ a domain of our own lets the server move later, and losing the domain would brea
    costing money.
 2. Add `reinaldomoreira.com.br` there with the free plan. Cloudflare copies the DNS records that it finds: compare them with
    those at registro.br before the next step, and set the ones of GitHub Pages to *DNS only*. A missing record takes that site down.
-3. At registro.br, turn DNSSEC off first. The domain has it now: with the old DS record still published, other DNS servers
+3. At registro.br, turn DNSSEC off first, if it is on: with the old DS record still published, other DNS servers
    stop resolving the whole domain. Wait until `https://dns.google/resolve?name=reinaldomoreira.com.br&type=DS` shows no
    `Answer`, and one hour more, as others may keep the old one that long. If the panel only removes it together with the DNS
    servers, expect the sites of the domain to fail for up to that hour.
