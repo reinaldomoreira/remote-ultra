@@ -4,31 +4,86 @@ on:
     branches: [try/android-freeze]
 permissions:
   contents: read
-  actions: read
 jobs:
-  freeze:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [plain, idle, control]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - env:
+        with:
+          fetch-depth: 0
+      - run: git submodule update --init --recursive --depth 1 moonlight-android
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+          cache-read-only: true
+          cache-dependency-path: |
+            moonlight-android/**/*.gradle
+            moonlight-android/gradle/wrapper/gradle-wrapper.properties
+      - name: Build with and without the fix # by one machine, so one signature fits all
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 53261333678 -n installer-android -D app
-          gh run download 53261333678 -n android-test-app -D test-app
-          gh release download v12.2 --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
-          ls -R app test-app
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          set -o pipefail
+          mkdir apks
+          cd moonlight-android
+          gradle() { ./gradlew -Dorg.gradle.internal.repository.max.retries=8 -Dorg.gradle.internal.repository.initial.backoff=1000 "$@"; }
+          out=app/build/outputs/apk
+          gradle assembleNonRootDebug assembleNonRootDebugAndroidTest lintNonRootDebug testNonRootDebugUnitTest
+          cp $out/nonRoot/debug/*.apk ../apks/new.apk
+          cp $out/androidTest/nonRoot/debug/*.apk ../apks/test-new.apk
+          git checkout origin/main -- app/src/androidTest app/src/main/java/com/limelight/PcView.java app/src/main/java/com/limelight/remote_ultra/AccountActivity.java
+          gradle assembleNonRootDebug assembleNonRootDebugAndroidTest
+          cp $out/nonRoot/debug/*.apk ../apks/old.apk
+          cp $out/androidTest/nonRoot/debug/*.apk ../apks/test-old.apk
+          gh release download v12.2 --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output ../apks/moonlight.apk
+          ls -l ../apks
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apks
+          path: apks
+          retention-days: 2
+  freeze:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        part: [load, fresh, fresh2, walk30, walk35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apks
+          path: apks
       - uses: ./.github/actions/android-emulator
         with:
-          api: 30
-      - run: bash try/run.sh 2100 ${{ matrix.part }}
+          api: ${{ matrix.part == 'walk35' && 35 || 30 }}
+      - if: startsWith(matrix.part, 'walk') # the whole test passes with the fix, and its new check fails without
+        run: |
+          id=$(jq -r .id packaging/brand.json)
+          sleep 60
+          for app in new old; do
+            adb install apks/$app.apk
+            adb install apks/test-new.apk
+            timeout 300 adb shell am instrument -w -e language en "$id.debug.test/com.limelight.remote_ultra.AccountWalk" | tee walk-$app.txt
+            adb uninstall "$id.debug.test"; adb uninstall "$id.debug"
+          done
+          grep -q 'INSTRUMENTATION_CODE: -1' walk-new.txt
+          grep -q 'turns below another screen' walk-old.txt
+      - if: ${{ !startsWith(matrix.part, 'walk') }}
+        run: bash try/run.sh 2700 ${{ matrix.part == 'load' && 'load' || 'fresh' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: freeze-${{ matrix.part }}
-          path: results
+          path: |
+            results
+            walk-*.txt
           retention-days: 2

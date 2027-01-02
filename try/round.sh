@@ -2,6 +2,8 @@
 app=$1 mode=$2 out=/data/local/tmp/out
 rm -rf $out; mkdir -p $out; rm -f /data/anr/*
 logcat -c
+hogs=
+if [ "$5" = load ]; then for n in 1 2 3 4; do nice -n -10 sh -c 'while :; do :; done' & hogs="$hogs $!"; done; fi
 case $mode in
   walk) am instrument -w -e language en $app.test/com.limelight.remote_ultra.AccountWalk > $out/walk.txt 2>&1 & ;;
   *) { am start -W -n $3; sleep 0.5; am start -W $4; sleep 0.3; input keyevent BACK; sleep 3; log -t ActivityManager InviteActivity; } > $out/walk.txt 2>&1 & ;;
@@ -12,6 +14,7 @@ i=0
 while kill -0 $watch 2> /dev/null && [ $i -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
 kill $watch 2> /dev/null
 pid=$(pidof $app)
+[ -z "$hogs" ] || kill $hogs
 if grep -q 'pause timeout' $out/hit.txt || [ $i -ge 60 ]; then
   for n in 1 2 3; do date +%s.%N; dumpsys SurfaceFlinger; sleep 0.3; done > $out/sf.txt 2>&1
   dumpsys window windows > $out/window.txt 2>&1
