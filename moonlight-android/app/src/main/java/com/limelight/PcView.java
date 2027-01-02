@@ -26,6 +26,7 @@ import com.limelight.remote_ultra.AccountScreens;
 import com.limelight.remote_ultra.Internet;
 import com.limelight.remote_ultra.LocalNetwork;
 import com.limelight.remote_ultra.PairingRefusal;
+import com.limelight.remote_ultra.Spinners;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.HelpLauncher;
 import com.limelight.utils.ServerHelper;
@@ -314,6 +315,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
         inForeground = true;
         startComputerUpdates();
+        Spinners.turn(this, true);
     }
 
     @Override
@@ -322,6 +324,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
         inForeground = false;
         stopComputerUpdates(false);
+        Spinners.turn(this, false);
     }
 
     @Override

@@ -139,9 +139,16 @@ public final class AccountActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        Spinners.turn(this, true);
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(everySecond);
+        Spinners.turn(this, false);
         leaveIfDone();
     }
 

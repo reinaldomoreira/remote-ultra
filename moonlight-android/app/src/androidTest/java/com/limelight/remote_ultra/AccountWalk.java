@@ -21,6 +21,8 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.graphics.drawable.AnimationDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -38,6 +40,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.limelight.BuildConfig;
@@ -76,6 +79,8 @@ public final class AccountWalk extends Instrumentation {
     private String language, pictures, words;
     private int picture;
     private volatile Activity shown;
+    private volatile boolean turnsPaused;
+    private final AnimationDrawable spinner = new AnimationDrawable(); // unlike Android's own it says at once that it stopped
 
     @Override
     public void onCreate(Bundle arguments) {
@@ -107,6 +112,12 @@ public final class AccountWalk extends Instrumentation {
     public void callActivityOnResume(Activity activity) {
         super.callActivityOnResume(activity);
         shown = activity;
+    }
+
+    @Override
+    public void callActivityOnPause(Activity activity) {
+        super.callActivityOnPause(activity);
+        turnsPaused |= activity instanceof PcView && spinner.isRunning();
     }
 
     private void walk() throws Exception {
@@ -146,10 +157,18 @@ public final class AccountWalk extends Instrumentation {
                 language.startsWith(shown.getResources().getConfiguration().locale.getLanguage()));
         node(text(R.string.searching_pc));
         node(text(R.string.remote_ultra_account_line_none));
+        runOnMainSync(() -> {
+            spinner.addFrame(new ColorDrawable(), 100);
+            spinner.addFrame(new ColorDrawable(), 100);
+            ((ProgressBar) shown.findViewById(R.id.pcs_loading)).setIndeterminateDrawable(spinner);
+        });
+        await("a spinner that turns", spinner::isRunning);
         open(StreamSettings.class);
         node(text(R.string.remote_ultra_account_open));
         runOnMainSync(shown::finish);
         await("the list of computers", () -> shown instanceof PcView);
+        assertFalse("the spinner turns below another screen", turnsPaused); // on Android 11 that froze the app
+        await("the spinner turns again", spinner::isRunning);
     }
 
     /** A link that another app opens, up to the approval. The app without an address for such links hides all of this. */
