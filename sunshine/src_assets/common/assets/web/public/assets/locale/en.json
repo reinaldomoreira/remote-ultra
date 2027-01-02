@@ -717,6 +717,8 @@
     "connections_none": "Nothing yet.",
     "connections_removed": "Removed",
     "connections_time": "Time",
+    "first_password": "These settings have no username and password yet. On the host computer, open \"This computer\" in the app and set the web page password. Then reload this page.",
+    "first_password_command": "Without the app, run this on the host computer with a username and a password of your own, and restart the host:",
     "invite": "Invitation link",
     "invite_cancel": "Cancel the link",
     "invite_cancel_desc": "Cancelling the link doesn't remove the guests that you approved. Remove them in Troubleshooting.",

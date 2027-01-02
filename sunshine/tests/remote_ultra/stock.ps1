@@ -27,6 +27,23 @@ function Invoke-Msi([string]$Action, [string]$Msi, [string]$Options) {
     $code = Start-Msi $Action $Msi $Options
     if ($code -notin 0, 3010) { Get-Content "$work\msi.log" -Tail 60; throw "msiexec $Action exited with $code" }
 }
+# Turns our installed host on or off, as the app does, and returns the exit code
+function Invoke-HostTool([string]$Arguments) {
+    # Not -Wait: that also waits for the installer of the driver, which the tool may leave behind
+    $tool = Start-Process "$ourDir\tools\remote_ultra_host.exe" $Arguments -PassThru -WindowStyle Hidden
+    $null = $tool.Handle # without it there is no exit code
+    if (-not $tool.WaitForExit(500000)) { throw "remote_ultra_host.exe $Arguments did not end" }
+    $tool.ExitCode
+}
+# A publisher that Windows doesn't know makes it ask, and nobody is here to answer
+function Add-DriverPublisher([string]$HostDir) {
+    $signature = Get-AuthenticodeSignature "$HostDir\drivers\virtual-display\MttVDD.cat"
+    if ($signature.SignerCertificate.Thumbprint -ne '3CF8CF26D8BA266C3A483AB7D26D4A818E317D76') { throw 'Not the publisher we expect' }
+    $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+    $store.Open('ReadWrite')
+    $store.Add($signature.SignerCertificate)
+    $store.Close()
+}
 function Get-Entries {
     @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -EQ $brand.name)
 }

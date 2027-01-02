@@ -40,6 +40,23 @@ check_host() {
   wait || true
 }
 
+# Control of this computer: only the user turns it on, in the app, which runs `systemctl --user enable`
+unit=app-dev.lizardbyte.app.Sunshine.service
+enabled=/home/tester/.config/systemd/user/graphical-session.target.wants/$unit
+check_off() {
+  local links
+  [ -f "/usr/lib/systemd/user/$unit" ] || fail 'the service is missing'
+  links=$(find /etc/systemd/user /usr/lib/systemd/user /home/tester/.config/systemd -type l \( -name "$unit" -o -lname "*$unit" \) 2> /dev/null || true)
+  [ -z "$links" ] || fail "the installation turned the host on: $links"
+}
+turn_on() { # what systemctl does, which has no session here
+  as_tester mkdir -p "$(dirname "$enabled")"
+  as_tester ln -s "/usr/lib/systemd/user/$unit" "$enabled"
+}
+check_on() {
+  [ -L "$enabled" ] && [ -f "$enabled" ] || fail 'the host is no longer on'
+}
+
 # The host loads the library while it runs, and only logs an error without it
 check_discovery() {
   [[ $(ldconfig -p) == *libavahi-client.so.3* ]] && command -v avahi-daemon > /dev/null || fail 'the host can not be found on the network'

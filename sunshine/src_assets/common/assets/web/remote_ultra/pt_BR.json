@@ -100,6 +100,8 @@
     "connections_none": "Nada ainda.",
     "connections_removed": "Removido",
     "connections_time": "Data e hora",
+    "first_password": "Estas configurações ainda não têm usuário e senha. No computador host, abra \"Este computador\" no aplicativo e defina a senha da página web. Depois, recarregue esta página.",
+    "first_password_command": "Sem o aplicativo, execute isto no computador host, com um usuário e uma senha escolhidos por você, e reinicie o host:",
     "invite": "Link de convite",
     "invite_cancel": "Cancelar o link",
     "invite_cancel_desc": "Cancelar o link não remove os convidados que você aprovou. Remova-os em Solução de problemas.",

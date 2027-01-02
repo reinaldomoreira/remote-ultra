@@ -44,6 +44,7 @@
 #include <src/platform/virtualhid_input.h>
 #include <src/process.h>
 #include <src/remote_ultra/connection_log.h>
+#include <src/remote_ultra/local_app.h>
 #include <src/rtsp.h>
 #include <src/stream.h>
 #include <src/utility.h>
@@ -382,6 +383,12 @@ protected:
     server->resource["^/unpair-all-test$"]["POST"] = confighttp::unpairAll;
     server->resource["^/update-client-test$"]["POST"] = confighttp::updateClient;
     server->resource["^/connections-test$"]["GET"] = confighttp::getConnections;
+    // With their real paths, which the app's rule for streams knows
+    server->resource["^/api/pin$"]["DELETE"] = confighttp::cancelPairing;
+    server->resource["^/api/clients/unpair$"]["POST"] = confighttp::unpair;
+    server->resource["^/api/clients/unpair-all$"]["POST"] = confighttp::unpairAll;
+    remote_ultra::local_app::add_routes(*server);
+    remote_ultra::local_app::data_dir_for_testing = test_web_dir;
     server->default_resource["GET"] = confighttp::getFallbackPage;
 
     // Start server
@@ -419,6 +426,7 @@ protected:
     confighttp::reset_virtual_input_license_status_provider_for_testing();
     confighttp::reset_permission_statuses_for_testing();
     confighttp::reset_portal_token_path_provider_for_testing();
+    remote_ultra::local_app::data_dir_for_testing.clear();
 
     config::sunshine.username = saved_username;
     config::sunshine.password = saved_password;
@@ -440,6 +448,18 @@ protected:
 
   static std::string create_auth_header(const std::string &username, const std::string &password) {
     return "Basic " + SimpleWeb::Crypto::Base64::encode(username + ":" + password);
+  }
+
+  /**
+   * @brief Build the headers of the app, whose key the host accepts from then on.
+   *
+   * @return Headers suitable for every route.
+   */
+  SimpleWeb::CaseInsensitiveMultimap app_headers() const {
+    // The same pair as in the tests of the app
+    std::filesystem::create_directories(test_web_dir / "credentials");
+    std::ofstream(test_web_dir / "credentials" / "app_key") << "60e05bd1b195af2f94112fa7197a5c88289058840ce7c6df9693756bc6250f55";
+    return {{"Authorization", "Bearer " + std::string(64, '0')}, {"Content-Type", "application/json"}};
   }
 
   /**
@@ -952,6 +972,41 @@ TEST_F(UnpairTest, SwitchingAGuestOffKeepsTheApp) {
   EXPECT_EQ(proc::proc.running(), 42);
 }
 
+TEST_F(UnpairTest, TheAppCannotPairADeviceWhileAStreamRuns) {
+  const auto response = client->request("POST", "/pairing-test", R"({"pairing_id":"0123456789abcdef0123456789abcdef","pin":"1234","name":"x"})", app_headers());
+  EXPECT_EQ(response->status_code, "409 Conflict");
+}
+
+TEST_F(UnpairTest, TheWebPageStillAnswersPairingWhileAStreamRuns) {
+  const auto response = client->request("POST", "/pairing-test", R"({"pairing_id":"0123456789abcdef0123456789abcdef","pin":"1234","name":"x"})", authenticated_json_headers());
+  EXPECT_EQ(response->status_code, "200 OK");
+}
+
+TEST_F(UnpairTest, TheAppCannotSetThePasswordWhileAStreamRuns) {
+  const auto response = client->request("POST", "/api/remote-ultra/password", R"({"username":"a","password":"b"})", app_headers());
+  EXPECT_EQ(response->status_code, "409 Conflict");
+  EXPECT_EQ(config::sunshine.username, "testuser");
+}
+
+TEST_F(UnpairTest, TheAppChangesNothingElseWhileAStreamRuns) {
+  for (const auto *const path : {"/update-client-test", "/api/apps", "/permissions-test", "/unpair-test"}) {
+    EXPECT_EQ(client->request("POST", path, "{}", app_headers())->status_code, "409 Conflict") << path;
+  }
+  EXPECT_EQ(client->request("DELETE", "/pairing-test", "{}", app_headers())->status_code, "409 Conflict");
+}
+
+TEST_F(UnpairTest, TheAppCanTakeAccessAwayWhileAStreamRuns) {
+  EXPECT_NE(client->request("DELETE", "/api/pin", "{}", app_headers())->status_code, "409 Conflict");
+  EXPECT_EQ(client->request("POST", "/api/clients/unpair", nlohmann::json {{"uuid", guest_uuid}}.dump(), app_headers())->status_code, "200 OK");
+  ASSERT_GT(rtsp_stream::session_count(), 0);
+  EXPECT_EQ(client->request("POST", "/api/clients/unpair-all", "{}", app_headers())->status_code, "200 OK");
+}
+
+TEST_F(UnpairTest, TheAppLearnsThatAStreamRuns) {
+  const auto response = client->request("GET", "/api/remote-ultra/password", "", app_headers());
+  EXPECT_EQ(nlohmann::json::parse(response->content.string()), (nlohmann::json {{"status", true}, {"username", "testuser"}, {"streaming", true}}));
+}
+
 TEST_F(UnpairTest, ConnectionRecordNeedsALogin) {
   EXPECT_EQ(client->request("GET", "/connections-test")->status_code, "401 Unauthorized");
 }
@@ -987,27 +1042,93 @@ private:
   std::string saved_credentials_file_ {config::sunshine.credentials_file};
 };
 
-TEST_F(FirstRunTest, RequestFromTheHostCreatesCredentials) {
-  EXPECT_EQ(create_credentials({})->status_code, "200 OK");
-  EXPECT_EQ(config::sunshine.username, "first");
-}
-
-TEST_F(FirstRunTest, ForwardedRequestIsRefusedWithInstructions) {
-  const auto response = create_credentials({{"X-Forwarded-For", "192.0.2.30"}});
+TEST_F(FirstRunTest, RequestFromTheHostIsRefusedWithInstructions) {
+  const auto response = create_credentials({});
 
   EXPECT_EQ(response->status_code, "403 Forbidden");
   assert_json_error_response(response, "--creds", "403");
   EXPECT_TRUE(config::sunshine.username.empty());
 }
 
-TEST_F(FirstRunTest, RequestUnderTheProxyBasePathIsRefused) {
+TEST_F(FirstRunTest, WebPageRouteRefusesEvenTheApp) {
+  EXPECT_EQ(create_credentials({{"Authorization", app_headers().find("Authorization")->second}})->status_code, "403 Forbidden");
+  EXPECT_TRUE(config::sunshine.username.empty());
+}
+
+TEST_F(FirstRunTest, TheAppSeesThatThereIsNoPassword) {
+  const auto response = client->request("GET", "/api/remote-ultra/password", "", app_headers());
+
+  EXPECT_EQ(response->status_code, "200 OK");
+  EXPECT_EQ(nlohmann::json::parse(response->content.string()), (nlohmann::json {{"status", true}, {"username", ""}, {"streaming", false}}));
+}
+
+TEST_F(FirstRunTest, TheAppCreatesThePassword) {
+  const auto response = client->request("POST", "/api/remote-ultra/password", R"({"username":"first","password":"pass"})", app_headers());
+
+  EXPECT_EQ(response->status_code, "200 OK");
+  EXPECT_EQ(config::sunshine.username, "first");
+  EXPECT_EQ(client->request("GET", "/auth-test", "", {{"Authorization", create_auth_header("first", "pass")}})->status_code, "200 OK");
+}
+
+TEST_F(FirstRunTest, AnEmptyPasswordIsRefused) {
+  for (const auto *const body : {R"({"username":"first","password":""})", R"({"username":"","password":"pass"})", "{}", "[]", "x"}) {
+    EXPECT_EQ(client->request("POST", "/api/remote-ultra/password", body, app_headers())->status_code, "400 Bad Request") << body;
+  }
+  EXPECT_TRUE(config::sunshine.username.empty());
+}
+
+// Without a password too, where a browser would be sent to the welcome page
+TEST_F(FirstRunTest, WrongKeyIsUnauthorized) {
+  auto headers = app_headers();
+  headers.find("Authorization")->second.back() = '1';
+
+  EXPECT_EQ(client->request("GET", "/auth-test", "", headers)->status_code, "401 Unauthorized");
+  EXPECT_EQ(client->request("POST", "/api/remote-ultra/password", R"({"username":"first","password":"pass"})", headers)->status_code, "401 Unauthorized");
+  EXPECT_TRUE(config::sunshine.username.empty());
+}
+
+TEST_F(ConfigHttpTest, TheAppKeyStandsForALogin) {
+  EXPECT_EQ(client->request("GET", "/auth-test", "", app_headers())->status_code, "200 OK");
+}
+
+TEST_F(ConfigHttpTest, OnlyTheRightAppKeyPassesTheAddressRule) {
+  const auto restore = util::fail_guard([saved = http::origin_web_ui_allowed]() {
+    http::origin_web_ui_allowed = saved;
+  });
+  // Stricter than "pc", so that the rule refuses the loopback address as "pc" refuses this computer's address in the network
+  http::origin_web_ui_allowed = static_cast<net::net_e>(-1);
+  auto headers = app_headers();
+
+  EXPECT_EQ(client->request("GET", "/auth-test", "", headers)->status_code, "200 OK");
+  EXPECT_EQ(client->request("GET", "/api/remote-ultra/password", "", headers)->status_code, "200 OK");
+  EXPECT_EQ(client->request("GET", "/auth-test", "", {{"Authorization", create_auth_header("testuser", "testpass")}})->status_code, "403 Forbidden");
+  headers.find("Authorization")->second.back() = '1';
+  EXPECT_EQ(client->request("GET", "/auth-test", "", headers)->status_code, "403 Forbidden");
+  EXPECT_EQ(client->request("GET", "/api/remote-ultra/password", "", headers)->status_code, "403 Forbidden");
+}
+
+TEST_F(ConfigHttpTest, ForwardedRequestWithTheAppKeyIsUnauthorized) {
+  auto headers = app_headers();
+  headers.emplace("X-Forwarded-For", "127.0.0.1");
+
+  EXPECT_EQ(client->request("GET", "/auth-test", "", headers)->status_code, "401 Unauthorized");
+}
+
+TEST_F(ConfigHttpTest, AppKeyUnderTheProxyBasePathIsUnauthorized) {
   const auto restore = util::fail_guard([saved = config::sunshine.web_ui_base_path]() {
     config::sunshine.web_ui_base_path = saved;
   });
-  config::sunshine.web_ui_base_path = "/password-test";
+  config::sunshine.web_ui_base_path = "/auth-test";
 
-  EXPECT_EQ(create_credentials({})->status_code, "403 Forbidden");
-  EXPECT_TRUE(config::sunshine.username.empty());
+  EXPECT_EQ(client->request("GET", "/auth-test", "", app_headers())->status_code, "401 Unauthorized");
+}
+
+TEST_F(ConfigHttpTest, PasswordRoutesOfTheAppRefuseTheWebLogin) {
+  const SimpleWeb::CaseInsensitiveMultimap headers {{"Authorization", create_auth_header("testuser", "testpass")}, {"Content-Type", "application/json"}};
+
+  EXPECT_EQ(client->request("GET", "/api/remote-ultra/password", "", headers)->status_code, "401 Unauthorized");
+  EXPECT_EQ(client->request("POST", "/api/remote-ultra/password", R"({"username":"a","password":"b"})", headers)->status_code, "401 Unauthorized");
+  EXPECT_EQ(config::sunshine.username, "testuser");
 }
 
 TEST_F(ConfigHttpTest, PortalTokenResetHandlesSavedTokenForCurrentPlatform) {

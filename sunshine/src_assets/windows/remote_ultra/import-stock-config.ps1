@@ -3,15 +3,19 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File import-stock-config.ps1 [-Target <our folder>] [-Source <stock's folder>]
 # Without -Source it refuses a stock folder that ordinary users can change: this program runs with full rights, and anybody could
 # have put a pairing or a command there. With -Source, whoever runs it vouches for the folder.
-# Exit code 0: copied, or nothing to do. 1: failed, and nothing was copied. The setup then goes on and creates files in ours, so
-# another try needs our config folder deleted first.
+# Exit code 0: copied, or nothing to do. 1: failed, and nothing was copied. remote_ultra_host.exe then undoes everything. The
+# scripts of the host's own installer go on and create files in ours, so there another try needs our config folder deleted first.
 param(
-    [string]$Target = (Split-Path -Parent $PSScriptRoot),
+    [string]$Target,
     [string]$Source
 )
+# Before the first cmdlet, and so none in a default above: cmdlets come from modules, and this runs with full rights, while the
+# user's own modules, and the cache of what each one has, are files that any program of the user can change.
+# Started from PowerShell 7 through a .bat file, Windows PowerShell also inherits a path to modules that it can't load.
+if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = "$PSHOME\Modules"; $env:PSModuleAnalysisCachePath = 'nul' }
 $ErrorActionPreference = 'Stop'
-# Started from PowerShell 7 through a .bat file, Windows PowerShell inherits a path to modules that it can't load.
-if ($PSVersionTable.PSVersion.Major -lt 6) { $env:PSModulePath = "$PSHOME\Modules" }
+if (-not $Target) { $Target = [IO.Path]::GetDirectoryName($PSScriptRoot) }
+$icacls = [IO.Path]::Combine([Environment]::SystemDirectory, 'icacls.exe')
 
 function Find-Stock {
     $service = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\SunshineService' -ErrorAction SilentlyContinue
@@ -50,7 +54,7 @@ function Assert-FolderStays([string]$Path) {
 # As migrate-config.bat, by identifier because the names of the groups are translated.
 function New-CredentialsFolder([string]$Path) {
     [void][IO.Directory]::CreateDirectory($Path)
-    icacls $Path /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)(F)' '*S-1-5-32-545:(R)' | Out-Null
+    & $icacls $Path /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)(F)' '*S-1-5-32-545:(R)' | Out-Null
     if ($LASTEXITCODE) { throw "Couldn't protect $Path" }
 }
 
@@ -142,7 +146,7 @@ try {
 
     # It has the hash of the web password. As migrate-config.bat, for whoever runs only this script.
     if (Test-Path -LiteralPath "$staging\sunshine_state.json") {
-        icacls "$staging\sunshine_state.json" /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' | Out-Null
+        & $icacls "$staging\sunshine_state.json" /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' | Out-Null
         if ($LASTEXITCODE) { throw "Couldn't protect sunshine_state.json" }
     }
 

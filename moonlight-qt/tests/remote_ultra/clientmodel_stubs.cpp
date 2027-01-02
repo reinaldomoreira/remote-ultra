@@ -12,12 +12,13 @@ bool CompatFetcher::isGfeVersionSupported(QString) { return true; }
 
 const char* LiGetLaunchUrlQueryParameters() { return ""; }
 
-// As the library does for a self-signed certificate: the identity is its public key
+// As the library does: the identity of a self-signed certificate is its public key, and one from an authority is told apart
 int LiComputeServerIdentityFromCert(const char* pem, const char*, uint16_t, PSERVER_IDENTITY* identity)
 {
-    const QByteArray key = QSslCertificate(QByteArray(pem)).publicKey().toDer();
+    const QSslCertificate certificate { QByteArray(pem) };
+    const QByteArray key = certificate.publicKey().toDer();
     *identity = new SERVER_IDENTITY { qstrdup(key.toHex().constData()), nullptr };
-    return LI_SID_OK;
+    return certificate.isSelfSigned() ? LI_SID_OK : LI_SID_VERIFY_TRUST;
 }
 
 void LiFreeServerIdentity(PSERVER_IDENTITY identity)

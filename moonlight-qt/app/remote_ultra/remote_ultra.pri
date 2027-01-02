@@ -3,8 +3,8 @@ HEADERS += $$files($$PWD/*.h)
 SOURCES += $$files($$PWD/*.cpp)
 macx: SOURCES += $$files($$PWD/*.mm)
 
-win32: LIBS += -ladvapi32 # the login session, for the clipboard record
-win32: LIBS += -lshell32 -lole32 -luuid # the program folder, to find the host
+win32: LIBS += -ladvapi32 # the login session, for the clipboard record, and the services
+win32: LIBS += -lshell32 -lole32 -luuid # the program folder, to find the host, and its helper
 win32: LIBS += -lmsi # version and product of an update
 
 macx: LIBS += -framework ServiceManagement -framework Security # the host as a login item

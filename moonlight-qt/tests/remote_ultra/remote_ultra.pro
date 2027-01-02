@@ -27,6 +27,6 @@ unix:!macx {
     PKGCONFIG += sdl2 openssl
 }
 
-HEADERS += fakehost.h runner.h
+HEADERS += certificates.h fakehost.h runner.h
 SOURCES += main.cpp $$files($$PWD/tst_*.cpp)
 for(feature, $$list($$files($$PWD/*.pri))): include($$feature)

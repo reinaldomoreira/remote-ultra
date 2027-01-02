@@ -68,7 +68,7 @@ namespace http {
       return -1;
     }
     if (!user_creds_exist(config::sunshine.credentials_file)) {
-      BOOST_LOG(info) << "Open the Web UI to set your new username and password and getting started";
+      BOOST_LOG(info) << "The web UI has no login yet. Set one in the app, under \"This computer\", or with --creds";
     } else if (reload_user_creds(config::sunshine.credentials_file)) {
       return -1;
     }

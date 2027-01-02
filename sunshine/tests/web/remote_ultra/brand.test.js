@@ -83,6 +83,13 @@ describe('our own texts', () => {
     expect(messages.pt_BR.config.port).toBe(upstreamPortuguese.config.port)
   })
 
+  it('tell where the first password comes from in English where there is no translation', async () => {
+    const { messages } = await loadLocaleMessages('de', async () => ({ remote_ultra: {}, welcome: { create_creds: 'Erstelle einen Benutzer' } }))
+
+    expect(messages.de.remote_ultra?.first_password).toBeUndefined()
+    expect(messages.en.remote_ultra.first_password).toContain('This computer')
+  })
+
   it('stay English in other languages, also where upstream translates the text we reworded', async () => {
     const { messages } = await loadLocaleMessages('de', async () => ({ config: { upnp: 'UPnP', port: 'Port' } }))
 

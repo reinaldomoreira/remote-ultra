@@ -18,22 +18,30 @@ namespace remote_ultra::desktop_texts {
   namespace {
     using text_t = std::pair<std::string_view, const char *>;
 
+    // Upstream's texts stay as they are in its files, and get our name here.
+    constexpr auto ENGLISH = std::to_array<text_t>({
+      {"Sunshine Updates", PROJECT_NAME " Updates"},
+      {"Sunshine {} is on GitHub. ", PROJECT_NAME " {} is on GitHub. "},
+      {"Sunshine {} is available. Click to view release notes.", PROJECT_NAME " {} is available. Click to view release notes."},
+      {"Sunshine is up to date.", PROJECT_NAME " is up to date."},
+    });
+
     constexpr auto PORTUGUESE = std::to_array<text_t>({
       // Tray menu
-      {"Open Sunshine", "Abrir o Sunshine"},
+      {"Open " PROJECT_NAME, "Abrir o " PROJECT_NAME},
       {"Pair a Device", "Emparelhar um Dispositivo"},
       {"Donate", "Doar"},
       {"Reset Display Device Config", "Redefinir a Configuração dos Monitores"},
       {"Restart", "Reiniciar"},
       {"Quit", "Sair"},
       // Notifications
-      {"Sunshine Updates", "Atualizações do Sunshine"},
-      {"Sunshine {} is on GitHub. ", "O Sunshine {} está no GitHub. "},
+      {"Sunshine Updates", "Atualizações do " PROJECT_NAME},
+      {"Sunshine {} is on GitHub. ", "O " PROJECT_NAME " {} está no GitHub. "},
       {"Could not verify your package source.", "Não foi possível verificar o seu repositório de pacotes."},
       {"Your package source has {} so far.", "Por enquanto, o seu repositório de pacotes tem a versão {}."},
       {"Not yet available from your package source.", "Ainda não está disponível no seu repositório de pacotes."},
-      {"Sunshine {} is available. Click to view release notes.", "O Sunshine {} está disponível. Clique para ver as novidades."},
-      {"Sunshine is up to date.", "O Sunshine está atualizado."},
+      {"Sunshine {} is available. Click to view release notes.", "O " PROJECT_NAME " {} está disponível. Clique para ver as novidades."},
+      {"Sunshine is up to date.", "O " PROJECT_NAME " está atualizado."},
       {"Could not check for updates. Try again later.", "Não foi possível procurar atualizações. Tente novamente mais tarde."},
       {"Stream Started", "Transmissão Iniciada"},
       {"Streaming started for {}", "Transmissão iniciada: {}"},
@@ -71,8 +79,10 @@ namespace remote_ultra::desktop_texts {
        "Esta pessoa pode fazer tudo o que você pode, inclusive aprovar outros dispositivos."},
       {"A gamepad can also reach the desktop where Steam or Game Bar accept one.",
        "Um controle de jogo também pode chegar à área de trabalho onde o Steam ou a Game Bar o aceitam."},
-      {"Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI (\"Open Sunshine\" in the tray menu).",
-       "Não é possível emparelhar dispositivos aqui enquanto este computador está sendo transmitido. Encerre a transmissão ou use a página do PIN na interface web (\"Abrir o Sunshine\" no menu da bandeja do sistema)."},
+      {"Devices cannot be paired here while this computer is being streamed. End the stream, or use the PIN page of the web UI, which \"This computer\" in " PROJECT_NAME " opens.",
+       "Não é possível emparelhar dispositivos aqui enquanto este computador está sendo transmitido. Encerre a transmissão ou use a página do PIN na interface web, que \"Este computador\" no " PROJECT_NAME " abre."},
+      {"Devices cannot be paired here while this computer is being streamed. End the stream first.",
+       "Não é possível emparelhar dispositivos aqui enquanto este computador está sendo transmitido. Encerre a transmissão primeiro."},
       {"Pairing...", "Emparelhando..."},
       {"%1 is paired.", "%1 foi emparelhado."},
       {"Not paired. The PIN was wrong or the device stopped answering. Start pairing again on the device.",
@@ -98,10 +108,10 @@ namespace remote_ultra::desktop_texts {
   }  // namespace
 
   const char *translated(const char *english) {
-    if (config::sunshine.locale != "pt_BR") {
-      return english;
-    }
-    const auto found = std::ranges::find(PORTUGUESE, std::string_view {english}, &text_t::first);
-    return found == PORTUGUESE.end() ? english : found->second;
+    const auto find_in = [english](const auto &texts) {
+      const auto found = std::ranges::find(texts, std::string_view {english}, &text_t::first);
+      return found == texts.end() ? english : found->second;
+    };
+    return config::sunshine.locale == "pt_BR" ? find_in(PORTUGUESE) : find_in(ENGLISH);
   }
 }  // namespace remote_ultra::desktop_texts
