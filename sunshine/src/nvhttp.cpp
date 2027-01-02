@@ -1454,7 +1454,12 @@ namespace nvhttp {
       tree.put("root.LocalIP", net::addr_to_normalized_string(local_endpoint.address()));
     }
 
-    const uint32_t codec_mode_flags = get_codec_mode_flags();
+    uint32_t codec_mode_flags = get_codec_mode_flags();
+    if (codec_mode_flags == 0) {
+      // No encoder was found at the start, maybe for lack of a monitor. A launch adds a virtual one and probes again, but clients
+      // give up before it when they see 0. Every encoder that passes the probe has H.264.
+      codec_mode_flags = SCM_H264;
+    }
     tree.put("root.ServerCodecModeSupport", codec_mode_flags);
 
     if (!config::nvhttp.external_ip.empty()) {

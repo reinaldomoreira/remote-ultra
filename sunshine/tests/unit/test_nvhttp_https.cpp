@@ -48,6 +48,7 @@
 #include <src/stream.h>
 #include <src/utility.h>
 #include <src/uuid.h>
+#include <src/video.h>
 
 namespace rtsp_stream {
   void test_insert_session(const std::shared_ptr<stream::session_t> &session);
@@ -593,6 +594,22 @@ namespace {
     const auto answer = connection_t {port, guest}.get("/serverinfo?uniqueid=1");
     EXPECT_TRUE(answer.contains("status_code=\"200\"")) << answer;
     EXPECT_FALSE(answer.contains("RemoteUltraAccess")) << answer;
+  }
+
+  /**
+   * @brief Clients refuse a host without any codec, and only a launch probes again, with a virtual monitor if there is no other.
+   */
+  TEST_F(ClientIdentityTest, ServerInfoOffersH264WhileNoEncoderWasFound) {
+    const auto restore = util::fail_guard([modes = video::probed_codec_modes(), hevc = video::active_hevc_mode, av1 = video::active_av1_mode]() {
+      video::probed_codec_modes() = modes;
+      video::active_hevc_mode = hevc;
+      video::active_av1_mode = av1;
+    });
+    video::probed_codec_modes() = {};
+    video::active_hevc_mode = 0;
+    video::active_av1_mode = 0;
+    const auto answer = connection_t {port, guest}.get("/serverinfo?uniqueid=1");
+    EXPECT_TRUE(answer.contains("<ServerCodecModeSupport>1</ServerCodecModeSupport>")) << answer;
   }
 
   /**

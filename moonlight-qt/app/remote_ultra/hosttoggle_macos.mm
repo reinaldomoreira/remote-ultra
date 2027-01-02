@@ -164,10 +164,20 @@ bool HostToggle::turnOn()
             return true;
         }
         // Registering starts the host, but not one that is registered already
+        const bool wasOpened = before == State::Off && isAnyRunning();
         const bool stopped = stop(host, service);
         NSError* error = nil;
         if (![service registerAndReturnError:&error]) {
             NSLog(@"Unable to register the host: %@", error);
+        }
+        if (wasOpened && stopped && service.status != SMAppServiceStatusEnabled) { // as it was before
+            NSWorkspaceOpenConfiguration* configuration = [NSWorkspaceOpenConfiguration configuration];
+            configuration.activates = NO;
+            [NSWorkspace.sharedWorkspace openApplicationAtURL:host.bundleURL configuration:configuration completionHandler:^(NSRunningApplication*, NSError* openError) {
+                if (openError) {
+                    NSLog(@"Unable to open the host again: %@", openError);
+                }
+            }];
         }
         return stopped && service.status == SMAppServiceStatusEnabled;
     }

@@ -381,9 +381,14 @@ class TunnelLab extends Lab {
         REMOTE_ULTRA_TEST_TUNNEL_LAB: this.folder,
         REMOTE_ULTRA_TEST_TUNNEL_ROLE: role,
         ...(this.clientFirst && { REMOTE_ULTRA_TEST_TUNNEL_WAIT: '1' }),
+        ...(this.hostFirst && { REMOTE_ULTRA_TEST_TUNNEL_HOLD: '1' }),
         GCOV_PREFIX: this.folder,
       }, `${this.folder}/${role}`);
     });
+    if (this.hostFirst) {
+      await until("the host's packet arrives", 20, () => this.run('router2', 'conntrack -L -p udp 2>/dev/null').includes(`src=${ROUTER} `));
+      writeFileSync(`${this.folder}/go`, '');
+    }
     await until('both ends report', 40, () => this.read('host.json') && this.read('client.json'));
     return { host: this.read('host.json'), client: this.read('client.json') };
   }
@@ -629,6 +634,7 @@ Object.assign(rows, {
 Object.assign(rows, {
   async 'tunnel-host-first'(lab) {
     lab.buildTunnel({ awayUnexpected: 'accept' });
+    lab.hostFirst = true; // on a busy machine the client could be first, and get through
     await lab.fails();
   },
   async 'tunnel-client-first'(lab) {
