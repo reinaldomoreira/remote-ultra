@@ -1840,7 +1840,7 @@ TEST_F(WebUiProductionRoutesTest, WelcomeBasePathRedirectsToPrefixedWelcomeWitho
   expect_redirect("/pin", "/welcome", false);
 }
 
-// The account is for authenticated users only, and there is none while no mailbox is known.
+// The account is for authenticated users only, and there is none before the host starts it, which it does only with a mailbox.
 TEST_F(WebUiProductionRoutesTest, AccountIsUnavailableWithoutAMailbox) {
   ASSERT_NO_FATAL_FAILURE(start_production_server(""));
   EXPECT_EQ(get("/api/account", false)->status_code, "401 Unauthorized");
@@ -1860,7 +1860,7 @@ TEST_F(WebUiProductionRoutesTest, AccountIsUnavailableWithoutAMailbox) {
   EXPECT_EQ(nlohmann::json::parse(production_client->request("POST", "/api/account/leave", "{}", headers)->content.string()).value("error", ""), "Missing CSRF token");
 }
 
-// So are the invitations, and there are none while no mailbox is known.
+// So are the invitations, and there are none before the host starts them, which it does only with a mailbox.
 TEST_F(WebUiProductionRoutesTest, InvitationsAreUnavailableWithoutAMailbox) {
   ASSERT_NO_FATAL_FAILURE(start_production_server(""));
   EXPECT_EQ(get("/api/invite", false)->status_code, "401 Unauthorized");

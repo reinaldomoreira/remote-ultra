@@ -409,10 +409,6 @@ namespace {
   }
 
   TEST_F(TunnelHostTest, NoneWithoutAMailbox) {
-    set_mailbox("");
-    if (!mailbox_client::origin()) {  // the product has none yet
-      EXPECT_TRUE(offer(plain_request()).is_null());
-    }
     EXPECT_FALSE(tunnel_host::allowed(std::nullopt, true, "stun.example:3478"));
   }
 

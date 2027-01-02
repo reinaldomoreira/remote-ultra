@@ -4,7 +4,7 @@
   "id": "io.github.reinaldomoreira.remoteultra",
   "publisher": "Reinaldo Moreira",
   "homepage": "https://github.com/reinaldomoreira/remote-ultra",
-  "mailbox": "",
+  "mailbox": "https://remote-ultra.reinaldomoreira.com.br",
   "stun": "stun.cloudflare.com:3478",
   "scheme": "remote-ultra",
   "invitePage": "",
