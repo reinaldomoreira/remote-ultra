@@ -123,6 +123,7 @@ jobs:
         with:
           name: sunshine-windows
           compiler: gcc
+          max-size: 800M # a full build fills 500 MB, and ccache then drops what the next one needs
           shell: msys2 {0}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -357,6 +358,7 @@ jobs:
         with:
           name: sunshine-linux
           compiler: gcc-14
+          max-size: 800M # as on Windows
       - name: Configure
         run: |
           ./scripts/linux_build.sh --step=cmake
