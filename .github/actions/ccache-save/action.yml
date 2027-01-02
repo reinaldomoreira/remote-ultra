@@ -15,8 +15,8 @@ runs:
         ccache --print-stats | awk '
           $1 == "cache_miss" { misses = $2 }
           $1 ~ /^(direct|preprocessed)_cache_hit$/ { hits += $2 }
-          END { print "few-misses=" (misses * 10 < misses + hits ? "true" : "false") }' | tee -a "$GITHUB_OUTPUT"
-    # A PR that compiled under 10% again has little to add, and its copy would push others out of the repository's 10 GB
+          END { print "few-misses=" (!misses || misses * 10 < misses + hits ? "true" : "false") }' | tee -a "$GITHUB_OUTPUT"
+    # A PR that compiled nothing, or under 10% again, has little to add, and its copy would push others out of the repository's 10 GB
     - if: github.event_name != 'pull_request' || steps.stats.outputs.few-misses != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
