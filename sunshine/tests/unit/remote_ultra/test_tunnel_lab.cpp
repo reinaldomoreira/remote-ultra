@@ -237,6 +237,12 @@ TEST(TunnelLabTest, OpensAPathThroughRouters) {
     return fs::exists(theirs);
   }));
 
+  if (!host && std::getenv("REMOTE_ULTRA_TEST_TUNNEL_HOLD")) {  // until the client's router has seen the host
+    ASSERT_TRUE(wait_for(20s, [&]() {
+      return fs::exists(folder / "go");
+    }));
+  }
+
   // In the product each tunnel has its own keys. Here nobody else listens.
   tunnel::Key from_client;
   tunnel::Key from_host;
