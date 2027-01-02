@@ -15,12 +15,12 @@ FOR GAMES
 - H.264, HEVC and AV1 video, and HDR on devices that support it
 
 FREE, WITHOUT CATCHES
-- No ads, purchases, subscription or account
+- No ads, purchases or subscription, and the account is optional
 - Picture, sound and keys never pass through a server of ours
 - Open source, under the GPL-3.0 license
 
 GOOD TO KNOW
-- Away from home you need a VPN, or open ports on your router
+- Away from home you need a VPN or open ports on your router. With the optional account it also works without them on many networks
 - A Windows computer needs the free ViGEmBus driver for gamepads. Mac computers do not take gamepads yet
 - Use a 5 GHz Wi-Fi network for the best picture, and a cable for the computer
 

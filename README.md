@@ -298,10 +298,10 @@ The texts we added are in English and Brazilian Portuguese; in other languages t
 menu, notifications, *Pair a Device* window and warning at the start about an installed Sunshine follow the language chosen
 in its settings page.
 
-An optional account, without e-mail or password, that puts your computers in the list on all your devices is being built. It is
-[not available yet](docs/remote-access.md#account-not-available-yet), and everything works without it.
+An [optional account](docs/remote-access.md#account), without e-mail or password, puts your computers in the list on all your
+devices. Everything works without it.
 [Invitation links](docs/remote-access.md#invitation-links-not-available-yet), which let a friend ask for access, are not
-available yet either.
+available yet.
 
 Using it away from home: [docs/remote-access.md](docs/remote-access.md).
 Which servers it contacts and what stays on your computer: [PRIVACY.md](PRIVACY.md).

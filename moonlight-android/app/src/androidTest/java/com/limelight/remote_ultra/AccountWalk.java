@@ -112,7 +112,7 @@ public final class AccountWalk extends Instrumentation {
     private void walk() throws Exception {
         PreferenceManager.getDefaultSharedPreferences(getTargetContext()).edit().putString("list_languages", language).commit();
         getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_0);
-        hiddenWithoutAMailbox();
+        offered();
 
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (InputStream vectors = getContext().getAssets().open("list.json")) {
@@ -139,20 +139,16 @@ public final class AccountWalk extends Instrumentation {
 
     // The steps
 
-    private void hiddenWithoutAMailbox() {
+    /** The app with its own account, which contacts nobody before the person creates or joins one. */
+    private void offered() {
         open(PcView.class);
         await("the list of computers", () -> shown.findViewById(R.id.no_pc_found_layout) != null &&
                 language.startsWith(shown.getResources().getConfiguration().locale.getLanguage()));
         node(text(R.string.searching_pc));
-        assertNull(find(text(R.string.remote_ultra_account_line_none)));
+        node(text(R.string.remote_ultra_account_line_none));
         open(StreamSettings.class);
-        node(text(R.string.category_basic_settings));
-        assertNull(find(text(R.string.remote_ultra_account_open)));
-        Activity settings = shown;
-        settings.startActivity(new Intent(settings, AccountActivity.class));
-        drain();
-        await("the settings again", () -> shown == settings && settings.hasWindowFocus());
-        runOnMainSync(settings::finish);
+        node(text(R.string.remote_ultra_account_open));
+        runOnMainSync(shown::finish);
         await("the list of computers", () -> shown instanceof PcView);
     }
 
@@ -598,6 +594,9 @@ public final class AccountWalk extends Instrumentation {
                 Field account = AccountHosts.class.getDeclaredField("account");
                 account.setAccessible(true);
                 account.set(null, mine.account);
+                Field loop = AccountHosts.class.getDeclaredField("loop"); // the list of computers would make it act by itself
+                loop.setAccessible(true);
+                loop.set(null, null);
             } catch (ReflectiveOperationException e) {
                 throw new AssertionError(e);
             }
