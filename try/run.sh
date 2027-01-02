@@ -15,7 +15,7 @@ start() {
 [ "$2" = fresh ] || { start && sleep 60 && adb install apks/moonlight.apk; }
 while [ $SECONDS -lt $end ]; do
   n=$((n + 1)) kind=new
-  if [ "$2" = fresh ]; then start || { echo "boot $n: no start"; continue; }
+  if [ "$2" = fresh ]; then kind=$([ $((n % 2)) = 0 ] && echo new || echo old); start || { echo "boot $n: no start"; continue; }
   else kind=$(echo old new stock | cut -d' ' -f$((n % 3 + 1))); fi
   adb push try/round.sh /data/local/tmp/round.sh > /dev/null 2>&1
   if [ $kind = stock ]; then

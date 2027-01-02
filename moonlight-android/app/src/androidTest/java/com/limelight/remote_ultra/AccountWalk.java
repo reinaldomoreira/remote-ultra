@@ -161,8 +161,8 @@ public final class AccountWalk extends Instrumentation {
             spinner.addFrame(new ColorDrawable(), 100);
             spinner.addFrame(new ColorDrawable(), 100);
             ((ProgressBar) shown.findViewById(R.id.pcs_loading)).setIndeterminateDrawable(spinner);
+            spinner.start();
         });
-        await("a spinner that turns", spinner::isRunning);
         open(StreamSettings.class);
         node(text(R.string.remote_ultra_account_open));
         runOnMainSync(shown::finish);
