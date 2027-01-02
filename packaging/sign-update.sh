@@ -18,7 +18,8 @@ trap 'rm -rf "${private:?}"' EXIT
 
 printf '%s\n' "$UPDATE_KEY" > "$private/key"
 public=$(openssl pkey -in "$private/key" -pubout -outform DER | tail -c 32 | base64)
-jq -e --arg key "$public" '.publicKeys | index($key)' "$updates" > /dev/null || {
+# Not as an argument of jq: Git Bash on Windows, where a test runs this, rewrites those that start with a slash
+jq -r '.publicKeys[]' "$updates" | grep -xF -e "$public" > /dev/null || {
   echo "UPDATE_KEY does not belong to a key in $updates: no installed client would accept the update." >&2
   exit 1
 }
