@@ -1,5 +1,7 @@
 // The optional account and invitation links, real parts together on one Linux machine: our host, our client and the mailbox of mailbox/node.mjs.
 //   node tooling/e2e-account.mjs --host <sunshine> --client <AppRun> --account-client <account-client>
+// --published uses the published server of packaging/brand.json instead, which the programs have built in, and stops after the
+// basic part: a new account, the host in it, a stream. Run it by hand only, never in the regular CI.
 // On top of e2e-stream.mjs, with its rules and limits, in software. --account-client is moonlight-qt/tests/account_client:
 // the client's account without its windows, on the settings that the client itself then streams with. The machine needs an
 // address besides 127.0.0.1, which a client never tries for a computer of its account.
@@ -250,6 +252,7 @@ async function tunnelTest({ api, auth, dir, crashHost }, introducer, streams, { 
   console.log('tunnel: it carries a stream and nothing else, and ends with the removal');
 }
 
+// introducer: undefined with the published server, which this can't control
 async function accountTest(rig, introducer, program, clients) {
   const { api, dir, address, startClient, crashHost } = rig;
   const streams = streamTools(rig);
@@ -306,7 +309,7 @@ async function accountTest(rig, introducer, program, clients) {
   };
 
   assert.equal(await paired(), 1, 'the client paired by PIN');
-  await inviteTest(rig, streams, await client('friend'));
+  if (introducer) await inviteTest(rig, streams, await client('friend'));
   const one = await client('one');
   await one.run('create');
   const { words, code: firstSheet } = one.sheet;
@@ -319,6 +322,7 @@ async function accountTest(rig, introducer, program, clients) {
   assert.equal(pinned, certificate, 'the certificate that the client pinned');
   await one.close();
   await streams.stream(one, 'one-stream', id);
+  if (!introducer) return;
 
   await one.open();
   const two = await clientJoins(one, words, 'two');
@@ -434,9 +438,11 @@ async function accountTest(rig, introducer, program, clients) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, 'account-client': { type: 'string' } } });
-  const { introducer, hostUrl, close } = await startRig();
-  process.env.REMOTE_ULTRA_MAILBOX = hostUrl; // the host and every client inherit it, and it turns on the invitations of both
+  const { values } = parseArgs({ options: { host: { type: 'string' }, client: { type: 'string' }, 'account-client': { type: 'string' }, published: { type: 'boolean' } } });
+  const { introducer, hostUrl, close } = values.published ? {} : await startRig();
+  // The host and every client inherit it, and it turns on the invitations of both
+  if (values.published) delete process.env.REMOTE_ULTRA_MAILBOX;
+  else process.env.REMOTE_ULTRA_MAILBOX = hostUrl;
   const clients = [];
   try {
     await stream({
@@ -446,7 +452,7 @@ async function main() {
     });
   } finally {
     for (const client of clients) client.kill();
-    close();
+    close?.();
   }
   console.log('PASS');
 }
