@@ -28,6 +28,8 @@ HostControl::Result HostControl::helperResult(unsigned long code)
         return Result::StockInTheWay;
     case 4:
         return Result::NotRestored;
+    case 5:
+        return Result::NotCopied;
     default: // also 2: wrong arguments, or our service is not registered
         return Result::Failed;
     }

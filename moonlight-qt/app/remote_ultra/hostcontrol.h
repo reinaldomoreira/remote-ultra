@@ -14,6 +14,7 @@ namespace HostControl
         Done,
         Failed,
         NotRestored,   // failed, and what was changed until then could not be undone
+        NotCopied,     // failed: the settings of stock Sunshine could not be copied. Nothing was changed
         Cancelled,     // by the person, who needs no error
         StockInTheWay, // stock Sunshine is on this computer and uses the same ports. Nothing was changed
     };

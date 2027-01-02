@@ -418,6 +418,8 @@ class TestAccountPages : public QObject
             { "computer-no-answer", [](App& app) { openComputer(app, "noAnswer", false); } },
             { "computer-on", [](App& app) { openComputer(app); } },
             { "computer-guest", [](App& app) { openComputer(app); app.press("choose1"); app.type("pin", "1234"); app.item("turnOff")->forceActiveFocus(Qt::TabFocusReason); } },
+            { "computer-by-hand", [](App& app) { computer()->setProperty("startsItself", "no"); openComputer(app); } },
+            { "computer-streaming-no-password", [](App& app) { openComputer(app); computer()->setProperty("streaming", true); computer()->setProperty("username", ""); } },
             { "computer-streaming", [](App& app) { openComputer(app); computer()->setProperty("streaming", true); } },
             { "computer-stock", [](App& app) { openComputer(app, "off", false); QMetaObject::invokeMethod(computer(), "stockFound"); QTRY_VERIFY(computerDialog(app, "stockDialog")->property("opened").toBool()); } },
             { "notice", [](App& app) { app.account->setProperty("notices", QVariantList { notice("used_code", "DESKTOP-OFFICE", "host") }); QTRY_VERIFY(!app.notice().isEmpty()); } },
@@ -463,9 +465,9 @@ private slots:
         standIn("SdlGamepadKeyNavigation", "property bool uiNavMode: false; function enable() {} function notifyWindowFocus(focus) {} function getConnectedGamepads() { return 0 } "
                                            "function setUiNavMode(on) { uiNavMode = on }");
         standIn("Product", "property string homepage: 'https://example.org'");
-        standIn("ThisComputer", "property string state: 'off'; property bool allowed: false; property bool asksToAllow: true; property bool busy: false; property bool streaming: false; "
+        standIn("ThisComputer", "property string state: 'off'; property string startsItself: 'yes'; property bool allowed: false; property bool asksToAllow: true; property bool busy: false; property bool streaming: false; "
                                 "property var pairings: []; property var devices: []; property string username; property var calls: []; "
-                                "signal stockFound(); signal approved(bool ok); signal passwordSet(bool ok); signal failed(); signal notRestored(); "
+                                "signal stockFound(); signal approved(bool ok); signal passwordSet(bool ok); signal failed(string reason); "
                                 "function watch(on) { calls.push('watch ' + on) } function turnOn(replace) { calls.push('turnOn ' + replace) } function turnOff() { calls.push('turnOff') } "
                                 "function allow() { calls.push('allow') } function openApproval() { calls.push('openApproval') } "
                                 "function approve(id, pin, name, access, seconds) { calls.push(['approve', id, pin, name, access, seconds].join(' ')) } "
@@ -634,12 +636,54 @@ private slots:
         QVERIFY(!app.item("turnOn"));
     }
 
-    void failureThatWasNotUndoneHasItsOwnText()
+    void failureToTurnOnOffersHelp_data()
     {
+        QTest::addColumn<QString>("reason");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("help");
+        QTest::newRow("turning on") << "turnOn" << "That did not work" << true;
+        QTest::newRow("not restored") << "notRestored" << "Restart this computer" << true;
+        QTest::newRow("not copied") << "notCopied" << "The settings of Sunshine could not be copied" << true;
+        QTest::newRow("anything else") << "" << "That did not work" << false;
+    }
+
+    void failureToTurnOnOffersHelp()
+    {
+        QFETCH(QString, reason);
+        QFETCH(QString, text);
+        QFETCH(bool, help);
         App app;
         openComputer(app, "off", false);
-        QMetaObject::invokeMethod(computer(), "notRestored");
-        QTRY_VERIFY(computerDialog(app, "notRestoredDialog")->property("opened").toBool());
+        QMetaObject::invokeMethod(computer(), "failed", Q_ARG(QString, reason));
+        QObject* dialog = computerDialog(app, "failedDialog");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY2(dialog->property("text").toString().contains(text), qPrintable(dialog->property("text").toString()));
+        QCOMPARE(App::evalIn(dialog, "footer.standardButton(Dialog.Help) !== null").toBool(), help);
+        QCOMPARE(dialog->property("helpUrl").toString(), "https://example.org#turn-on-failed");
+    }
+
+    void hostStartedByHandCanBeKeptOn()
+    {
+        App app;
+        openComputer(app);
+        QVERIFY(!app.item("turnOn") && !app.item("onceText"));
+        computer()->setProperty("startsItself", "no");
+        app.settle();
+        QVERIFY(app.item("onceText") && app.item("turnOff"));
+        app.press("turnOn");
+        QVERIFY(computerCalls().contains("turnOn false"));
+    }
+
+    void webPageWithoutAPasswordIsNoWayOutOfAStream()
+    {
+        App app;
+        openComputer(app);
+        computer()->setProperty("streaming", true);
+        QVERIFY(app.item("moreSettings"));
+        QVERIFY(app.item("streamingText")->property("text").toString().contains("More settings"));
+        computer()->setProperty("username", "");
+        QVERIFY(!app.item("moreSettings"));
+        QVERIFY(app.item("streamingText")->property("text").toString().endsWith("End the stream first."));
     }
 
     void controlIsTurnedOffOnlyAfterAYes()

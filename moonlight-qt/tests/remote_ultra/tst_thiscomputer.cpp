@@ -196,6 +196,7 @@ private slots:
         QTest::newRow("never set up") << 2u << int(Result::Failed);
         QTest::newRow("stock") << 3u << int(Result::StockInTheWay);
         QTest::newRow("not restored") << 4u << int(Result::NotRestored);
+        QTest::newRow("settings not copied") << 5u << int(Result::NotCopied);
         QTest::newRow("crashed") << 0xC0000005u << int(Result::Failed);
     }
 
@@ -433,15 +434,17 @@ private slots:
     void onlyAFailureIsAnError_data()
     {
         QTest::addColumn<int>("result");
-        QTest::addColumn<int>("errors");
-        QTest::newRow("failed") << int(Result::Failed) << 1;
-        QTest::newRow("cancelled") << int(Result::Cancelled) << 0;
+        QTest::addColumn<QStringList>("errors");
+        QTest::newRow("failed") << int(Result::Failed) << QStringList("turnOn");
+        QTest::newRow("not restored") << int(Result::NotRestored) << QStringList("notRestored");
+        QTest::newRow("not copied") << int(Result::NotCopied) << QStringList("notCopied");
+        QTest::newRow("cancelled") << int(Result::Cancelled) << QStringList();
     }
 
     void onlyAFailureIsAnError()
     {
         QFETCH(int, result);
-        QFETCH(int, errors);
+        QFETCH(QStringList, errors);
         m_System->state = State::Off;
         m_System->running = false;
         m_System->result = Result(result);
@@ -451,19 +454,25 @@ private slots:
         QVERIFY(computer.busy());
         QCOMPARE(computer.state(), "starting");
         QTRY_VERIFY(!computer.busy());
-        QCOMPARE(failed.count(), errors);
+        QStringList reasons;
+        for (const QList<QVariant>& arguments : failed) {
+            reasons.append(arguments.first().toString());
+        }
+        QCOMPARE(reasons, errors);
         QTRY_COMPARE(computer.state(), "off");
     }
 
-    void failureThatWasNotUndoneIsToldApart()
+    void hostStartedByHandCanBeKeptOn()
     {
-        m_System->result = Result::NotRestored;
+        m_System->state = State::Off;
         ThisComputer computer(m_Dir->path(), actions());
-        QSignalSpy failed(&computer, &ThisComputer::failed);
-        QSignalSpy notRestored(&computer, &ThisComputer::notRestored);
+        computer.watch(true);
+        QTRY_VERIFY(computer.allowed());
+        QCOMPARE(computer.state(), "on");
+        QCOMPARE(computer.startsItself(), "no");
         computer.turnOn(false);
-        QTRY_COMPARE(notRestored.count(), 1);
-        QCOMPARE(failed.count(), 0);
+        QTRY_COMPARE(computer.startsItself(), "yes");
+        QTRY_COMPARE(computer.state(), "on");
     }
 
     void turningOffForgetsTheDevices()

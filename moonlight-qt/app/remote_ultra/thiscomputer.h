@@ -32,6 +32,8 @@ class ThisComputer : public QObject
     Q_OBJECT
     // unavailable, off, starting, on, needsApproval (macOS) or noAnswer
     Q_PROPERTY(QString state READ state NOTIFY changed)
+    // Whether the host starts by itself: yes, no, or needsApproval (macOS). One that runs may not
+    Q_PROPERTY(QString startsItself READ startsItself NOTIFY changed)
     // Whether the host lets this app manage it. Known once it answered
     Q_PROPERTY(bool allowed READ allowed NOTIFY changed)
     Q_PROPERTY(bool asksToAllow READ asksToAllow CONSTANT)
@@ -52,6 +54,7 @@ public:
     static QString displayName(const QString& name);
 
     QString state() const { return m_State; }
+    QString startsItself() const { return m_StartsItself; }
     bool allowed() const { return m_Allowed; }
     bool asksToAllow() const { return m_Actions.asksToAllow; }
     bool busy() const { return m_Busy; }
@@ -80,8 +83,8 @@ signals:
     void stockFound();
     void approved(bool ok);
     void passwordSet(bool ok);
-    void failed();
-    void notRestored();
+    // reason: turnOn, notRestored, notCopied, or empty for anything else
+    void failed(const QString& reason);
 
 private:
     using Done = std::function<void(int status, const QJsonObject& answer)>;
@@ -89,12 +92,12 @@ private:
     void refresh();
     void showLocal(const HostControl::Status& status);
     void askHost();
-    void endRefresh();
     void setState(const QString& state);
     void forget();
     void setBusy(bool busy);
 
-    void work(std::function<HostControl::Result()> action, std::function<void()> done);
+    // problem: what failed() says if the action fails for no reason of its own
+    void work(std::function<HostControl::Result()> action, std::function<void()> done, const QString& problem = QString());
     // Lets the host know this app first where that needs no question
     void ask(const QByteArray& verb, const QString& path, const QJsonObject& body, Done done);
     void noteConflict(int status);
@@ -109,6 +112,7 @@ private:
     bool m_Refused = false; // the host doesn't know the key. It is not sent again until an administrator agreed
 
     QString m_State = "unavailable";
+    QString m_StartsItself = "no";
     bool m_Allowed = false;
     bool m_Busy = false;
     bool m_Streaming = false;
