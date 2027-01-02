@@ -15,12 +15,12 @@ PARA JOGAR
 - Vídeo H.264, HEVC e AV1, e HDR nos aparelhos compatíveis
 
 GRÁTIS DE VERDADE
-- Sem anúncios, compras, assinatura ou conta
+- Sem anúncios, compras ou assinatura, e a conta é opcional
 - Imagem, som e teclas nunca passam por um servidor nosso
 - Código aberto, sob a licença GPL-3.0
 
 BOM SABER
-- Fora de casa, você precisa de uma VPN ou de portas abertas no roteador
+- Fora de casa, você precisa de uma VPN ou de portas abertas no roteador. Com a conta opcional, também funciona sem elas em muitas redes
 - Para usar controles em um computador Windows, instale nele o driver gratuito ViGEmBus. Computadores Mac ainda não aceitam controles
 - Para a melhor imagem, use Wi-Fi de 5 GHz no celular e cabo no computador
 

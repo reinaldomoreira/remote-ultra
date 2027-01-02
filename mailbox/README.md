@@ -3,7 +3,7 @@
 The server of the optional account: it passes sealed messages between devices that are online, and stores nothing. What it
 does and what it can see: [docs/account-format.md](../docs/account-format.md), section 7.
 
-**It is not published.** `mailbox` in `packaging/brand.json` is empty, and while it is, the programs hide the account.
+**It is published** at the address in `mailbox` of `packaging/brand.json`. With an empty one, the programs hide the account.
 
 | File | What |
 |---|---|
@@ -14,7 +14,9 @@ does and what it can see: [docs/account-format.md](../docs/account-format.md), s
 Tests: `node --test "mailbox/*.test.mjs"`. A server for other tests: `node mailbox/node.mjs --port 0 --answer-ms 200`
 prints `listening on http://127.0.0.1:<port>` and runs until its input closes.
 
-## Publishing it (only the owner)
+## Publishing it again (only the owner)
+
+For a change to the server, only steps 6 to 8. Steps 1 to 5 are done, and are for another account or domain.
 
 Its address is `remote-ultra.reinaldomoreira.com.br` (`routes` in `wrangler.toml`). **Released programs keep this address**:
 a domain of our own lets the server move later, and losing the domain would break the account for everyone.
@@ -30,9 +32,13 @@ a domain of our own lets the server move later, and losing the domain would brea
 4. Replace the DNS servers there with the two that Cloudflare shows, and wait until it says *Active*. DNSSEC can go back on then.
 5. Turn *Browser Integrity Check* off for this hostname (a configuration rule): it stops requests without a browser's
    headers, and the host sends none.
-6. In this folder: `npx wrangler@4 login`, then `npx wrangler@4 deploy` (4.36 or later). `--dry-run` checks the files only.
-7. Check it, see below. Then put `https://remote-ultra.reinaldomoreira.com.br`, without a slash at the end, in `mailbox` of
-   `packaging/brand.json`, in a PR of its own. The next release shows the account.
+   Open the *Workers* page of the dashboard once: that creates the account's `workers.dev` subdomain, without which the tool
+   doesn't deploy.
+6. In this folder, with the least rights that are enough:
+   `npx wrangler@4 login --scopes account:read user:read workers_scripts:write workers_routes:write zone:read`
+7. `npx wrangler@4 deploy` (4.36 or later; `--dry-run` checks the files only), then `npx wrangler@4 logout`.
+8. Check it with `tooling/e2e-account.mjs --published`. At another address, put that in `mailbox` of `packaging/brand.json`,
+   without a slash at the end, in a PR of its own.
 
 Publishing again closes every connection; the hosts come back within minutes. To stop it: `npx wrangler@4 delete`. The
 programs then behave as without a mailbox, and saved addresses keep working.
@@ -40,20 +46,18 @@ programs then behave as without a mailbox, and saved addresses keep working.
 **Leave its logs off.** `wrangler.toml` turns them off, because they hold the address of every message. `wrangler tail` and
 the live logs of the dashboard show the same: use them only while nobody else uses the server.
 
-## Not proven until it is published
+## What the real server has shown
 
-The tests run the Worker's code with stand-ins for Cloudflare. On the real one, check:
+The tests run the Worker's code with stand-ins for Cloudflare. Tried on the real one in January 2027, on the free plan:
+requests without a browser's headers get through; every refusal of the format; 429 for the 61st request within a minute
+(IPv4); 196,608 bytes both ways in 1.3 s, small messages in about 0.28 s; code 4000 for the first of 33 listeners; and a listener
+that stops reading gets nothing more after about 7 MB, which includes the network's own buffers.
 
-- A host and the apps get through Cloudflare's own protections (step 5).
-- `wrangler deploy` accepts the file, with the free plan: the object, and the limit by address (`ratelimits`).
+Not proven yet:
+
 - A host stays connected for hours, and its pings neither wake nor bill the object (the dashboard shows its active time).
 - A request arrives after some minutes of silence, so with the object hibernated.
-- The 33rd listener closes the first with code 4000.
-- The 61st request within a minute from one address to one topic gets 429, also over IPv6.
-- A body of 196,608 bytes passes both ways.
-- A listener that stops reading gets nothing more after about 1 MiB. This needs `bufferedAmount` of the platform's
-  WebSocket, which its documentation doesn't name; without it the unread messages fill the object's memory (128 MiB), and
-  all listeners of that topic have to connect again.
+- The limits by address over IPv6, where a whole /64 counts as one.
 
 Known limits there: Cloudflare counts the 120 requests a minute of one address for each of its locations, and only roughly.
 The counts of a topic start again when its object hibernates, which it does after some seconds without a request: keeping

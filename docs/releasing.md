@@ -110,10 +110,11 @@ December 2026.
 |---|---|
 | Privacy policy | `https://github.com/reinaldomoreira/remote-ultra/blob/main/PRIVACY.md`. The app links it in *Settings > About*. The contact it gives is the issue page; if Google wants an e-mail address, it is the one from step 1 |
 | Ads | None |
-| Sign-in details (app access) | No account, but the app does nothing without a computer: give the reviewers the text of [`app-access.txt`](../packaging/google-play/app-access.txt) |
+| Sign-in details (app access) | No account needed, but the app does nothing without a computer: give the reviewers the text of [`app-access.txt`](../packaging/google-play/app-access.txt) |
 | Local network permission | None while the app targets Android 16. Once it targets Android 17 ([when](../moonlight-android/app/remote_ultra.gradle)), [required](https://support.google.com/googleplay/android-developer/answer/16909972) from 25 August 2027. Core function: it finds the user's own computers and streams from them. Android's device picker is not enough, as the app also connects again by itself, takes an address typed by hand and wakes computers |
 | Target audience | 18 and over is the simplest: groups with children bring the rules for families |
 | Content rating | The questionnaire asks for an e-mail address and the kind of app. A tool; no content of its own, no purchases, no contact between strangers. What it shows comes from the user's own computer. Answer again when a feature changes this |
+| Account deletion | The app [lets people create an account](https://support.google.com/googleplay/android-developer/answer/13327111), so Google wants a way out in the app, *Account > Leave the account*, and a link: `https://github.com/reinaldomoreira/remote-ultra/blob/main/PRIVACY.md#how-long-and-how-to-delete-it` |
 | Data safety | See below |
 
 **[Data safety](https://support.google.com/googleplay/android-developer/answer/10787469).** The form is due from the
@@ -125,9 +126,13 @@ closed test on. "Collected" there means sent off the phone, also by a library, w
 - **To `stun.` and `android.conntest.moonlight-stream.org`:** the phone's internet address, as with any server, to find
   the address for connections from outside and to test ports. The form has no entry for an address in itself: it asks to
   declare the use. Ours derives neither a place nor an identity from it, and the user can turn it off.
-- **To `stun.cloudflare.com`,** only once the account is published and only with one: the phone's internet address and port,
+- **To the [account's server](../mailbox/README.md),** only with an account: sealed messages, which only the user's own devices can
+  read, and in the open the public key of this device. The server keeps it in memory for the request only. Google calls that
+  ephemeral: the form wants it, the store page doesn't show it.
+- **To `stun.cloudflare.com`,** only with an account: the phone's internet address and port,
   to connect to a computer whose router opens no ports. The same reasoning applies.
-- **So the proposed answer** is that no data is collected or shared. You sign it, and Google holds you to it: read
+- **So the proposed answer** is one kind of data collected, *Device or other IDs*: processed ephemerally, optional, for app
+  functionality, encrypted in transit, not shared. You sign it, and Google holds you to it: read
   Google's page first, and if in doubt about these servers, declare more rather than less.
 
 ## Linux users

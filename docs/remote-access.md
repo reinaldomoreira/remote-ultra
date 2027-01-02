@@ -135,10 +135,9 @@ Automatic discovery searches only the local network. In the client, choose *Add 
 **Phones and tablets:** the stock Moonlight apps for Android and iOS work the same way. Install the VPN app on the phone, turn
 it on, and add the host by its VPN address.
 
-## Account (not available yet)
+## Account
 
-The desktop client, the Android app and the host's settings page have an optional account, hidden until
-[its server](../mailbox/README.md) is published. It helps your devices find each other, and
+The desktop client, the Android app and the host's settings page have an optional account. It helps your devices find each other, and
 can connect them [without open ports](#without-open-ports). Where that doesn't work, you still need one of the ways above.
 
 - **Create it** in the settings of the client or of the Android app, under *Account*. You get five words, to write on paper, and a recovery code, to
@@ -161,7 +160,7 @@ can connect them [without open ports](#without-open-ports). Where that doesn't w
 - **On Android** the account's screens stay out of screenshots and of the recent apps. The recovery code is printed or saved
   through Android's own windows, which offer only places on the phone or on a USB stick, not a cloud.
 
-[What its server sees](../PRIVACY.md#the-optional-account-not-available-yet).
+[What its server sees](../PRIVACY.md#the-optional-account).
 
 ### Without open ports
 
@@ -178,8 +177,8 @@ same moment, so that each router takes the other's packets for answers.
 
 ## Invitation links (not available yet)
 
-To let a friend in without reading a PIN from their screen first. Like the account, they are hidden until its server
-is published, and the page that they open too, but they need no account. A link opens no path through a router: a friend on another network still needs *Allow
+To let a friend in without reading a PIN from their screen first. They are hidden until the page that they open
+is published. They use the account's server, but need no account. A link opens no path through a router: a friend on another network still needs *Allow
 connections from the internet* on, and a router that opens the ports, or one of the ways above.
 
 1. On the host's settings page, under *PIN*, choose *Make a link* and send it to your friend. There is one link at a time. It
