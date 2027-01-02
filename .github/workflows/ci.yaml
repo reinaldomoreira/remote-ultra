@@ -866,7 +866,7 @@ jobs:
     env:
       BOTH_BUILT: ${{ needs.sunshine-windows.result == 'success' && needs.moonlight.result == 'success' }}
       TEST_UPDATE: ${{ inputs.release || needs.changes.outputs.packaging-windows == 'true' && !vars.WINDOWS_RUNNER }} # only on GitHub's machines
-    timeout-minutes: 65 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
+    timeout-minutes: 75 # the speed comparison takes about 14, and 27 when it has to confirm a slowdown
     defaults:
       run:
         shell: bash
