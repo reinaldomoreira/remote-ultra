@@ -11,7 +11,13 @@ if !ERRORLEVEL! NEQ 0 exit /b 1
 if not exist "%ROOT%\build\tests" mkdir "%ROOT%\build\tests"
 cd /d "%ROOT%\build\tests" || exit /b 1
 qmake "%~dp0remote_ultra.pro" CONFIG+=release || exit /b 1
-nmake /nologo || exit /b 1
+
+rem jom compiles in parallel, nmake does not. It is looked for where scripts\build-arch.bat does
+set MAKE_CMD=nmake
+for /f "delims=" %%i in ('where qmake') do set QT_BIN=%%~dpi
+for %%j in ("%QT_BIN%..\..\..\Tools\jom\jom.exe" "%QT_BIN%..\..\..\Tools\QtCreator\bin\jom.exe" "%QT_BIN%..\..\..\Tools\QtCreator\bin\jom\jom.exe") do if exist %%j set MAKE_CMD=%%j
+where /q jom.exe && set MAKE_CMD=jom
+%MAKE_CMD% /nologo || exit /b 1
 
 set PATH=%ROOT%\libs\windows\lib\x64;%PATH%
 .\tst_remote_ultra.exe %*
