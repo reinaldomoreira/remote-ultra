@@ -67,6 +67,17 @@ namespace remote_ultra::virtual_display {
     virtual std::expected<std::unique_ptr<monitor_t>, std::string> create(const request_t &request) = 0;
 
     /**
+     * @brief Put the monitors back in order if the system rearranged them after a create().
+     *
+     * Called a moment after every create(), and again for as long as it returns true.
+     *
+     * @return Whether the system may still do that.
+     */
+    virtual bool settle() {
+      return false;
+    }
+
+    /**
      * @brief Check for an active monitor that is not one of ours.
      *
      * @return Whether there is one.

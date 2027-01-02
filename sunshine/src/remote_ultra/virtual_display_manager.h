@@ -158,6 +158,7 @@ namespace remote_ultra::virtual_display {
     void lock_if_used();
     void relight();
     void watch_screens();
+    void settle_later();
 
     std::shared_ptr<void> lease(std::uint64_t id, bool keep);
 
@@ -169,6 +170,7 @@ namespace remote_ultra::virtual_display {
     std::uint64_t last_lease_ = 0;
     bool dark_ = false;  // the physical monitors may be off
     bool watching_ = false;  // a check of the physical monitors is scheduled
+    bool settling_ = false;  // a call of settle() is scheduled
     std::atomic_bool used_ = false;  // a client saw a monitor since the last lock
     bool stopped_ = false;  // shutdown() ran
   };

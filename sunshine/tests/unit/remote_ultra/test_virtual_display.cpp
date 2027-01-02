@@ -38,6 +38,7 @@ namespace {
     int failing_darkens {0};
     int failing_relights {0};
     int failing_locks {0};
+    int unsettled {0};
     bool recovery_relights {true};
     bool dark {false};
     bool settled {false};
@@ -85,6 +86,14 @@ namespace {
       auto name = "v" + std::to_string(host.created.size());
       host.events.push_back("create " + name);
       return std::make_unique<fake_monitor_t>(host, std::move(name));
+    }
+
+    bool settle() override {
+      if (host.unsettled == 0) {
+        return false;
+      }
+      host.events.push_back("settle");
+      return --host.unsettled > 0;
     }
 
     bool has_physical_display() override {
@@ -145,7 +154,7 @@ namespace {
       }
     }
 
-    /// Let the interval between two checks of the physical monitors pass.
+    /// Let the interval between two checks of the monitors pass.
     void check_screens() {
       for (const auto &check : std::exchange(checks, {})) {
         check();
@@ -625,6 +634,40 @@ TEST_F(VirtualDisplayTest, RemovedSecondaryMonitorKeepsThePrimaryOne) {
   second.display_lease.reset();
   expire();
   EXPECT_EQ(host.events, (events_t {"remove v2"}));
+}
+
+TEST_F(VirtualDisplayTest, NewMonitorIsCheckedUntilTheSystemSettles) {
+  host.unsettled = 2;
+  auto asked = session("a");
+  EXPECT_FALSE(manager->attach(asked, false));
+  EXPECT_EQ(host.events, (events_t {"create v1"}));
+
+  check_screens();
+  check_screens();
+  EXPECT_EQ(host.events, (events_t {"create v1", "settle", "settle"}));
+  EXPECT_TRUE(checks.empty());
+}
+
+TEST_F(VirtualDisplayTest, OtherMonitorsAreCheckedAfterAFailedCreation) {
+  auto first = session("a");
+  auto second = session("b");
+  EXPECT_FALSE(manager->attach(first, false));
+  check_screens();
+  host.events.clear();
+  host.can_create = false;
+  host.unsettled = 1;
+  EXPECT_TRUE(manager->attach(second, true));
+
+  check_screens();
+  EXPECT_EQ(host.events, (events_t {"settle"}));
+}
+
+TEST_F(VirtualDisplayTest, MonitorsCreatedTogetherShareTheChecks) {
+  auto first = session("a");
+  auto second = session("b");
+  EXPECT_FALSE(manager->attach(first, false));
+  EXPECT_FALSE(manager->attach(second, true));
+  EXPECT_EQ(checks.size(), 1);
 }
 
 TEST_F(VirtualDisplayTest, MonitorPluggedInDuringPrivacyModeIsTurnedOff) {

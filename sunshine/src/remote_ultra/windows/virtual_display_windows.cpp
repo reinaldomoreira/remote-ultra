@@ -24,6 +24,7 @@
 
 // lib includes
 #include <display_device/windows/win_api_layer.h>
+#include <display_device/windows/win_api_utils.h>
 #include <display_device/windows/win_display_device.h>
 
 // local includes
@@ -124,6 +125,10 @@ namespace remote_ultra::virtual_display {
   }
 
   namespace {
+    // Windows turns on and sets up the screens by itself once more some time after the adapter started, and doesn't tell when it
+    // is done. It was seen up to 0.5 s after the host had arranged them, rarely.
+    constexpr auto SETTLE_TIME = 2s;
+
     template<class Predicate>
     bool wait_until(std::chrono::milliseconds timeout, Predicate &&done) {
       const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -176,7 +181,7 @@ namespace remote_ultra::virtual_display {
         // Windows doesn't answer while it switches to the lock screen or a UAC prompt.
         if (!dark && !wait_until(2s, [&]() {
               platf::syncThreadDesktop();
-              physical = physical_topology();
+              physical = wanted_physical();
               return physical.has_value();
             })) {
           return std::unexpected {"Windows did not report the host's screens. Try again."s};
@@ -185,6 +190,8 @@ namespace remote_ultra::virtual_display {
 
         // Right after a restart Windows can report success and still leave a screen on that was off.
         const auto arrange_restarted = [&]() {
+          kept = *physical;
+          settled_at = std::chrono::steady_clock::now() + SETTLE_TIME;
           return wait_until(2s, [&]() {
             return arrange(*physical, std::nullopt);
           });
@@ -224,7 +231,7 @@ namespace remote_ultra::virtual_display {
           disable();
           return;
         }
-        const auto physical = dark ? dd::ActiveTopology {} : physical_topology();
+        const auto physical = dark ? dd::ActiveTopology {} : wanted_physical();
         if (!physical || !arrange(*physical, std::nullopt)) {
           BOOST_LOG(warning) << "Could not remove the virtual monitor "sv << id << " from the desktop"sv;
         }
@@ -240,7 +247,7 @@ namespace remote_ultra::virtual_display {
 
       bool has_physical() {
         platf::syncThreadDesktop();
-        const auto physical = physical_topology();
+        const auto physical = wanted_physical();
         // Unknown counts as yes: nobody gets a virtual monitor by mistake.
         return !physical || !physical->empty();
       }
@@ -253,7 +260,7 @@ namespace remote_ultra::virtual_display {
         }
         const bool was_dark = std::exchange(dark, true);
         if (!was_dark) {
-          lit = *physical;
+          lit = settled_at ? kept : *physical;
         }
         if (!physical->empty() && !arrange({}, std::nullopt)) {
           if (!was_dark) {
@@ -270,7 +277,24 @@ namespace remote_ultra::virtual_display {
         }
         platf::syncThreadDesktop();
         dark = !(active.empty() ? wait_for_physical() : arrange(connected_lit(), std::nullopt));
+        kept = lit;
         return !dark;
+      }
+
+      bool settle() {
+        if (!settled_at) {
+          return false;
+        }
+        platf::syncThreadDesktop();
+        if (const auto physical = *wanted_physical(); !is_arranged(physical)) {
+          BOOST_LOG(info) << "Windows rearranged the screens after the virtual display adapter started; arranging them again"sv;
+          arrange(physical, std::nullopt);
+        }
+        if (std::chrono::steady_clock::now() < *settled_at) {
+          return true;
+        }
+        settled_at.reset();
+        return false;
       }
 
       bool recover(const std::function<void()> &before_relight) {
@@ -299,6 +323,8 @@ namespace remote_ultra::virtual_display {
       std::size_t count {0};  ///< Monitors of the running adapter; 0 while it is stopped.
       bool dark {false};
       dd::ActiveTopology lit;  ///< Physical screens to turn back on.
+      std::optional<std::chrono::steady_clock::time_point> settled_at;  ///< Set after a restart, until Windows no longer rearranges the screens by itself.
+      dd::ActiveTopology kept;  ///< Physical screens that were on before that restart.
 
       dd::StringSet virtual_monitors() const {
         return virtual_ids(device_display.enumAvailableDevices());
@@ -316,6 +342,17 @@ namespace remote_ultra::virtual_display {
           return std::nullopt;
         }
         return physical_screens(topology, devices);
+      }
+
+      /**
+       * @brief Get the physical screens that should be on: what Windows reports can be wrong soon after a restart.
+       * @return Them, or nothing when Windows didn't tell.
+       */
+      std::optional<dd::ActiveTopology> wanted_physical() const {
+        if (settled_at) {
+          return dark ? dd::ActiveTopology {} : kept;
+        }
+        return physical_topology();
       }
 
       dd::ActiveTopology topology_with(dd::ActiveTopology physical) const {
@@ -402,6 +439,29 @@ namespace remote_ultra::virtual_display {
         return std::nullopt;
       }
 
+      dd::DeviceDisplayModeMap wanted_modes(const std::optional<std::string> &only) const {
+        dd::DeviceDisplayModeMap modes;
+        for (const auto &[id, request] : active) {
+          if (!only || id == *only) {
+            modes[id] = {{static_cast<unsigned>(request.width), static_cast<unsigned>(request.height)}, {static_cast<unsigned>(request.refresh_mhz), 1000}};
+          }
+        }
+        return modes;
+      }
+
+      bool is_arranged(const dd::ActiveTopology &physical) const {
+        if (!device_display.isTopologyTheSame(device_display.getCurrentTopology(), topology_with(physical))) {
+          return false;
+        }
+        const auto wanted = wanted_modes(std::nullopt);
+        const auto ids = wanted | std::views::keys;
+        const auto current = device_display.getCurrentDisplayModes({ids.begin(), ids.end()});
+        return std::ranges::all_of(wanted, [&](const auto &mode) {
+          const auto found = current.find(mode.first);
+          return found != current.end() && dd::win_utils::fuzzyCompareModes(found->second, mode.second);
+        });
+      }
+
       /**
        * @brief Put the streamed monitors on the desktop.
        * @param physical Physical screens to keep on.
@@ -413,17 +473,12 @@ namespace remote_ultra::virtual_display {
           return false;
         }
 
-        dd::DeviceDisplayModeMap wanted_modes;
-        for (const auto &[id, request] : active) {
-          if (!only || id == *only) {
-            wanted_modes[id] = {{static_cast<unsigned>(request.width), static_cast<unsigned>(request.height)}, {static_cast<unsigned>(request.refresh_mhz), 1000}};
-          }
-        }
-        if (!device_display.setDisplayModes(wanted_modes)) {
+        const auto wanted = wanted_modes(only);
+        if (!device_display.setDisplayModes(wanted)) {
           return false;
         }
 
-        for (const auto &id : wanted_modes | std::views::keys) {
+        for (const auto &id : wanted | std::views::keys) {
           const auto &request = active.at(id);
           const auto state = request.hdr ? dd::HdrState::Enabled : dd::HdrState::Disabled;
           const auto current = device_display.getCurrentHdrStates({id});
@@ -447,6 +502,7 @@ namespace remote_ultra::virtual_display {
         }
         count = 0;
         modes.clear();
+        settled_at.reset();
         return true;
       }
 
@@ -539,6 +595,10 @@ namespace remote_ultra::virtual_display {
 
       bool set_physical_dark(bool dark) override {
         return dark ? adapter->darken() : adapter->light();
+      }
+
+      bool settle() override {
+        return adapter->settle();
       }
 
       bool lock_host() override {

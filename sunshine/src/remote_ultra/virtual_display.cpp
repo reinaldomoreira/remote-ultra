@@ -34,6 +34,7 @@ namespace remote_ultra::virtual_display {
     constexpr int ENTRY_APPID = 0x52555644;
 
     constexpr auto SCREEN_CHECK_INTERVAL = 2s;
+    constexpr auto SETTLE_INTERVAL = 250ms;
 
     request_t make_request(const rtsp_stream::launch_session_t &session, const bool primary) {
       constexpr int max_size = 16384;
@@ -160,6 +161,8 @@ namespace remote_ultra::virtual_display {
     }
 
     auto monitor = backend_->create(request);
+    // Also after a failure, which may have reset the other monitors
+    settle_later();
     if (!monitor) {
       if (slots_.empty()) {
         lock_if_used();
@@ -220,6 +223,19 @@ namespace remote_ultra::virtual_display {
         BOOST_LOG(error) << "A physical monitor may be on: couldn't turn it off"sv;
       }
       self->watch_screens();
+    });
+  }
+
+  void manager_t::settle_later() {
+    if (std::exchange(settling_, true)) {
+      return;
+    }
+    env_.later(SETTLE_INTERVAL, [self = shared_from_this()]() {
+      std::scoped_lock lock {self->mutex_};
+      self->settling_ = false;
+      if (self->backend_ && self->backend_->settle()) {
+        self->settle_later();
+      }
     });
   }
 
