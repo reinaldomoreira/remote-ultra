@@ -1,7 +1,7 @@
 # Prints the screens on the Windows desktop, as Windows itself reports them, as JSON:
 # [{ "monitor": "MONITOR\\MTT1337\\...", "x", "y", "width", "height", "hz" }]
 # -Off <text> first takes the screens whose "monitor" starts with it off the desktop, which needs another one to stay.
-param([string]$Off)
+param([string]$Off, [switch]$Watch)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -56,4 +56,12 @@ public static class Displays {
     }
 }
 '@
+if ($Watch) {
+    $last = ''
+    while ($true) {
+        $now = ConvertTo-Json -Compress @([Displays]::Read(''))
+        if ($now -ne $last) { [Console]::Out.WriteLine((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff') + ' ' + $now); $last = $now }
+        Start-Sleep -Milliseconds 30
+    }
+}
 ConvertTo-Json -Compress @([Displays]::Read($Off))

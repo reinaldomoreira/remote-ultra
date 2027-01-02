@@ -608,7 +608,7 @@ export async function stream({
       await mac.close();
     }
     await sleep(1000); // Windows frees the files a moment after the exit
-    if (passed) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    if (passed && !process.env.KEEP) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
     else console.error(`logs kept in ${dir}`);
     if (crashed) await hostStopped;
   }

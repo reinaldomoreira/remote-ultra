@@ -401,6 +401,7 @@ async function virtualTest(rig, { codec }) {
   const fullHd = { width: 1920, height: 1080, hz: 60 };
   const small = { width: 1280, height: 720, hz: 60 };
 
+  if (!process.env.LAST_ONLY) {
   // Opens before the host takes the monitor of the last one away
   await close(await open('first', VIRTUAL, fullHd));
   const fast = await open('fast', VIRTUAL, { ...small, hz: 120 });
@@ -414,6 +415,7 @@ async function virtualTest(rig, { codec }) {
   await restored('killing the host');
   await close(await open('after', VIRTUAL, fullHd));
 
+  }
   // Another profile, as on another computer: one person has a single window per monitor
   const home = join(dir, 'guest');
   mkdirSync(join(home, 'AppData/Local'), { recursive: true });

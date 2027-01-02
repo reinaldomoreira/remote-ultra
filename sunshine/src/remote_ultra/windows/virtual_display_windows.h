@@ -61,6 +61,15 @@ namespace remote_ultra::virtual_display {
   display_device::ActiveTopology without(display_device::ActiveTopology topology, const display_device::StringSet &removed);
 
   /**
+   * @brief Leave out the displays that are no longer connected.
+   *
+   * @param topology Groups of mirrored displays.
+   * @param devices Available displays.
+   * @return The topology without those that are not available.
+   */
+  display_device::ActiveTopology connected(const display_device::ActiveTopology &topology, const display_device::EnumeratedDeviceList &devices);
+
+  /**
    * @brief Find which physical screens are on.
    *
    * @param topology Active displays, as Windows reports them; also empty when it failed to answer.

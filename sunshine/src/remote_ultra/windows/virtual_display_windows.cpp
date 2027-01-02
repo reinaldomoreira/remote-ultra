@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -94,6 +96,17 @@ namespace remote_ultra::virtual_display {
     return topology;
   }
 
+  dd::ActiveTopology connected(const dd::ActiveTopology &topology, const dd::EnumeratedDeviceList &devices) {
+    dd::StringSet missing;
+    for (const auto &id : topology | std::views::join) {
+      missing.insert(id);
+    }
+    for (const auto &device : devices) {
+      missing.erase(device.m_device_id);
+    }
+    return without(topology, missing);
+  }
+
   namespace {
     dd::StringSet virtual_ids(const dd::EnumeratedDeviceList &devices) {
       dd::StringSet ids;
@@ -125,8 +138,8 @@ namespace remote_ultra::virtual_display {
   }
 
   namespace {
-    // Windows turns on and sets up the screens by itself once more some time after the adapter started, and doesn't tell when it
-    // is done. It was seen up to 0.5 s after the host had arranged them, rarely.
+    // Windows turns the real screens back on some time after the adapter stopped, and sets up all screens by itself once more some
+    // time after it started, and doesn't tell when it is done. The latter was seen up to 0.5 s after the host had arranged them, rarely.
     constexpr auto SETTLE_TIME = 2s;
 
     template<class Predicate>
@@ -160,6 +173,25 @@ namespace remote_ultra::virtual_display {
       return device;
     }
 
+    void vrace_trace(const std::string &line) {
+      if (std::getenv("VRACE_MODE")) {
+        static std::FILE *file = std::fopen("trace.txt", "w");
+        std::fprintf(file, "%lld %s\n", static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()), line.c_str());
+        std::fflush(file);
+      }
+    }
+
+    std::string vrace_text(const std::optional<dd::ActiveTopology> &topology) {
+      if (!topology) {
+        return "unknown";
+      }
+      std::string text = "[";
+      for (const auto &id : *topology | std::views::join) {
+        text += id.substr(1, 4) + " ";
+      }
+      return text + "]";
+    }
+
     /**
      * @brief The driver's adapter and the monitors that sessions stream from it.
      */
@@ -186,6 +218,14 @@ namespace remote_ultra::virtual_display {
             })) {
           return std::unexpected {"Windows did not report the host's screens. Try again."s};
         }
+        {
+          const auto topology = device_display.getCurrentTopology();
+          std::string listed;
+          for (const auto &d : device_display.enumAvailableDevices()) {
+            listed += d.m_device_id.substr(1, 4) + (d.m_display_name.empty() ? "- " : "+ ");
+          }
+          vrace_trace("add " + std::to_string(request.width) + "; Windows reports: " + vrace_text(topology) + "; listed: " + listed + "; keeps on: " + vrace_text(physical));
+        }
         const auto wanted = driver_modes({&request, 1});
 
         // Right after a restart Windows can report success and still leave a screen on that was off.
@@ -207,7 +247,7 @@ namespace remote_ultra::virtual_display {
           id = error ? std::nullopt : free_monitor();
           if (!id) {
             if (active.empty()) {
-              disable();
+              stop(physical);
             } else {
               // The restart may have lit the physical screens and reset the other streams.
               arrange_restarted();
@@ -228,7 +268,7 @@ namespace remote_ultra::virtual_display {
         platf::syncThreadDesktop();
         active.erase(id);
         if (active.empty()) {
-          disable();
+          stop(wanted_physical());
           return;
         }
         const auto physical = dark ? dd::ActiveTopology {} : wanted_physical();
@@ -260,7 +300,7 @@ namespace remote_ultra::virtual_display {
         }
         const bool was_dark = std::exchange(dark, true);
         if (!was_dark) {
-          lit = settled_at ? kept : *physical;
+          lit = is_settling() ? kept : *physical;
         }
         if (!physical->empty() && !arrange({}, std::nullopt)) {
           if (!was_dark) {
@@ -282,11 +322,11 @@ namespace remote_ultra::virtual_display {
       }
 
       bool settle() {
-        if (!settled_at) {
+        if (!settled_at || active.empty()) {
           return false;
         }
         platf::syncThreadDesktop();
-        if (const auto physical = *wanted_physical(); !is_arranged(physical)) {
+        if (const auto physical = dark ? dd::ActiveTopology {} : kept; !is_arranged(physical)) {
           BOOST_LOG(info) << "Windows rearranged the screens after the virtual display adapter started; arranging them again"sv;
           arrange(physical, std::nullopt);
         }
@@ -323,8 +363,8 @@ namespace remote_ultra::virtual_display {
       std::size_t count {0};  ///< Monitors of the running adapter; 0 while it is stopped.
       bool dark {false};
       dd::ActiveTopology lit;  ///< Physical screens to turn back on.
-      std::optional<std::chrono::steady_clock::time_point> settled_at;  ///< Set after a restart, until Windows no longer rearranges the screens by itself.
-      dd::ActiveTopology kept;  ///< Physical screens that were on before that restart.
+      std::optional<std::chrono::steady_clock::time_point> settled_at;  ///< When Windows is done with what it does by itself after the adapter started or stopped.
+      dd::ActiveTopology kept;  ///< Physical screens that were on before that.
 
       dd::StringSet virtual_monitors() const {
         return virtual_ids(device_display.enumAvailableDevices());
@@ -344,18 +384,26 @@ namespace remote_ultra::virtual_display {
         return physical_screens(topology, devices);
       }
 
+      bool is_settling() const {
+        return settled_at && std::chrono::steady_clock::now() < *settled_at;
+      }
+
       /**
-       * @brief Get the physical screens that should be on: what Windows reports can be wrong soon after a restart.
+       * @brief Get the physical screens that should be on: what Windows reports can be wrong soon after the adapter started or stopped.
        * @return Them, or nothing when Windows didn't tell.
        */
       std::optional<dd::ActiveTopology> wanted_physical() const {
-        if (settled_at) {
+        if (is_settling()) {
           return dark ? dd::ActiveTopology {} : kept;
         }
         return physical_topology();
       }
 
       dd::ActiveTopology topology_with(dd::ActiveTopology physical) const {
+        // Windows refuses a topology with a screen that was unplugged. No devices at all: it didn't tell.
+        if (const auto devices = device_display.enumAvailableDevices(); !devices.empty()) {
+          physical = connected(physical, devices);
+        }
         for (const auto &id : active | std::views::keys) {
           physical.push_back({id});
         }
@@ -366,14 +414,7 @@ namespace remote_ultra::virtual_display {
        * @brief Physical screens to turn back on, without those unplugged in the meantime.
        */
       dd::ActiveTopology connected_lit() const {
-        dd::StringSet missing;
-        for (const auto &id : lit | std::views::join) {
-          missing.insert(id);
-        }
-        for (const auto &device : device_display.enumAvailableDevices()) {
-          missing.erase(device.m_device_id);
-        }
-        return without(lit, missing);
+        return connected(lit, device_display.enumAvailableDevices());
       }
 
       std::optional<std::string> free_monitor() const {
@@ -491,6 +532,22 @@ namespace remote_ultra::virtual_display {
           }
         }
         return true;
+      }
+
+      /**
+       * @brief Stop the adapter after its last monitor.
+       * @param physical Physical screens that the next monitor must keep on if it comes before Windows turned them back on.
+       */
+      void stop(const std::optional<dd::ActiveTopology> &physical) {
+        disable();
+        vrace_trace("stopped; on before: " + vrace_text(physical));
+        if (const char *mode = std::getenv("VRACE_MODE"); mode && *mode == '0') {
+          return;
+        }
+        if (physical && !dark) {
+          kept = *physical;
+          settled_at = std::chrono::steady_clock::now() + SETTLE_TIME;
+        }
       }
 
       bool disable() {

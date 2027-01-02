@@ -85,6 +85,16 @@ namespace {
   }
 }  // namespace
 
+TEST(VirtualDisplayWindowsTopology, LeavesOutUnpluggedScreens) {
+  const display_device::ActiveTopology topology {{"panel", "unplugged"}, {"gone"}};
+  EXPECT_EQ(connected(topology, {device("panel", true)}), (display_device::ActiveTopology {{"panel"}}));
+}
+
+TEST(VirtualDisplayWindowsTopology, KeepsConnectedScreensThatAreOff) {
+  const display_device::ActiveTopology topology {{"panel"}};
+  EXPECT_EQ(connected(topology, {device("panel", false)}), topology);
+}
+
 TEST(VirtualDisplayWindowsScreens, ListsPhysicalScreensOnly) {
   const auto screens = physical_screens({{"panel"}, {"virtual"}}, {device("panel", true), device("off", false), device("virtual", true, true)});
   EXPECT_EQ(screens, (display_device::ActiveTopology {{"panel"}}));
