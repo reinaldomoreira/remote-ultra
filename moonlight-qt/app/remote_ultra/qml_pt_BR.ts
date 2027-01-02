@@ -1731,6 +1731,14 @@ Qualquer dispositivo da rede pode enviar um pedido com qualquer nome: confira o 
         <translation>Não foi possível copiar as configurações do %1, então nada foi alterado.</translation>
     </message>
     <message>
+        <source>But only until it is restarted or you sign out, because its background item is turned off in Login Items. Open System Settings to allow it.</source>
+        <translation>Mas só até ele ser reiniciado ou você sair da sessão, porque o item em segundo plano dele está desativado em Itens de Início. Abra os Ajustes do Sistema para permitir.</translation>
+    </message>
+    <message>
+        <source>Devices that are connected now are cut off.</source>
+        <translation>Os dispositivos conectados agora serão desconectados.</translation>
+    </message>
+    <message>
         <source>But only until it is restarted or you sign out. Turn it on here to keep it on.</source>
         <translation>Mas só até ele ser reiniciado ou você sair da sessão. Ative aqui para manter ativado.</translation>
     </message>

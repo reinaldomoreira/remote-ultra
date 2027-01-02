@@ -323,7 +323,9 @@ FocusScope {
             AccountPage.Paragraph {
                 objectName: "onceText"
                 visible: hostState === "on" && ThisComputer.startsItself !== "yes"
-                text: qsTr("But only until it is restarted or you sign out. Turn it on here to keep it on.")
+                text: ThisComputer.startsItself === "needsApproval" ?
+                          qsTr("But only until it is restarted or you sign out, because its background item is turned off in Login Items. Open System Settings to allow it.") :
+                          qsTr("But only until it is restarted or you sign out. Turn it on here to keep it on.")
             }
             AccountPage.Buttons {
                 visible: hostState !== "starting" && hostState !== "unavailable"
@@ -643,7 +645,9 @@ FocusScope {
     Question {
         id: macDialog
         objectName: "macDialog"
-        text: qsTr("Let this computer be controlled? Devices paired with it, also those paired earlier with %1, can then connect, and it starts at every login.").arg("Sunshine")
+        text: qsTr("Let this computer be controlled? Devices paired with it, also those paired earlier with %1, can then connect, and it starts at every login.").arg("Sunshine") +
+              // One that was opened by hand is ended first
+              (hostState === "on" ? "\n\n" + qsTr("Devices that are connected now are cut off.") : "")
         onAccepted: ThisComputer.turnOn(false)
     }
 
@@ -659,7 +663,9 @@ FocusScope {
         id: failedDialog
         objectName: "failedDialog"
         property string reason: ""
-        standardButtons: Dialog.Ok | (reason && SystemProperties.hasBrowser ? Dialog.Help : 0)
+        // What the page behind it explains
+        readonly property bool canHelp: Qt.platform.os === "windows" && (reason === "turnOn" || reason === "notCopied")
+        standardButtons: Dialog.Ok | (canHelp && SystemProperties.hasBrowser ? Dialog.Help : 0)
         helpUrl: Product.homepage + "#turn-on-failed"
         text: reason === "notRestored" ? qsTr("The change failed, and the earlier state could not be restored. Restart this computer, then try again.") :
               // The name is an argument because the translator would replace it

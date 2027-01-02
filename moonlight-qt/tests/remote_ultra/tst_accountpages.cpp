@@ -419,6 +419,7 @@ class TestAccountPages : public QObject
             { "computer-on", [](App& app) { openComputer(app); } },
             { "computer-guest", [](App& app) { openComputer(app); app.press("choose1"); app.type("pin", "1234"); app.item("turnOff")->forceActiveFocus(Qt::TabFocusReason); } },
             { "computer-by-hand", [](App& app) { computer()->setProperty("startsItself", "no"); openComputer(app); } },
+            { "computer-by-hand-approval", [](App& app) { computer()->setProperty("startsItself", "needsApproval"); openComputer(app); } },
             { "computer-streaming-no-password", [](App& app) { openComputer(app); computer()->setProperty("streaming", true); computer()->setProperty("username", ""); } },
             { "computer-streaming", [](App& app) { openComputer(app); computer()->setProperty("streaming", true); } },
             { "computer-stock", [](App& app) { openComputer(app, "off", false); QMetaObject::invokeMethod(computer(), "stockFound"); QTRY_VERIFY(computerDialog(app, "stockDialog")->property("opened").toBool()); } },
@@ -641,9 +642,14 @@ private slots:
         QTest::addColumn<QString>("reason");
         QTest::addColumn<QString>("text");
         QTest::addColumn<bool>("help");
-        QTest::newRow("turning on") << "turnOn" << "That did not work" << true;
-        QTest::newRow("not restored") << "notRestored" << "Restart this computer" << true;
-        QTest::newRow("not copied") << "notCopied" << "The settings of Sunshine could not be copied" << true;
+#ifdef Q_OS_WIN32
+        const bool onWindows = true;
+#else
+        const bool onWindows = false; // the page behind it is about Windows
+#endif
+        QTest::newRow("turning on") << "turnOn" << "That did not work" << onWindows;
+        QTest::newRow("not restored") << "notRestored" << "Restart this computer" << false;
+        QTest::newRow("not copied") << "notCopied" << "The settings of Sunshine could not be copied" << onWindows;
         QTest::newRow("anything else") << "" << "That did not work" << false;
     }
 
@@ -672,6 +678,31 @@ private slots:
         QVERIFY(app.item("onceText") && app.item("turnOff"));
         app.press("turnOn");
         QVERIFY(computerCalls().contains("turnOn false"));
+    }
+
+    void macSaysWhatTurningOnDoesToAHostOpenedByHand()
+    {
+        App app;
+        openComputer(app, "off", false);
+        s_StandIns["SystemProperties"]->setProperty("isDarwin", true);
+        QObject* dialog = computerDialog(app, "macDialog");
+        QVERIFY(!dialog->property("text").toString().contains("cut off"));
+        computer()->setProperty("state", "on");
+        computer()->setProperty("startsItself", "no");
+        app.settle();
+        app.press("turnOn");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(dialog->property("text").toString().contains("cut off"));
+        QVERIFY(!computerCalls().contains("turnOn false"));
+    }
+
+    void onceTextNamesTheButtonThatHelps()
+    {
+        App app;
+        computer()->setProperty("startsItself", "needsApproval");
+        openComputer(app);
+        QVERIFY(app.item("openApproval") && !app.item("turnOn"));
+        QVERIFY(app.item("onceText")->property("text").toString().contains("Open System Settings"));
     }
 
     void webPageWithoutAPasswordIsNoWayOutOfAStream()
