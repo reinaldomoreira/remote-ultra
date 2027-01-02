@@ -1,5 +1,5 @@
 #!/bin/bash
-# try/run.sh <seconds> <rounds per start>
+# try/run.sh <seconds> <plain|idle|control>
 export PATH="$ANDROID_HOME/emulator:$PATH" ANDROID_AVD_HOME="$RUNNER_TEMP/avd" MSYS_NO_PATHCONV=1
 id=$(jq -r .id packaging/brand.json).debug
 mkdir -p results
@@ -14,15 +14,21 @@ while [ $SECONDS -lt $end ]; do
   timeout 200 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done' || { echo "boot $boot: no start"; continue; }
   adb install app/*.apk > /dev/null && adb install test-app/*.apk > /dev/null || { echo "boot $boot: no install"; continue; }
   adb push try/round.sh /data/local/tmp/round.sh > /dev/null 2>&1
-  for round in $(seq 0 "$2"); do
-    [ "$round" = 0 ] || adb shell pm clear "$id" > /dev/null
-    kind=$([ "$round" = 0 ] && echo fresh || echo later)
-    result=$(timeout 120 adb shell sh /data/local/tmp/round.sh "$id" | tail -n 1)
-    echo "$kind ${result:-NOTHING} boot $boot round $round" | tee -a results/rounds.txt
-    if [ "$result" != ok ]; then
-      timeout 60 adb pull /data/local/tmp/out "results/$boot-$round-$result" > /dev/null
-      cp emulator.log "results/$boot-$round-$result/"
-    fi
-  done
+  kind=$2 what=(walk)
+  case $kind in
+    idle) s=$SECONDS; timeout 120 adb shell am wait-for-broadcast-idle > idle.txt 2>&1; echo "idle: $((SECONDS - s)) s, $? $(tail -n 1 idle.txt)" ;;
+    control)
+      if [ $((boot % 2)) = 0 ]; then
+        kind=moonlight; adb install moonlight.apk > /dev/null; id=com.limelight
+        what=(control com.limelight/.PcView '-n com.limelight/.preferences.StreamSettings')
+      else
+        kind=settings; id=com.android.settings
+        what=(control com.android.settings/.Settings '-a android.settings.DISPLAY_SETTINGS')
+      fi ;;
+  esac
+  result=$(timeout 120 adb shell "sh /data/local/tmp/round.sh $id ${what[0]} '${what[1]}' '${what[2]}'" | tail -n 1)
+  echo "$kind ${result:-NOTHING} boot $boot" | tee -a results/rounds.txt
+  timeout 60 adb pull /data/local/tmp/out "results/$boot-$kind-$result" > /dev/null
+  cp emulator.log "results/$boot-$kind-$result/"
 done
 echo == total; cut -d' ' -f1,2 results/rounds.txt | sort | uniq -c

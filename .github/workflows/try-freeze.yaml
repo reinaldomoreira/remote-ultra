@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [plain, idle, control]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - env:
@@ -20,11 +20,12 @@ jobs:
         run: |
           gh run download 53261333678 -n installer-android -D app
           gh run download 53261333678 -n android-test-app -D test-app
+          gh release download v12.2 --repo moonlight-stream/moonlight-android --pattern app-nonRoot-release.apk --output moonlight.apk
           ls -R app test-app
       - uses: ./.github/actions/android-emulator
         with:
           api: 30
-      - run: bash try/run.sh 2100 3
+      - run: bash try/run.sh 2100 ${{ matrix.part }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
