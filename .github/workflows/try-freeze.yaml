@@ -1,0 +1,33 @@
+name: try-freeze
+on:
+  push:
+    branches: [try/android-freeze]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  freeze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 53261333678 -n installer-android -D app
+          gh run download 53261333678 -n android-test-app -D test-app
+          ls -R app test-app
+      - uses: ./.github/actions/android-emulator
+        with:
+          api: 30
+      - run: bash try/run.sh 2100 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: freeze-${{ matrix.part }}
+          path: results
+          retention-days: 2

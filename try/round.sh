@@ -1,0 +1,35 @@
+# On the phone, as root. Starts the walk, and ends at its next step after the settings, or when the app froze
+app=$1 out=/data/local/tmp/out
+rm -rf $out; mkdir -p $out; rm -f /data/anr/*
+logcat -c
+am instrument -w -e language en $app.test/com.limelight.remote_ultra.AccountWalk > $out/walk.txt 2>&1 &
+logcat -b system,main -m 1 -e 'pause timeout for.*remoteultra|InviteActivity|InviteAct|INSTRUMENTATION|finished inst' ActivityTaskManager:V ActivityManager:V '*:S' > $out/hit.txt &
+watch=$!
+i=0
+while kill -0 $watch 2> /dev/null && [ $i -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+kill $watch 2> /dev/null
+pid=$(pidof $app)
+if grep -q 'pause timeout' $out/hit.txt || [ $i -ge 60 ]; then
+  {
+    date; cat /proc/loadavg
+    echo "== main"; for f in stat wchan stack status; do cat /proc/$pid/task/$pid/$f; echo; done
+    kill -3 $pid
+    echo "== top"; top -H -b -n 1 -m 40 -o PID,TID,S,%CPU,TIME+,CMD
+    echo "== native"; debuggerd -b $pid
+    echo "== binder"; cat /sys/kernel/debug/binder/transactions /dev/binderfs/binder_logs/transactions 2> /dev/null | head -n 300
+    echo "== main again"; cat /proc/$pid/task/$pid/stat
+    kill -3 $pid
+    echo "== surfaceflinger"; debuggerd -b $(pidof surfaceflinger)
+    echo "== system_server"; kill -3 $(pidof system_server)
+    sleep 1
+    echo "== native again"; debuggerd -b $pid
+    date
+  } > $out/dump.txt 2>&1
+  sleep 6
+  for f in /data/anr/*; do echo "=== $f"; cat $f; done > $out/anr.txt 2>&1
+  logcat -d -v threadtime > $out/logcat.txt
+  if grep -q keyDispatchingTimedOut $out/walk.txt; then echo FROZEN; else echo SLOW; fi
+else
+  echo ok
+fi
+am force-stop $app; am force-stop $app.test
